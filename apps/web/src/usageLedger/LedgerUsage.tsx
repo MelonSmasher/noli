@@ -253,8 +253,8 @@ function LedgerTable({
   const folds = sorted.length > LEDGER_VISIBLE_ROWS + 1;
   const shown = folds && !unfolded ? sorted.slice(0, LEDGER_VISIBLE_ROWS) : sorted;
   const columns = 3 + (usage ? 2 : 0) + (unattributed ? 1 : 0) + (plan ? 2 : 0);
-  const head = "py-2 ps-3 text-right font-normal first:ps-0 first:text-left";
-  const cell = "py-2 ps-3 text-right first:ps-0 first:text-left";
+  const head = "py-2 ps-3 text-right font-normal first:ps-0 first:pe-3 first:text-left";
+  const cell = "py-2 ps-3 text-right first:ps-0 first:pe-3 first:text-left";
   const renderRow = (line: LedgerLine) => (
     <tr key={line.id} className="border-b border-border">
       <td className={cn(cell, "font-sans text-sm")}>
@@ -697,7 +697,8 @@ function PlanValueDisclosure({
           />
           {gt`Plan value by account`}
         </button>
-        {plans.total === null ? null : (
+        {/* Open, the table's own All plans row carries the total. */}
+        {plans.total === null || open ? null : (
           <>
             <span className="text-xs text-muted-foreground">{gt`All plans`}</span>
             <PlanMultiple plan={plans.total} />

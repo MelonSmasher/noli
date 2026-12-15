@@ -277,7 +277,15 @@ function UsageChartFigure({
     { index: -1, total: 0 },
   );
   const average = count === 0 ? 0 : columns.reduce((sum, column) => sum + column.total, 0) / count;
-  const inRange = (index: number | null) => (index !== null && index < count ? index : null);
+  const inRange = (index: number | null) =>
+    index !== null && index >= 0 && index < count ? index : null;
+  // The value axis is as wide as its longest label, so wide currencies never spill left.
+  const axisWidth = Math.max(
+    40,
+    ...(scale.labeled
+      ? scale.ticks.map((tick) => Math.ceil(textWidth(tick === 0 ? "0" : formatAxis(tick))))
+      : []),
+  );
   // At rest the readout shows the average and peak; a period lights only while inspected.
   const activeIndex = inRange(hoverIndex) ?? inRange(focusIndex);
   const activePeriod = activeIndex === null ? undefined : periods[activeIndex];
@@ -351,7 +359,7 @@ function UsageChartFigure({
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <div className="flex gap-2.5">
-        <div aria-hidden className="relative h-54 w-10 shrink-0">
+        <div aria-hidden className="relative h-54 shrink-0" style={{ width: axisWidth }}>
           {scale.labeled
             ? scale.ticks.map((tick) => (
                 <span
@@ -382,7 +390,7 @@ function UsageChartFigure({
           onKeyDown={moveFocus}
           onFocus={(event) => {
             // Only a keyboard arrival picks a period; a tap or click picks its own on release.
-            if (!event.currentTarget.matches(":focus-visible")) return;
+            if (count === 0 || !event.currentTarget.matches(":focus-visible")) return;
             setFocusIndex((current) => current ?? activeIndex ?? count - 1);
           }}
           onBlur={() => setFocusIndex(null)}
@@ -435,7 +443,11 @@ function UsageChartFigure({
         </div>
       </div>
 
-      <div aria-hidden className="relative ms-12.5 h-5.5 font-chrome text-xs text-muted-foreground">
+      <div
+        aria-hidden
+        className="relative h-5.5 font-chrome text-xs text-muted-foreground"
+        style={{ marginInlineStart: axisWidth + 10 }}
+      >
         {size.width === 0
           ? null
           : labels.map((label) => (

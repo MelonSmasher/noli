@@ -3449,6 +3449,9 @@ code {
 }
 /* A crowded limits pool scrolls sideways under its pinned window column. */
 @container limits (min-width: 48rem) {
+  [data-limits-scroll] {
+    scroll-padding-inline-start: 11rem;
+  }
   [data-limits-scroll] :is([role="columnheader"]:first-child, [role="rowheader"]) {
     position: sticky;
     inset-inline-start: 0;
@@ -3490,6 +3493,10 @@ code {
   }
   [data-ledger-summary] [data-ledger-trace] {
     grid-column: span 1;
+  }
+  /* Subscription value (the fourth stat) carries the longest figure; it takes two tracks. */
+  [data-ledger-summary] [data-ledger-stat]:nth-child(4) {
+    grid-column: span 2;
   }
 }
 

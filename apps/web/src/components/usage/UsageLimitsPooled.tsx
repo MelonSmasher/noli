@@ -479,7 +479,12 @@ function SegmentTriggers({
           aria-label={segmentLabel}
           onPointerEnter={focus.enter}
           onPointerLeave={focus.leave}
-          onFocus={focus.enter}
+          onFocus={(event) => {
+            focus.enter();
+            // The pinned window column would hide a meter tabbed to at the scrolled-away start.
+            if (event.currentTarget.matches(":focus-visible"))
+              event.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest" });
+          }}
           onBlur={focus.leave}
           className="flex w-full min-w-0 cursor-pointer flex-col gap-1.5 rounded-sm text-start"
         />
@@ -495,7 +500,11 @@ function SegmentTriggers({
           {remaining === 0 ? (
             <span className="text-xs font-normal">
               {" · "}
-              <T context="a usage window with nothing left">Empty</T>
+              {showUsed ? (
+                <T context="a usage window used up, shown as percent used">At limit</T>
+              ) : (
+                <T context="a usage window with nothing left">Empty</T>
+              )}
             </span>
           ) : null}
         </span>
@@ -661,17 +670,14 @@ function PoolGrid({
   readonly now: number;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const gt = useGT();
   const m = useMessages();
   const [activeColumn, setActiveColumn] = useState<number | null>(null);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   return (
     <div
       role="table"
-      aria-label={gt`${{ provider: label }} limits`}
       className="flex flex-col @3xl/limits:grid"
       style={{
-        gridTemplateColumns: `minmax(7.5rem, 11rem) minmax(5rem, 6.5rem) repeat(${pool.accounts.length}, minmax(8.5rem, 1fr)) minmax(8rem, 9rem)`,
+        gridTemplateColumns: `minmax(7.5rem, 11rem) minmax(5rem, 6.5rem) repeat(${pool.accounts.length}, minmax(8.5rem, 1fr)) minmax(8.5rem, 10rem)`,
       }}
     >
       <div
@@ -820,7 +826,13 @@ function PoolSection({
         </span>
       </div>
       {/* Accounts keep a readable width, so a crowded pool scrolls sideways instead of clipping. */}
-      <div data-limits-scroll="" className="overflow-x-auto">
+      <div
+        data-limits-scroll=""
+        role="region"
+        tabIndex={0}
+        aria-label={gt`${{ provider: label }} limits`}
+        className="overflow-x-auto rounded-xs"
+      >
         <PoolGrid pool={pool} windows={displayLimitWindows(pool)} now={now} />
       </div>
     </section>
