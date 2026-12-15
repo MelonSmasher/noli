@@ -563,8 +563,6 @@ export interface OrchestratorV2Shape {
    */
   readonly runAutoModelDispatch: (input: {
     readonly effectId: string;
-    /** Claimed again after a failure or a restart, which may have cut the launch's setup short. */
-    readonly replayed?: boolean;
     readonly request: Extract<
       OrchestrationEffectRequestV2,
       { readonly type: "auto-model.dispatch" }

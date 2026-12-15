@@ -1,4 +1,5 @@
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@noli/shared/projectSettings";
@@ -329,6 +330,7 @@ const make = Effect.gen(function* () {
   const git = yield* GitWorkflow.GitWorkflowService;
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
+  const worktreeRestore = yield* ThreadWorktreeRestore;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
@@ -1005,6 +1007,11 @@ const make = Effect.gen(function* () {
           : setupTracker.stageStatus(threadId, "checkout", "warning", leftOutDetail);
       }
 
+      // A launch with no run yet (one Auto holds) has its first turn start run setup again if a
+      // restart cuts it short; the marker is written before the worktree is recorded.
+      if (runId === null && worktreePath !== null) {
+        yield* worktreeRestore.markSetupPending(worktreePath);
+      }
       // Do not rewrite reused worktrees; that could undo the original branch rename.
       if (reused === undefined) {
         // An existing worktree launched without a branch records its checkout's. Kept out of
@@ -1257,6 +1264,15 @@ const make = Effect.gen(function* () {
               runId,
             })
             .pipe(Effect.mapError(mapError(input, "release-run", threadId)));
+        }
+        if (runId === null && worktreePath !== null) {
+          yield* worktreeRestore
+            .setupDone(worktreePath)
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not clear the pending setup marker", { cause }),
+              ),
+            );
         }
         workspaceReleased = true;
         yield* releaseWorkspace;

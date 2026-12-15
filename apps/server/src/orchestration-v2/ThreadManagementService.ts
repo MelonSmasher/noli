@@ -2047,25 +2047,6 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const runAutoModelDispatch: ThreadManagementServiceShape["runAutoModelDispatch"] = Effect.fn(
-    "ThreadManagementService.runAutoModelDispatch",
-  )(function* (input) {
-    const held = input.request.command;
-    // A restart can end a launch's setup with its worktree in place and no record of it, so a
-    // replayed launch has turn start run setup again before the agent works there.
-    if (
-      input.replayed === true &&
-      held.type === "message.dispatch" &&
-      held.dispatchMode.type === "defer_start" &&
-      held.dispatchMode.workspaceStrategy?.type !== "root"
-    ) {
-      const thread = yield* orchestrator.getThreadShell(held.threadId);
-      if (thread?.worktreePath != null)
-        yield* worktreeRestore.markSetupPending(thread.worktreePath);
-    }
-    return yield* orchestrator.runAutoModelDispatch(input);
-  });
-
   const stopDelegatedTasks: ThreadManagementServiceShape["stopDelegatedTasks"] = Effect.fn(
     "ThreadManagementService.stopDelegatedTasks",
   )(function* (input) {
@@ -2270,7 +2251,7 @@ const make = Effect.gen(function* () {
     settleThread,
     interruptThread,
     stopDelegatedTasks,
-    runAutoModelDispatch,
+    runAutoModelDispatch: orchestrator.runAutoModelDispatch,
     awaitAutoModelDispatch: orchestrator.awaitAutoModelDispatch,
     stopWorkflow,
     forceStopThread,

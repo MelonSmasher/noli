@@ -431,6 +431,13 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             ? sql`1 = 1`
             : sql`(
                 candidate.effect_type NOT IN ('thread-title.generate', 'auto-model.dispatch')
+                -- A held launch waits out its workspace setup, which may take minutes; it is not
+                -- a model call to cap, and the worker's slot timeout frees its worker.
+                OR (
+                  candidate.effect_type = 'auto-model.dispatch'
+                  AND json_extract(candidate.payload_json, '$.command.dispatchMode.type')
+                    = 'defer_start'
+                )
                 OR (
                   (
                     SELECT COUNT(*)
@@ -438,6 +445,16 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                     WHERE running_model_call.status = 'running'
                       AND running_model_call.effect_type IN
                         ('thread-title.generate', 'auto-model.dispatch')
+                      AND NOT (
+                        running_model_call.effect_type = 'auto-model.dispatch'
+                        AND COALESCE(
+                          json_extract(
+                            running_model_call.payload_json,
+                            '$.command.dispatchMode.type'
+                          ),
+                          ''
+                        ) = 'defer_start'
+                      )
                   ) < ${maxRunningModelCalls}
                   -- Titles leave one of those slots to Auto's choice, which a new turn waits on.
                   AND (
