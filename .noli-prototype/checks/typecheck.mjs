@@ -1,6 +1,6 @@
 // Typechecks every workspace package that has a tsconfig, each on its own, and fails on any error
 // or if no package is found. Upstream v0.1.16 dropped the per-package `typecheck` tasks, so
-// `vp run -r typecheck` would pass by running nothing. Used by promote.mjs and the next/* workflows.
+// `vp run -r typecheck` would pass by running nothing. Used by promote.mjs and the CI workflows.
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";

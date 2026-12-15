@@ -64,7 +64,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 
 ## Pull requests
 
-- Never make a PR unless the owner explicitly asks for one. Never push to `main` or `staging` of `MelonSmasher/noli`, never push a tag and never publish a release from this fork until the owner says so; branches carry the prefix `next/` (port plan, section 18.3).
+- Never make a PR unless the owner explicitly asks for one. Pull requests target `staging`. Never push directly to `main` or `staging`, never push a tag and never publish a release until the owner says so (port plan, section 18.3).
 - `origin` is this repository. Add no remote for upstream: `gh` and Noli's forge would take a remote named `upstream` as the default repository. The upstream sync fetches it by URL.
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. Record any choice the port plan did not make. End with the model and harness that did the work.

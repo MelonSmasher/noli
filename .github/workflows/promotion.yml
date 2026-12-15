@@ -3,7 +3,7 @@
 # check of the built app, on both shipped systems. The Mesh end-to-end checks and the outbound
 # capture need enrolled test identities and run on the owner's machines
 # (`node .noli-prototype/promote.mjs`).
-name: next promotion
+name: promotion
 
 on:
   pull_request:
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: next-promotion-${{ github.event.pull_request.number || github.ref }}
+  group: promotion-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -1,6 +1,6 @@
 # Keeping Noli current with T3 Code
 
-Written 2026-12-11. This is the long-term plan for taking T3 Code's work into Noli: bug fixes, security fixes, performance work, interface changes and features. It continues section 14 of [PORT-PLAN.md](./PORT-PLAN.md), which holds the mechanics that already exist: the rename script, the `next/upstream-*` branches and the merge audit. Where the two differ, this document is the later one.
+Written 2026-12-11. This is the long-term plan for taking T3 Code's work into Noli: bug fixes, security fixes, performance work, interface changes and features. It continues section 14 of [PORT-PLAN.md](./PORT-PLAN.md), which holds the mechanics that already exist: the rename script, the `upstream-*` branches and the merge audit. Where the two differ, this document is the later one.
 
 Conventions are the port plan's. `base:` is a path at upstream v0.1.15 (`4a68c841`). `[INFERENCE]` marks a conclusion that was not observed.
 
@@ -36,7 +36,7 @@ Conventions are the port plan's. `base:` is a path at upstream v0.1.15 (`4a68c84
 2. **The cost is in what the fork removed, not in what it adds.** Almost every conflict is a place where the prototype cut lines out of a file that upstream keeps changing.
 3. **A release is large.** At this pace each stable release carries roughly 1,100 commits [INFERENCE: one four-day window, 300 a day, 3.6 days]. Taking one has to be routine work an agent does unattended. Skipping one makes the next twice the size.
 4. **Nothing announces a security fix.** It has to be found by where it lands.
-5. **A release arrives as one commit** on `next/upstream-noli`. A regression inside it cannot be bisected on the fork's branches. The nightlies are the only finer steps there are.
+5. **A release arrives as one commit** on `upstream-noli`. A regression inside it cannot be bisected on the fork's branches. The nightlies are the only finer steps there are.
 
 ## 2. Rules
 
@@ -54,11 +54,11 @@ Conventions are the port plan's. `base:` is a path at upstream v0.1.15 (`4a68c84
 One command, `scripts/upstream-sync.ts <tag>`, does steps 2 to 6. Spike S6 did them by hand.
 
 1. **Notice.** A scheduled job on a development machine asks GitHub once a day for upstream's latest release. The product itself never does.
-2. **Import.** Fetch the tag and the commits since the previous tag (`--shallow-exclude`), not the whole history. Commit the tag's tree on `next/upstream-stable`.
-3. **Rename.** Run `scripts/rebrand.ts` and commit the result on `next/upstream-noli`. The script also deletes every removed path, so upstream's edits to removed files never reach a merge.
+2. **Import.** Fetch the tag and the commits since the previous tag (`--shallow-exclude`), not the whole history. Commit the tag's tree on `upstream-stable`.
+3. **Rename.** Run `scripts/rebrand.ts` and commit the result on `upstream-noli`. The script also deletes every removed path, so upstream's edits to removed files never reach a merge.
 4. **Report.** Write the release's report (section 10) from upstream's commit titles and paths.
 5. **Promote what is waiting** (rule 7).
-6. **Merge** `next/upstream-noli` into a branch `next/sync-<tag>` cut from `staging`, with `git rerere` on.
+6. **Merge** `upstream-noli` into a branch `sync-<tag>` cut from `staging`, with `git rerere` on.
 7. **Resolve by rule:**
 
    | Conflict                                           | Resolution                                                                                                                                                                                                                                                                    |

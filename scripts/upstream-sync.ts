@@ -43,11 +43,11 @@ const FORK = "origin";
 const UPSTREAM = "https://github.com/pingdotgg/t3code.git";
 /** Upstream's tags live apart from Noli's, which share their version numbers. */
 const upstreamTag = (tag: string) => `refs/upstream/tags/${tag}`;
-const STABLE = "refs/heads/next/upstream-stable";
-const RENAMED = "refs/heads/next/upstream-noli";
+const STABLE = "refs/heads/upstream-stable";
+const RENAMED = "refs/heads/upstream-noli";
 const STAGING = `refs/remotes/${FORK}/staging`;
 const PROMOTED = `refs/remotes/${FORK}/main`;
-/** `next/upstream-stable`'s first commit holds this tag's tree and predates the trailer. */
+/** `upstream-stable`'s first commit holds this tag's tree and predates the trailer. */
 const BASE_TAG = "v0.1.15";
 const TRAILER = "Upstream-Tag";
 
@@ -112,7 +112,7 @@ const seedUpstreamBranches = () => {
     if (merged === undefined) throw new Error("staging holds no renamed upstream release");
     advance(RENAMED, merged[0] ?? "", "", "seed from staging");
     say(
-      `next/upstream-noli: seeded at ${merged[0]?.slice(0, 9)}, the ${merged[2]} rename staging holds`,
+      `upstream-noli: seeded at ${merged[0]?.slice(0, 9)}, the ${merged[2]} rename staging holds`,
     );
   }
   if (!gitSucceeds(["rev-parse", "-q", "--verify", STABLE])) {
@@ -121,7 +121,7 @@ const seedUpstreamBranches = () => {
     const tree = git(["rev-parse", `${upstreamTag(tag)}^{tree}`]);
     const snapshot = git(["commit-tree", tree, "-F", "-"], TOOLS_ROOT, snapshotMessage(tag));
     advance(STABLE, snapshot, "", `seed ${tag}`);
-    say(`next/upstream-stable: seeded at ${snapshot.slice(0, 9)}, holding ${tag}`);
+    say(`upstream-stable: seeded at ${snapshot.slice(0, 9)}, holding ${tag}`);
   }
 };
 
@@ -155,14 +155,14 @@ const renameTag = (tag: string): string => {
   return git(["write-tree"], UPSTREAM_TREE);
 };
 
-/** The next/sync-* branch the sync worktree holds: a sync someone is resolving. */
+/** The sync-* branch the sync worktree holds: a sync someone is resolving. */
 const openSync = (): string | undefined => {
   if (!NodeFS.existsSync(SYNC_TREE)) return undefined;
   const current = NodeChildProcess.spawnSync("git", ["symbolic-ref", "-q", "HEAD"], {
     cwd: SYNC_TREE,
     encoding: "utf8",
   }).stdout.trim();
-  return current.startsWith("refs/heads/next/sync-") ? current : undefined;
+  return current.startsWith("refs/heads/sync-") ? current : undefined;
 };
 
 const refuseOpenSync = () => {
@@ -357,7 +357,7 @@ const syncStable = async (tag: string, options: { promote: boolean; anyway: bool
   // The next merge's base is the last rename; a squashed or unlanded sync would lose it.
   if (renamedTag !== tag && !renamedLanded) {
     throw new Error(
-      `next/upstream-noli (${renamedTag}) is not in staging: land that sync with a merge commit (squashed or abandoned: see .noli-prototype/upstream/README.md)`,
+      `upstream-noli (${renamedTag}) is not in staging: land that sync with a merge commit (squashed or abandoned: see .noli-prototype/upstream/README.md)`,
     );
   }
   const tip = tagOf(STABLE);
@@ -367,7 +367,7 @@ const syncStable = async (tag: string, options: { promote: boolean; anyway: bool
   // Step 2: import.
   fetchTag(tag, previous);
   if (tip === tag) {
-    say(`next/upstream-stable already holds ${tag}`);
+    say(`upstream-stable already holds ${tag}`);
   } else {
     const old = git(["rev-parse", STABLE]);
     const commit = commitTree(
@@ -376,17 +376,17 @@ const syncStable = async (tag: string, options: { promote: boolean; anyway: bool
       snapshotMessage(tag),
     );
     advance(STABLE, commit, old, `import ${tag}`);
-    say(`next/upstream-stable: ${commit.slice(0, 9)} holds ${tag}`);
+    say(`upstream-stable: ${commit.slice(0, 9)} holds ${tag}`);
   }
 
   // Step 3: rename.
   if (tagOf(RENAMED) === tag) {
-    say(`next/upstream-noli already holds ${tag}`);
+    say(`upstream-noli already holds ${tag}`);
   } else {
     const old = git(["rev-parse", RENAMED]);
     const commit = commitTree(renameTag(tag), old, renamedMessage(tag));
     advance(RENAMED, commit, old, `rename ${tag}`);
-    say(`next/upstream-noli: ${commit.slice(0, 9)} holds ${tag}, renamed`);
+    say(`upstream-noli: ${commit.slice(0, 9)} holds ${tag}, renamed`);
   }
 
   // Step 4: report, rewritten with the conflicts after the merge.
@@ -397,7 +397,7 @@ const syncStable = async (tag: string, options: { promote: boolean; anyway: bool
   say(`report: ${reportPath}`);
 
   // Step 6: merge, resolving only the two mechanical rules.
-  const branch = `next/sync-${tag}`;
+  const branch = `sync-${tag}`;
   mergeIntoBranch(branch, RENAMED, tag, true);
   const base = git(["merge-base", "HEAD", "MERGE_HEAD"], SYNC_TREE);
   const conflicts = classifyConflicts();
