@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 import { Command } from "effect/cli";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -13,32 +12,8 @@ import { ensureNotLegacyNoliHome } from "../environment/LegacyNoliHome.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import { baseDirFlag } from "./config.ts";
+import { loadAppArmorProfile, runStep } from "./hostSetup.ts";
 import { resolveRootCliCommand } from "./invocation.ts";
-
-export class BrowserSetupStepError extends Schema.TaggedError<BrowserSetupStepError>()(
-  "BrowserSetupStepError",
-  { step: Schema.String, detail: Schema.String },
-) {
-  override get message(): string {
-    return `Could not ${this.step}: ${this.detail}`;
-  }
-}
-
-const runStep = Effect.fn("browserSetup.runStep")(function* (
-  step: string,
-  command: string,
-  args: ReadonlyArray<string>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const exitCode = yield* spawner
-    .exitCode(
-      ChildProcess.make(command, args, { stdin: "inherit", stdout: "inherit", stderr: "inherit" }),
-    )
-    .pipe(Effect.mapError((cause) => new BrowserSetupStepError({ step, detail: String(cause) })));
-  if (exitCode !== 0) {
-    return yield* new BrowserSetupStepError({ step, detail: `${command} exited with ${exitCode}` });
-  }
-});
 
 /** Under sudo, an unspecified home uses the invoking user's ~/.noli. */
 const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Option.Option<string>) {
@@ -182,34 +157,14 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       }
 
       if (needsProfile) {
-        // An existing profile may carry an administrator's edits, so it is reloaded as is.
-        const profileOnDisk = yield* fs
-          .exists(PreviewBrowserHost.APPARMOR_PROFILE_PATH)
-          .pipe(Effect.orElseSucceed(() => false));
-        if (!profileOnDisk) {
-          yield* fs
-            .writeFileString(
-              PreviewBrowserHost.APPARMOR_PROFILE_PATH,
-              PreviewBrowserHost.APPARMOR_PROFILE,
-            )
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new BrowserSetupStepError({
-                    step: `write ${PreviewBrowserHost.APPARMOR_PROFILE_PATH}`,
-                    detail: cause.message,
-                  }),
-              ),
-            );
-        }
-        yield* runStep("load the AppArmor profile", "apparmor_parser", [
-          "-r",
+        const written = yield* loadAppArmorProfile(
           PreviewBrowserHost.APPARMOR_PROFILE_PATH,
-        ]);
+          PreviewBrowserHost.APPARMOR_PROFILE,
+        );
         yield* Console.log(
-          profileOnDisk
-            ? `Reloaded the AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows Chrome's sandbox for Noli's browser.`
-            : `Wrote and loaded the AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows Chrome's sandbox for Noli's browser.`,
+          written
+            ? `Wrote and loaded the AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows Chrome's sandbox for Noli's browser.`
+            : `Reloaded the AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows Chrome's sandbox for Noli's browser.`,
         );
       }
 

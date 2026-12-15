@@ -221,6 +221,12 @@ function curatedCauseMessages(cause: unknown): {
               "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
             category: categoryMessage(),
           };
+        // Noli's own text naming the host setup command; it carries no provider output.
+        case "CodexSandboxBlockedError": {
+          const known = stringField(cause, "message");
+          if (known === undefined) break;
+          return { known, category: categoryMessage() };
+        }
         case "ContextHandoffDeliveryUncertainError":
           return {
             known:

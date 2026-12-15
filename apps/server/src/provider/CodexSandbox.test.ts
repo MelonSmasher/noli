@@ -1,0 +1,140 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import * as HostProcess from "@noli/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/process";
+
+import * as CodexSandbox from "./CodexSandbox.ts";
+
+const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
+const CODEX = "/home/me/.noli/managed/codex/releases/1/files/bin/codex";
+const BLOCKED = "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted\n";
+
+/**
+ * A Linux host whose `codex sandbox -- true` answers each run with the next of `runs`, after
+ * `gate` opens. `bwraps` are the paths on PATH that hold a bwrap.
+ */
+const makeHost = (input: {
+  readonly restricted: boolean;
+  readonly runs: Array<{ readonly exitCode: number; readonly output: string }>;
+  readonly bwraps?: ReadonlyArray<string>;
+}) =>
+  Effect.gen(function* () {
+    const gate = yield* Deferred.make<void>();
+    const spawned = yield* Deferred.make<void>();
+    let spawns = 0;
+    const files = new Set([USERNS_RESTRICTION, ...(input.bwraps ?? [])]);
+    const fileSystem = FileSystem.makeNoop({
+      exists: (path) => Effect.succeed(files.has(path)),
+      readFileString: () => Effect.succeed(input.restricted ? "1\n" : "0\n"),
+      realPath: (path) => Effect.succeed(path),
+    });
+    const spawner = ChildProcessSpawner.make(() =>
+      Effect.sync(() => {
+        const run = input.runs[spawns++] ?? { exitCode: 0, output: "" };
+        Deferred.doneUnsafe(spawned, Effect.void);
+        return ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Deferred.await(gate).pipe(
+            Effect.as(ChildProcessSpawner.ExitCode(run.exitCode)),
+          ),
+          exitStatus: Effect.succeed({
+            _tag: "Exited",
+            code: ChildProcessSpawner.ExitCode(run.exitCode),
+          }),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.make(new TextEncoder().encode(run.output)),
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        });
+      }),
+    );
+    const probe = yield* CodexSandbox.makeSandboxProbe.pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+    const ask = (path = "/usr/local/bin:/usr/bin") =>
+      probe({ binaryPath: CODEX, environment: { PATH: path } }).pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+      );
+    return { ask, gate, spawned, spawns: () => spawns };
+  }).pipe(Effect.provide(NodeServices.layer));
+
+it.effect("a blocked sandbox names setup, and setup counts on the next ask without a restart", () =>
+  Effect.gen(function* () {
+    const host = yield* makeHost({
+      restricted: true,
+      runs: [
+        { exitCode: 1, output: BLOCKED },
+        { exitCode: 0, output: "" },
+      ],
+      bwraps: [CodexSandbox.SYSTEM_BWRAP],
+    });
+    yield* Deferred.succeed(host.gate, undefined);
+    const first = yield* host.ask();
+    expect(first?.reason).toBe("restricted");
+    expect(first?.message).toContain("sandbox setup");
+    expect(yield* host.ask()).toBeUndefined();
+    // A pass is kept: no third run.
+    expect(yield* host.ask()).toBeUndefined();
+    expect(host.spawns()).toBe(2);
+  }),
+);
+
+it.effect("concurrent asks share one run", () =>
+  Effect.gen(function* () {
+    const host = yield* makeHost({ restricted: true, runs: [{ exitCode: 0, output: "" }] });
+    const both = yield* Effect.forkChild(
+      Effect.all([host.ask(), host.ask()], { concurrency: "unbounded" }),
+    );
+    yield* Deferred.await(host.spawned);
+    yield* Deferred.succeed(host.gate, undefined);
+    expect(yield* Fiber.join(both)).toEqual([undefined, undefined]);
+    expect(host.spawns()).toBe(1);
+  }),
+);
+
+it.effect("a bwrap ahead of /usr/bin/bwrap on PATH is named, since setup cannot fix it", () =>
+  Effect.gen(function* () {
+    const host = yield* makeHost({
+      restricted: true,
+      runs: [{ exitCode: 1, output: BLOCKED }],
+      bwraps: ["/opt/tools/bin/bwrap", CodexSandbox.SYSTEM_BWRAP],
+    });
+    yield* Deferred.succeed(host.gate, undefined);
+    const blocked = yield* host.ask("/opt/tools/bin:/usr/bin");
+    expect(blocked?.reason).toBe("shadowed");
+    expect(blocked?.bwrapPath).toBe("/opt/tools/bin/bwrap");
+  }),
+);
+
+it.effect("another failure is reported without blaming AppArmor", () =>
+  Effect.gen(function* () {
+    const host = yield* makeHost({
+      restricted: true,
+      runs: [{ exitCode: 101, output: "thread 'main' panicked\n" }],
+    });
+    yield* Deferred.succeed(host.gate, undefined);
+    const blocked = yield* host.ask();
+    expect(blocked?.reason).toBe("failed");
+    expect(blocked?.message).not.toContain("AppArmor");
+  }),
+);
+
+it.effect("a host that does not restrict user namespaces is never probed", () =>
+  Effect.gen(function* () {
+    const host = yield* makeHost({ restricted: false, runs: [] });
+    expect(yield* host.ask()).toBeUndefined();
+    expect(host.spawns()).toBe(0);
+  }),
+);

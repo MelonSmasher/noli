@@ -157,6 +157,7 @@ import {
 } from "../../managedTools/managedExecutable.ts";
 import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
+import * as CodexSandbox from "../../provider/CodexSandbox.ts";
 import * as McpProviderSession from "@noli/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import {
@@ -1807,6 +1808,11 @@ export interface CodexAppServerClientFactoryShape {
     ProviderAdapter.ProviderAdapterOpenSessionError,
     Scope.Scope
   >;
+  /** Whether the app-server's Codex can start its command sandbox on this host. */
+  readonly probeSandbox?: (input: {
+    readonly settings: CodexSessionSettings;
+    readonly environment: NodeJS.ProcessEnv;
+  }) => Effect.Effect<CodexSandbox.CodexSandboxBlockedError | undefined>;
 }
 
 export class CodexAppServerClientFactory extends Context.Service<
@@ -1843,6 +1849,7 @@ const CODEX_NOLI_MCP_SERVERS: ReadonlySet<string> = new Set([
   CODEX_NOLI_DIRECT_MCP_SERVER,
 ]);
 const CODEX_DIRECT_ONLY_NOLI_TOOLS = [...McpProviderSession.CODEX_DIRECT_ONLY_NOLI_TOOLS];
+const CODEX_ROLE_THREAD_TOOLS = { tools: { noli_thread_read: { approval_mode: "approve" } } };
 
 interface CodexMcpServerNames {
   /** The stdio servers, the ones Codex starts per thread. */
@@ -1901,6 +1908,9 @@ function codexThreadRuntimeParams(input: {
           [`mcp_servers.${CODEX_NOLI_MCP_SERVER}`]: {
             ...noliServer,
             disabled_tools: CODEX_DIRECT_ONLY_NOLI_TOOLS,
+            // A role thread runs with approval policy never, which refuses any call that asks.
+            // Its brief can arrive as a thread reference; the server still refuses its writes.
+            ...(mcpSession?.roleThread === true ? CODEX_ROLE_THREAD_TOOLS : {}),
           },
           // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
           // keeps polling it. A second, direct-only registration makes it a plain tool call.
@@ -2221,6 +2231,8 @@ export const layerAppServerClientFactory: Layer.Layer<
   CodexAppServerClientFactory,
   never,
   | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
+  | Path.Path
   | PortScanner.PortDiscovery
   | ProviderEventLoggers.ProviderEventLoggers
   | ManagedToolStore.ManagedToolStore
@@ -2232,8 +2244,26 @@ export const layerAppServerClientFactory: Layer.Layer<
     const agentScope = yield* AgentScope;
     const portDiscovery = yield* PortScanner.PortDiscovery;
     const store = yield* ManagedToolStore.ManagedToolStore;
+    const sandboxProbe = yield* CodexSandbox.makeSandboxProbe;
 
     return CodexAppServerClientFactory.of({
+      probeSandbox: Effect.fn("CodexAppServerClientFactory.probeSandbox")(
+        function* (input) {
+          const { executablePath } = yield* acquireManagedExecutable("codex").pipe(
+            Effect.provideService(ManagedToolStore.ManagedToolStore, store),
+          );
+          return yield* sandboxProbe({
+            binaryPath: executablePath,
+            environment: {
+              ...codexAppServerEnvironment(input.environment),
+              CODEX_HOME: input.settings.homePath,
+            },
+          });
+        },
+        Effect.scoped,
+        // No managed Codex means no app-server either; the session reports that itself.
+        Effect.orElseSucceed(() => undefined),
+      ),
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const environment = {
@@ -2451,16 +2481,36 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
+        const sessionEnvironment = yield* forgeReach.environment(
+          input.runtimePolicy.cwd,
+          adapterOptions.environment,
+        );
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
           settings: adapterOptions.settings,
-          environment: yield* forgeReach.environment(
-            input.runtimePolicy.cwd,
-            adapterOptions.environment,
-          ),
+          environment: sessionEnvironment,
+        });
+        // Only a turn nobody can approve is stuck without the sandbox: Codex offers any other
+        // turn a rerun outside it. Such a turn fails before Codex sees it, with the fix named.
+        const refuseBlockedSandbox = Effect.fn("CodexAdapterV2.refuseBlockedSandbox")(function* (
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+        ) {
+          if (
+            clientFactory.probeSandbox === undefined ||
+            runtimePolicy.approvalPolicy !== "never"
+          ) {
+            return;
+          }
+          const { sandboxPolicy } = yield* codexTurnPermissions(runtimePolicy);
+          if (sandboxPolicy == null || sandboxPolicy.type === "dangerFullAccess") return;
+          const blocked = yield* clientFactory.probeSandbox({
+            settings: adapterOptions.settings,
+            environment: sessionEnvironment,
+          });
+          if (blocked !== undefined) return yield* blocked;
         });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const codexZone = codexTimeZone(adapterOptions.environment);
@@ -9737,6 +9787,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const nativeThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
             return Effect.gen(function* () {
               yield* rejectIfRetired;
+              yield* refuseBlockedSandbox(turnInput.runtimePolicy);
               const continuesRestartGoal =
                 nativeThreadId != null && (yield* continuesRestartLoad(turnInput, nativeThreadId));
               const projectedGoal = turnInput.providerThread.goal;
