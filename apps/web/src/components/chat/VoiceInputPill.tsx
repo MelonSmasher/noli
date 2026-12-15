@@ -2,22 +2,26 @@ import { memo, useEffect, useRef, type ReactNode } from "react";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 
-const WAVEFORM_COLUMNS = 24;
+const WAVEFORM_COLUMNS = 40;
 const WAVEFORM_COLUMN_IDS = Array.from({ length: WAVEFORM_COLUMNS }, (_, index) => index);
-// Five dot rows on the braille pitch: a lit run grows out from the middle row, which alone is the
-// quiet line. 16px tall, so each column is 4px wide and 24 columns span the old 96px of bars.
-const WAVEFORM_ROWS = [-2, -1, 0, 1, 2] as const;
-const WAVEFORM_PITCH_Y = 3.2;
-const WAVEFORM_PITCH_X = 4;
-const WAVEFORM_DOT_RADIUS = 1.2;
+// Nine fine dot rows: a lit run grows out from the middle row, which alone is the quiet line.
+// 16px tall and 96px wide, the footprint of upstream's bars; across, the dots keep the braille
+// cell's 5:4 pitch ratio.
+const WAVEFORM_HALF_ROWS = 4;
+const WAVEFORM_ROWS = Array.from(
+  { length: WAVEFORM_HALF_ROWS * 2 + 1 },
+  (_, index) => index - WAVEFORM_HALF_ROWS,
+);
 const WAVEFORM_HEIGHT = 16;
+const WAVEFORM_PITCH_Y = 1.75;
+const WAVEFORM_PITCH_X = 2.4;
+const WAVEFORM_DOT_RADIUS = 0.62;
 const WAVEFORM_WIDTH = WAVEFORM_COLUMNS * WAVEFORM_PITCH_X;
 
-/** 0 is silence (the dotted line), 3 lights the whole column. */
-export function waveformStep(level: number): 0 | 1 | 2 | 3 {
-  if (!(level > 0.05)) return 0;
-  if (level < 0.35) return 1;
-  return level < 0.7 ? 2 : 3;
+/** 0 is silence (the dotted line); each step lights one more row above and below the middle. */
+export function waveformStep(level: number): number {
+  if (!(level > 0.04)) return 0;
+  return Math.min(WAVEFORM_HALF_ROWS + 1, 1 + Math.floor(level * (WAVEFORM_HALF_ROWS + 1)));
 }
 
 export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
