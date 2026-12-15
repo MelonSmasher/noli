@@ -91,6 +91,9 @@ export const otherSystemBwrapProfiles = Effect.gen(function* () {
   return found;
 }).pipe(Effect.withSpan("CodexSandbox.otherSystemBwrapProfiles"));
 
+/** Codex's built-in read-only profile, so a configured full-access default cannot skip bwrap. */
+export const PROBE_ARGS = ["sandbox", "-P", ":read-only", "--", "true"];
+
 export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlockedError>()(
   "CodexSandboxBlockedError",
   {
@@ -107,7 +110,7 @@ export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlo
       case "shadowed":
         return `Codex runs its sandbox with ${this.bwrapPath ?? "a bwrap"} found on PATH before ${SYSTEM_BWRAP}, and this host blocks it. \`${this.setupCommand}\` only allows ${SYSTEM_BWRAP}; remove the other bwrap from the Noli server's PATH, then try again.`;
       case "failed":
-        return `Codex could not start its sandbox on this host${this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`}, so this agent cannot run any command. Check that \`codex sandbox -- true\` works for the Noli server's user.`;
+        return `Codex could not start its sandbox on this host${this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`}, so this agent cannot run any command. Check that \`codex ${PROBE_ARGS.join(" ")}\` works for the Noli server's user.`;
     }
   }
 }
@@ -115,9 +118,6 @@ export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlo
 // bwrap's own words when a user namespace has no capabilities, as on a restricted host.
 const NAMESPACE_DENIED =
   /bwrap: .*(?:Operation not permitted|Permission denied)|setting up uid map/;
-
-/** Codex's built-in read-only profile, so a configured full-access default cannot skip bwrap. */
-export const PROBE_ARGS = ["sandbox", "-P", ":read-only", "--", "true"];
 
 const resolveOnPath = Effect.fn("CodexSandbox.resolveOnPath")(function* (
   name: string,

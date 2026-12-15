@@ -149,6 +149,7 @@ it.effect("another failure is reported without blaming AppArmor", () =>
     const blocked = yield* host.ask();
     expect(blocked?.reason).toBe("failed");
     expect(blocked?.message).not.toContain("AppArmor");
+    expect(blocked?.message).toContain("codex sandbox -P :read-only -- true");
   }),
 );
 
