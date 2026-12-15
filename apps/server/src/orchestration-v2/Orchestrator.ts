@@ -8273,10 +8273,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "This thread's worktree setup failed, so its first message was not sent.",
       });
     }
+    const workspaceHeld =
+      autoModelEffectIdOfContinuation(received.commandId) !== undefined &&
+      (yield* worktreeSetupTracker.workspaceIsHeld(received.threadId));
+    // A held message on a thread with no run yet (one sent again after Stop, say) while the launch
+    // still prepares the workspace waits as a preparing run too, which that preparation releases.
+    const waitsForLaunch =
+      workspaceHeld &&
+      !heldLaunch &&
+      (picked.dispatchMode.type === "start_immediately" ||
+        picked.dispatchMode.type === "queue_after_active") &&
+      (yield* projectionStore.getRunCount(received.threadId).pipe(mapDispatchError(received))) ===
+        0;
     const command =
-      heldLaunch && !(yield* worktreeSetupTracker.workspaceIsHeld(received.threadId))
+      heldLaunch && !workspaceHeld
         ? { ...picked, dispatchMode: { type: "start_immediately" as const } }
-        : picked;
+        : waitsForLaunch
+          ? { ...picked, dispatchMode: { type: "defer_start" as const } }
+          : picked;
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
       command.manualContinuationOfRunId,

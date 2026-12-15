@@ -2015,9 +2015,9 @@ const make = Effect.gen(function* () {
               threadId,
               runId,
               input.commandId,
-              heldByAutoModel ? autoModelWorkspaceHold : undefined,
+              heldByAutoModel && takesAutoModelHold ? autoModelWorkspaceHold : undefined,
             );
-            autoModelHoldHandedOff = heldByAutoModel;
+            autoModelHoldHandedOff = heldByAutoModel && takesAutoModelHold;
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }
         if (!autoModelHoldHandedOff) yield* releaseUnclaimedHold;
