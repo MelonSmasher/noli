@@ -77,6 +77,8 @@ it.layer(layer)("AccountResolver", (it) => {
       expect(resolved.route).toEqual({
         requestedInstanceId: "codex",
         accountId: signedIn,
+        // Pinned on the route, so the turn's cost keeps its class if the account goes.
+        accountKind: "codex",
         schedule: "your_order",
         reason: "schedule",
         skipped: [{ accountId: signedOut, reason: "not_ready" }],

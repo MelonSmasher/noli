@@ -83,6 +83,9 @@ export const SKELETON_SWEEP_MS = 2400;
 export const SKELETON_SWEEP_STEPS = 24;
 export const SKELETON_REVEAL_DELAY_MS = 150;
 
+/** A thread's cost dims while turns settle, but only once settling has lasted this long. */
+export const COST_SETTLING_DIM_DELAY_MS = 1000;
+
 /**
  * The status bar trace: `TRACE_CELLS` cells, one column per `TRACE_WINDOW_MS` window of streamed
  * assistant text, newest at the right. A column lights one dot per threshold its window reaches.

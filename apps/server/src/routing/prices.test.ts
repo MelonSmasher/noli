@@ -111,6 +111,19 @@ describe("Prices", () => {
     }).pipe(Effect.provide(layerPrices())),
   );
 
+  it.effect("a recorded-only lookup never writes; the feed is recorded by priceAt", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000);
+      const prices = yield* Prices.Prices;
+      const { sql } = yield* FleetDatabase.FleetDatabase;
+      expect(yield* prices.recordedPriceAt(MODEL, 1_000)).toBeUndefined();
+      expect(yield* sql`SELECT count(*) AS n FROM price_versions`).toEqual([{ n: 0 }]);
+      const recorded = yield* prices.priceAt(MODEL, 1_000);
+      expect(recorded?.card.source).toBe("feed");
+      expect(yield* prices.recordedPriceAt(MODEL, 1_000)).toEqual(recorded);
+    }).pipe(Effect.provide(layerPrices())),
+  );
+
   it.effect("prices a dated slug at its model's card, but not a long-context one", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000);

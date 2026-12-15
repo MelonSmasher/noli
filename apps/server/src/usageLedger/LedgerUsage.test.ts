@@ -1,11 +1,22 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   AccountId,
+  type AccountKind,
+  type FleetUsageCostKind,
   type FleetUsageGroupBy,
   type FleetUsageOverview,
   type FleetUsagePeriod,
   type FleetUsageSummary,
+  NodeId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunId,
+  ThreadId,
+  type TurnTokenUsage,
 } from "@noli/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -20,6 +31,7 @@ import {
 } from "../fleet/fleetSignature.ts";
 import * as Prices from "../routing/prices.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ThreadStats from "../threadStats/ThreadStats.ts";
 import * as LedgerUsage from "./LedgerUsage.ts";
 import * as UsageLedger from "./UsageLedger.ts";
 import { planValueRatio } from "./planValue.ts";
@@ -37,6 +49,7 @@ const layerWithPlanPrices = (accountPlanPrices: Record<AccountId, number>) =>
     Layer.succeed(
       Prices.Prices,
       Prices.Prices.of({
+        recordedPriceAt: () => Effect.die("unused"),
         priceAt: () => Effect.die("unused"),
         setUserPrice: () => Effect.die("unused"),
         status: Effect.die("unused"),
@@ -489,4 +502,117 @@ describe("LedgerUsage", () => {
       ),
     );
   });
+
+  it.effect("a thread's settled totals match its row on the Usage page", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const ledger = yield* UsageLedger.make;
+      const turnOf = (input: {
+        readonly id: string;
+        readonly thread: string;
+        readonly kind: AccountKind | null;
+        readonly model: string;
+        readonly usage?: TurnTokenUsage;
+      }): UsageLedger.LedgerTurn => ({
+        turn: {
+          id: ProviderTurnId.make(input.id),
+          providerThreadId: ProviderThreadId.make(`provider-${input.thread}`),
+          nodeId: NodeId.make("node-1"),
+          runAttemptId: null,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "completed",
+          startedAt: null,
+          completedAt: DateTime.makeUnsafe(NOW_MS - DAY_MS),
+          ...(input.usage === undefined ? {} : { turnTokenUsage: input.usage }),
+          model: input.model,
+        },
+        threadId: ThreadId.make(input.thread),
+        runId: RunId.make(`run-${input.id}`),
+        projectId: null,
+        providerInstanceId: ProviderInstanceId.make("claude-work"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        requestedModel: input.model,
+        accountId: input.kind === null ? null : PLAN_A,
+        accountKind: input.kind,
+        sessionCost: null,
+        observedAtMs: NOW_MS - DAY_MS,
+      });
+      const usage: TurnTokenUsage = {
+        usageScope: "main_agent",
+        hasSubagents: false,
+        usageStatus: "complete",
+        inputTokens: 1_000,
+        outputTokens: 100,
+      };
+      const turns = [
+        turnOf({ id: "a-1", thread: "thread-a", kind: "claude", model: "priced", usage }),
+        turnOf({ id: "a-2", thread: "thread-a", kind: "claude", model: "unpriced", usage }),
+        turnOf({ id: "a-3", thread: "thread-a", kind: "claude-api-key", model: "priced", usage }),
+        turnOf({ id: "a-4", thread: "thread-a", kind: null, model: "priced" }),
+        turnOf({ id: "b-1", thread: "thread-b", kind: "claude", model: "priced", usage }),
+      ];
+      let seq = 0;
+      for (const turn of turns) {
+        yield* ledger.settle({ threadId: turn.threadId, seq: ++seq, fact: { kind: "turn", turn } });
+      }
+
+      const page = yield* (yield* LedgerUsage.make).overview({
+        period: "30d",
+        groupBy: "thread",
+        bucket: "day",
+      });
+      const { sql } = yield* FleetDatabase.FleetDatabase;
+      const totals = yield* sql<{
+        readonly kind: string;
+        readonly turns: number;
+        readonly cost_micros: number | null;
+        readonly partial_turns: number;
+        readonly unpriced_turns: number;
+      }>`SELECT * FROM thread_usage_totals WHERE thread_id = 'thread-a'`;
+      const sums = new Map(
+        totals.map((row) => [
+          row.kind === "unclassified" ? null : (row.kind as FleetUsageCostKind),
+          {
+            turns: row.turns,
+            costMicros: row.cost_micros,
+            partialTurns: row.partial_turns,
+            unpricedTurns: row.unpriced_turns,
+          },
+        ]),
+      );
+      expect(ThreadStats.costsOf(sums)).toEqual(
+        page.rows.find((row) => row.key === "thread-a")?.costs,
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          FleetIdentity.layerFromSeed(new Uint8Array(32).fill(3)),
+          ServerSettings.layerTest({}),
+          Layer.succeed(
+            Prices.Prices,
+            Prices.Prices.of({
+              recordedPriceAt: () => Effect.die("unused"),
+              priceAt: (model) =>
+                Effect.succeed(
+                  model === "priced"
+                    ? {
+                        card: {
+                          id: "rc_priced",
+                          model,
+                          source: "feed",
+                          rates: { input: 3, output: 15, cacheRead: null, cacheWrite: null },
+                        },
+                        effectiveFromMs: 0,
+                      }
+                    : undefined,
+                ),
+              setUserPrice: () => Effect.die("unused"),
+              status: Effect.die("unused"),
+            }),
+          ),
+        ).pipe(Layer.provideMerge(FleetDatabase.layerMemory)),
+      ),
+    ),
+  );
 });

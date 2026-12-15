@@ -10072,6 +10072,66 @@
   "39baa54ba2d58d5a": ["Contexto: ", ["used"], " tokens usados"],
   "ac9e27b4a8e712ab": "Compactar",
   "691c261e2502fbfc": "Resumir la conversación para liberar contexto",
+  "34d9d03f4b973b2a": [
+    "Salida: ",
+    ["rate"],
+    " tokens por segundo, medidos en la última respuesta medible del modelo. No cuenta el tiempo ejecutando herramientas ni esperándote."
+  ],
+  "2e7515f0bd5c4eb1": "tok/s",
+  "354ea2435a38c9a8": "sin precio",
+  "dfaab2cec5d83df1": ["Coste de este hilo: al menos ", ["amount"], ", estimado a precios de API"],
+  "f0754d9a7de27d16": [
+    "Coste de este hilo desde el ",
+    ["date"],
+    ": ",
+    ["amount"],
+    ", estimado a precios de API"
+  ],
+  "cf036791298e4cf9": ["Coste de este hilo: ", ["amount"], ", estimado a precios de API"],
+  "40a9ec71b5530300": "El coste de este hilo es desconocido: sus turnos no se pudieron contar.",
+  "d17acb6d981d93c9": "El coste de este hilo es desconocido: no se informó su uso o el precio de su modelo.",
+  "cd1795cf6c76d4f3": ["Pago por token (API): ", ["amount"]],
+  "c45fff0bba4a1444": ["Valor del uso de la suscripción: ", ["amount"]],
+  "7163cd78520f1eb2": ["Cuenta desconocida: ", ["amount"]],
+  "acceefa3147804d9": "Algunos turnos aún se están liquidando y el coste puede cambiar",
+  "306e39213726eab4": [
+    ["amount"],
+    " procede de turnos que aún se están liquidando y puede cambiar"
+  ],
+  "bed9b4b97a26f9ea": "Parte del trabajo no tiene precio o está contado solo en parte, así que el coste real puede ser mayor",
+  "9f6f2d93a9b98bff": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turno no se pudo contar"],
+        "other": [["count"], " turnos no se pudieron contar"]
+      }
+    ]
+  ],
+  "617d2a844f2c53d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " turno informó otro uso después de liquidarse; su coste se mantiene como se liquidó"
+        ],
+        "other": [
+          ["count"],
+          " turnos informaron otro uso después de liquidarse; su coste se mantiene como se liquidó"
+        ]
+      }
+    ]
+  ],
+  "aa49bb7712aa76f1": ["Cuenta los turnos desde el ", ["date"], "; los anteriores no se incluyen"],
+  "a687d3db666d477c": [
+    "Cuenta los turnos desde el ",
+    ["date"],
+    "; los turnos anteriores, si los hay, no se incluyen, así que el coste real puede ser mayor"
+  ],
+  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barra de estado del hilo",
   "89052811c1c99cf6": "inactivo",
   "912e2ec7f0916961": "pendiente",

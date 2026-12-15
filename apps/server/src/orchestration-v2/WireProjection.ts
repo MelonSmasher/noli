@@ -8,6 +8,7 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ContextHandoff,
   OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2Run,
   OrchestrationV2StoredEvent,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
@@ -661,6 +662,16 @@ export function projectContextHandoffForWire(
   };
 }
 
+/**
+ * The account kind pinned on a run's route is for this server's cost accounting. It stays off
+ * the wire, so clients and peers see the route shape they negotiated (Noli rule 7).
+ */
+function projectRunForWire(run: OrchestrationV2Run): OrchestrationV2Run {
+  if (run.accountRoute?.accountKind === undefined) return run;
+  const { accountKind: _accountKind, ...accountRoute } = run.accountRoute;
+  return { ...run, accountRoute };
+}
+
 export function projectThreadProjectionForWire(
   projection: OrchestrationV2ThreadProjection,
   options?: WireProjectionOptions,
@@ -676,6 +687,7 @@ export function projectThreadProjectionForWire(
   };
   return {
     ...projection,
+    runs: projection.runs.map(projectRunForWire),
     checkpoints: projection.checkpoints.map(projectRewindCheckpoint),
     contextHandoffs: projection.contextHandoffs.map(projectContextHandoffForWire),
     ...(options?.compactItemBodies === true
@@ -698,7 +710,9 @@ export function projectDomainEventForWire(
       ? { ...event, payload: projectContextHandoffForWire(event.payload) }
       : event.type === "checkpoint.captured"
         ? { ...event, payload: projectRewindCheckpoint(event.payload) }
-        : event;
+        : event.type === "run.created" || event.type === "run.updated"
+          ? { ...event, payload: projectRunForWire(event.payload) }
+          : event;
 }
 
 // Keyed on the stored event PubSub hands every subscriber, so all of them share one projection

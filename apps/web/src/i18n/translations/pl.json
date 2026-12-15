@@ -11038,6 +11038,76 @@
   "39baa54ba2d58d5a": ["Kontekst: użyte tokeny: ", ["used"]],
   "ac9e27b4a8e712ab": "Kompaktuj",
   "691c261e2502fbfc": "Podsumuj rozmowę, aby zwolnić kontekst",
+  "34d9d03f4b973b2a": [
+    "Wyjście: ",
+    ["rate"],
+    " tokenów na sekundę, zmierzone na ostatniej zmierzonej odpowiedzi modelu. Czas działania narzędzi i oczekiwania na Ciebie nie jest liczony."
+  ],
+  "2e7515f0bd5c4eb1": "tok/s",
+  "354ea2435a38c9a8": "bez ceny",
+  "dfaab2cec5d83df1": ["Koszt tego wątku: co najmniej ", ["amount"], ", szacowany według cen API"],
+  "f0754d9a7de27d16": [
+    "Koszt tego wątku od ",
+    ["date"],
+    ": ",
+    ["amount"],
+    ", szacowany według cen API"
+  ],
+  "cf036791298e4cf9": ["Koszt tego wątku: ", ["amount"], ", szacowany według cen API"],
+  "40a9ec71b5530300": "Koszt tego wątku jest nieznany: nie udało się policzyć jego tur.",
+  "d17acb6d981d93c9": "Koszt tego wątku jest nieznany: nie zgłoszono jego użycia ani ceny modelu.",
+  "cd1795cf6c76d4f3": ["Płatne za token (API): ", ["amount"]],
+  "c45fff0bba4a1444": ["Wartość użycia subskrypcji: ", ["amount"]],
+  "7163cd78520f1eb2": ["Nieznane konto: ", ["amount"]],
+  "acceefa3147804d9": "Niektóre tury są wciąż rozliczane, więc koszt może się zmienić",
+  "306e39213726eab4": [
+    ["amount"],
+    " pochodzi z tur, które wciąż są rozliczane, i może się zmienić"
+  ],
+  "bed9b4b97a26f9ea": "Część pracy nie ma ceny lub jest policzona tylko częściowo, więc rzeczywisty koszt może być wyższy",
+  "9f6f2d93a9b98bff": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Nie udało się policzyć ", ["count"], " tur"],
+        "many": ["Nie udało się policzyć ", ["count"], " tur"],
+        "one": ["Nie udało się policzyć ", ["count"], " tury"],
+        "other": ["Nie udało się policzyć ", ["count"], " tur"]
+      }
+    ]
+  ],
+  "617d2a844f2c53d9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["count"],
+          " tury zgłosiły inne użycie po rozliczeniu; ich koszt pozostaje jak rozliczono"
+        ],
+        "many": [
+          ["count"],
+          " tur zgłosiło inne użycie po rozliczeniu; ich koszt pozostaje jak rozliczono"
+        ],
+        "one": [
+          ["count"],
+          " tura zgłosiła inne użycie po rozliczeniu; jej koszt pozostaje jak rozliczono"
+        ],
+        "other": [
+          ["count"],
+          " tur zgłosiło inne użycie po rozliczeniu; ich koszt pozostaje jak rozliczono"
+        ]
+      }
+    ]
+  ],
+  "aa49bb7712aa76f1": ["Liczy tury od ", ["date"], "; wcześniejsze tury nie są uwzględnione"],
+  "a687d3db666d477c": [
+    "Liczy tury od ",
+    ["date"],
+    "; ewentualne wcześniejsze tury nie są uwzględnione, więc rzeczywisty koszt może być wyższy"
+  ],
+  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Pasek stanu wątku",
   "89052811c1c99cf6": "bezczynne",
   "912e2ec7f0916961": "w kolejce",

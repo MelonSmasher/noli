@@ -95,6 +95,7 @@ import {
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as ThreadThroughput from "../threadStats/ThreadThroughput.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
 // A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
@@ -556,6 +557,7 @@ export const layerWithOptions = (
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const agentScope = yield* AgentScope;
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
+      const throughput = yield* Effect.serviceOption(ThreadThroughput.ThreadThroughput);
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
         Option.isNone(portDiscovery) || threadIds.size === 0
           ? Effect.succeed(false)
@@ -3245,6 +3247,19 @@ export const layerWithOptions = (
                     }),
                 ),
               );
+            }
+            if (nativeEvent.type === "generation_sample.observed") {
+              return Option.isNone(throughput)
+                ? Effect.void
+                : throughput.value.record({
+                    threadId: nativeEvent.threadId,
+                    runId: nativeEvent.runId,
+                    attemptId: nativeEvent.attemptId,
+                    providerInstanceId: entry.runtime.instanceId,
+                    model: nativeEvent.model,
+                    outputTokens: nativeEvent.outputTokens,
+                    durationMs: nativeEvent.durationMs,
+                  });
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
               return SubscriptionRef.update(promptSuggestionStore, (current) => {

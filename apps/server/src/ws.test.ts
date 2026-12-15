@@ -152,6 +152,7 @@ import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
+import * as ThreadStats from "./threadStats/ThreadStats.ts";
 import * as ManagedToolStore from "./managedTools/ManagedToolStore.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1692,6 +1693,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ManagedTools.ManagedTools)({}),
   Layer.mock(Skills.Skills)({}),
   Layer.mock(LedgerUsage.LedgerUsage)({}),
+  Layer.mock(ThreadStats.ThreadStats)({}),
   Layer.mock(ManagedToolStore.ManagedToolStore)({
     lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),
     currentDirectory: (tool) => `/managed/${tool}/current`,

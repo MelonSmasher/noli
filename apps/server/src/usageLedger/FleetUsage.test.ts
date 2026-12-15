@@ -40,6 +40,7 @@ const layerBase = (seed: Uint8Array) =>
       Layer.succeed(
         Prices.Prices,
         Prices.Prices.of({
+          recordedPriceAt: () => Effect.die("unused"),
           priceAt: () => Effect.die("unused"),
           setUserPrice: () => Effect.die("unused"),
           status: Effect.die("unused"),

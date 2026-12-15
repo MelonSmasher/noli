@@ -10138,6 +10138,70 @@
   "39baa54ba2d58d5a": ["Contexte : ", ["used"], " jetons utilisés"],
   "ac9e27b4a8e712ab": "Compacter",
   "691c261e2502fbfc": "Résumer la conversation pour libérer du contexte",
+  "34d9d03f4b973b2a": [
+    "Sortie : ",
+    ["rate"],
+    " jetons par seconde, mesurés sur la dernière réponse mesurable du modèle. Le temps passé à exécuter des outils ou à vous attendre n'est pas compté."
+  ],
+  "2e7515f0bd5c4eb1": "tok/s",
+  "354ea2435a38c9a8": "sans prix",
+  "dfaab2cec5d83df1": ["Coût de ce fil : au moins ", ["amount"], ", estimé aux tarifs de l'API"],
+  "f0754d9a7de27d16": [
+    "Coût de ce fil depuis le ",
+    ["date"],
+    " : ",
+    ["amount"],
+    ", estimé aux tarifs de l'API"
+  ],
+  "cf036791298e4cf9": ["Coût de ce fil : ", ["amount"], ", estimé aux tarifs de l'API"],
+  "40a9ec71b5530300": "Le coût de ce fil est inconnu : ses tours n'ont pas pu être comptés.",
+  "d17acb6d981d93c9": "Le coût de ce fil est inconnu : son usage ou le prix de son modèle n'a pas été communiqué.",
+  "cd1795cf6c76d4f3": ["Payé au jeton (API) : ", ["amount"]],
+  "c45fff0bba4a1444": ["Valeur de l'usage de l'abonnement : ", ["amount"]],
+  "7163cd78520f1eb2": ["Compte inconnu : ", ["amount"]],
+  "acceefa3147804d9": "Certains tours sont encore en cours de règlement, le coût peut changer",
+  "306e39213726eab4": [
+    ["amount"],
+    " provient de tours encore en cours de règlement et peut changer"
+  ],
+  "bed9b4b97a26f9ea": "Une partie du travail n'a pas de prix ou n'est comptée qu'en partie : le coût réel peut être plus élevé",
+  "9f6f2d93a9b98bff": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tour n'a pas pu être compté"],
+        "other": [["count"], " tours n'ont pas pu être comptés"]
+      }
+    ]
+  ],
+  "617d2a844f2c53d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " tour a signalé un autre usage après son règlement ; son coût reste tel que réglé"
+        ],
+        "other": [
+          ["count"],
+          " tours ont signalé un autre usage après leur règlement ; leur coût reste tel que réglé"
+        ]
+      }
+    ]
+  ],
+  "aa49bb7712aa76f1": [
+    "Compte les tours depuis le ",
+    ["date"],
+    " ; les tours antérieurs ne sont pas inclus"
+  ],
+  "a687d3db666d477c": [
+    "Compte les tours depuis le ",
+    ["date"],
+    " ; les éventuels tours antérieurs ne sont pas inclus, le coût réel peut donc être plus élevé"
+  ],
+  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barre d’état du fil",
   "89052811c1c99cf6": "inactif",
   "912e2ec7f0916961": "en attente",

@@ -377,6 +377,29 @@ const isProviderCompactionUnsupportedError = Schema.is(
 const refusedWithSessionIntact = (cause: unknown) =>
   isAcpModelSelectionError(cause) || isProviderCompactionUnsupportedError(cause);
 
+/**
+ * The dev Replay agent's synthetic response timing, so clients can be checked against a known
+ * output rate and cost without a paid model. No real agent sends this key.
+ */
+export const DEV_REPLAY_GENERATION_META_KEY = "noli.dev/replayGeneration";
+/** The only instance whose agent may send it: the Replay agent dev servers register. */
+export const DEV_REPLAY_INSTANCE_ID = "devReplay";
+
+export function devReplayGeneration(
+  meta: unknown,
+):
+  | { readonly model: string; readonly outputTokens: number; readonly durationMs: number }
+  | undefined {
+  const generation = unknownRecord(unknownRecord(meta)?.[DEV_REPLAY_GENERATION_META_KEY]);
+  if (generation === undefined) return undefined;
+  const { model, outputTokens, durationMs } = generation;
+  return typeof model === "string" &&
+    typeof outputTokens === "number" &&
+    typeof durationMs === "number"
+    ? { model, outputTokens, durationMs }
+    : undefined;
+}
+
 /** A prompt-steered turn spans several prompts, each reporting its own usage. */
 function addAcpUsage(
   total: EffectAcpSchema.Usage | undefined,
@@ -11896,12 +11919,29 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             // response must not flip a settled turn.
             Effect.tap((result) =>
               Effect.suspend(() => {
-                if (flavor.reportsPerTurnPromptUsage === true && !context.finalized) {
+                const replay =
+                  options.instanceId === DEV_REPLAY_INSTANCE_ID
+                    ? devReplayGeneration(result._meta)
+                    : undefined;
+                if (
+                  (flavor.reportsPerTurnPromptUsage === true || replay !== undefined) &&
+                  !context.finalized
+                ) {
                   context.promptUsage = addAcpUsage(context.promptUsage, result.usage);
                 }
-                return superseded()
+                const settled = superseded()
                   ? Effect.void
                   : Deferred.succeed(context.promptWireSettled, undefined).pipe(Effect.asVoid);
+                return replay === undefined
+                  ? settled
+                  : emitProviderEvent({
+                      type: "generation_sample.observed",
+                      driver,
+                      threadId: context.input.threadId,
+                      runId: context.input.runId,
+                      attemptId: context.input.attemptId,
+                      ...replay,
+                    }).pipe(Effect.andThen(settled));
               }),
             ),
             Effect.tap(() => options.testHooks?.afterPromptWireSettled?.() ?? Effect.void),

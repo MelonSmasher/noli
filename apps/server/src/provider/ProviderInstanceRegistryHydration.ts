@@ -34,6 +34,7 @@ import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
 import { TEST_DRIVERS, testDriversEnabled, type TestDriversEnv } from "./testDrivers.ts";
+import { DEV_REPLAY_INSTANCE_ID as DEV_REPLAY_ACP_INSTANCE_ID } from "@noli/provider-acp/server/adapter";
 import type * as AcpRegistrySupport from "@noli/provider-acp-registry/server/AcpRegistrySupport";
 import { acpRegistryCatalogLayer } from "./qualifiedDrivers.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
@@ -154,7 +155,7 @@ export const deriveProviderInstanceConfigMap = (
   return merged as ProviderInstanceConfigMap;
 };
 
-const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
+const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make(DEV_REPLAY_ACP_INSTANCE_ID);
 
 /**
  * Dev servers run from source keep a free ACP agent that replays recorded turns, so UI checks

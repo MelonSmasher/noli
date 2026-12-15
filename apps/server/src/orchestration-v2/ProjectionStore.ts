@@ -12,6 +12,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
+import * as UsageSettlementQueue from "../usageLedger/UsageSettlementQueue.ts";
 import { unsentManualContinuationSource } from "@noli/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@noli/shared/toolActivity";
 import type {
@@ -2934,6 +2935,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.model-selection-updated":
             case "thread.provider-switched":
             case "thread.guest-share-updated": {
+              if (event.type === "thread.deleted") {
+                yield* UsageSettlementQueue.queueThreadDeleted(sql, {
+                  threadId: event.threadId,
+                  nowMs: DateTime.toEpochMillis(event.occurredAt),
+                });
+              }
               const payloadJson = yield* encodeThreadPayload(event.payload);
               const payload = parseEncodedPayload(payloadJson);
               const settledAt = nullableStringField(payload, "settledAt");
@@ -3431,6 +3438,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "provider-turn.updated": {
+              // Only an ended turn can need settling, so running updates skip the read.
+              const [previousTurn] =
+                event.payload.status === "pending" || event.payload.status === "running"
+                  ? []
+                  : yield* sql<{ readonly status: string; readonly usage_json: string | null }>`
+                      SELECT status, json_extract(payload_json, '$.turnTokenUsage') AS usage_json
+                      FROM orchestration_v2_projection_provider_turns
+                      WHERE provider_turn_id = ${event.payload.id}
+                    `;
               const existingRows =
                 event.payload.tokenUsage === undefined
                   ? yield* sql<PayloadRow>`
@@ -3487,6 +3503,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 completed_at = excluded.completed_at,
                 payload_json = excluded.payload_json
             `;
+              yield* UsageSettlementQueue.queueProviderTurn(sql, {
+                threadId: event.threadId,
+                runId: event.runId,
+                turn: providerTurn,
+                previous:
+                  previousTurn === undefined
+                    ? undefined
+                    : { status: previousTurn.status, usageJson: previousTurn.usage_json },
+                turnJson: payloadJson,
+                driver: event.driver ?? null,
+                nowMs: DateTime.toEpochMillis(event.occurredAt),
+              });
               break;
             }
             case "runtime-request.updated": {

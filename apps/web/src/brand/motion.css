@@ -305,6 +305,18 @@
   animation-play-state: var(--visible-animation-state, paused);
 }
 
+/* A still frame, not motion: most turns settle within milliseconds, so the dim waits, even on
+   first mount (an animation delays there; a transition does not). Clearing it is immediate. */
+[data-cost-settling] {
+  animation: cost-settling-dim 0s 1000ms forwards;
+}
+
+@keyframes cost-settling-dim {
+  100% {
+    color: var(--instrument-dim);
+  }
+}
+
 @keyframes skeleton-reveal {
   0% {
     visibility: hidden;

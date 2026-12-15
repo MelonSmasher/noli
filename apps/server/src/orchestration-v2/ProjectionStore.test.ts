@@ -427,6 +427,147 @@ it.effect("routes full projection reads to readers and retains uncommitted write
   ),
 );
 
+it.effect("queues an ended provider turn for settlement in the event's own write", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("settlement");
+    const runId = RunId.make("run:settlement:rolled-back");
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    let events = 0;
+    const turn = (
+      status: "running" | "completed",
+      outputTokens?: number | "unavailable",
+      named = true,
+      models?: ReadonlyArray<string>,
+      endModel?: string,
+    ) =>
+      store.apply({
+        id: EventId.make(`event:settlement:${(events += 1)}`),
+        type: "provider-turn.updated",
+        threadId,
+        runId,
+        occurredAt: now,
+        payload: {
+          id: ProviderTurnId.make("turn:settlement"),
+          providerThreadId: ProviderThreadId.make("provider-thread:settlement"),
+          nodeId: NodeId.make("node:settlement"),
+          runAttemptId: null,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status,
+          startedAt: now,
+          completedAt: status === "running" ? null : now,
+          ...(outputTokens === undefined
+            ? {}
+            : outputTokens === "unavailable"
+              ? {
+                  ...(endModel === undefined ? {} : { model: endModel }),
+                  turnTokenUsage: {
+                    usageScope: "main_agent" as const,
+                    hasSubagents: false,
+                    usageStatus: "unavailable" as const,
+                  },
+                }
+              : {
+                  ...(named ? { model: "reported-model" } : {}),
+                  turnTokenUsage: {
+                    usageScope: "main_agent" as const,
+                    hasSubagents: false,
+                    usageStatus: "complete" as const,
+                    inputTokens: 1_000,
+                    outputTokens,
+                    ...(models === undefined ? {} : { models }),
+                  },
+                }),
+        },
+      });
+    const queue = sql<{ readonly seq: number; readonly kind: string; readonly output: number }>`
+      SELECT seq, kind, json_extract(payload_json, '$.turn.turnTokenUsage.outputTokens') AS output
+      FROM usage_settlement_queue WHERE thread_id = ${threadId} ORDER BY seq
+    `;
+
+    yield* turn("running");
+    assert.deepStrictEqual(yield* queue, []);
+    yield* turn("completed", 100);
+    yield* turn("completed", 100);
+    assert.deepStrictEqual(yield* queue, [{ seq: 1, kind: "turn", output: 100 }]);
+    // Reported again before settling, the waiting fact follows the new usage.
+    yield* turn("completed", 120);
+    assert.deepStrictEqual(yield* queue, [{ seq: 1, kind: "turn", output: 120 }]);
+    // Reopened and ended without usage, or with usage unavailable, it keeps the usage it reported.
+    yield* turn("running");
+    yield* turn("completed");
+    yield* turn("running");
+    yield* turn("completed", "unavailable");
+    assert.deepStrictEqual(yield* queue, [{ seq: 1, kind: "turn", output: 120 }]);
+    // ...and the model that usage ran on, so it is not priced at the run's requested model.
+    assert.deepStrictEqual(
+      yield* sql`
+        SELECT json_extract(payload_json, '$.turn.model') AS model
+        FROM usage_settlement_queue WHERE thread_id = ${threadId}
+      `,
+      [{ model: "reported-model" }],
+    );
+    // Reported again with new usage but no model, it still keeps the model.
+    yield* turn("running");
+    yield* turn("completed", 130, false);
+    assert.deepStrictEqual(
+      yield* sql`
+        SELECT json_extract(payload_json, '$.turn.turnTokenUsage.outputTokens') AS output,
+          json_extract(payload_json, '$.turn.model') AS model
+        FROM usage_settlement_queue WHERE thread_id = ${threadId}
+      `,
+      [{ output: 130, model: "reported-model" }],
+    );
+    // Reported again straight after, still without a model: the refresh keeps it too.
+    yield* turn("completed", 140, false);
+    assert.deepStrictEqual(
+      yield* sql`
+        SELECT json_extract(payload_json, '$.turn.turnTokenUsage.outputTokens') AS output,
+          json_extract(payload_json, '$.turn.model') AS model
+        FROM usage_settlement_queue WHERE thread_id = ${threadId}
+      `,
+      [{ output: 140, model: "reported-model" }],
+    );
+    // Usage that ran on two models, corrected without naming any, still ran on both.
+    yield* turn("completed", 150, true, ["model-a", "model-b"]);
+    yield* turn("completed", 160, false);
+    assert.deepStrictEqual(
+      yield* sql`
+        SELECT json_extract(payload_json, '$.turn.turnTokenUsage.outputTokens') AS output,
+          json_extract(payload_json, '$.turn.turnTokenUsage.models') AS models
+        FROM usage_settlement_queue WHERE thread_id = ${threadId}
+      `,
+      [{ output: 160, models: '["model-a","model-b"]' }],
+    );
+    // Usage naming only its models, then a reopen that names another model but no usage: the
+    // kept usage is not priced at the new end's model.
+    yield* turn("completed", 170, false, ["model-a"]);
+    yield* turn("running");
+    yield* turn("completed", "unavailable", true, undefined, "model-b");
+    assert.deepStrictEqual(
+      yield* sql`
+        SELECT json_extract(payload_json, '$.turn.turnTokenUsage.outputTokens') AS output,
+          json_extract(payload_json, '$.turn.turnTokenUsage.models') AS models,
+          json_extract(payload_json, '$.turn.model') AS model
+        FROM usage_settlement_queue WHERE thread_id = ${threadId}
+      `,
+      [{ output: 170, models: '["model-a"]', model: null }],
+    );
+    // Once settled, a new report is queued as a late report instead.
+    yield* sql`DELETE FROM usage_settlement_queue WHERE thread_id = ${threadId}`;
+    // Usage reported unavailable after settling is no report.
+    yield* turn("completed", "unavailable");
+    assert.deepStrictEqual(yield* queue, []);
+    yield* turn("completed", 150);
+    assert.deepStrictEqual(
+      (yield* queue).map(({ seq, kind }) => ({ seq, kind })),
+      [{ seq: 2, kind: "late_usage" }],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("record reads restrict provider histories to delivery identities", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

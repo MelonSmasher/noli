@@ -131,6 +131,7 @@ import * as ForgeAccounts from "../src/forge/ForgeAccounts.ts";
 import * as ManagedTools from "../src/managedTools/ManagedTools.ts";
 import * as Skills from "../src/skills/Skills.ts";
 import * as LedgerUsage from "../src/usageLedger/LedgerUsage.ts";
+import * as ThreadStats from "../src/threadStats/ThreadStats.ts";
 import * as ManagedToolStore from "../src/managedTools/ManagedToolStore.ts";
 import * as NativeChildWorkQuery from "../src/orchestration-v2/NativeChildWorkQuery.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
@@ -1392,6 +1393,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ManagedTools.ManagedTools)({}),
         Layer.mock(Skills.Skills)({}),
         Layer.mock(LedgerUsage.LedgerUsage)({}),
+        Layer.mock(ThreadStats.ThreadStats)({}),
         Layer.mock(ManagedToolStore.ManagedToolStore)({
           lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),
           currentDirectory: (tool) => `/managed/${tool}/current`,
