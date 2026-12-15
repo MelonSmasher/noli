@@ -5518,6 +5518,27 @@
   "b493dfbf4be54572": "Unable to reveal file",
   "1526b2291263031f": "Unable to open link.",
   "0e9bcadb0926d4dd": "Unable to open System Settings.",
+  "c9b1de3fa92aaaaf": "Open VSX pointed to a server Noli does not contact.",
+  "9e1afc1731ce0be3": "Open VSX is unavailable right now. Try again in a moment.",
+  "c2e3c3c3b63ea680": "Open VSX took too long to respond.",
+  "4d61476f04edf4a9": "Open VSX returned an unexpectedly large response.",
+  "2e694fc04d46f45a": "Open VSX returned an unreadable response.",
+  "4af9ddcb8e34d86e": "That theme extension is too large to import safely.",
+  "d714ff16813afa89": "That Open VSX theme has an invalid checksum.",
+  "5567f39cde88160b": "That Open VSX theme failed its integrity check.",
+  "4d514e1225a5edba": "That Open VSX extension package could not be opened.",
+  "f6e00bc2666e728c": "That extension package has unsafe paths or entries, so it was not opened.",
+  "470973131e369710": "That extension package expands beyond the safe import limit.",
+  "a70a730797ff0829": "That Open VSX extension has no readable manifest.",
+  "fa5e7cd6b78fa81f": "That extension package does not match the selected Open VSX theme.",
+  "db8f903a7fe7f4bc": "That extension package does not match its advertised license.",
+  "ccf8691533040a26": "That extension has no color themes. It may be an icon theme or another kind of theme.",
+  "89d828d37f0323e9": "That extension contains too many color themes to import safely.",
+  "1e04834c2ea257b5": "One or more color themes in that extension could not be imported safely.",
+  "a9fea5530c531a91": "Theme includes contain a cycle.",
+  "331d927b0401fd43": "Theme includes are nested too deeply.",
+  "fecee82bdd64ccc9": "That extension references too many theme files.",
+  "0a95ab6130eec0d6": "That extension has too many syntax color rules to import safely.",
   "e6923dd37872e51a": "Gray",
   "f49d6ba6c406a5f7": "Red",
   "0785d19a6f4077ec": "Orange",
@@ -18960,6 +18981,7 @@
   "7a0519cb192a9918": "Reading…",
   "e84d4d44fc016321": "Drop Noli or VS Code .json files",
   "d9b33fc9ec6e71e5": "Add a theme",
+  "bd980445dcea2bc1": "or import a file",
   "00980f2deaad3a4c": "Theme JSON",
   "953c4ea38392ee7f": "Already installed",
   "dd6d9503934ab707": "Update existing",
@@ -18970,6 +18992,113 @@
   "b7d70c86cfb1f2b3": ["Use ", ["label"], " dark mode"],
   "705547f361b619a6": "Use for light mode only",
   "a1d31348fd8e97d0": "Use for dark mode only",
+  "072c44b1534e2f1d": "Most downloaded",
+  "dc494c6688b58d18": "Best rated",
+  "c1b811c0d252c23e": "Newest",
+  "905bbf0eeebb73fd": "Most relevant",
+  "9762cbaa0b29aea6": "Open VSX search failed.",
+  "46c7641fd2878de4": [
+    "“",
+    ["name"],
+    "” uses its own license terms. Only themes under a permissive open-source license (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD or Unlicense) can be installed."
+  ],
+  "33bca88f2e98eec1": [
+    "“",
+    ["name"],
+    "” is licensed under ",
+    ["license"],
+    ". Only themes under a permissive open-source license (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD or Unlicense) can be installed."
+  ],
+  "587359b7e16172c4": [
+    "“",
+    ["name"],
+    "” does not declare a license. Only themes under a permissive open-source license (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD or Unlicense) can be installed."
+  ],
+  "0dd4b1666157a2cd": "That theme could not be added.",
+  "693e7e95fa5c8b8a": "Installed themes could not be read.",
+  "770931ad78785647": "Your installed themes changed while this update was open. Review it again.",
+  "aefee9de33b20e49": "Search Open VSX themes",
+  "f9a96943b2430d2b": "Search themes...",
+  "ac8133513996336f": "Sort themes",
+  "5828ed299c99b791": "Searching themes...",
+  "60d9d2a6a1cf453a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " theme found."],
+        "other": [["count"], " themes found."]
+      }
+    ]
+  ],
+  "7c16da895b8f6c2a": "Update",
+  "00170ec99e166656": "Install",
+  "d2a72df6448d8909": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " download"],
+        "other": [["formatted"], " downloads"]
+      }
+    ]
+  ],
+  "3d5a80b3632103bb": "A community color theme for your editor.",
+  "cf01aea9689ac877": ["View ", ["name"], " on Open VSX"],
+  "800dd951f2554d42": "Custom license",
+  "d2b4788dbd6b7c48": "No license",
+  "79c8d2b2db28672c": [["name"], " can’t be installed"],
+  "7db56829d11fb697": ["Updating ", ["name"]],
+  "1edeca56924fd717": ["Installing ", ["name"]],
+  "ea5bf68561e439e3": "Updating...",
+  "99e00c68ff416064": "Installing...",
+  "b2fa8f0ed78a0d2f": "Search community themes",
+  "756a1dc784ba21da": "Find open-source themes from Open VSX.",
+  "d14f980a339f2441": "Popular",
+  "ca2fbe7d996582c0": "Sort",
+  "6fec51ceec4ac4c9": "Searching themes...",
+  "f55c5e471a4f98e2": "No themes found",
+  "4ca87c4e87b59c95": [
+    "Update “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”?"
+  ],
+  "df08ac6d73ae1eb0": [
+    "Replace “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”?"
+  ],
+  "7e900316d4f87fda": [
+    "This reinstalls version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". It replaces the installed variants, including any local edits, and brings back variants you removed."
+  ],
+  "bfe81cbdf313eadd": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is installed; this installs",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". It replaces the installed variants, including any local edits. Variants you removed come back, and variants no longer in the extension are removed."
+  ],
+  "5c0bb07de938bb08": "You already have themes in a collection with this name. Installing from Open VSX replaces them, including any local edits.",
+  "0e4a746700703607": "Update theme",
+  "8647cea89ab479c9": "Replace themes",
   "ce4436e92abbcc3a": "Light and dark theme variants",
   "55ff2c88b363c8d0": ["Choose light variant, ", ["length"], " options, currently ", ["label"]],
   "c9d63f1e7c7749c0": ["Choose dark variant, ", ["length"], " options, currently ", ["label"]],
@@ -19023,6 +19152,11 @@
         "other": [["count"], " themes added"]
       }
     ]
+  ],
+  "fc77c100bef2e0b3": [
+    "No longer in this package: ",
+    ["labels"],
+    ". Your theme selection went back to the default."
   ],
   "abbf63a739dd24f1": [["label"], " added"],
   "ca3a38f8ea7c373f": "It’s now your light theme.",

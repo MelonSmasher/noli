@@ -249,6 +249,43 @@ describe("theme files", () => {
     invalidateCustomThemes();
   });
 
+  it("keeps registry provenance in the library but never in or from a theme file", () => {
+    const source = { registry: "open-vsx", extension: "demo.theme", version: "1.2.0" };
+    const collection = { id: "open-vsx:demo.theme", label: "Demo Theme", source };
+    const stored = new Map<string, string>([
+      [
+        CUSTOM_THEMES_STORAGE_KEY,
+        JSON.stringify([
+          {
+            id: "ovx-a",
+            label: "Demo",
+            appearance: "dark",
+            colors: { canvas: "#111" },
+            collection,
+          },
+        ]),
+      ],
+    ]);
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+      },
+    });
+    invalidateCustomThemes();
+
+    const [theme] = getCustomThemes();
+    expect(theme?.collection).toEqual(collection);
+    const exported = JSON.parse(serializeThemeFile(theme!));
+    expect(exported.collection).toEqual({ id: collection.id, label: collection.label });
+    expect(
+      parseThemeFile({ ...exported, collection: { ...exported.collection, source } }).collection,
+    ).toEqual({ id: collection.id, label: collection.label });
+
+    vi.unstubAllGlobals();
+    invalidateCustomThemes();
+  });
+
   it("canonicalizes explicit writes without migrating untouched themes", () => {
     const stored = new Map<string, string>();
     const untouchedTheme = {
