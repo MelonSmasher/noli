@@ -3374,3 +3374,79 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Usage ledger: one disclosure per machine. The summary row is a fixed grid so the totals line up
+   from one machine to the next, folded or not, and the open one carries the lit leading rule. */
+[data-ledger] {
+  container-type: inline-size;
+}
+[data-ledger-summary] {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 6.5rem repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.75rem 1.125rem;
+  min-height: 4.25rem;
+  box-shadow: inset 0 -2px 0 var(--border);
+}
+[data-ledger-summary]:hover {
+  background-color: var(--accent);
+}
+[data-ledger-machine][data-open] > [data-ledger-summary] {
+  box-shadow:
+    inset 2px 0 0 var(--instrument-lit),
+    inset 0 -1px 0 var(--border);
+}
+[data-ledger-summary] [data-ledger-stat] {
+  text-align: end;
+  white-space: nowrap;
+}
+[data-ledger-table] [data-braille-columns] {
+  font-size: 0.875rem;
+}
+/* On narrow screens the figures scroll sideways under the name column, which stays put. */
+[data-ledger-table] :is(th, td):first-child:not([colspan]),
+[data-ledger-table] td[colspan] > * {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: var(--background);
+}
+[data-ledger-table] td[colspan] > span {
+  display: inline-block;
+}
+[data-ledger-multiple] {
+  min-width: 6ch;
+  text-align: end;
+}
+@container (max-width: 52rem) {
+  [data-ledger-summary] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  [data-ledger-summary] [data-ledger-name] {
+    grid-column: span 3;
+  }
+  [data-ledger-summary] [data-ledger-trace] {
+    grid-column: span 2;
+  }
+  [data-ledger-summary] [data-ledger-stat] {
+    align-self: end;
+    text-align: start;
+    white-space: normal;
+  }
+}
+@container (max-width: 32rem) {
+  [data-ledger-summary] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  [data-ledger-summary] [data-ledger-name] {
+    grid-column: span 2;
+  }
+  [data-ledger-summary] [data-ledger-trace] {
+    grid-column: span 1;
+  }
+}
+
+/* Usage: the period control has no range for live limits, so it is drawn disabled with a dashed edge. */
+[data-usage-period][data-disabled] {
+  border-style: dashed;
+}

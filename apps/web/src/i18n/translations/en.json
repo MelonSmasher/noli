@@ -8431,10 +8431,10 @@
   "7deadbfa1bfff264": "Radio volume",
   "93b391f0aa40adf2": "Visit station website",
   "2de675112418342a": "Radio",
+  "a3e1e5a9fd02432f": "Visualizer unavailable",
   "d965f6e1ffe3e3f7": "Searching stations…",
   "c33430e6c0c32695": "Station search is unavailable. Presets still work.",
   "daceefdee0d792a7": "No stations found.",
-  "a3e1e5a9fd02432f": "Visualizer unavailable",
   "4c86c2b8e027cf36": "Search powered by Radio Browser.",
   "bbaa4ae4c035716d": "Live access is pending until this message is sent",
   "f76b05311e82fd3e": "Live read access is available",
@@ -8800,25 +8800,38 @@
   "c64ab020a8d1c210": "Model",
   "4a60f0faf05b4ef1": "Machine",
   "abf353ad9fc0ef97": "Unknown",
-  "55472f2558f17c5d": ["At least ", ["amount"]],
-  "f7b9c03424611476": "No plan price set",
-  "0cccc3907333bf4e": ["Unknown value of ", ["price"], "/mo"],
-  "647d72a0e5696974": ["At least ", ["ratio"], "x of ", ["price"], "/mo"],
-  "e614061f408a4da2": [["ratio"], "x of ", ["price"], "/mo"],
-  "cbe588a87da9d97f": "Plan value",
-  "b1d68b370c5682b7": "All plans",
-  "69befce834f4aff2": "No turns recorded in this period.",
-  "4d76c55c33a91e34": [["count"], " more"],
+  "7e57d7cc1240d2ae": ["≥", ["amount"]],
+  "baae238d32303934": "Not set",
+  "1afddbaf53a6a0a5": ["≥", ["ratio"], "×"],
+  "3ba231aaa068d26c": [["ratio"], "×"],
   "0a5c2d1a03876bbb": "Turns",
   "f22f04439026c7a9": "Tokens",
   "5fb20bfcf4bb94e3": "API charges",
   "42ebb86446a47148": "Subscription value",
   "29f58b1010eb245a": "Unattributed",
+  "0f375045e2ae8db7": "Plan / mo",
+  "cbe588a87da9d97f": "Plan value",
+  "c40dd083ef2241c1": "Show fewer",
+  "b1d68b370c5682b7": "All plans",
+  "69befce834f4aff2": "No turns recorded in this period.",
+  "0b3516e8f604281c": [["count"], " more groups"],
   "e2eef8cfc2b6a0e8": [["count"], " turns have incomplete token counts."],
+  "b2da1ff711c7b8dd": "≥ means at least.",
   "5e4ba6ce03a0548c": "Group",
+  "e2bb90c34f508f26": ["1× is the ", ["days"], "-day plan price. Meters stop at 2×."],
+  "c6b6288938b5eabf": "Plan value by account",
   "50b2c3120185b284": "Not recorded",
   "4eaff731bf0464a3": "Ledger period",
   "7bc860e0e3025f5d": "Group by",
+  "c2bcff6e7fb671f5": [["count"], " more accounts"],
+  "a6726dae4e1080b9": [["count"], " more models"],
+  "dfa0e423065fe54c": [["count"], " more providers"],
+  "6d008d548baee38b": [["count"], " more projects"],
+  "7320f5a4658ef85b": [["count"], " more threads"],
+  "300640199453a29e": [["count"], " more machines"],
+  "16c3fd3292c21161": "Turns / hour",
+  "d460f9fe56f6730e": "Turns / day",
+  "8f5978735a52b097": "Turns / week",
   "302dd232b9d12122": "Ledger",
   "cbb0ab0547a749c5": "Read only",
   "9240bd2df689ab30": "Read projects and threads. Cannot start, message or change anything.",
@@ -9817,7 +9830,6 @@
   "36a859115a6595f4": "Edit in the composer",
   "d636ea8968d17cf4": "Edit queued message",
   "2dc9aa6d357cd5bd": "Remove queued message",
-  "c40dd083ef2241c1": "Show fewer",
   "a65ef296dab81f1b": [
     [
       "count",
@@ -14782,9 +14794,9 @@
   "9f0c054e30ef3aa0": "Higher values make floating cards and buttons over the conversation more solid.",
   "2fa3191da06ef7ad": "Reset glass opacity to default",
   "0652b727552bc684": "Glass opacity",
-  "790a9e40879f5f7e": "Interface texture",
   "15b002bba0cfcf87": "Grain on panels and the dot grid behind the conversation.",
   "7406909da94228a8": "Reset interface texture to default",
+  "790a9e40879f5f7e": "Interface texture",
   "56af895bd28848a8": "Subtle (default)",
   "1813954669ddaa0c": "Set how wide messages and the composer can grow on large screens.",
   "7f4b166614d1fe7c": "Reset chat width to default",
@@ -17367,7 +17379,6 @@
   "a64cd4ce499fb678": "Enabled",
   "a8fad08ceff4e04f": "Disabled tasks stay saved but do not run.",
   "defe064067aaf23a": "Stored secret, enter a new value to replace",
-  "baae238d32303934": "Not set",
   "7b421fa00833aeca": "Enter a name.",
   "ee817488b5716bc0": "Enter the 1Password account.",
   "75302d75e5939d6a": "A secret provider with this name exists.",
@@ -19923,6 +19934,13 @@
   "59e6cdf357f52c19": "The line is where even spending would be.",
   "82f94ffdb2c10992": "Use a reset credit?",
   "2ddc8e12899a5f25": "Use credit",
+  "556cc5d1e37f05bb": "Live limits",
+  "6c8dac0487bf3f3e": "Used",
+  "7d04b06565e8e018": "Left",
+  "3c387189b4fe956d": "Refills at reset",
+  "640a2f40944a62a4": "Even pace",
+  "daa06f2542a6a2dd": "Time to reset",
+  "427c46cf712e8cb6": "Reset credits",
   "41f3328940bf1211": ["Account ", ["initials"]],
   "21fbd82ecb2862c7": "Plan",
   "2c5ad3233c3687d6": "Signed in",
@@ -19938,31 +19956,29 @@
   "1d276746d73a51bd": "Using reset credit…",
   "aaece382549a115a": [["name"], ": ", ["used"], "% used"],
   "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% left"],
-  "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "$0 cap",
+  "934a58cb7e702922": [["provider"], " limits"],
   "809a44f7d19a7a67": "Manage usage",
+  "04ecf6b265e3f32e": "Empty",
   "8df7cab528d61531": "used",
   "a00e74aaa421c524": "left",
-  "79dc57b3b1a40f91": [
+  "d332edc527fccc0c": "Pool refill",
+  "08b90e5fb7a6c7f0": [
+    "Next pool refill: +",
     {
-      "t": "span",
       "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
+      "v": "v"
     },
-    " ",
-    "in ",
+    "% in ",
     {
-      "i": 3,
+      "i": 2,
       "v": "v"
     }
   ],
+  "d28251075cefe5fc": "Window",
+  "84e40e6bfaea45f6": "Pool used",
+  "b2cf19548e6b26dc": "Pool left",
+  "7aeb0fcf8acfb055": "Next pool refill",
   "7ca164d427998486": "Noli cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "d57eef71f53204b9": "Cost",
@@ -20018,11 +20034,23 @@
       }
     ]
   ],
+  "d31a081b889a9bd7": "Usage breakdown",
+  "867635f7b1a0258b": "Hour",
+  "1a0bf0162853daed": "Day",
+  "0aa37dcd9bafb7d8": "Usage breakdown by time",
+  "8c7e1d3e8266906f": [
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
   "d818fe0e2e529c56": "API estimate",
-  "5966626a3cd05f14": "Unpriced usage details",
-  "a9f93d88f46da966": [
-    ["share"],
-    " of cost · ",
+  "7981a3843d9eb1c7": [["cost"], " API estimate"],
+  "4dc585042a46a498": [
     ["tokens"],
     " ",
     [
@@ -20034,20 +20062,16 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " of tokens · ", ["cost"]],
   "68fe54fc4a6d82fb": "Hourly processed tokens",
   "f1c45cccbcfd7a51": "Hourly cost",
   "0c581a229e4b9f18": "Daily processed tokens",
   "49d64133cd934a93": "Daily cost",
+  "9a72bddd0bfab649": "Totals",
   "1970dd579f8318a4": "Processed tokens",
   "30337227be32fc13": "Cached input",
   "75c9bfc379dc7215": "Uncached input",
   "4d2f2a8680252882": "Output",
   "3871b65032981a52": "Cache savings",
-  "d31a081b889a9bd7": "Usage breakdown",
-  "867635f7b1a0258b": "Hour",
-  "1a0bf0162853daed": "Day",
-  "0aa37dcd9bafb7d8": "Usage breakdown by time",
   "59e2cb8caa77614c": [
     "Counted once across environments sharing a transcript directory: ",
     ["sources"]
@@ -20078,15 +20102,6 @@
     ]
   ],
   "19ace67a44293eba": "Usage",
-  "735721dc1728e03f": [
-    "API estimate excludes ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " unpriced records."
-  ],
-  "b3481abb98960bd9": "Totals",
   "8a86175b5560c0b4": "Breakdown",
   "8257030da7a4ad4e": "Model",
   "f144193ca84271f5": "Cost",
@@ -20095,6 +20110,14 @@
   "49c4cd88ca4d260a": "No activity in this window.",
   "0a492183a4c7bb3d": "Unpriced",
   "7853bd9e23f25bb6": "Total",
+  "1765e1c8fdf3f67b": [
+    "Estimate omits ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of records with no price."
+  ],
   "873ae13250e5bc5c": "All environments",
   "e051bdc6c63a0b4b": "No environments connected.",
   "b11af3f3da3d494e": "Totals are partial while selected environments scan.",
@@ -20145,10 +20168,50 @@
       "v": "v"
     }
   ],
+  "4ddaac750208f265": "Hourly totals. Use arrow keys to inspect each hour.",
+  "2f16f3e8472ebf68": "Daily totals. Use arrow keys to inspect each day.",
   "5ea59c69eab27009": "Hourly processed tokens by provider",
   "c11edf3b18611877": "Hourly cost by provider",
   "b29c533ced7a7884": "Daily processed tokens by provider",
   "5785fd3d7b2b3e8d": "Daily cost by provider",
+  "7abaeea371b1f4c8": "Hourly average",
+  "7ca2ef7524cd4394": "Daily average",
+  "7d1baedf577d4ead": [
+    "Peak",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "at ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "5ec794fc4b8c328d": [
+    "Peak",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "on ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "5012753505e77a68": "Input",
   "28b61d66af6934a2": "Cache read",
   "8a51da6d48b38844": "Cache write",

@@ -11,6 +11,9 @@ type SvgProps = Omit<React.ComponentPropsWithoutRef<"svg">, "children" | "viewBo
 export type MeterTone = "warning" | "error" | null;
 
 const UNLIT = "var(--instrument-unlit)";
+/** A column fill for unlit dots that will not come back at the next reset: unlit, fainter still. */
+export const DORMANT = "dormant";
+const DORMANT_OPACITY = 0.4;
 
 /** The lit colour for a meter zone: the theme's warn and hot inks past the site's thresholds. */
 export function meterToneColor(tone: MeterTone, color?: string): string {
@@ -21,14 +24,17 @@ export function meterToneColor(tone: MeterTone, color?: string): string {
       : (color ?? "var(--instrument-lit)");
 }
 
+export type MeterMarkShape = "tick" | "tee";
+
 /**
  * Columns of braille dots in one SVG, cells edge to edge. Each column is lit in its colour or
- * drawn unlit (`null`); `mark` swaps one column for a tall tick. Sized in `em` so it follows the
- * surrounding text unless a class sizes it.
+ * drawn unlit (`null`, or fainter as `DORMANT`); `mark` swaps one column for a tall tick, or a
+ * tee capped at the top. Sized in `em` so it follows the surrounding text unless a class sizes it.
  */
 export function BrailleColumns({
   fills,
   mark = null,
+  markShape = "tick",
   litOpacity = 1,
   dotRadius = BRAILLE_CELL.radius,
   className,
@@ -37,6 +43,7 @@ export function BrailleColumns({
   /** One entry per column, left to right; an odd count leaves the last cell's right column empty. */
   fills: readonly (string | null)[];
   mark?: number | null;
+  markShape?: MeterMarkShape;
   litOpacity?: number;
   dotRadius?: number;
 }) {
@@ -63,9 +70,9 @@ export function BrailleColumns({
       {[...groups].map(([fill, columns]) => (
         <g
           key={fill}
-          fill={fill}
-          data-lit={fill === UNLIT ? undefined : ""}
-          fillOpacity={fill === UNLIT ? undefined : litOpacity}
+          fill={fill === DORMANT ? UNLIT : fill}
+          data-lit={fill === UNLIT || fill === DORMANT ? undefined : ""}
+          fillOpacity={fill === UNLIT ? undefined : fill === DORMANT ? DORMANT_OPACITY : litOpacity}
         >
           {columns.flatMap((column) =>
             BRAILLE_CELL.rows.map((cy) => (
@@ -74,7 +81,13 @@ export function BrailleColumns({
           )}
         </g>
       ))}
-      {mark !== null ? (
+      {mark !== null && markShape === "tee" ? (
+        <path
+          data-meter-mark="tee"
+          d={`M${meterColumnX(mark) - 3} 0h6v2.4h-1.9v${BRAILLE_CELL.height - 2.4}h-2.2v-${BRAILLE_CELL.height - 2.4}h-1.9z`}
+          fill="var(--foreground)"
+        />
+      ) : mark !== null ? (
         <rect
           data-meter-mark=""
           x={meterColumnX(mark) - 0.75}
@@ -90,9 +103,9 @@ export function BrailleColumns({
 }
 
 /**
- * A 0-100 reading as a row of braille cells: lit dots in the instrument ink, or the warn and hot
- * inks for the site's own zones, the rest unlit. `mark` draws a tall tick at a percent (the
- * auto-compaction point, the even-pace line), and `estimate` draws the lit dots dimmer.
+ * A 0-100 reading as braille cells: lit dots in the instrument ink (or the warn and hot zone
+ * inks), the rest unlit. `mark` ticks a percent such as even pace, `estimate` dims the lit dots,
+ * and `refill` is the unlit share that comes back at reset; unlit dots past it are fainter.
  */
 export function BrailleMeter({
   value,
@@ -101,6 +114,7 @@ export function BrailleMeter({
   color,
   mark = null,
   estimate = false,
+  refill,
   ...props
 }: Omit<React.ComponentProps<typeof BrailleColumns>, "fills" | "mark" | "litOpacity"> & {
   value: number;
@@ -110,13 +124,18 @@ export function BrailleMeter({
   color?: string | undefined;
   mark?: number | null;
   estimate?: boolean;
+  refill?: number | undefined;
 }) {
   const columns = cells * 2;
   const lit = meterLitColumns(value, columns);
   const ink = meterToneColor(tone, color);
+  const refilled =
+    refill === undefined ? columns : lit + Math.round((Math.max(0, refill) / 100) * columns);
   return (
     <BrailleColumns
-      fills={Array.from({ length: columns }, (_, column) => (column < lit ? ink : null))}
+      fills={Array.from({ length: columns }, (_, column) =>
+        column < lit ? ink : column < refilled ? null : DORMANT,
+      )}
       mark={mark === null ? null : meterMarkColumn(mark, columns)}
       litOpacity={estimate ? 0.5 : 1}
       data-braille-meter={estimate ? "estimate" : ""}

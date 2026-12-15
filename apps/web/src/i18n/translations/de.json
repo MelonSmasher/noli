@@ -8592,10 +8592,10 @@
   "7deadbfa1bfff264": "Radiolautstärke",
   "93b391f0aa40adf2": "Website des Senders besuchen",
   "2de675112418342a": "Radio",
+  "a3e1e5a9fd02432f": "Visualisierung nicht verfügbar",
   "d965f6e1ffe3e3f7": "Sender werden gesucht…",
   "c33430e6c0c32695": "Die Sendersuche ist nicht verfügbar. Voreinstellungen funktionieren weiterhin.",
   "daceefdee0d792a7": "Keine Sender gefunden.",
-  "a3e1e5a9fd02432f": "Visualisierung nicht verfügbar",
   "4c86c2b8e027cf36": "Suche bereitgestellt von Radio Browser.",
   "bbaa4ae4c035716d": "Live-Zugriff wartet, bis diese Nachricht gesendet ist",
   "f76b05311e82fd3e": "Live-Lesezugriff ist verfügbar",
@@ -8972,25 +8972,38 @@
   "c64ab020a8d1c210": "Modell",
   "4a60f0faf05b4ef1": "Rechner",
   "abf353ad9fc0ef97": "Unbekannt",
-  "55472f2558f17c5d": ["Mindestens ", ["amount"]],
-  "f7b9c03424611476": "Kein Planpreis festgelegt",
-  "0cccc3907333bf4e": ["Unbekannter Wert von ", ["price"], "/Monat"],
-  "647d72a0e5696974": ["Mindestens ", ["ratio"], "x von ", ["price"], "/Monat"],
-  "e614061f408a4da2": [["ratio"], "x von ", ["price"], "/Monat"],
-  "cbe588a87da9d97f": "Planwert",
-  "b1d68b370c5682b7": "Alle Pläne",
-  "69befce834f4aff2": "In diesem Zeitraum wurden keine Turns erfasst.",
-  "4d76c55c33a91e34": [["count"], " weitere"],
+  "7e57d7cc1240d2ae": ["≥", ["amount"]],
+  "baae238d32303934": "Nicht festgelegt",
+  "1afddbaf53a6a0a5": ["≥", ["ratio"], "×"],
+  "3ba231aaa068d26c": [["ratio"], "×"],
   "0a5c2d1a03876bbb": "Turns",
   "f22f04439026c7a9": "Tokens",
   "5fb20bfcf4bb94e3": "API-Kosten",
   "42ebb86446a47148": "Wert des Abos",
   "29f58b1010eb245a": "Nicht zugeordnet",
+  "0f375045e2ae8db7": "Plan / Mon.",
+  "cbe588a87da9d97f": "Planwert",
+  "c40dd083ef2241c1": "Weniger anzeigen",
+  "b1d68b370c5682b7": "Alle Pläne",
+  "69befce834f4aff2": "In diesem Zeitraum wurden keine Turns erfasst.",
+  "0b3516e8f604281c": [["count"], " weitere Gruppen"],
   "e2eef8cfc2b6a0e8": [["count"], " Turns haben unvollständige Token-Zahlen."],
+  "b2da1ff711c7b8dd": "≥ bedeutet mindestens.",
   "5e4ba6ce03a0548c": "Gruppe",
+  "e2bb90c34f508f26": ["1× ist der Planpreis für ", ["days"], " T. Die Anzeigen enden bei 2×."],
+  "c6b6288938b5eabf": "Planwert nach Konto",
   "50b2c3120185b284": "Nicht erfasst",
   "4eaff731bf0464a3": "Zeitraum des Ledgers",
   "7bc860e0e3025f5d": "Gruppieren nach",
+  "c2bcff6e7fb671f5": [["count"], " weitere Konten"],
+  "a6726dae4e1080b9": [["count"], " weitere Modelle"],
+  "dfa0e423065fe54c": [["count"], " weitere Anbieter"],
+  "6d008d548baee38b": [["count"], " weitere Projekte"],
+  "7320f5a4658ef85b": [["count"], " weitere Threads"],
+  "300640199453a29e": [["count"], " weitere Rechner"],
+  "16c3fd3292c21161": "Turns / Stunde",
+  "d460f9fe56f6730e": "Turns / Tag",
+  "8f5978735a52b097": "Turns / Woche",
   "302dd232b9d12122": "Ledger",
   "cbb0ab0547a749c5": "Nur lesen",
   "9240bd2df689ab30": "Projekte und Threads lesen. Kann nichts starten, keine Nachrichten senden und nichts ändern.",
@@ -10025,7 +10038,6 @@
   "36a859115a6595f4": "Im Eingabefeld bearbeiten",
   "d636ea8968d17cf4": "Eingereihte Nachricht bearbeiten",
   "2dc9aa6d357cd5bd": "Eingereihte Nachricht entfernen",
-  "c40dd083ef2241c1": "Weniger anzeigen",
   "a65ef296dab81f1b": [
     [
       "count",
@@ -14982,9 +14994,9 @@
   "9f0c054e30ef3aa0": "Höhere Werte machen schwebende Karten und Schaltflächen über der Unterhaltung deckender.",
   "2fa3191da06ef7ad": "Glas-Deckkraft auf Standard zurücksetzen",
   "0652b727552bc684": "Glas-Deckkraft",
-  "790a9e40879f5f7e": "Oberflächentextur",
   "15b002bba0cfcf87": "Körnung auf Flächen und das Punktraster hinter der Unterhaltung.",
   "7406909da94228a8": "Oberflächentextur auf Standard zurücksetzen",
+  "790a9e40879f5f7e": "Oberflächentextur",
   "56af895bd28848a8": "Dezent (Standard)",
   "1813954669ddaa0c": "Lege fest, wie breit Nachrichten und das Eingabefeld auf großen Bildschirmen werden können.",
   "7f4b166614d1fe7c": "Chatbreite auf Standard zurücksetzen",
@@ -17587,7 +17599,6 @@
   "a64cd4ce499fb678": "Aktiviert",
   "a8fad08ceff4e04f": "Deaktivierte Aufgaben bleiben gespeichert, werden aber nicht ausgeführt.",
   "defe064067aaf23a": "Gespeichertes Geheimnis, gib einen neuen Wert ein, um es zu ersetzen",
-  "baae238d32303934": "Nicht festgelegt",
   "7b421fa00833aeca": "Gib einen Namen ein.",
   "ee817488b5716bc0": "Gib das 1Password-Konto ein.",
   "75302d75e5939d6a": "Ein Geheimnisanbieter mit diesem Namen existiert bereits.",
@@ -20192,6 +20203,13 @@
   "59e6cdf357f52c19": "Die Linie zeigt, wo gleichmäßiger Verbrauch läge.",
   "82f94ffdb2c10992": "Ein Reset-Guthaben verwenden?",
   "2ddc8e12899a5f25": "Guthaben verwenden",
+  "556cc5d1e37f05bb": "Live-Limits",
+  "6c8dac0487bf3f3e": "Verbraucht",
+  "7d04b06565e8e018": "Übrig",
+  "3c387189b4fe956d": "Füllt sich beim Zurücksetzen auf",
+  "640a2f40944a62a4": "Gleichmäßiges Tempo",
+  "daa06f2542a6a2dd": "Zeit bis zum Zurücksetzen",
+  "427c46cf712e8cb6": "Reset-Guthaben",
   "41f3328940bf1211": ["Konto ", ["initials"]],
   "21fbd82ecb2862c7": "Tarif",
   "2c5ad3233c3687d6": "Angemeldet",
@@ -20207,31 +20225,29 @@
   "1d276746d73a51bd": "Reset-Guthaben wird verwendet…",
   "aaece382549a115a": [["name"], ": ", ["used"], " % verbraucht"],
   "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], " % übrig"],
-  "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "0-$-Limit",
+  "934a58cb7e702922": ["Limits für ", ["provider"]],
   "809a44f7d19a7a67": "Nutzung verwalten",
+  "04ecf6b265e3f32e": "Aufgebraucht",
   "8df7cab528d61531": "verbraucht",
   "a00e74aaa421c524": "übrig",
-  "79dc57b3b1a40f91": [
+  "d332edc527fccc0c": "Pool-Auffüllung",
+  "08b90e5fb7a6c7f0": [
+    "Nächste Pool-Auffüllung: +",
     {
-      "t": "span",
       "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
+      "v": "v"
     },
-    " ",
-    "in ",
+    " % in ",
     {
-      "i": 3,
+      "i": 2,
       "v": "v"
     }
   ],
+  "d28251075cefe5fc": "Zeitfenster",
+  "84e40e6bfaea45f6": "Pool verbraucht",
+  "b2cf19548e6b26dc": "Pool übrig",
+  "7aeb0fcf8acfb055": "Nächste Pool-Auffüllung",
   "7ca164d427998486": "Noli kann für ChatGPT-Verbindungen keine Limits anzeigen. Sieh dir deine Nutzung in ChatGPT an oder verwende ein Codex-CLI-Abo-Login, um die Limits hier zu sehen.",
   "8bd6f07136317c8f": "Kein Anbieter in den ausgewählten Umgebungen meldet Abo-Limits.",
   "d57eef71f53204b9": "Kosten",
@@ -20287,11 +20303,23 @@
       }
     ]
   ],
+  "d31a081b889a9bd7": "Nutzungsaufschlüsselung",
+  "867635f7b1a0258b": "Stunde",
+  "1a0bf0162853daed": "Tag",
+  "0aa37dcd9bafb7d8": "Nutzungsaufschlüsselung nach Zeit",
+  "8c7e1d3e8266906f": [
+    [
+      "n",
+      "plural",
+      {
+        "one": "Token",
+        "other": "Tokens"
+      }
+    ]
+  ],
   "d818fe0e2e529c56": "API-Schätzung",
-  "5966626a3cd05f14": "Details zur Nutzung ohne Preis",
-  "a9f93d88f46da966": [
-    ["share"],
-    " der Kosten · ",
+  "7981a3843d9eb1c7": ["API-Schätzung: ", ["cost"]],
+  "4dc585042a46a498": [
     ["tokens"],
     " ",
     [
@@ -20303,20 +20331,16 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " der Tokens · ", ["cost"]],
   "68fe54fc4a6d82fb": "Verarbeitete Tokens pro Stunde",
   "f1c45cccbcfd7a51": "Kosten pro Stunde",
   "0c581a229e4b9f18": "Verarbeitete Tokens pro Tag",
   "49d64133cd934a93": "Kosten pro Tag",
+  "9a72bddd0bfab649": "Summen",
   "1970dd579f8318a4": "Verarbeitete Tokens",
   "30337227be32fc13": "Gecachte Eingabe",
   "75c9bfc379dc7215": "Nicht gecachte Eingabe",
   "4d2f2a8680252882": "Ausgabe",
   "3871b65032981a52": "Cache-Ersparnis",
-  "d31a081b889a9bd7": "Nutzungsaufschlüsselung",
-  "867635f7b1a0258b": "Stunde",
-  "1a0bf0162853daed": "Tag",
-  "0aa37dcd9bafb7d8": "Nutzungsaufschlüsselung nach Zeit",
   "59e2cb8caa77614c": [
     "Einmal gezählt über Umgebungen mit gemeinsamem Transkriptverzeichnis: ",
     ["sources"]
@@ -20347,15 +20371,6 @@
     ]
   ],
   "19ace67a44293eba": "Nutzung",
-  "735721dc1728e03f": [
-    "Die API-Schätzung schließt ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " Einträge ohne Preis aus."
-  ],
-  "b3481abb98960bd9": "Summen",
   "8a86175b5560c0b4": "Aufschlüsselung",
   "8257030da7a4ad4e": "Modell",
   "f144193ca84271f5": "Kosten",
@@ -20364,6 +20379,14 @@
   "49c4cd88ca4d260a": "Keine Aktivität in diesem Zeitraum.",
   "0a492183a4c7bb3d": "Ohne Preis",
   "7853bd9e23f25bb6": "Gesamt",
+  "1765e1c8fdf3f67b": [
+    "Die Schätzung lässt ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " der Einträge ohne Preis aus."
+  ],
   "873ae13250e5bc5c": "Alle Umgebungen",
   "e051bdc6c63a0b4b": "Keine Umgebungen verbunden.",
   "b11af3f3da3d494e": "Die Summen sind unvollständig, während ausgewählte Umgebungen scannen.",
@@ -20414,10 +20437,46 @@
       "v": "v"
     }
   ],
+  "4ddaac750208f265": "Stündliche Summen. Mit den Pfeiltasten jede Stunde ansehen.",
+  "2f16f3e8472ebf68": "Tägliche Summen. Mit den Pfeiltasten jeden Tag ansehen.",
   "5ea59c69eab27009": "Verarbeitete Tokens pro Stunde nach Anbieter",
   "c11edf3b18611877": "Kosten pro Stunde nach Anbieter",
   "b29c533ced7a7884": "Verarbeitete Tokens pro Tag nach Anbieter",
   "5785fd3d7b2b3e8d": "Kosten pro Tag nach Anbieter",
+  "7abaeea371b1f4c8": "Stündlicher Durchschnitt",
+  "7ca2ef7524cd4394": "Täglicher Durchschnitt",
+  "7d1baedf577d4ead": [
+    "Spitze ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " um ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "5ec794fc4b8c328d": [
+    "Spitze ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " am ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "5012753505e77a68": "Eingabe",
   "28b61d66af6934a2": "Cache-Lesen",
   "8a51da6d48b38844": "Cache-Schreiben",

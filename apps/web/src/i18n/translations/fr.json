@@ -8583,10 +8583,10 @@
   "7deadbfa1bfff264": "Volume de la radio",
   "93b391f0aa40adf2": "Visiter le site de la station",
   "2de675112418342a": "Radio",
+  "a3e1e5a9fd02432f": "Visualiseur indisponible",
   "d965f6e1ffe3e3f7": "Recherche de stations…",
   "c33430e6c0c32695": "La recherche de stations est indisponible. Les stations prédéfinies fonctionnent toujours.",
   "daceefdee0d792a7": "Aucune station trouvée.",
-  "a3e1e5a9fd02432f": "Visualiseur indisponible",
   "4c86c2b8e027cf36": "Recherche fournie par Radio Browser.",
   "bbaa4ae4c035716d": "L’accès en direct est en attente jusqu’à l’envoi de ce message",
   "f76b05311e82fd3e": "L’accès en lecture en direct est disponible",
@@ -8965,25 +8965,42 @@
   "c64ab020a8d1c210": "Modèle",
   "4a60f0faf05b4ef1": "Machine",
   "abf353ad9fc0ef97": "Inconnu",
-  "55472f2558f17c5d": ["Au moins ", ["amount"]],
-  "f7b9c03424611476": "Aucun prix de forfait",
-  "0cccc3907333bf4e": ["Valeur inconnue pour ", ["price"], "/mois"],
-  "647d72a0e5696974": ["Au moins ", ["ratio"], "x de ", ["price"], "/mois"],
-  "e614061f408a4da2": [["ratio"], "x de ", ["price"], "/mois"],
-  "cbe588a87da9d97f": "Valeur du forfait",
-  "b1d68b370c5682b7": "Tous les forfaits",
-  "69befce834f4aff2": "Aucun tour enregistré sur cette période.",
-  "4d76c55c33a91e34": [["count"], " de plus"],
+  "7e57d7cc1240d2ae": ["≥", ["amount"]],
+  "baae238d32303934": "Non défini",
+  "1afddbaf53a6a0a5": ["≥", ["ratio"], "×"],
+  "3ba231aaa068d26c": [["ratio"], "×"],
   "0a5c2d1a03876bbb": "Tours",
   "f22f04439026c7a9": "Jetons",
   "5fb20bfcf4bb94e3": "Frais d’API",
   "42ebb86446a47148": "Valeur de l’abonnement",
   "29f58b1010eb245a": "Non attribué",
+  "0f375045e2ae8db7": "Forfait / mois",
+  "cbe588a87da9d97f": "Valeur du forfait",
+  "c40dd083ef2241c1": "Afficher moins",
+  "b1d68b370c5682b7": "Tous les forfaits",
+  "69befce834f4aff2": "Aucun tour enregistré sur cette période.",
+  "0b3516e8f604281c": [["count"], " autres groupes"],
   "e2eef8cfc2b6a0e8": [["count"], " tours ont un décompte de tokens incomplet."],
+  "b2da1ff711c7b8dd": "≥ signifie au moins.",
   "5e4ba6ce03a0548c": "Groupe",
+  "e2bb90c34f508f26": [
+    "1× correspond au prix du forfait sur ",
+    ["days"],
+    " j. Les jauges s’arrêtent à 2×."
+  ],
+  "c6b6288938b5eabf": "Valeur du forfait par compte",
   "50b2c3120185b284": "Non enregistré",
   "4eaff731bf0464a3": "Période du registre",
   "7bc860e0e3025f5d": "Grouper par",
+  "c2bcff6e7fb671f5": [["count"], " autres comptes"],
+  "a6726dae4e1080b9": [["count"], " autres modèles"],
+  "dfa0e423065fe54c": [["count"], " autres fournisseurs"],
+  "6d008d548baee38b": [["count"], " autres projets"],
+  "7320f5a4658ef85b": [["count"], " autres fils"],
+  "300640199453a29e": [["count"], " autres machines"],
+  "16c3fd3292c21161": "Tours / heure",
+  "d460f9fe56f6730e": "Tours / jour",
+  "8f5978735a52b097": "Tours / semaine",
   "302dd232b9d12122": "Registre",
   "cbb0ab0547a749c5": "Lecture seule",
   "9240bd2df689ab30": "Lire les projets et les fils. Ne peut rien démarrer, envoyer ni modifier.",
@@ -10011,7 +10028,6 @@
   "36a859115a6595f4": "Modifier dans la zone de saisie",
   "d636ea8968d17cf4": "Modifier le message en file d’attente",
   "2dc9aa6d357cd5bd": "Retirer le message de la file d’attente",
-  "c40dd083ef2241c1": "Afficher moins",
   "a65ef296dab81f1b": [
     [
       "count",
@@ -15007,9 +15023,9 @@
   "9f0c054e30ef3aa0": "Des valeurs plus élevées rendent plus opaques les cartes et boutons flottants au-dessus de la conversation.",
   "2fa3191da06ef7ad": "Réinitialiser l’opacité du verre à la valeur par défaut",
   "0652b727552bc684": "Opacité du verre",
-  "790a9e40879f5f7e": "Texture de l’interface",
   "15b002bba0cfcf87": "Grain sur les panneaux et grille de points derrière la conversation.",
   "7406909da94228a8": "Rétablir la texture de l’interface par défaut",
+  "790a9e40879f5f7e": "Texture de l’interface",
   "56af895bd28848a8": "Subtile (par défaut)",
   "1813954669ddaa0c": "Définissez la largeur maximale des messages et de la zone de saisie sur les grands écrans.",
   "7f4b166614d1fe7c": "Réinitialiser la largeur de la discussion à la valeur par défaut",
@@ -17626,7 +17642,6 @@
   "a64cd4ce499fb678": "Activé",
   "a8fad08ceff4e04f": "Les tâches désactivées restent enregistrées mais ne s’exécutent pas.",
   "defe064067aaf23a": "Secret enregistré, saisissez une nouvelle valeur pour le remplacer",
-  "baae238d32303934": "Non défini",
   "7b421fa00833aeca": "Saisissez un nom.",
   "ee817488b5716bc0": "Saisissez le compte 1Password.",
   "75302d75e5939d6a": "Un fournisseur de secrets porte déjà ce nom.",
@@ -20236,6 +20251,13 @@
   "59e6cdf357f52c19": "La ligne indique où en serait une consommation régulière.",
   "82f94ffdb2c10992": "Utiliser un crédit de réinitialisation ?",
   "2ddc8e12899a5f25": "Utiliser le crédit",
+  "556cc5d1e37f05bb": "Limites en direct",
+  "6c8dac0487bf3f3e": "Utilisé",
+  "7d04b06565e8e018": "Restant",
+  "3c387189b4fe956d": "Se recharge à la réinitialisation",
+  "640a2f40944a62a4": "Rythme régulier",
+  "daa06f2542a6a2dd": "Temps avant réinitialisation",
+  "427c46cf712e8cb6": "Crédits de réinitialisation",
   "41f3328940bf1211": ["Compte ", ["initials"]],
   "21fbd82ecb2862c7": "Forfait",
   "2c5ad3233c3687d6": "Connecté",
@@ -20251,31 +20273,29 @@
   "1d276746d73a51bd": "Utilisation du crédit de réinitialisation…",
   "aaece382549a115a": [["name"], " : ", ["used"], " % utilisé"],
   "06ec0d8964fa64d8": [["name"], " : ", ["remaining"], " % restant"],
-  "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Plafond de 0 $",
+  "934a58cb7e702922": ["Limites de ", ["provider"]],
   "809a44f7d19a7a67": "Gérer l’utilisation",
+  "04ecf6b265e3f32e": "Épuisé",
   "8df7cab528d61531": "utilisés",
   "a00e74aaa421c524": "restant",
-  "79dc57b3b1a40f91": [
+  "d332edc527fccc0c": "Recharge du pool",
+  "08b90e5fb7a6c7f0": [
+    "Prochaine recharge du pool : +",
     {
-      "t": "span",
       "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
+      "v": "v"
     },
-    " ",
-    "dans ",
+    " % dans ",
     {
-      "i": 3,
+      "i": 2,
       "v": "v"
     }
   ],
+  "d28251075cefe5fc": "Fenêtre",
+  "84e40e6bfaea45f6": "Pool utilisé",
+  "b2cf19548e6b26dc": "Pool restant",
+  "7aeb0fcf8acfb055": "Prochaine recharge du pool",
   "7ca164d427998486": "Noli ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
   "d57eef71f53204b9": "Coût",
@@ -20331,11 +20351,23 @@
       }
     ]
   ],
+  "d31a081b889a9bd7": "Répartition de l’utilisation",
+  "867635f7b1a0258b": "Heure",
+  "1a0bf0162853daed": "Jour",
+  "0aa37dcd9bafb7d8": "Répartition de l’utilisation dans le temps",
+  "8c7e1d3e8266906f": [
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
   "d818fe0e2e529c56": "Estimation API",
-  "5966626a3cd05f14": "Détails de l’utilisation sans prix",
-  "a9f93d88f46da966": [
-    ["share"],
-    " du coût · ",
+  "7981a3843d9eb1c7": ["Estimation API : ", ["cost"]],
+  "4dc585042a46a498": [
     ["tokens"],
     " ",
     [
@@ -20347,20 +20379,16 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " des tokens · ", ["cost"]],
   "68fe54fc4a6d82fb": "Tokens traités par heure",
   "f1c45cccbcfd7a51": "Coût par heure",
   "0c581a229e4b9f18": "Tokens traités par jour",
   "49d64133cd934a93": "Coût par jour",
+  "9a72bddd0bfab649": "Totaux",
   "1970dd579f8318a4": "Tokens traités",
   "30337227be32fc13": "Entrée en cache",
   "75c9bfc379dc7215": "Entrée hors cache",
   "4d2f2a8680252882": "Sortie",
   "3871b65032981a52": "Économies de cache",
-  "d31a081b889a9bd7": "Répartition de l’utilisation",
-  "867635f7b1a0258b": "Heure",
-  "1a0bf0162853daed": "Jour",
-  "0aa37dcd9bafb7d8": "Répartition de l’utilisation dans le temps",
   "59e2cb8caa77614c": [
     "Compté une seule fois pour les environnements qui partagent un répertoire de transcriptions : ",
     ["sources"]
@@ -20391,15 +20419,6 @@
     ]
   ],
   "19ace67a44293eba": "Utilisation",
-  "735721dc1728e03f": [
-    "L’estimation API exclut ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " enregistrements sans prix."
-  ],
-  "b3481abb98960bd9": "Totaux",
   "8a86175b5560c0b4": "Répartition",
   "8257030da7a4ad4e": "Modèle",
   "f144193ca84271f5": "Coût",
@@ -20408,6 +20427,14 @@
   "49c4cd88ca4d260a": "Aucune activité dans cette fenêtre.",
   "0a492183a4c7bb3d": "Sans prix",
   "7853bd9e23f25bb6": "Total",
+  "1765e1c8fdf3f67b": [
+    "L’estimation exclut ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " des enregistrements sans prix."
+  ],
   "873ae13250e5bc5c": "Tous les environnements",
   "e051bdc6c63a0b4b": "Aucun environnement connecté.",
   "b11af3f3da3d494e": "Les totaux sont partiels pendant l’analyse des environnements sélectionnés.",
@@ -20458,10 +20485,46 @@
       "v": "v"
     }
   ],
+  "4ddaac750208f265": "Totaux par heure. Utilisez les flèches pour parcourir chaque heure.",
+  "2f16f3e8472ebf68": "Totaux par jour. Utilisez les flèches pour parcourir chaque jour.",
   "5ea59c69eab27009": "Tokens traités par heure et par fournisseur",
   "c11edf3b18611877": "Coût par heure et par fournisseur",
   "b29c533ced7a7884": "Tokens traités par jour et par fournisseur",
   "5785fd3d7b2b3e8d": "Coût par jour et par fournisseur",
+  "7abaeea371b1f4c8": "Moyenne horaire",
+  "7ca2ef7524cd4394": "Moyenne quotidienne",
+  "7d1baedf577d4ead": [
+    "Pic ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " à ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "5ec794fc4b8c328d": [
+    "Pic ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " le ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "5012753505e77a68": "Entrée",
   "28b61d66af6934a2": "Lecture du cache",
   "8a51da6d48b38844": "Écriture du cache",
