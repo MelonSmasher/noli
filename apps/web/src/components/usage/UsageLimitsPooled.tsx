@@ -490,7 +490,7 @@ function SegmentTriggers({
         />
       }
     >
-      <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 @3xl/limits:flex-nowrap">
         <span className="me-auto inline-flex min-w-0 items-center gap-2 @3xl/limits:hidden">
           <AccountName account={account} className="min-w-0 truncate text-sm font-medium" />
           <CreditCount count={credits} />
@@ -498,7 +498,8 @@ function SegmentTriggers({
         <span className="shrink-0 font-chrome text-sm font-semibold text-foreground tabular-nums">
           {displayed}%
           {remaining === 0 ? (
-            <span className="text-xs font-normal">
+            // In the grid the unlit meter already says it; the words would wrap the reset clock.
+            <span className="text-xs font-normal @3xl/limits:sr-only">
               {" · "}
               {showUsed ? (
                 <T context="a usage window used up, shown as percent used">At limit</T>

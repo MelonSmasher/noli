@@ -3407,6 +3407,7 @@ code {
    neighbour; the figures below stay on one line. */
 [data-ledger-summary] [data-ledger-stat] > dt {
   text-wrap: balance;
+  hyphens: auto;
 }
 [data-ledger-summary] [data-ledger-stat] > dd {
   white-space: nowrap;
