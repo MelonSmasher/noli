@@ -325,11 +325,12 @@ describe("LedgerUsage", () => {
         yield* ledger.rollup;
 
         const usage = yield* LedgerUsage.make;
-        const byMachine = yield* usage.overview({
-          period: "365d",
-          groupBy: "machine",
-          bucket: "day",
-        });
+        const query = { period: "365d", groupBy: "machine", bucket: "day" } as const;
+        const local = yield* usage.overview(query);
+        expect(local.rows.map((row) => row.key)).toEqual([local.localMachine]);
+        expect(local.totals.turns).toBe(6);
+        expect(sumSummaries(local.points)).toEqual(sumSummaries([local.totals]));
+        const byMachine = yield* usage.overview(query, "fleet");
         expect(byMachine.rows.map((row) => [row.key, row.turns])).toEqual([
           [byMachine.localMachine, 6],
           [shared, 2],

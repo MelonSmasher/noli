@@ -147,7 +147,7 @@ function PlanMultiple({ plan }: { readonly plan: PlanFields | null }) {
         value={(Math.min(plan.ratio, PLAN_METER_CAP) / PLAN_METER_CAP) * 100}
         cells={PLAN_METER_CELLS}
         mark={50}
-        color="var(--foreground)"
+        color="var(--instrument-lit)"
       />
       <span data-ledger-multiple="">{plan.partial ? gt`≥${{ ratio }}×` : gt`${{ ratio }}×`}</span>
     </span>
@@ -432,7 +432,7 @@ function LedgerTurnsTrace({ turns }: { readonly turns: readonly number[] }) {
         height={size.height}
         rows={4}
         max={Math.max(1, ...turns)}
-        series={[{ key: "turns", color: "var(--foreground)", values: turns }]}
+        series={[{ key: "turns", color: "var(--info)", values: turns }]}
       />
     </div>
   );
@@ -661,7 +661,7 @@ function LedgerDetail({
       ) : null}
       {plans !== null ? (
         <p className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-          <BrailleMeter value={50} cells={2} mark={50} color="var(--foreground)" />
+          <BrailleMeter value={50} cells={2} mark={50} color="var(--instrument-lit)" />
           {gt`1× is the ${{ days: formatCount(days, locale) }}-day plan price. Meters stop at 2×.`}
         </p>
       ) : null}
@@ -771,7 +771,7 @@ function LedgerUsageEnvironment({
     if (key === null) return gt`Not recorded`;
     switch (groupBy) {
       case "machine":
-        return key === overview?.localMachine ? gt`This machine` : key;
+        return key === overview?.localMachine ? name : key;
       case "project":
         return (
           projects.find((project) => project.environmentId === environmentId && project.id === key)

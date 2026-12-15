@@ -5,11 +5,15 @@ import {
   type EnvironmentId,
 } from "@noli/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { collectLimitAccounts } from "@noli/shared/usageLimits";
 import { useGT, useLocale, useMessages } from "gt-react";
 
+import { usageLimitDisplayPercent } from "@noli/shared/usageLimits";
+import { CircleSlashIcon, ClockIcon, CoinsIcon } from "lucide-react";
+import { useClientSettings } from "../hooks/useSettings";
+import { BrailleMeter, useFitCells } from "../components/motion/BrailleMeter";
+import { Popover, PopoverTrigger, PopoverPopup } from "../components/ui/popover";
+import { Badge } from "../components/ui/badge";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { providerClients } from "../components/settings/providerDriverMeta";
 import { SettingsRow } from "../components/settings/settingsLayout";
 import { providersIgnoringCheckedAtAtom } from "../state/server";
 import { formatRelativeTimeLabel } from "../timestampFormat";
@@ -24,13 +28,88 @@ function formatAmount(value: number, unit: string, locale: string): string {
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ${unit}`;
 }
 
+function CreditIndicator({
+  credit,
+  amount,
+  details,
+  stale,
+  displayLabel,
+}: {
+  readonly credit: CreditBalance;
+  readonly amount: (value: number) => string;
+  readonly details: string;
+  readonly stale: boolean;
+  readonly displayLabel: string | undefined;
+}) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const [fitRef, cells] = useFitCells();
+  const { used, limit, balance, unlimited } = credit;
+  const disabled = credit.enabled === false;
+  const capped = !unlimited && used !== undefined && limit !== undefined && limit > 0;
+  const percent =
+    capped && !disabled
+      ? usageLimitDisplayPercent(100 - Math.min(100, Math.round((100 * used) / limit)), showUsed)
+      : null;
+  const gt = useGT();
+  const reading = () => {
+    if (disabled) return null;
+    if (unlimited) return "∞";
+    if (percent !== null)
+      return showUsed ? gt`${{ used: percent }}% used` : gt`${{ remaining: percent }}% left`;
+    if (balance !== undefined) return amount(balance);
+    if (used !== undefined) return gt`Used ${{ amount: amount(used) }}`;
+    if (limit !== undefined) return gt`Limit ${{ amount: amount(limit) }}`;
+    return "–";
+  };
+  const value = reading();
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        render={
+          <button
+            type="button"
+            aria-label={percent === null ? details : `${value} · ${details}`}
+            className="flex min-h-7 w-full cursor-pointer flex-col justify-center gap-1.5 rounded-sm p-1 text-start font-chrome text-xs tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+      >
+        {displayLabel && <span className="font-sans text-muted-foreground">{displayLabel}</span>}
+        <span className="flex w-full flex-wrap items-center gap-1.5">
+          {disabled ? (
+            <CircleSlashIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          ) : balance !== undefined && !unlimited && percent === null ? (
+            <CoinsIcon aria-hidden className="size-4 shrink-0 text-info" />
+          ) : null}
+          {value !== null && <span className="text-sm font-semibold text-foreground">{value}</span>}
+          {stale && (
+            <ClockIcon aria-hidden className="ms-auto size-4 shrink-0 text-warning-foreground" />
+          )}
+        </span>
+        {percent !== null && (
+          <span ref={fitRef} className="flex h-3 w-full">
+            <BrailleMeter value={percent} cells={cells} className="h-full w-auto" />
+          </span>
+        )}
+      </PopoverTrigger>
+      <PopoverPopup side="top" padding="compact" aria-label={credit.label}>
+        <span className="text-xs">{details}</span>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 /** Provider-reported credit amounts; a field the provider did not report is left out, never shown as zero. */
 export function CreditBalances({
   credits,
   now,
+  inTable = false,
+  sharedLabel,
 }: {
   readonly credits: ReadonlyArray<CreditBalance>;
   readonly now: number;
+  readonly inTable?: boolean;
+  readonly sharedLabel?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -55,25 +134,50 @@ export function CreditBalances({
           credit.used !== undefined ? gt`Used ${{ amount: amount(credit.used) }}` : null,
           credit.limit !== undefined ? gt`Limit ${{ amount: amount(credit.limit) }}` : null,
         ].filter((fact) => fact !== null);
+        if (inTable) {
+          const label = credits.some(
+            (other) => other.label === credit.label && other.unit !== credit.unit,
+          )
+            ? `${credit.label} · ${credit.unit}`
+            : credit.label;
+          const details = [
+            label,
+            credit.enabled === false ? gt`Disabled` : null,
+            ...facts,
+            !facts.length && credit.enabled !== false ? gt`Amount not reported` : null,
+            reported,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <li key={`${credit.label}:${credit.unit}`} className="-mx-1">
+              <CreditIndicator
+                credit={credit}
+                amount={amount}
+                details={details}
+                stale={now - observedMs > STALE_AFTER_MS}
+                displayLabel={label === sharedLabel ? undefined : label}
+              />
+            </li>
+          );
+        }
         return (
           <li
             key={`${credit.label}:${credit.unit}`}
-            className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
           >
             <span className="text-muted-foreground">{credit.label}</span>
-            {credit.enabled === false ? (
-              <span className="font-medium text-foreground">{gt`Disabled`}</span>
-            ) : null}
+            {credit.enabled === false ? <Badge variant="secondary">{gt`Disabled`}</Badge> : null}
             {facts.length > 0 ? (
               facts.map((fact) => (
-                <span key={fact} className="font-medium text-foreground tabular-nums">
+                <span key={fact} className="font-chrome font-medium text-foreground tabular-nums">
                   {fact}
                 </span>
               ))
             ) : credit.enabled === false ? null : (
               <span className="text-muted-foreground">{gt`Amount not reported`}</span>
             )}
-            <span className="ms-auto text-muted-foreground">{reported}</span>
+            <span className="ms-auto text-end font-chrome text-muted-foreground">{reported}</span>
           </li>
         );
       })}
@@ -100,37 +204,5 @@ export function AccountCreditsRow({
     <SettingsRow title={gt`Provider credits`}>
       <CreditBalances credits={credits} now={Date.parse(`${minute}Z`)} />
     </SettingsRow>
-  );
-}
-
-/** Credit balances of every account the usage page shows, one row per account across environments. */
-export function UsageCredits({
-  presentations,
-  now,
-}: {
-  readonly presentations: Parameters<typeof collectLimitAccounts>[0];
-  readonly now: number;
-}) {
-  const gt = useGT();
-  const accounts = collectLimitAccounts(presentations).flatMap((account) =>
-    account.limits.credits && account.limits.credits.length > 0
-      ? [{ account, credits: account.limits.credits }]
-      : [],
-  );
-  if (accounts.length === 0) return null;
-  return (
-    <section className="flex flex-col gap-3" aria-labelledby="usage-credits-heading">
-      <h2 id="usage-credits-heading" className="text-sm font-medium text-foreground">
-        {gt`Provider credits`}
-      </h2>
-      {accounts.map(({ account, credits }) => (
-        <div key={account.key} className="flex flex-col gap-1">
-          <span className="text-sm text-foreground">
-            {account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver}
-          </span>
-          <CreditBalances credits={credits} now={now} />
-        </div>
-      ))}
-    </section>
   );
 }

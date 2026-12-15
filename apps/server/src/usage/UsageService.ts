@@ -6,6 +6,7 @@ import {
   type ProviderInstanceConfig,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
+  resolveProviderInstanceEnabledFor,
   type UsageAccessRequest,
   USAGE_CONTRACT_VERSION,
   type ServerSettings as ServerSettingsValue,
@@ -532,6 +533,7 @@ export const make = Effect.gen(function* () {
     const defaultId = defaultInstanceIdForDriver(driver.driverKind);
     if (
       driver.metadata.hasDefaultInstance !== false &&
+      resolveProviderInstanceEnabled({ driver: driver.driverKind }) &&
       !Object.hasOwn(settings.providerInstances, defaultId)
     ) {
       entries.push([defaultId, { driver: driver.driverKind }]);
@@ -539,8 +541,8 @@ export const make = Effect.gen(function* () {
     const decodeConfig = Schema.decodeUnknownOption(driver.configSchema);
     return yield* Effect.forEach(
       entries.filter(
-        ([, instance]) =>
-          resolveProviderInstanceEnabled(instance) &&
+        ([id, instance]) =>
+          resolveProviderInstanceEnabledFor(ProviderInstanceId.make(id), instance) &&
           (access === "allowed"
             ? instance.usageAccess === "allowed"
             : instance.usageAccess === undefined),
@@ -755,7 +757,7 @@ export const make = Effect.gen(function* () {
           instance.driver,
           instance.driver === "grok"
             ? grokInstanceEnabled(instance)
-            : resolveProviderInstanceEnabled(instance),
+            : resolveProviderInstanceEnabledFor(ProviderInstanceId.make(id), instance),
           instance.usageAccess ?? null,
           piLaunchArgs === undefined ? null : (piLaunchSessionDir(piLaunchArgs) ?? null),
         ] as const;

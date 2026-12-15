@@ -43,7 +43,6 @@ import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@noli/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { UsageCredits } from "../../usageLedger/CreditBalances";
 import { BrailleMeter, useFitCells } from "../motion/BrailleMeter";
 
 const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof GaugeIcon }> = {
@@ -385,10 +384,5 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  return (
-    <div className="flex flex-col gap-8">
-      <UsageLimitsPooled presentations={selected} now={now} />
-      <UsageCredits presentations={selected} now={now} />
-    </div>
-  );
+  return <UsageLimitsPooled presentations={selected} now={now} />;
 }

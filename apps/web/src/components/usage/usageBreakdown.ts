@@ -55,16 +55,12 @@ export function costPerMillionTokens(model: ModelTotals): number | null {
     : (model.costUsd / pricedTokens) * 1_000_000;
 }
 
-const ink = (percent: number) =>
-  `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;
-
-// One ramp in bar order, about 20 points apart and well clear of the unlit track, so neighbouring types never read alike.
 const TYPE_COLORS = {
-  input: ink(42),
-  cacheRead: ink(60),
-  cacheWrite: ink(80),
-  output: ink(100),
-  other: ink(68),
+  input: "var(--info)",
+  cacheRead: "var(--success)",
+  cacheWrite: "var(--instrument-warn)",
+  output: "var(--instrument-hot)",
+  other: "var(--foreground)",
 };
 
 export function costTypeSegments(cost: CategoryCost): readonly ShareSegment[] {
@@ -102,8 +98,8 @@ export function tokenTypeSegments(
 
 export function speedCostSegments(cost: SpeedCost): readonly ShareSegment[] {
   return [
-    { label: msg("Standard"), value: cost.standard, color: ink(34) },
-    { label: msg("Fast"), value: cost.fast, color: ink(66) },
-    { label: msg("Ultrafast"), value: cost.ultrafast, color: ink(100) },
+    { label: msg("Standard"), value: cost.standard, color: TYPE_COLORS.input },
+    { label: msg("Fast"), value: cost.fast, color: TYPE_COLORS.cacheWrite },
+    { label: msg("Ultrafast"), value: cost.ultrafast, color: TYPE_COLORS.output },
   ];
 }

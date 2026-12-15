@@ -37,6 +37,7 @@ export class LedgerUsage extends Context.Service<
   {
     readonly overview: (
       query: FleetUsageQuery,
+      scope?: "local" | "fleet",
     ) => Effect.Effect<FleetUsageOverview, FleetUsageError>;
   }
 >()("noli/usageLedger/LedgerUsage") {}
@@ -193,13 +194,13 @@ export const make = Effect.gen(function* () {
 
   /**
    * Sums per key and cost kind; `key` names the expression each table groups by. `origins` is the
-   * JSON list of machines shown: this one and those it shares usage with.
+   * JSON list of allowed origins for a fleet read, or null for just this machine.
    */
   const summed = (
     key: { readonly raw: string; readonly daily: string },
     sinceMs: number,
     untilMs: number,
-    origins: string,
+    origins: string | null,
   ) =>
     // A rolled-up day counts whole when any part of it is inside the window.
     NodeSqliteClient.readOnly(
@@ -218,10 +219,17 @@ export const make = Effect.gen(function* () {
           FROM (
             SELECT ${sql.literal(RAW_COLUMNS)} FROM usage_ledger_turns
             WHERE finished_at_ms >= ${sinceMs} AND finished_at_ms < ${untilMs}
-            UNION ALL
-            SELECT ${sql.literal(RAW_COLUMNS)} FROM fleet_usage_rows
-            WHERE finished_at_ms >= ${sinceMs} AND finished_at_ms < ${untilMs}
-              AND origin_author IN (SELECT value FROM json_each(${origins}))
+              AND origin_author = ${author}
+            ${
+              origins === null
+                ? sql``
+                : sql`
+              UNION ALL
+              SELECT ${sql.literal(RAW_COLUMNS)} FROM fleet_usage_rows
+              WHERE finished_at_ms >= ${sinceMs} AND finished_at_ms < ${untilMs}
+                AND origin_author IN (SELECT value FROM json_each(${origins}))
+            `
+            }
           )
           UNION ALL
           SELECT ${sql.literal(key.daily)},
@@ -232,21 +240,24 @@ export const make = Effect.gen(function* () {
             FROM usage_ledger_daily
             WHERE day >= strftime('%Y-%m-%d', ${sinceMs} / 1000, 'unixepoch')
               AND day <= strftime('%Y-%m-%d', ${untilMs} / 1000, 'unixepoch')
-              AND origin_author IN (SELECT value FROM json_each(${origins})))
+              AND ${origins === null ? sql`origin_author = ${author}` : sql`origin_author IN (SELECT value FROM json_each(${origins}))`})
         )
         GROUP BY key, cost_kind
       `,
     );
 
   const overview = Effect.fn("LedgerUsage.overview")(
-    function* (query: FleetUsageQuery) {
+    function* (query: FleetUsageQuery, scope: "local" | "fleet" = "local") {
       const untilMs = yield* Clock.currentTimeMillis;
       const sinceMs = Math.max(0, untilMs - FLEET_USAGE_PERIOD_MS[query.period]);
       // A list of strings always encodes.
-      const origins = yield* encodeOrigins([
-        author,
-        ...(yield* NodeSqliteClient.readOnly(sharedUsageOrigins(sql))),
-      ]).pipe(Effect.orDie);
+      const origins =
+        scope === "fleet"
+          ? yield* encodeOrigins([
+              author,
+              ...(yield* NodeSqliteClient.readOnly(sharedUsageOrigins(sql))),
+            ]).pipe(Effect.orDie)
+          : null;
       const byGroup = groupRows(
         yield* summed(GROUP_COLUMNS[query.groupBy], sinceMs, untilMs, origins),
       );
