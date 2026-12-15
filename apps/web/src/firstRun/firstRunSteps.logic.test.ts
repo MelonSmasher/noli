@@ -110,22 +110,11 @@ const drivers = (harnesses: ReadonlyArray<{ readonly driver: string }>) =>
   harnesses.map((harness) => harness.driver);
 
 describe("a fresh machine", () => {
-  it("adds an account for the three sign-in harnesses and selects their clients, but not OpenCode, gh or glab", () => {
+  it("offers three sign-in harnesses without selecting downloads", () => {
     expect(drivers(harnessesToAdd([], allowAll))).toEqual(["claudeAgent", "codex", "antigravity"]);
     const rows = clientRows({ automaticChecks: true, tools: ALL_TOOLS }, [], NO_FIRST_RUN_CHOICES);
-    expect(rows.map((row) => [row.tool, row.selected])).toEqual([
-      ["claude-code", true],
-      ["codex", true],
-      ["antigravity", true],
-      ["opencode", false],
-      ["gh", false],
-      ["glab", false],
-    ]);
-    expect(clientsToInstall(rows).map((row) => row.tool)).toEqual([
-      "claude-code",
-      "codex",
-      "antigravity",
-    ]);
+    expect(rows).toHaveLength(6);
+    expect(clientsToInstall(rows)).toEqual([]);
   });
 
   it("installs OpenCode only when checked, and never offers an OpenCode account", () => {
@@ -166,13 +155,13 @@ describe("a machine joining a fleet", () => {
     ).toEqual([]);
   });
 
-  it("preselects gh and glab once a forge account of their kind exists", () => {
+  it("requires explicit selection even for a shared forge account", () => {
     const rows = clientRows(
       { automaticChecks: true, tools: ALL_TOOLS },
       [account({ kind: "github", state: "ready" })],
       NO_FIRST_RUN_CHOICES,
     );
-    expect(rows.find((row) => row.tool === "gh")?.selected).toBe(true);
+    expect(rows.find((row) => row.tool === "gh")?.selected).toBe(false);
     expect(rows.find((row) => row.tool === "glab")?.selected).toBe(false);
   });
 });
@@ -196,12 +185,12 @@ describe("the Mesh step", () => {
     expect(meshStep(mesh({ state: "online" }), true, NO_FIRST_RUN_CHOICES)?.done).toBe(true);
   });
 
-  it("stays skipped by choice until the machine comes online", () => {
+  it("only hides setup while Mesh is off", () => {
     const skipped = { ...NO_FIRST_RUN_CHOICES, meshSkipped: true };
     expect(meshStep(mesh(), true, skipped)).toEqual({
       phase: "needsLogin",
-      skipped: true,
-      done: true,
+      skipped: false,
+      done: false,
     });
     expect(meshStep(mesh({ state: "online" }), true, skipped)?.skipped).toBe(false);
   });

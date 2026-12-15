@@ -1,14 +1,19 @@
+import * as Deferred from "effect/Deferred";
+import { makeCheckoutResolver } from "../sourceControl/accountRouting.ts";
+import { writeRevision, writeProvider } from "../sourceControl/profileEnvironment.ts";
+import * as ProfileSettings from "../serverSettings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import {
+  AccountId,
   IssueTrackerAccountId,
   IssueTrackerKind,
   type IssueTrackerProjectBinding,
   SourceControlProviderKind,
   type OrchestrationProjectShell,
-  type ProjectId,
+  ProjectId,
 } from "@noli/contracts";
 import {
   IssueTrackerError,
@@ -76,6 +81,7 @@ function project(input: {
   readonly repository?: string;
   readonly provider?: string;
   readonly host?: string;
+  readonly remoteUrl?: string;
 }): OrchestrationProjectShell {
   const host = input.host ?? "github.com";
   return {
@@ -89,7 +95,7 @@ function project(input: {
             locator: {
               source: "git-remote" as const,
               remoteName: "origin",
-              remoteUrl: `https://${host}/${input.repository}.git`,
+              remoteUrl: input.remoteUrl ?? `https://${host}/${input.repository}.git`,
             },
             provider: SourceControlProviderKind.make(input.provider ?? "github"),
             displayName: input.repository,
@@ -156,6 +162,8 @@ function fakeTracker(overrides: Partial<IssueTrackerApi> = {}): IssueTrackerApi 
 
 function makeService(input: {
   readonly projects: ReadonlyArray<OrchestrationProjectShell>;
+  readonly settings?: Parameters<typeof ProfileSettings.layerTest>[0];
+  readonly settingsService?: ProfileSettings.ServerSettingsService["Service"];
   readonly trackers: ReadonlyArray<IssueTrackerApi>;
   readonly bindings?: Record<string, IssueTrackerProjectBinding>;
   readonly readBindings?: ReturnType<
@@ -165,6 +173,11 @@ function makeService(input: {
   return IssueService.IssueService.pipe(
     Effect.provide(
       IssueService.layer.pipe(
+        Layer.provide(
+          input.settingsService
+            ? Layer.succeed(ProfileSettings.ServerSettingsService, input.settingsService)
+            : ProfileSettings.layerTest(input.settings),
+        ),
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(IssueTrackerBindings.IssueTrackerBindingsRepository)({
@@ -201,6 +214,89 @@ function makeService(input: {
 }
 
 describe("IssueService", () => {
+  it.effect("does not post an SSH issue comment with an unrelated default-port machine login", () =>
+    Effect.gen(function* () {
+      const host = "forge.example.test";
+      const tracker = IssueTrackerKind.make("forgejo");
+      const id = "00000000-0000-4000-8000-000000000001";
+      const settingsService = yield* ProfileSettings.makeTest({
+        sourceControlProfiles: {
+          [id]: {
+            kind: "forgejo",
+            label: "Work",
+            host: "https://" + host + ":8443",
+            forgeClient: "gt",
+          },
+        },
+        sourceControlProfileIds: { ["forgejo@" + host + ":8443"]: id },
+      });
+      const select = makeCheckoutResolver(settingsService.credentialSettings, {});
+      const calls: Array<string | null | undefined> = [];
+      const service = yield* makeService({
+        settingsService,
+        projects: [
+          project({
+            id: "web",
+            provider: tracker,
+            host,
+            repository: "acme/web",
+            remoteUrl: "git@" + host + ":acme/web.git",
+          }),
+        ],
+        trackers: [
+          fakeTracker({
+            kind: tracker,
+            comment: (input) =>
+              Effect.map(select(tracker, input), (scope) => {
+                calls.push(scope.id);
+              }),
+          }),
+        ],
+      });
+      yield* service.comment({
+        projectId: ProjectId.make("web"),
+        tracker,
+        scope: "acme/web",
+        key: "7",
+        body: "ok",
+      });
+      expect(calls).toEqual([null]);
+    }),
+  );
+
+  it.effect("keeps the issue mutation revision across verification and posting", () =>
+    Effect.gen(function* () {
+      const settingsService = yield* ProfileSettings.makeTest();
+      const { credentialEpoch } = yield* settingsService.credentialState;
+      const revision = credentialEpoch();
+      const service = yield* makeService({
+        settingsService,
+        projects: [project({ id: "web", repository: "acme/web" })],
+        trackers: [
+          fakeTracker({
+            comment: () =>
+              Effect.gen(function* () {
+                expect(yield* writeProvider).toEqual(GITHUB);
+                expect(yield* writeRevision).toEqual(revision);
+                yield* settingsService.credentialSettings.pipe(Effect.orDie);
+                yield* settingsService.notifyForgeLogins(["github"]);
+                expect(yield* writeRevision).toEqual(revision);
+                expect(yield* Effect.isFailure(settingsService.credentialSettings)).toBe(true);
+              }),
+          }),
+        ],
+      });
+      yield* service.comment({
+        projectId: "web" as ProjectId,
+        tracker: GITHUB,
+        scope: "acme/web",
+        key: "7",
+        body: "ok",
+      });
+      expect(credentialEpoch()).toBeGreaterThan(revision);
+    }),
+  );
+
   it.effect("reads another repository on the same host but refuses to write to it", () =>
     Effect.gen(function* () {
       const writes: string[] = [];
@@ -342,6 +438,77 @@ describe("IssueService", () => {
     }),
   );
 
+  it.effect(
+    "shares equivalent issue reads and orders different viewers independently of response timing",
+    () =>
+      Effect.gen(function* () {
+        const work = AccountId.make("00000000-0000-4000-8000-000000000001");
+        for (const slow of ["/w/a", "/w/b"]) {
+          const reads: string[] = [];
+          const finish = yield* Deferred.make<void>();
+          const service = yield* makeService({
+            projects: ["a", "b", "c"].map((id) => project({ id, repository: "acme/web" })),
+            settings: {
+              projectSettingsOverrides: {
+                [ProjectId.make("a")]: { forgeHostAccounts: { "github.com": work } },
+                [ProjectId.make("c")]: { forgeHostAccounts: { "github.com": work } },
+              },
+            },
+            trackers: [
+              fakeTracker({
+                listIssues: ({ cwd }) =>
+                  Effect.gen(function* () {
+                    reads.push(cwd);
+                    if (cwd === slow) yield* Deferred.await(finish);
+                    else yield* Deferred.succeed(finish, undefined);
+                    return { items: [issue("42")], nextCursor: null };
+                  }),
+              }),
+            ],
+          });
+          const page = yield* service.list({ state: "open" });
+          expect(reads.toSorted()).toEqual(["/w/a", "/w/b"]);
+          expect(page.entries.map((e) => e.projectId)).toEqual(["a", "b"]);
+        }
+      }),
+  );
+  it.effect("keeps issue details separate for projects pinned to a different login", () =>
+    Effect.gen(function* () {
+      const reads: string[] = [];
+      const service = yield* makeService({
+        projects: [
+          project({ id: "web", repository: "acme/web" }),
+          project({ id: "work", repository: "acme/web" }),
+        ],
+        settings: {
+          projectSettingsOverrides: {
+            [ProjectId.make("work")]: {
+              forgeHostAccounts: {
+                "github.com": AccountId.make("00000000-0000-4000-8000-000000000001"),
+              },
+            },
+          },
+        },
+        trackers: [
+          fakeTracker({
+            getIssue: (input) =>
+              Effect.sync(() => {
+                reads.push(input.cwd);
+                return issue(input.key);
+              }),
+          }),
+        ],
+      });
+      for (const id of ["web", "work", "web"])
+        yield* service.detail({
+          projectId: id as ProjectId,
+          tracker: GITHUB,
+          scope: "acme/web",
+          key: "42",
+        });
+      expect(reads).toEqual(["/w/web", "/w/work"]);
+    }),
+  );
   it.effect("shares one tracker read of an issue until a write or an explicit refresh", () =>
     Effect.gen(function* () {
       let reads = 0;

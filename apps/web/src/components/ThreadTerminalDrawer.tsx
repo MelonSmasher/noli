@@ -1,3 +1,4 @@
+import type { SourceControlLoginKind } from "@noli/contracts";
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -506,6 +507,8 @@ interface TerminalViewportProps {
   worktreePath?: string | null;
   runtimeEnv?: Record<string, string>;
   providerInstanceId?: ProviderInstanceId;
+  sourceControlProfileId?: string;
+  sourceControlLoginKind?: SourceControlLoginKind;
   onSessionExited: () => void;
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
@@ -542,6 +545,8 @@ function TerminalSessionViewport({
   worktreePath,
   runtimeEnv,
   providerInstanceId,
+  sourceControlProfileId,
+  sourceControlLoginKind,
   onSessionExited,
   onAddTerminalContext,
   autoFocus = false,
@@ -677,6 +682,8 @@ function TerminalSessionViewport({
     cwd,
     ...(worktreePath !== undefined ? { worktreePath } : {}),
     ...(runtimeEnv ? { env: runtimeEnv } : {}),
+    ...(sourceControlProfileId ? { sourceControlProfileId } : {}),
+    ...(sourceControlLoginKind ? { sourceControlLoginKind } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
   });
   // Attaching starts with the viewport, while the WASM surface is still loading;

@@ -561,14 +561,12 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
   };
 
   const serverSettings = ServerSettings.ServerSettingsService.of({
-    start: Effect.void,
-    ready: Effect.void,
+    ...(yield* ServerSettings.makeTest().pipe(Effect.orDie)),
+    credentialSettings: Ref.get(settings),
     getSettings: Ref.update(settingsReadCount, (count) => count + 1).pipe(
       Effect.andThen(Ref.get(settings)),
     ),
     updateSettings,
-    updateProviderInstance: () => Effect.die("Unexpected provider mutation"),
-    updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
     withSettingsSnapshot: (use) => Ref.get(settings).pipe(Effect.flatMap(use)),
     streamChanges: Stream.fromPubSub(settingsChanges),
     subscribeChanges: PubSub.subscribe(settingsChanges).pipe(

@@ -51,6 +51,48 @@ describe("forge shims", () => {
       yield* activate("a");
       assert.strictEqual((yield* run).trim(), "2.106.0 auth status");
 
+      const machineBin = path.join(base, "machine bin");
+      yield* fs.makeDirectory(machineBin);
+      yield* fs.writeFileString(path.join(machineBin, "gh"), fakeClient("machine"), {
+        mode: 0o755,
+      });
+      const machineRun = yield* spawner.string(
+        ChildProcess.make(path.join(directory, "gh"), ["auth", "status"], {
+          extendEnv: true,
+          env: { NOLI_GH_MACHINE_PATH: machineBin },
+        }),
+      );
+      assert.strictEqual(machineRun.trim(), "machine auth status");
+      const guarded = (args: string[], host = "github.com") =>
+        spawner.exitCode(
+          ChildProcess.make(path.join(directory, "gh"), args, {
+            extendEnv: true,
+            env: {
+              GH_HOST: host,
+              NOLI_GH_DENIED_HOSTS: "company.example.test",
+              NOLI_GH_MACHINE_PATH: machineBin,
+            },
+          }),
+        );
+      assert.equal(Number(yield* guarded(["pr", "list"])), 0);
+      const link = "https://company.example.test/org/repo/pull/3";
+      assert.equal(Number(yield* guarded(["pr", "comment", "1", "--body", link])), 0);
+      assert.equal(Number(yield* guarded(["pr", "comment", link, "--body", "Thanks"])), 1);
+      assert.equal(
+        Number(yield* guarded(["pr", "list", "--repo=git@company.example.test:org/repo"])),
+        1,
+      );
+      assert.equal(Number(yield* guarded(["api", "--hostname=company.example.test", "user"])), 1);
+      assert.equal(
+        Number(yield* guarded(["pr", "list", "-R", "Company.example.test/org/repo"])),
+        1,
+      );
+      assert.equal(
+        Number(yield* guarded(["pr", "view", "https://company.example.test/org/repo/pull/3"])),
+        1,
+      );
+      assert.equal(Number(yield* guarded(["api", "user"], "company.example.test")), 1);
+
       // A second pass leaves the scripts alone.
       const before = yield* fs.stat(path.join(directory, "gh"));
       yield* ensureForgeShims(directory, (tool) => path.join(base, "managed", tool, "current"));

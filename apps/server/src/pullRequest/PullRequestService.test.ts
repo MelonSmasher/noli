@@ -1,3 +1,5 @@
+import { makeCheckoutResolver } from "../sourceControl/accountRouting.ts";
+import { checkoutProject } from "../sourceControl/profileEnvironment.ts";
 import { SourceControlProviderKind } from "@noli/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -18,7 +20,7 @@ import type {
   PullRequestReviewerCapabilities,
 } from "@noli/contracts";
 import { DEFAULT_SERVER_SETTINGS } from "@noli/contracts/settings";
-import type { ServerSettings } from "@noli/contracts";
+import { AccountId, type ServerSettings } from "@noli/contracts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { ProjectId, PullRequestOperationError } from "@noli/contracts";
 
@@ -215,9 +217,7 @@ function makeService(input: {
     Layer.build(
       Layer.mergeAll(
         NodeCrypto.layer,
-        Layer.mock(ServerSettingsService.ServerSettingsService)({
-          getSettings: Effect.succeed(input.settings ?? DEFAULT_SERVER_SETTINGS),
-        }),
+        ServerSettingsService.layerTest(input.settings),
         Layer.succeed(
           PullRequestProviderRegistry.PullRequestProviderRegistry,
           PullRequestProviderRegistry.fromProviders(input.providers),
@@ -822,9 +822,9 @@ it.effect("routing verifies the current account on the requested host without ca
         fakePullRequestProvider(SourceControlProviderKind.make("github"), {
           getRoutingIdentity: (input) => {
             assert.deepStrictEqual(input, { cwd: "/a", host: "github.example.test" });
-            return Effect.succeed({
-              viewer,
-              accountId: viewer === "first-account" ? "123" : "456",
+            return Effect.map(checkoutProject, (id) => {
+              assert.strictEqual(id, "p1");
+              return { viewer, accountId: viewer === "first-account" ? "123" : "456" };
             });
           },
         }),
@@ -1196,6 +1196,203 @@ it.effect("refuses an action this viewer may not take, and says what access it t
 
     yield* service.runAction({ ...reference, action: "close" });
     assert.strictEqual(ran, "close");
+  }),
+);
+
+it.effect("keeps unresolved Forgejo SSH reads out of the HTTPS machine viewer batch", () =>
+  Effect.gen(function* () {
+    const host = "forge.example.test";
+    const kind = SourceControlProviderKind.make("forgejo");
+    const id = "00000000-0000-4000-8000-000000000001";
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      sourceControlProfiles: {
+        [id]: {
+          kind: "forgejo",
+          label: "Work",
+          host: "https://" + host + ":8443",
+          forgeClient: "gt",
+        },
+      },
+      sourceControlProfileIds: { ["forgejo@" + host + ":8443"]: id },
+    };
+    const select = makeCheckoutResolver(Effect.succeed(settings), {});
+    const readers = new Map<string, string | null | undefined>();
+    const service = yield* makeService({
+      settings,
+      projects: ["ssh", "https"].map((name) =>
+        project({
+          id: name,
+          title: name,
+          workspaceRoot: "/" + name,
+          provider: kind,
+          host,
+          repository: "team/repo",
+          ...(name === "ssh" ? { remoteUrl: "git@" + host + ":team/repo.git" } : {}),
+        }),
+      ),
+      resolveHandle: () => Effect.succeed({ context: null, provider: sshAliasHost }),
+      providers: [
+        fakePullRequestProvider(kind, {
+          getViewer: (input) =>
+            Effect.map(select(kind, input), (scope) => {
+              readers.set(input.cwd, scope.id);
+              return scope.id === null ? "blocked" : "machine";
+            }),
+          listChangeRequests: () =>
+            Effect.succeed({ items: [], truncated: false, continues: false }),
+        }),
+      ],
+    });
+    yield* service.list({ state: "open" });
+    assert.deepEqual(
+      readers,
+      new Map([
+        ["/ssh", null],
+        ["/https", undefined],
+      ]),
+    );
+  }),
+);
+
+it.effect("keeps the same SSH alias separate across Forgejo assignments in either order", () =>
+  Effect.gen(function* () {
+    const kind = SourceControlProviderKind.make("forgejo");
+    for (const ids of [
+      ["work", "home"],
+      ["home", "work"],
+    ]) {
+      const calls: string[] = [];
+      const profile = "00000000-0000-4000-8000-000000000001";
+      const service = yield* makeService({
+        settings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sourceControlProfiles: {
+            [profile]: {
+              kind: "forgejo",
+              label: "Work",
+              host: "https://work.example:9443",
+              forgeClient: "fj",
+            },
+          },
+          sourceControlProfileIds: { "forgejo:work": profile },
+        },
+        projects: ids.map((id) =>
+          project({
+            id,
+            title: id,
+            workspaceRoot: "/" + id,
+            provider: kind,
+            host: "alias.example",
+            repository: "team/" + id,
+            remoteUrl: "git@alias.example:team/" + id + ".git",
+          }),
+        ),
+        resolveHandle: ({ context, cwd }) => {
+          assert.ok(context);
+          calls.push(cwd);
+          return Effect.succeed({
+            context: {
+              ...context,
+              provider: {
+                kind,
+                name: "Forgejo",
+                baseUrl: cwd === "/work" ? "https://work.example:9443" : "https://home.example",
+              },
+            },
+            provider: sshAliasHost,
+          });
+        },
+        providers: [
+          fakePullRequestProvider(kind, {
+            getViewer: ({ cwd }) => Effect.succeed(cwd.slice(1)),
+            listChangeRequests: () =>
+              Effect.succeed({ items: [], truncated: false, continues: false }),
+          }),
+        ],
+      });
+      const result = yield* service.list({ state: "open" });
+      assert.deepStrictEqual(calls.toSorted(), ["/home", "/work"]);
+      assert.strictEqual(result.viewers["work.example:9443 work"], "work");
+      assert.strictEqual(result.viewers["home.example"], "home");
+    }
+  }),
+);
+
+it.effect("batches matching pins without mixing identities or exposing account ids", () =>
+  Effect.gen(function* () {
+    const work = AccountId.make("00000000-0000-4000-8000-000000000001");
+    const other = AccountId.make("00000000-0000-4000-8000-000000000002");
+    const reads: string[] = [];
+    const batches: ReadonlyArray<string>[] = [];
+    const service = yield* makeService({
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: {
+          [ProjectId.make("p1")]: { forgeHostAccounts: { "github.com": work } },
+          [ProjectId.make("p2")]: { forgeHostAccounts: { "github.com": work } },
+          [ProjectId.make("p3")]: { forgeHostAccounts: { "github.com": other } },
+        },
+      },
+      projects: ["p1", "p2", "p3"].map((id) =>
+        project({ id, title: id, workspaceRoot: "/" + id, repository: "team/" + id }),
+      ),
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          getViewer: ({ cwd }) => {
+            reads.push(cwd);
+            return Effect.succeed(cwd === "/p3" ? "other" : "work");
+          },
+          listChangeRequestsAcross: ({ repositories }) => {
+            batches.push(repositories);
+            return Effect.succeed({ items: [], truncated: false });
+          },
+        }),
+      ],
+    });
+    const result = yield* service.list({ state: "open" });
+    assert.strictEqual(reads.length, 2);
+    assert.deepStrictEqual(
+      batches.toSorted((a, b) => b.length - a.length),
+      [["team/p1", "team/p2"], ["team/p3"]],
+    );
+    assert.deepStrictEqual(result.viewers, {
+      "github.com p1": "work",
+      "github.com p2": "work",
+      "github.com p3": "other",
+    });
+  }),
+);
+
+it.effect("omits the legacy host viewer when a pin differs from the default", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService({
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: {
+          [ProjectId.make("work")]: {
+            forgeHostAccounts: {
+              "github.com": AccountId.make("00000000-0000-4000-8000-000000000001"),
+            },
+          },
+        },
+      },
+      projects: ["home", "work"].map((id) =>
+        project({ id, title: id, workspaceRoot: "/" + id, repository: "team/" + id }),
+      ),
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          getViewer: ({ cwd }) => Effect.succeed(cwd.slice(1)),
+          listChangeRequests: () =>
+            Effect.succeed({ items: [], truncated: false, continues: false }),
+        }),
+      ],
+    });
+    const result = yield* service.list({ state: "open" });
+    assert.deepStrictEqual(result.viewers, {
+      "github.com work": "work",
+      "github.com home": "home",
+    });
   }),
 );
 
@@ -2054,11 +2251,20 @@ it.effect("rejects mismatched routing credentials before use and preserves actio
       providers: [
         fakePullRequestProvider(SourceControlProviderKind.make("github"), {
           getRoutingIdentity: () => Effect.succeed({ accountId: "101", viewer: "octocat" }),
+          changeRequestEvents: () =>
+            Stream.fromEffect(
+              Effect.map(checkoutProject, (id) => {
+                assert.strictEqual(id, "p1");
+              }),
+            ),
           withVerifiedCredential: (_, use) =>
-            use({
-              accountId: "101",
-              viewer: "octocat",
-              credentialFingerprint: "credential-a",
+            Effect.flatMap(checkoutProject, (id) => {
+              assert.strictEqual(id, "p1");
+              return use({
+                accountId: "101",
+                viewer: "octocat",
+                credentialFingerprint: "credential-a",
+              });
             }),
         }),
       ],
@@ -2074,7 +2280,9 @@ it.effect("rejects mismatched routing credentials before use and preserves actio
       operation: "runAction",
       detail: "ambiguous",
     });
-    const operation = Effect.sync(() => {
+    assert.isTrue(Option.isSome(yield* Stream.runHead(service.changes(reference))));
+    const operation = Effect.map(checkoutProject, (id) => {
+      assert.strictEqual(id, "p1");
       operations += 1;
     }).pipe(Effect.andThen(Effect.fail(actionError)));
     const rejected = yield* Effect.flip(service.withRoutingCredential(reference, operation));

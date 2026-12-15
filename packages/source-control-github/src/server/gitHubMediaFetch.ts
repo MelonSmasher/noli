@@ -12,6 +12,7 @@ import {
 import { GITHUB_CREDENTIALED_MEDIA_HOSTS, gitHubLfsMediaUrl } from "../shared/gitHubMedia.ts";
 
 import * as GitHubCredentials from "./GitHubCredentials.ts";
+import { GitHubCheckout } from "./GitHubRequestPolicy.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 
 /**
@@ -72,9 +73,6 @@ export const make = Effect.gen(function* () {
 
   // Both media hosts are served by github.com's account, which is the host `gh` stores it under.
   // Read on every fetch, so media loads as soon as the user signs in.
-  const credential = Effect.suspend(() => credentials.get("github.com")).pipe(
-    Effect.orElseSucceed(() => null),
-  );
 
   const fetchFollowingRedirects = Effect.fnUntraced(function* (
     url: string,
@@ -145,6 +143,9 @@ export const make = Effect.gen(function* () {
   });
 
   return Effect.fn("GitHubMediaFetch.fetchMedia")(function* (request: SourceControlMediaRequest) {
+    const credential = Effect.suspend(() => credentials.get("github.com", request.cwd)).pipe(
+      Effect.orElseSucceed(() => null),
+    );
     const signedIn = yield* credential;
     const repository = signedIn === null ? undefined : uploadRepository(request);
     const cacheKey =
@@ -184,7 +185,9 @@ export const make = Effect.gen(function* () {
       if (response === null || contentTypeOf(response) !== "text/html") return response;
     }
     if (cacheKey === null || repository === undefined || signedIn === null) return response;
-    const signed = yield* renderSignedUrl(request.url, repository);
+    const signed = yield* renderSignedUrl(request.url, repository).pipe(
+      Effect.provideService(GitHubCheckout, request.cwd ?? null),
+    );
     if (signed === null) return response;
     const media = yield* fetchFollowingRedirects(signed, request.headers, null);
     if (

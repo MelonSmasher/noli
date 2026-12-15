@@ -3,6 +3,7 @@ import { T, useGT } from "gt-react";
 import { MonitorIcon, NetworkIcon } from "lucide-react";
 
 import { FleetPeerSync } from "../components/settings/FleetSync";
+import { TailscaleMark } from "./SetupArtwork";
 import { Button, InlineButton } from "../components/ui/button";
 import { ensureLocalApi } from "../localApi";
 import {
@@ -87,10 +88,46 @@ export function MeshStep({
     );
   }
 
+  const turnOff =
+    status.enabled && phase !== "online" && canManage ? (
+      <Button
+        size="xs"
+        variant="ghost"
+        disabled={pending}
+        onClick={() => void run({ _tag: "disconnect" }, () => onSkippedChange(true))}
+      >
+        {gt`Only this machine for now`}
+      </Button>
+    ) : null;
   const authUrl = status.authUrl;
   const fleetControllers = status.controllers.filter(
     (controller) => controller.role === "control_fleet_sync",
   );
+  if (phase === "off" || phase === "needsLogin") {
+    return (
+      <div className="flex flex-col items-center gap-3">
+        <Button
+          disabled={!canManage || pending || (phase === "needsLogin" && !authUrl)}
+          onClick={() => {
+            if (phase === "off") void run({ _tag: "connect" });
+            else if (authUrl) void ensureLocalApi().shell.openExternal(authUrl);
+          }}
+        >
+          <TailscaleMark />
+          {phase === "off" ? gt`Turn on Noli Mesh` : gt`Sign in with Tailscale`}
+        </Button>
+        <p className="text-center text-xs text-muted-foreground">
+          {!canManage
+            ? gt`This connection cannot change Noli Mesh.`
+            : phase === "needsLogin" && !authUrl
+              ? gt`Waiting for the Tailscale sign-in link…`
+              : gt`You can set this up later in Settings.`}
+        </p>
+        {turnOff}
+        {failure ? <p role="alert">{failure}</p> : null}
+      </div>
+    );
+  }
   return (
     <FirstRunBand title={gt`Machines`}>
       <FirstRunRow
@@ -99,13 +136,8 @@ export function MeshStep({
         detail={describeState(status)}
         trailing={
           <>
-            {phase === "needsLogin" && authUrl !== null ? (
-              <Button size="xs" onClick={() => void ensureLocalApi().shell.openExternal(authUrl)}>
-                <T>Sign in</T>
-              </Button>
-            ) : null}
             {phase === "online" ? action(gt`Find machines`, { _tag: "discover" }) : null}
-            {status.enabled ? null : action(gt`Turn on`, { _tag: "connect" })}
+            {status.enabled ? turnOff : action(gt`Turn on`, { _tag: "connect" })}
           </>
         }
       />
@@ -163,13 +195,6 @@ export function MeshStep({
       <MeshPeerRows status={status} action={action} row={MeshRow} />
       {canManage ? null : (
         <FirstRunNote>{gt`This connection cannot change Noli Mesh.`}</FirstRunNote>
-      )}
-      {phase === "online" ? null : (
-        <div className="pl-8">
-          <InlineButton tone="muted" onClick={() => onSkippedChange(true)}>
-            <T>Only this machine for now</T>
-          </InlineButton>
-        </div>
       )}
     </FirstRunBand>
   );

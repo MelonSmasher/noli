@@ -245,7 +245,7 @@ export function buildAddProjectRemoteSourceReadiness(
     if (source === "url") return READY;
     const provider = providerByKind.get(source);
     if (!provider) return { ready: false, hint: resolve(UNAVAILABLE_HINT) };
-    if (provider.status !== "available") {
+    if (provider.status !== "available" || provider.devopsExtension === false) {
       return { ready: false, hint: sourceControlInstallHintText(provider.installHint, resolve) };
     }
     if (provider.auth.status === "unauthenticated") {
@@ -353,6 +353,8 @@ export function getNewProjectPathPreview(newProjectsRoot: string, name: string):
 }
 
 export interface NewProjectPublishTarget {
+  readonly host?: string;
+  readonly publishRevision?: string;
   readonly definition: SourceControlDefinition;
   readonly owner: string | null;
 }
@@ -361,25 +363,49 @@ export function getNewProjectPublishTargets(
   discovery: SourceControlDiscoveryResult | null,
   offered: OfferedSourceControlProviders | undefined,
 ): ReadonlyArray<NewProjectPublishTarget> {
-  const readiness = buildAddProjectRemoteSourceReadiness(discovery);
+  if (!discovery) return [];
   return sourceControlClients.definitions.flatMap((definition) => {
     if (!isSourceControlProviderOffered(offered, definition.kind)) return [];
-    if (!readiness(definition.kind).ready) return [];
-    const provider = discovery?.sourceControlProviders.find(
-      (candidate) => candidate.kind === definition.kind,
-    );
-    const placement = definition.newRepositoryOwner(
-      provider ? Option.getOrNull(provider.auth.account) : null,
-    );
-    return placement === null ? [] : [{ definition, owner: placement.owner }];
+    return discovery.sourceControlProviders.flatMap((provider) => {
+      if (provider.kind !== definition.kind) return [];
+      if (
+        !buildAddProjectRemoteSourceReadiness({ ...discovery, sourceControlProviders: [provider] })(
+          definition.kind,
+        ).ready
+      )
+        return [];
+      const placement =
+        definition.newRepositoryOwner?.(Option.getOrNull(provider.auth.account)) ?? null;
+      const host = Option.getOrUndefined(provider.auth.host);
+      return placement === null
+        ? []
+        : [
+            {
+              definition,
+              owner: placement.owner,
+              ...(provider.publishRevision
+                ? { publishRevision: provider.publishRevision, ...(host ? { host } : {}) }
+                : {}),
+            },
+          ];
+    });
   });
+}
+
+export function publishTargetKey(target: NewProjectPublishTarget) {
+  return target.host ? target.definition.kind + "@" + target.host : target.definition.kind;
 }
 
 export function getNewProjectPublishTarget(
   targets: ReadonlyArray<NewProjectPublishTarget>,
-  kind: SourceControlProviderKind | null,
+  key: string | null,
 ): NewProjectPublishTarget | null {
-  return targets.find((target) => target.definition.kind === kind) ?? targets[0] ?? null;
+  return (
+    targets.find((target) => publishTargetKey(target) === key) ??
+    targets.find((target) => target.definition.kind === key) ??
+    targets[0] ??
+    null
+  );
 }
 
 export function getNewProjectRepository(

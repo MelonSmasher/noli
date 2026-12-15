@@ -134,7 +134,7 @@ it.effect.each([
           }),
           FileSystem.layerNoop({}),
           Layer.succeed(ManagedCli.ManagedCli, {
-            resolve: (tool) => Effect.succeed(tool),
+            resolve: () => Effect.succeed(null),
             environment: (_tool, input) => Effect.succeed(input.env ?? {}),
             login: () => Effect.succeed({ kind: "own" }),
             boundHosts: () => Effect.succeed([]),
@@ -179,6 +179,7 @@ it.effect.each([
     );
     if (discovery.type !== "managed-cli") return assert.fail("expected a managed CLI");
     const item = yield* discovery.probe("/repo");
+    assert.strictEqual(item.cliInstalled, false);
     const authenticated = scenario.status === "authenticated";
     assert.deepStrictEqual(paths, authenticated ? ["user"] : []);
     assert.strictEqual(item.auth.status, scenario.status);

@@ -1,3 +1,4 @@
+import { checkoutProfile } from "@noli/source-control-core/server/SourceControlHost";
 /**
  * Azure DevOps work items as an issue tracker, over `az`. Work items belong to a project, so the
  * scope is `organization/project` and every call names the organization. Listing is a WIQL
@@ -665,9 +666,10 @@ export const make: Effect.Effect<
       const text = input.query?.trim() ?? "";
       const created = input.sort === "created";
       const dateField = created ? "[System.CreatedDate]" : "[System.ChangedDate]";
+      const profile = yield* checkoutProfile;
       return yield* scoped("listIssues", input).pipe(
         Effect.flatMap((scope) => {
-          const key = JSON.stringify([input.cwd, scope.organization, scope.project]);
+          const key = encodeJson([input.cwd, scope.organization, scope.project, profile]);
           const refresh = cursor === undefined && input.refresh === true;
           const closed = refresh ? Cache.get(workflowReads, key) : Cache.get(listClosedStates, key);
           return closed.pipe(Effect.map((closed) => ({ scope, closed })));
@@ -756,7 +758,10 @@ export const make: Effect.Effect<
           Effect.fnUntraced(function* (scope) {
             const at = { ...scope, cwd: input.cwd, operation: "getIssue" };
             const typesRead = yield* Effect.cached(
-              Cache.get(detailTypes, encodeJson([input.cwd, scope.organization, scope.project])),
+              Cache.get(
+                detailTypes,
+                encodeJson([input.cwd, scope.organization, scope.project, yield* checkoutProfile]),
+              ),
             );
             const closed = Effect.map(typesRead, closedStateNames);
             // Every `az` call costs seconds of startup, so nothing that needs only the id waits on

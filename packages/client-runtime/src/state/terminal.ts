@@ -84,6 +84,8 @@ export function createTerminalEnvironmentAtoms<R, E>(
       worktreePath: input.worktreePath,
       env: envEntries && envEntries.length > 0 ? envEntries : undefined,
       providerInstanceId: input.providerInstanceId,
+      sourceControlProfileId: input.sourceControlProfileId,
+      sourceControlLoginKind: input.sourceControlLoginKind,
       stopOnSettle: input.stopOnSettle,
       restartIfNotRunning: input.restartIfNotRunning,
     });
@@ -527,6 +529,12 @@ export function createTerminalSession(
           ...(input.env ? { env: input.env } : {}),
           ...(input.providerInstanceId !== undefined
             ? { providerInstanceId: input.providerInstanceId }
+            : {}),
+          ...(input.sourceControlProfileId
+            ? { sourceControlProfileId: input.sourceControlProfileId }
+            : {}),
+          ...(input.sourceControlLoginKind
+            ? { sourceControlLoginKind: input.sourceControlLoginKind }
             : {}),
           ...(input.stopOnSettle !== undefined ? { stopOnSettle: input.stopOnSettle } : {}),
         },

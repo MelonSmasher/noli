@@ -68,9 +68,19 @@ export type SourceControlApiDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly probeAuth: Effect.Effect<SourceControlProviderAuth, never>;
 };
 
+export type PublishCredential = <A, E, R>(
+  operation: Effect.Effect<A, E, R>,
+) => Effect.Effect<A, E, R>;
+
 export type SourceControlManagedCliDiscoverySpec = SourceControlDiscoverySpecBase & {
   readonly type: "managed-cli";
   readonly probe: (cwd: string) => Effect.Effect<SourceControlProviderDiscoveryItem>;
+  readonly publishHosts?: (cwd: string) => Effect.Effect<ReadonlyArray<string>>;
+  /** A hostless CLI probe can report a different login from the one used for a named write. */
+  readonly probeHost?: (
+    cwd: string,
+    host: string,
+  ) => Effect.Effect<{ auth: SourceControlProviderAuth; withCredential?: PublishCredential }>;
   /** Null includes missing CLIs. Failure means unknown and must not be cached by the registry. */
   readonly refineUnknownRemote: (input: {
     readonly cwd: string;
@@ -303,7 +313,11 @@ export function probeSourceControlProvider(input: {
       .pipe(
         Effect.map(spec.parseAuth),
         Effect.catch((cause) =>
-          Effect.succeed(unknownAuth(Option.getOrUndefined(detailFromCause(cause)))),
+          Effect.succeed(
+            isVcsProcessExitError(cause) && cause.failureKind === "authentication"
+              ? providerAuth({ status: "unauthenticated", detail: cause.detail })
+              : unknownAuth(Option.getOrUndefined(detailFromCause(cause))),
+          ),
         ),
       );
   const auth = Effect.gen(function* () {

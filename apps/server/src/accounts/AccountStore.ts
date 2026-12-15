@@ -17,6 +17,7 @@ import {
   type AccountUpdateInput,
   type AccountVendorApiKeyKind,
   FORGE_DEFAULT_HOSTS,
+  forgeAuthority,
   type FleetAccountFields,
   PROVIDER_DISPLAY_NAMES,
   accountDriverKind,
@@ -422,7 +423,7 @@ const make = Effect.gen(function* () {
     const keyed = "apiKey" in input ? input : undefined;
     const forgeHost = isAccountForgeKind(input.kind)
       ? "host" in input && input.host !== undefined
-        ? input.host
+        ? forgeAuthority(input.host)
         : FORGE_DEFAULT_HOSTS[input.kind]
       : undefined;
     const endpoint: AccountEndpoint | undefined =

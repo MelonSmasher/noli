@@ -357,11 +357,33 @@ export const make = Effect.gen(function* () {
       );
 
   const readKeys = Effect.fn("ForgejoCli.readKeys")(function* (cwd: string) {
+    const home = process.profileHome
+      ? yield* process.profileHome("fj").pipe(
+          Effect.mapError(
+            (cause) =>
+              new ForgejoCliError({
+                command: "fj",
+                cwd,
+                reason: "authentication",
+                cause,
+                detail: "Profile unavailable.",
+              }),
+          ),
+        )
+      : undefined;
     for (const path of forgejoKeysPaths({
       platform: yield* HostProcess.Platform,
-      home: yield* HostProcess.HomeDirectory,
-      ...(Option.isSome(dataHome) ? { dataHome: dataHome.value } : {}),
-      ...(Option.isSome(appData) ? { appData: appData.value } : {}),
+      home: home ?? (yield* HostProcess.HomeDirectory),
+      ...(home
+        ? { dataHome: NodePath.join(home, "data") }
+        : Option.isSome(dataHome)
+          ? { dataHome: dataHome.value }
+          : {}),
+      ...(home
+        ? { appData: NodePath.join(home, "roaming") }
+        : Option.isSome(appData)
+          ? { appData: appData.value }
+          : {}),
     })) {
       const exists = yield* fileSystem.exists(path).pipe(
         Effect.mapError(
@@ -402,6 +424,21 @@ export const make = Effect.gen(function* () {
     return empty;
   });
 
+  const requireSecureRemote = Effect.fn("ForgejoCli.requireSecureRemote")(function* (
+    cwd: string,
+    remoteUrl?: string,
+  ) {
+    if (!remoteUrl || !/^http:/i.test(remoteUrl.trim())) return;
+    const scope = yield* SourceControlHost.checkoutProfile;
+    if (scope?.kind === "forgejo" && scope.id !== undefined)
+      return yield* new ForgejoCliError({
+        command: "fj",
+        cwd,
+        reason: "authentication",
+        detail: "A managed Forgejo profile requires HTTPS. Change the remote to HTTPS or SSH.",
+      });
+  });
+
   const publicLogins = (
     keys: typeof ForgejoKeysSchema.Type,
     remoteUrl?: string,
@@ -427,6 +464,7 @@ export const make = Effect.gen(function* () {
   const listLogins: NonNullable<ForgejoCli["Service"]["listLogins"]> = Effect.fn(
     "ForgejoCli.listLogins",
   )(function* (input) {
+    yield* requireSecureRemote(input.cwd, input.remoteUrl);
     if (input.command === "fj") {
       const keys = yield* readKeys(input.cwd).pipe(Effect.result);
       if (Result.isFailure(keys)) {
@@ -611,6 +649,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     login: typeof ForgejoLoginSchema.Type,
   ) {
+    yield* requireSecureRemote(cwd, login.url);
     const keys = yield* readKeys(cwd);
     const token = keys.hosts[login.name]?.token;
     const now = yield* Clock.currentTimeMillis;
@@ -671,6 +710,9 @@ export const make = Effect.gen(function* () {
     input: ForgejoRepositoryInput,
     hostOnly = false,
   ) {
+    yield* requireSecureRemote(input.cwd, input.reference);
+    yield* requireSecureRemote(input.cwd, input.repository);
+    yield* requireSecureRemote(input.cwd, input.context?.remoteUrl);
     const referenceRemote = input.reference ? parseForgejoRemote(input.reference) : null;
     let remoteUrl = [input.reference, input.repository, input.context?.remoteUrl].find(
       (value) => value && parseForgejoRemote(value),
@@ -821,6 +863,7 @@ export const make = Effect.gen(function* () {
         detail:
           "No matching Forgejo login. Use `fj auth login`, `fj auth add-token`, or `gt auth login` for this server. For a server under a URL subpath, use `gt auth login`. When several servers match, specify the repository's full server URL.",
       });
+    yield* requireSecureRemote(input.cwd, login.url);
     if (hostOnly)
       return { command, login: login.name, repository: "", baseUrl: login.url.replace(/\/+$/, "") };
     const path =
@@ -855,6 +898,7 @@ export const make = Effect.gen(function* () {
       input,
       input.path.replace(/^\/+/, "") === "user" && (!input.method || input.method === "GET"),
     );
+    yield* requireSecureRemote(input.cwd, repository.baseUrl);
     const stdin =
       input.body === undefined
         ? undefined

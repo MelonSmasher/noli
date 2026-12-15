@@ -33,7 +33,11 @@ import * as HostProcess from "@noli/shared/HostProcess";
 import { decodeJsonResult } from "@noli/shared/schemaJson";
 import { isSshRemoteUrl } from "@noli/shared/sourceControl";
 
-import { ACCESS_HINT_STAKES, GH_PROCESS_CONCURRENCY } from "./GitHubCredentials.ts";
+import {
+  ACCESS_HINT_STAKES,
+  GH_PROCESS_CONCURRENCY,
+  refreshGitHubLogin,
+} from "./GitHubCredentials.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubChangeRequestTemplate from "./gitHubChangeRequestTemplate.ts";
@@ -255,6 +259,7 @@ export const makeDiscovery = Effect.gen(function* () {
         return {
           ...cli,
           status: "available" as const,
+          cliInstalled: cli.status === "available",
           auth: providerAuth({
             status: "unauthenticated",
             host: "github.com",
@@ -270,7 +275,7 @@ export const makeDiscovery = Effect.gen(function* () {
       }
       const viewer = yield* api
         .rest({ host: "github.com", operation: "discovery", path: "user" })
-        .pipe(Effect.result);
+        .pipe(Effect.provideService(GitHubRequestPolicy.GitHubCheckout, cwd), Effect.result);
       const login = Result.isSuccess(viewer)
         ? Option.getOrUndefined(decodeViewer(viewer.success.body))?.login
         : undefined;
@@ -278,15 +283,19 @@ export const makeDiscovery = Effect.gen(function* () {
       return {
         ...cli,
         status: "available" as const,
+        cliInstalled: cli.status === "available",
         auth: {
           ...(login !== undefined
             ? providerAuth({
                 status: "authenticated",
                 account: login,
                 host: "github.com",
-                detail: savedToken
-                  ? "Using the token saved in Settings; it overrides GH_TOKEN and the gh login."
-                  : `Using ${variable} from the server environment; it overrides the account chosen in Settings.`,
+                detail:
+                  Result.isSuccess(viewer) && viewer.success.credentialSource === "managed"
+                    ? "Using the assigned GitHub account."
+                    : savedToken
+                      ? "Using the token saved in Settings; it overrides GH_TOKEN and the gh login."
+                      : `Using ${variable} from the server environment; it overrides the account chosen in Settings.`,
               })
             : Result.isFailure(viewer) && viewer.failure._tag !== "GitHubApiAuthenticationError"
               ? providerAuth({
@@ -305,6 +314,33 @@ export const makeDiscovery = Effect.gen(function* () {
         },
       } satisfies SourceControlProviderDiscoveryItem;
     }),
+    probeHost: Effect.fn("GitHub.probeHost")(
+      function* (cwd: string, host: string) {
+        const held = yield* api.credential(host);
+        const withCredential = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+          Effect.provideService(operation, GitHubRequestPolicy.PinnedGitHubCredential, {
+            host: host.toLowerCase(),
+            token: held.token,
+            credentialFingerprint: held.fingerprint,
+            ...(held.source === undefined ? {} : { source: held.source }),
+          });
+        const viewer = yield* withCredential(
+          api.rest({ host, operation: "discovery", path: "user" }),
+        );
+        const login = Option.getOrUndefined(decodeViewer(viewer.body))?.login;
+        if (!login) return { auth: providerAuth({ status: "unknown", host }) };
+        return {
+          auth: providerAuth({ status: "authenticated", account: login, host }),
+          withCredential,
+        };
+      },
+      (operation, cwd, host) =>
+        operation.pipe(
+          Effect.provideService(GitHubRequestPolicy.GitHubCheckout, cwd),
+          Effect.provideService(refreshGitHubLogin, true),
+          Effect.orElseSucceed(() => ({ auth: providerAuth({ status: "unknown", host }) })),
+        ),
+    ),
     // Claim disabled hosts so errors identify the setting.
     refineUnknownRemote: ({ context }) => {
       const url = URL.parse(context.provider.baseUrl);
@@ -1303,14 +1339,20 @@ export const make = Effect.gen(function* () {
       ),
       createRepository: Effect.fn("GitHubSourceControlProvider.createRepository")(
         function* (input) {
-          const locator = parseGitHubRepositorySelector(
-            input.repository,
-            (environment.GH_HOST ?? "github.com").toLowerCase(),
-          );
+          const destination = (
+            input.host?.trim() ||
+            environment.GH_HOST?.trim() ||
+            "github.com"
+          ).toLowerCase();
+          const locator = parseGitHubRepositorySelector(input.repository, destination);
+          if (input.host && locator && locator.host !== destination)
+            return yield* failure(
+              "The repository host differs from the confirmed GitHub destination.",
+            );
           const viewer = locator === null ? null : yield* readViewerLogin(locator.host);
           const owner = locator?.owner ?? viewer;
           const name = locator?.name ?? input.repository.trim();
-          const host = locator?.host ?? (environment.GH_HOST?.trim().toLowerCase() || "github.com");
+          const host = locator?.host ?? destination;
           const isViewer = viewer !== null && owner?.toLowerCase() === viewer.toLowerCase();
           const response = yield* rest(
             {

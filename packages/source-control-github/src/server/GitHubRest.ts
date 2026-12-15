@@ -18,6 +18,7 @@ const { gitHubApiUrls } = GitHubRequestPolicy;
 type GitHubApiError = GitHubRequestPolicy.GitHubApiError;
 
 export interface GitHubRestResponse {
+  readonly credentialSource?: GitHubCredentials.GitHubCredentialSource;
   readonly status: number;
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly body: string;
@@ -143,7 +144,7 @@ export const make = Effect.gen(function* () {
         allowReserve: input.allowReserve,
         timeout: input.timeout,
       },
-      (headers) =>
+      (headers, held) =>
         Effect.gen(function* () {
           const client = input.discardSuccessBody ? scopedClient : httpClient;
           const response: HttpClientResponse.HttpClientResponse = yield* client
@@ -167,6 +168,9 @@ export const make = Effect.gen(function* () {
                   ),
                 );
           const answer = {
+            ...(input.operation === "discovery" && held?.source
+              ? { credentialSource: held.source }
+              : {}),
             status,
             headers: responseHeaders,
             body: collected.text,

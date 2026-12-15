@@ -1,3 +1,5 @@
+import { routeDriver } from "./routeDriver.ts";
+import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import type { SourceControlProviderKind } from "@noli/contracts";
 import type {
   SourceControlDriver,
@@ -11,6 +13,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+
 import * as Scope from "effect/Scope";
 
 import * as ServerManagedCli from "./ServerManagedCli.ts";
@@ -66,6 +69,7 @@ const FLAGGED_DRIVERS: Readonly<Record<string, "tanstackSource">> = {
 /** @public */
 export const make = Effect.gen(function* () {
   const flags = yield* FeatureFlags.FeatureFlags;
+  const { resolveCheckout } = yield* SourceControlHost.SourceControlHost;
   const serverScope = yield* Effect.scope;
   const loaded = new Map<SourceControlProviderKind, SourceControlDriverInstance>();
 
@@ -76,10 +80,11 @@ export const make = Effect.gen(function* () {
     const { driver } = yield* Effect.promise(load);
     // A driver's state lives as long as the server, but an abandoned build leaves nothing behind.
     const scope = yield* Scope.fork(serverScope);
-    const instance = yield* driver.make.pipe(
+    const built = yield* driver.make.pipe(
       Scope.provide(scope),
       Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     );
+    const instance = resolveCheckout ? routeDriver(built, resolveCheckout) : built;
     loaded.set(kind, instance);
     return instance;
   });

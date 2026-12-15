@@ -1,9 +1,10 @@
 import {
   type AddProjectRemoteSource,
   type NewProjectPublishTarget,
+  publishTargetKey,
 } from "@noli/client-runtime/operations/projects";
 import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
-import type { SourceControlProviderKind } from "@noli/contracts";
+
 import { FolderGit2Icon, LinkIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { T, useGT } from "gt-react";
@@ -69,6 +70,8 @@ export function CommandPaletteSubmitButton(props: {
   );
 }
 
+const targetLabel = (target: NewProjectPublishTarget) => target.host ?? target.definition.label;
+
 /**
  * Picks which host a new project publishes to. The row it sits in toggles on click, so the
  * picker keeps its clicks to itself. The row also cancels pointerdown to keep focus in the
@@ -77,8 +80,8 @@ export function CommandPaletteSubmitButton(props: {
 export function NewProjectPublishHostPicker(props: {
   readonly disabled: boolean;
   readonly targets: ReadonlyArray<NewProjectPublishTarget>;
-  readonly value: SourceControlProviderKind;
-  readonly onValueChange: (kind: SourceControlProviderKind) => void;
+  readonly value: NewProjectPublishTarget;
+  readonly onValueChange: (key: string) => void;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -97,22 +100,24 @@ export function NewProjectPublishHostPicker(props: {
         disabled={props.disabled}
         open={open}
         onOpenChange={setOpen}
-        value={props.value}
+        value={publishTargetKey(props.value)}
         onValueChange={(kind) => {
           if (kind !== null) props.onValueChange(kind);
         }}
       >
         <SelectTrigger size="xs" variant="ghost" aria-label={gt`Host for the new repository`}>
-          <SelectValue>
-            {(kind: SourceControlProviderKind) => sourceControlClients.get(kind).label}
-          </SelectValue>
+          <SelectValue>{targetLabel(props.value)}</SelectValue>
         </SelectTrigger>
         <SelectPopup align="end" alignItemWithTrigger={false}>
           {props.targets.map((target) => (
-            <SelectItem key={target.definition.kind} hideIndicator value={target.definition.kind}>
+            <SelectItem
+              key={publishTargetKey(target)}
+              hideIndicator
+              value={publishTargetKey(target)}
+            >
               <span className="inline-flex items-center gap-1.5">
                 {sourceControlHostIcon(target.definition, "size-3.5")}
-                {target.definition.label}
+                {targetLabel(target)}
               </span>
             </SelectItem>
           ))}

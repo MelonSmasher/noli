@@ -1,4 +1,4 @@
-import { requireSettingsSecretLiteral, type SettingsSecretUnresolvedError } from "@noli/contracts";
+import { requireSettingsSecretLiteral, SettingsSecretUnresolvedError } from "@noli/contracts";
 import { normalizeHost } from "@noli/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
@@ -142,33 +142,48 @@ export const make = Effect.gen(function* () {
       );
 
   const fromSettings = (host: string) =>
-    normalizeHost(host) !== DEFAULT_HOST
-      ? Effect.succeed(null)
-      : sourceControlHost.settings.getWithSecrets(GitCafeClient.definition.kind).pipe(
-          Effect.map((settings) => ({
-            token: readSourceControlHostSettings(
-              GitCafeClient.settings,
-              settings.sourceControlHosts[GitCafeClient.definition.kind],
-            ).token,
-            secretProviders: settings.secretProviders,
-          })),
-          Effect.orElseSucceed(() => ({ token: undefined, secretProviders: {} })),
-          Effect.flatMap(({ token, secretProviders }) =>
-            requireSettingsSecretLiteral(token, secretProviders),
-          ),
-          Effect.map((token) => token || null),
-        );
+    sourceControlHost.settings.getWithSecrets(GitCafeClient.definition.kind).pipe(
+      Effect.map((settings) => ({
+        managed: settings.sourceControlProfileIds?.gitcafe,
+        token:
+          normalizeHost(host) !== DEFAULT_HOST
+            ? undefined
+            : readSourceControlHostSettings(
+                GitCafeClient.settings,
+                settings.sourceControlHosts[GitCafeClient.definition.kind],
+              ).token,
+        secretProviders: settings.secretProviders,
+      })),
+      Effect.tapError(SourceControlHost.warnCredentialRead),
+      Effect.mapError(() => new SettingsSecretUnresolvedError({ provider: "Source control" })),
+      Effect.flatMap(({ token, secretProviders, managed }) =>
+        requireSettingsSecretLiteral(token, secretProviders).pipe(
+          Effect.map((value) => ({ token: value, managed })),
+        ),
+      ),
+    );
 
   const lookup = Effect.fn("GitCafeCredentials.lookup")(function* (
-    host: string,
+    key: string,
   ): Effect.fn.Return<GitCafeCredential, GitCafeCredentialUnavailableError> {
+    const [host = key, id] = key.split("\u0000");
+    if (id)
+      return {
+        host,
+        token: Redacted.make(
+          yield* fromCafe(host).pipe(
+            Effect.provideService(SourceControlHost.checkoutProfile, { kind: "gitcafe", id }),
+          ),
+        ),
+        source: "cafe",
+      };
     const fromEnv = environmentToken(host, environment);
     const token = fromEnv ?? (yield* fromCafe(host));
     return { host, token: Redacted.make(token), source: fromEnv !== null ? "env" : "cafe" };
   });
 
   const cache = yield* Cache.makeWith(lookup, {
-    capacity: 4,
+    capacity: 32,
     timeToLive: (exit) =>
       Exit.isSuccess(exit)
         ? TOKEN_TTL
@@ -182,27 +197,33 @@ export const make = Effect.gen(function* () {
           : MISSING_TTL,
   });
 
+  const cacheKey = (host: string, id: string | undefined) =>
+    [host, id ?? "", sourceControlHost.credentialEpoch?.("gitcafe") ?? 0].join("\u0000");
   return GitCafeCredentials.of({
-    get: Effect.fn("GitCafeCredentials.get")(function (host) {
-      return fromSettings(host).pipe(
-        Effect.flatMap(
-          (saved): Effect.Effect<GitCafeCredential, GitCafeCredentialUnavailableError> =>
-            saved === null
-              ? Cache.get(cache, normalizeHost(host))
-              : Effect.succeed({
-                  host: normalizeHost(host),
-                  token: Redacted.make(saved),
-                  source: "settings",
-                }),
-        ),
+    get: Effect.fn("GitCafeCredentials.get")(function* (rawHost): Effect.fn.Return<
+      GitCafeCredential,
+      GitCafeCredentialUnavailableError
+    > {
+      const host = normalizeHost(rawHost);
+      const { token, managed } = yield* fromSettings(host);
+      if (token) return { host, token: Redacted.make(token), source: "settings" };
+      if (managed && host !== DEFAULT_HOST) return yield* new GitCafeNotSignedInError({ host });
+      return yield* Cache.get(
+        cache,
+        cacheKey(host, managed) + (yield* SourceControlHost.publishSession),
       );
     }),
     invalidate: Effect.fn("GitCafeCredentials.invalidate")(function (host) {
-      return Cache.invalidate(cache, normalizeHost(host));
+      return fromSettings(host).pipe(
+        Effect.flatMap(({ managed }) =>
+          Cache.invalidate(cache, cacheKey(normalizeHost(host), managed)),
+        ),
+        Effect.ignore,
+      );
     }),
     cliEnv: Effect.fn("GitCafeCredentials.cliEnv")(function (host) {
       return fromSettings(host).pipe(
-        Effect.map((saved) => (saved === null ? {} : { CAFE_TOKEN: saved })),
+        Effect.map(({ token }) => (token ? { CAFE_TOKEN: token } : {})),
       );
     }),
   });

@@ -1,3 +1,4 @@
+import * as Redacted from "effect/Redacted";
 import { SourceControlProviderKind } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -110,7 +111,14 @@ export const makeDiscovery = Effect.gen(function* () {
     label: cliDiscovery.label,
     installHint: cliDiscovery.installHint,
     probe: (cwd: string) =>
-      credentials.cliEnv(AUTH_HOST).pipe(
+      SourceControlHost.publishSession.pipe(
+        Effect.flatMap((session) =>
+          session
+            ? credentials
+                .get(AUTH_HOST)
+                .pipe(Effect.map((held) => ({ CAFE_TOKEN: Redacted.value(held.token) })))
+            : credentials.cliEnv(AUTH_HOST),
+        ),
         Effect.result,
         Effect.flatMap((env) =>
           probeSourceControlProvider({

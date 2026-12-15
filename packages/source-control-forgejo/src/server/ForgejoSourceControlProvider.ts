@@ -177,26 +177,6 @@ export const makeDiscovery = Effect.gen(function* () {
                     }),
         },
       });
-      if (fj.status === "available" && (login || Result.isFailure(credentials))) {
-        if (login && fj.auth.status === "authenticated" && cli.getAccount) {
-          const account = yield* cli.getAccount({ cwd, baseUrl: login.url }).pipe(Effect.result);
-          return {
-            ...fj,
-            auth: Result.isSuccess(account)
-              ? providerAuth({
-                  status: "authenticated",
-                  account: account.success,
-                  host: ForgejoCli.parseForgejoRemote(login.url)?.host,
-                })
-              : providerAuth({
-                  status: "unknown",
-                  detail: account.failure.detail,
-                  host: ForgejoCli.parseForgejoRemote(login.url)?.host,
-                }),
-          };
-        }
-        return fj;
-      }
       let accounts: SourceControlAuthProbeInput | undefined;
       const gt = yield* probeSourceControlProvider({
         cwd,
@@ -209,14 +189,32 @@ export const makeDiscovery = Effect.gen(function* () {
           },
         },
       });
+      if (fj.status === "available" && (login || Result.isFailure(credentials))) {
+        if (login && fj.auth.status === "authenticated" && cli.getAccount) {
+          const account = yield* cli.getAccount({ cwd, baseUrl: login.url }).pipe(Effect.result);
+          const verified = Result.isSuccess(account)
+            ? providerAuth({
+                status: "authenticated",
+                account: account.success,
+                host: ForgejoCli.parseForgejoRemote(login.url)?.host,
+              })
+            : providerAuth({
+                status: "unknown",
+                detail: account.failure.detail,
+                host: ForgejoCli.parseForgejoRemote(login.url)?.host,
+              });
+          return { ...fj, auth: verified, clients: [{ ...fj, auth: verified }, gt] };
+        }
+        return { ...fj, clients: [fj, gt] };
+      }
       // Discovery keeps the install hint only for an absent executable; a slow or broken fj
       // explains itself better than gt's install advice.
       const fjAbsent = fj.status === "missing" && fj.installHint === discovery.installHint;
-      if (gt.status !== "available") return fjAbsent ? gt : fj;
+      if (gt.status !== "available") return { ...(fjAbsent ? gt : fj), clients: [fj, gt] };
       const servers = new Set(
         ForgejoCli.parseForgejoLogins(accounts?.stdout ?? "").map((login) => login.url),
       );
-      if (!accounts || servers.size < 2) return gt;
+      if (!accounts || servers.size < 2) return { ...gt, clients: [fj, gt] };
       // With several servers signed in, Settings names the one a repository published without
       // a server goes to. gt is asked only now, after its version probe answered.
       const defaultHost = yield* process
@@ -233,7 +231,8 @@ export const makeDiscovery = Effect.gen(function* () {
           Effect.map((result) => (Number(result.exitCode) === 0 ? result.stdout.trim() : "")),
           Effect.orElseSucceed(() => ""),
         );
-      return { ...gt, auth: gtAuth(accounts, defaultHost) };
+      const resolved = { ...gt, auth: gtAuth(accounts, defaultHost) };
+      return { ...resolved, clients: [fj, resolved] };
     }),
     refineUnknownRemote: Effect.fn("ForgejoSourceControlProvider.refineUnknownRemote")(
       function* (input: {

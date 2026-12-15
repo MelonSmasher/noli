@@ -1,3 +1,4 @@
+import { VcsProcessExitError } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import type { SourceControlProcessInput } from "@noli/source-control-core/server/SourceControlHost";
@@ -35,19 +36,56 @@ export const make = Effect.gen(function* () {
       tool: ManagedCli.ManagedCliTool,
       input: SourceControlProcessInput,
     ) {
+      const host = input.machineLoginHost ?? ForgeProfiles.forgeRunHost(tool, input);
+      const checkoutRemote = tool === "glab" && input.gitlabTarget === "checkout" && !host;
       const binding = yield* profiles.bind(tool, {
-        cwd: input.cwd,
-        host: ForgeProfiles.forgeRunHost(tool, input),
+        cwd: input.machineLoginHost ? undefined : input.cwd,
+        host,
+        ...(checkoutRemote ? { checkoutRemote } : {}),
       });
+      if (input.machineLoginHost && binding.kind !== "own")
+        return yield* new VcsProcessExitError({
+          command: tool,
+          operation: input.operation,
+          cwd: input.cwd,
+          exitCode: 1,
+          failureKind: "authentication",
+          detail:
+            "The machine login is no longer selected. Check Settings → Source control and retry.",
+        });
+      const versionOnly =
+        input.operation === "source-control.discovery.probe" &&
+        input.args.length === 1 &&
+        input.args[0] === "--version";
+      if (binding.kind === "none" && binding.blocked && !versionOnly)
+        return yield* new VcsProcessExitError({
+          command: tool,
+          operation: input.operation,
+          cwd: input.cwd,
+          exitCode: 1,
+          failureKind: "authentication",
+          detail: binding.detail ?? ManagedCli.blockedHostDetail,
+        });
+      const env =
+        tool === "glab" && input.gitlabTarget
+          ? {
+              ...input.env,
+              GITLAB_HOST: binding.host,
+              GITLAB_REPO: undefined,
+              GLAB_REPO: undefined,
+              GL_HOST: undefined,
+              GITLAB_API_HOST: undefined,
+            }
+          : input.env;
       return binding.kind === "own"
-        ? ForgeProfiles.ownLoginEnvironment(tool, input.env)
+        ? ForgeProfiles.ownLoginEnvironment(tool, env)
         : ForgeProfiles.profileEnvironment({
             path,
             profile: binding.profile,
             tool,
             inherited,
             platform,
-            env: input.env,
+            env,
           });
     }),
     login: Effect.fn("ServerManagedCli.login")(function* (
@@ -56,7 +94,10 @@ export const make = Effect.gen(function* () {
       checkout?: string,
     ) {
       const binding = yield* profiles.bind(tool, { host, cwd: checkout });
+      if (binding.kind === "none" && binding.blocked)
+        return { kind: "blocked", ...(binding.detail ? { detail: binding.detail } : {}) };
       if (binding.kind !== "account") return { kind: binding.kind };
+      if (binding.verifiedLogin) return { kind: "account", ...binding.verifiedLogin };
       const record = yield* readForgeCredential(
         binding.accountId,
         tool === "gh" ? "github" : "gitlab",
@@ -64,7 +105,7 @@ export const make = Effect.gen(function* () {
         Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
         Effect.orElseSucceed(() => Option.none()),
       );
-      if (Option.isNone(record)) return { kind: binding.ownLogin ? "own" : "none" };
+      if (Option.isNone(record)) return { kind: "blocked" };
       return {
         kind: "account",
         login: record.value.account.login,

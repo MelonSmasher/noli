@@ -1,3 +1,4 @@
+import { repositoryOwner } from "./profileEnvironment.ts";
 import { SourceControlProviderKind } from "@noli/contracts";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -68,6 +69,7 @@ function layer(input: {
   const layerService = SourceControlRepositoryService.layer.pipe(
     Layer.provide(
       Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+        publishSelection: () => Effect.succeed({ revision: 2, stamp: "current" }),
         resolveLink: () => Effect.undefined,
         get: () => Effect.succeed(input.provider ?? makeProvider()),
       }),
@@ -153,6 +155,10 @@ it.effect("clones a looked-up repository after creating missing parent directori
 
     yield* Effect.gen(function* () {
       const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      yield* service.lookupRepository({
+        provider: SourceControlProviderKind.make("github"),
+        repository: "octocat/noli",
+      });
       const result = yield* service.cloneRepository({
         provider: SourceControlProviderKind.make("github"),
         repository: "octocat/noli",
@@ -174,9 +180,17 @@ it.effect("clones a looked-up repository after creating missing parent directori
     }).pipe(
       Effect.provide(
         layer({
+          provider: makeProvider({
+            getRepositoryCloneUrls: () =>
+              Effect.map(repositoryOwner, (owner) => {
+                assert.deepEqual(owner, { id: undefined });
+                return CLONE_URLS;
+              }),
+          }),
           git: {
             execute: (input) =>
               Effect.gen(function* () {
+                assert.deepEqual(yield* repositoryOwner, { id: undefined });
                 assert.isTrue(yield* fs.exists(parent).pipe(Effect.orDie));
                 cloneCalls.push({ cwd: input.cwd, args: input.args });
                 return processOutput();
@@ -590,6 +604,28 @@ it.effect("preserves destination probe failures instead of treating them as miss
     ),
   );
 });
+
+it.effect("rejects stale publish confirmation before creating a repository", () =>
+  Effect.gen(function* () {
+    const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+    const error = yield* Effect.flip(
+      service.publishRepository({
+        cwd: "/workspace",
+        provider: SourceControlProviderKind.make("gitlab"),
+        repository: "org/project",
+        visibility: "private",
+        publishRevision: "previous",
+      }),
+    );
+    assert.include(error.detail, "credentials changed");
+  }).pipe(
+    Effect.provide(
+      layer({
+        provider: makeProvider({ createRepository: () => Effect.die("unexpected create") }),
+      }),
+    ),
+  ),
+);
 
 it.effect("publishes to the remote name returned by ensureRemote", () => {
   const pushCalls: Array<{ cwd: string; remoteName: string | null | undefined }> = [];

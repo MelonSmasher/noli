@@ -23,7 +23,7 @@ export const FIRST_RUN_HARNESSES = [
 }>;
 export type FirstRunHarness = (typeof FIRST_RUN_HARNESSES)[number];
 
-const CLIENT_TOOL_ORDER: ReadonlyArray<ManagedToolKey> = [
+export const CLIENT_TOOL_ORDER: ReadonlyArray<ManagedToolKey> = [
   "claude-code",
   "codex",
   "antigravity",
@@ -71,13 +71,14 @@ export function meshStep(
           : status.state === "disabled" || !status.enabled
             ? "off"
             : "error";
-  const skipped = choices.meshSkipped && phase !== "online";
+  const skipped = choices.meshSkipped && phase === "off";
   return { phase, skipped, done: phase === "online" || skipped };
 }
 
 export interface FirstRunClientRow {
   readonly tool: ManagedToolKey;
   readonly label: string;
+  readonly accountCount: number;
   readonly selected: boolean;
   /** The active release's version; null until one is installed. */
   readonly version: string | null;
@@ -93,33 +94,25 @@ export interface FirstRunClientRow {
   readonly checkError: string | null;
 }
 
-/**
- * The clients step's rows. The three sign-in harnesses' clients start selected; `gh` and `glab`
- * start selected only once a forge account of their kind exists, since only those accounts need
- * them. OpenCode (about 274 MB) installs only on request: its custom endpoints are added in Settings.
- */
 export function clientRows(
   state: ManagedToolsState | null,
   accounts: ReadonlyArray<AccountRecord>,
   choices: FirstRunChoices,
 ): ReadonlyArray<FirstRunClientRow> {
   if (state === null) return [];
-  const forgeKinds = new Set(accounts.map((account) => account.kind));
-  const preselected = (tool: ManagedToolKey) =>
-    tool === "gh"
-      ? forgeKinds.has("github")
-      : tool === "glab"
-        ? forgeKinds.has("gitlab")
-        : tool !== "opencode";
   return CLIENT_TOOL_ORDER.flatMap((tool) => {
     const status = state.tools.find((entry) => entry.tool === tool);
     if (status === undefined || !status.supported) return [];
+    const kind =
+      FIRST_RUN_HARNESSES.find((h) => h.tool === tool)?.kind ??
+      (tool === "gh" ? "github" : tool === "glab" ? "gitlab" : "opencode-api-key");
     const operation = status.operation;
     return [
       {
         tool,
         label: status.label,
-        selected: choices.tools[tool] ?? preselected(tool),
+        accountCount: accounts.filter((a) => a.kind === kind).length,
+        selected: choices.tools[tool] ?? false,
         version: status.active?.version ?? null,
         running: operation?.state === "running" ? operation : null,
         failed:

@@ -43,6 +43,7 @@ import type { PullRequestExpectedHost } from "./PullRequestListFilters";
 import type { PullRequestListPreferences, PullRequestListSort } from "./pullRequestListPreferences";
 import {
   pullRequestProjectQueries,
+  sharedPullRequestAccount,
   type PullRequestHostAvailability,
 } from "./pullRequestProjectAssignment.logic";
 import { pullRequestFilterProjects } from "@noli/client-runtime/pull-request-project-filter";
@@ -138,6 +139,15 @@ export function usePullRequestScope(
       UNREACHABLE_PHASES.has(environment.connection.phase) ? [environment.environmentId] : [],
     ),
   );
+  const settingsByMachine = new Map(
+    capableEnvironments.map((env) => [env.environmentId, env.serverConfig?.settings]),
+  );
+  const queryProjects = projects.map((project) => ({
+    id: project.id,
+    environmentId: project.environmentId,
+    repositoryIdentity: project.repositoryIdentity,
+    viewerScope: sharedPullRequestAccount(project, settingsByMachine.get(project.environmentId)),
+  }));
   const queriesFor = (
     availability?: PullRequestHostAvailability,
   ): ReadonlyArray<{
@@ -146,7 +156,7 @@ export function usePullRequestScope(
   }> => {
     const plain = queryEnvironmentIds.map((environmentId) => ({ environmentId }));
     if (!projectsKnown || scopedProjectId !== undefined) return plain;
-    return pullRequestProjectQueries(projects, queryEnvironmentIds, availability, unreachable);
+    return pullRequestProjectQueries(queryProjects, queryEnvironmentIds, availability, unreachable);
   };
   const environmentQueries = queriesFor(hostAvailability);
   // What the page reads once a refresh forgets host reads; refresh must refetch these too.

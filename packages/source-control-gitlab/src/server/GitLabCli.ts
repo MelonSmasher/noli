@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import type * as DateTime from "effect/DateTime";
 
 import {
+  forgeAuthority,
   GitRefName,
   TrimmedNonEmptyString,
   VcsProcessExitError,
@@ -19,6 +20,7 @@ import {
 } from "@noli/contracts";
 
 import * as HostProcess from "@noli/shared/HostProcess";
+import { webHost } from "../shared/definition.ts";
 import { parseGitRemoteHost } from "@noli/source-control-core/shared/definition";
 import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
@@ -69,6 +71,15 @@ export class GitLabCliAuthenticationError extends Schema.TaggedError<GitLabCliAu
   gitLabCliExecutionErrorContext,
 ) {
   get detail(): string {
+    if (
+      this.cause &&
+      typeof this.cause === "object" &&
+      "detail" in this.cause &&
+      typeof this.cause.detail === "string" &&
+      (this.cause.detail === ManagedCli.blockedHostDetail ||
+        Object.values(ManagedCli.blockedMessages).includes(this.cause.detail))
+    )
+      return this.cause.detail;
     return "GitLab CLI is not authenticated. Run `glab auth login` and retry.";
   }
 
@@ -338,6 +349,7 @@ export class GitLabCli extends Context.Service<
     }) => Effect.Effect<GitLabRepositoryCloneUrls, GitLabCliError>;
 
     readonly createRepository: (input: {
+      readonly host?: string;
       readonly cwd: string;
       readonly repository: string;
       readonly visibility: SourceControlRepositoryVisibility;
@@ -515,11 +527,13 @@ export const defaultHost = (environment: NodeJS.ProcessEnv) =>
   hostOf(environment.GITLAB_HOST?.trim() || "gitlab.com");
 
 export const hostOf = (value: string) =>
-  value
-    .trim()
-    .toLowerCase()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
-    .replace(/\/.*$/, "");
+  forgeAuthority(
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+      .replace(/\/.*$/, ""),
+  );
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -530,7 +544,6 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* HostProcess.Environment;
   const defaultGitLabHost = defaultHost(environment);
-  const defaultHostname = defaultGitLabHost.replace(/:\d+$/, "");
 
   // With no host named, glab picks one from the checkout's remotes.
   const checkoutHasOtherHost = (cwd: string) =>
@@ -546,7 +559,7 @@ export const make = Effect.gen(function* () {
         Effect.map((result) =>
           result.stdout.split("\n").some((line) => {
             const remote = parseGitRemoteHost(line.trim().split(/\s+/)[1] ?? "");
-            return remote !== null && remote.hostname !== defaultHostname;
+            return remote !== null && webHost(remote.host) !== defaultGitLabHost;
           }),
         ),
         Effect.orElseSucceed(() => true),
@@ -566,6 +579,7 @@ export const make = Effect.gen(function* () {
       .run({
         operation: "GitLabCli.execute",
         command: "glab",
+        gitlabTarget: namedHosts.length ? "host" : "checkout",
         args: input.args,
         cwd: input.cwd,
         env: {
@@ -750,14 +764,17 @@ export const make = Effect.gen(function* () {
       const lookup = parseRepositoryLookup(input.repository);
       // glab's default host may have no account while another host has one. With exactly one
       // bound host and the default unbound, a lookup that names none is meant for that host.
-      const bound = lookup.host === null ? yield* managedCli.boundHosts("glab", input.cwd) : [];
+      const bound =
+        lookup.host === null && !environment.GITLAB_HOST?.trim()
+          ? yield* managedCli.boundHosts("glab", input.cwd)
+          : [];
       const host =
         lookup.host ??
         (bound.length === 1 && hostOf(bound[0]!) !== defaultGitLabHost ? bound[0]! : null);
       const { projectPath } = lookup;
       return yield* execute({
         cwd: input.cwd,
-        ...(host === null ? {} : { callerNamedHost: host }),
+        ...(host === null ? { host: defaultGitLabHost } : { callerNamedHost: host }),
         args: [
           "api",
           ...(host === null ? [] : ["--hostname", host]),
@@ -800,6 +817,7 @@ export const make = Effect.gen(function* () {
       const namespaceId: Effect.Effect<number | null, GitLabCliError> = namespacePath
         ? execute({
             cwd: input.cwd,
+            host: input.host ?? defaultGitLabHost,
             args: ["api", `namespaces/${encodeURIComponent(namespacePath)}`],
           }).pipe(
             Effect.map((result) => result.stdout.trim()),
@@ -825,6 +843,7 @@ export const make = Effect.gen(function* () {
         Effect.flatMap((resolvedNamespaceId) =>
           execute({
             cwd: input.cwd,
+            host: input.host ?? defaultGitLabHost,
             args: [
               "api",
               "--method",

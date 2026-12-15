@@ -367,6 +367,10 @@ function signInsStartWith(interactions: Record<string, Partial<ProviderAuthState
 }
 
 async function mountWelcome() {
+  localStorage.setItem(
+    "noli:first-run-choices:primary",
+    JSON.stringify({ meshSkipped: true, tools: {}, resumeAccounts: true }),
+  );
   return render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <WelcomePage environmentId={primaryId} onDone={() => {}} />
@@ -441,11 +445,11 @@ it("starts with three closed rows, then installs every agent at once and opens t
   ]);
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("Set up your agents. Install, sign in, paste a code.");
+  expect(pageText()).toContain("Connect your accounts");
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   // Projects wait for an agent.
-  expect(pageText()).toContain("Projects · after your first agent is ready");
+  expect(pageText()).toContain("Start without an agent");
   expect(pageText()).not.toContain("Bring in your projects");
   expect(state.installManagedTool).not.toHaveBeenCalled();
 
@@ -569,7 +573,7 @@ it("signs in to Claude Code with a pasted code, opening claude.ai only when aske
       agent("antigravity", "Antigravity", notInstalled),
     ]);
   });
-  expect(pageText()).toContain("You're set. 1 agent ready.");
+  expect(pageText()).toContain("Start Noli");
   expect(pageText()).toContain("Max plan");
   // Projects open once an agent is ready.
   expect(pageText()).toContain("Bring in your projects");

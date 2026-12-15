@@ -9,6 +9,8 @@ import {
   ProjectTrackedFolders,
   ThreadEnvMode,
 } from "@noli/contracts";
+import * as Cache from "effect/Cache";
+import * as Exit from "effect/Exit";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "@noli/shared/path";
@@ -85,6 +87,11 @@ function toShell(row: ProjectRow): OrchestrationProjectShell {
 export class ProjectStoreV2 extends Context.Service<
   ProjectStoreV2,
   {
+    readonly checkoutOwners: Effect.Effect<
+      ReadonlyMap<string, ProjectId | null>,
+      ProjectStoreV2Error
+    >;
+    readonly updateCheckoutOwners: (event: ApplicationProjectEvent) => Effect.Effect<void>;
     /** Call inside the commit transaction. */
     readonly apply: (event: ApplicationProjectEvent) => Effect.Effect<void, ProjectStoreV2Error>;
     readonly get: (
@@ -109,6 +116,65 @@ export class ProjectStoreV2 extends Context.Service<
     }) => Effect.Effect<ReadonlyArray<OrchestrationProjectShell>, ProjectStoreV2Error>;
   }
 >()("noli/orchestration-v2/ProjectStore/ProjectStoreV2") {}
+
+// Different layer graphs can build separate stores over the same database.
+// Every reader must see a committed topology change before reusing its index.
+type Paths = Pick<ProjectRow, "workspaceRoot" | "trackedFolders">;
+function checkoutIndex() {
+  const rows = new Map<ProjectId, Paths>();
+  const claims = new Map<string, Map<ProjectId, boolean>>();
+  const owners = new Map<string, ProjectId | null>();
+  function claim(path: string, id: ProjectId, root: boolean | undefined) {
+    const key = normalizeProjectPathForComparison(path);
+    const entries = claims.get(key) ?? new Map<ProjectId, boolean>();
+    if (root === undefined) entries.delete(id);
+    else entries.set(id, root);
+    if (!entries.size) {
+      claims.delete(key);
+      owners.delete(key);
+      return;
+    }
+    claims.set(key, entries);
+    let owner: ProjectId | null = null;
+    for (const [candidate, exact] of entries) {
+      if (!exact && entries.size > 1) continue;
+      if (owner !== null) {
+        owner = null;
+        break;
+      }
+      owner = candidate;
+    }
+    owners.set(key, owner);
+  }
+  function set(id: ProjectId, next: Paths | undefined) {
+    const previous = rows.get(id);
+    if (previous) {
+      claim(previous.workspaceRoot, id, undefined);
+      for (const folder of previous.trackedFolders) claim(folder.path, id, undefined);
+      rows.delete(id);
+    }
+    if (!next) return;
+    rows.set(id, next);
+    for (const folder of next.trackedFolders) claim(folder.path, id, false);
+    claim(next.workspaceRoot, id, true);
+  }
+  function update(event: ApplicationProjectEvent) {
+    const id = event.payload.projectId;
+    const previous = rows.get(id);
+    if (event.type === "project.deleted") set(id, undefined);
+    else if (event.type === "project.created" || previous)
+      set(id, {
+        workspaceRoot: event.payload.workspaceRoot ?? previous!.workspaceRoot,
+        trackedFolders: event.payload.trackedFolders ?? previous?.trackedFolders ?? [],
+      });
+  }
+  return { owners, set, update };
+}
+interface CheckoutState {
+  revision: number;
+  index?: ReturnType<typeof checkoutIndex>;
+}
+const checkoutStates = new WeakMap<SqlClient.SqlClient, CheckoutState>();
 
 /** @public */
 export const make = Effect.gen(function* () {
@@ -321,7 +387,47 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  // A caller that already has a project ID never needs this index. For checkout-only
+  // operations, load just the ownership columns on the first lookup.
+  const paths = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: Schema.Struct({
+      projectId: ProjectId,
+      workspaceRoot: Schema.String,
+      trackedFolders: ProjectDbRow.fields.trackedFolders,
+    }),
+    execute: () => sql`SELECT project_id AS "projectId", workspace_root AS "workspaceRoot",
+      tracked_folders_json AS "trackedFolders" FROM projection_projects WHERE deleted_at IS NULL`,
+  });
+  const state = checkoutStates.get(sql) ?? { revision: 0 };
+  checkoutStates.set(sql, state);
+  // A commit during the initial read invalidates that snapshot. Once loaded,
+  // each committed event only updates the claims of the affected project.
+  const load = yield* Cache.makeWith(
+    (revision: number) =>
+      paths(undefined).pipe(
+        NodeSqliteClient.readOnly,
+        mapError("checkoutOwners"),
+        Effect.map((rows) => {
+          if (state.index || state.revision !== revision) return;
+          const index = checkoutIndex();
+          for (const row of rows) index.set(row.projectId, row);
+          state.index = index;
+        }),
+      ),
+    { capacity: 1, timeToLive: (exit) => (Exit.isSuccess(exit) ? "Infinity" : "0 seconds") },
+  );
   return ProjectStoreV2.of({
+    checkoutOwners: Effect.gen(function* () {
+      while (!state.index) yield* Cache.get(load, state.revision);
+      return state.index.owners;
+    }),
+    updateCheckoutOwners: Effect.fn("ProjectStoreV2.updateCheckoutOwners")((event) =>
+      Effect.sync(() => {
+        if (state.index) state.index.update(event);
+        else state.revision++;
+      }),
+    ),
     apply,
     get,
     list,

@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   importThreads: vi.fn(),
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
+  updateSettings: vi.fn(),
   completeOnboarding: vi.fn(),
   onDone: vi.fn(),
   scan: vi.fn(),
@@ -77,6 +78,7 @@ vi.mock(import("../../state/server"), async (original) => {
       configValueAtom: (() => state.config) as never,
       refreshProviders: "refreshProviders" as never,
       mutateProviderInstance: "mutateProviderInstance" as never,
+      updateSettings: "updateSettings" as never,
     },
   };
 });
@@ -150,6 +152,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       | "importThreads"
       | "refreshProviders"
       | "mutateProviderInstance"
+      | "updateSettings"
       | "openTerminal"
       | "writeTerminal"
       | "closeTerminal",
@@ -282,6 +285,10 @@ async function click(label: string) {
 
 // Agent history is read only after "Find my projects", so most cases press it right away.
 async function mountWelcome({ findProjects = true } = {}) {
+  localStorage.setItem(
+    "noli:first-run-choices:primary",
+    JSON.stringify({ meshSkipped: true, tools: {}, resumeAccounts: true }),
+  );
   await using stack = new AsyncDisposableStack();
   const screen = stack.use(
     await render(
@@ -322,6 +329,7 @@ function setup() {
     .mockReset()
     .mockResolvedValue(AsyncResult.success({ importedCount: 1, skippedCount: 0 }));
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.updateSettings.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.completeOnboarding.mockReset().mockResolvedValue(undefined);
   state.onDone.mockReset();
@@ -338,6 +346,46 @@ function setup() {
   return now;
 }
 
+it("saves usage consent when starting without scanning projects", async () => {
+  using _now = setup();
+  const second = { ...readyClaude, instanceId: ProviderInstanceId.make("work") };
+  const denied = { ...readyClaude, instanceId: ProviderInstanceId.make("personal") };
+  state.providers = Atom.make<ReadonlyArray<ServerProvider>>([readyClaude, second, denied]).pipe(
+    Atom.keepAlive,
+  );
+  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+    environment: { platform: { os: "darwin" }, capabilities: { batchUsageConsent: true } },
+    settings: {
+      providerInstances: {
+        work: { driver: second.driver, displayName: "Work" },
+        personal: { driver: denied.driver, usageAccess: "denied" },
+      },
+    },
+  });
+  await using _screen = await mountWelcome({ findProjects: false });
+  expect(pageText()).toContain("Bring in your projects");
+  expect(state.scan).not.toHaveBeenCalled();
+
+  const consent = document.querySelector<HTMLElement>('label [role="checkbox"]');
+  expect(consent?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => consent?.click());
+  await click("Start Noli");
+  expect(state.scan).not.toHaveBeenCalled();
+  expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+  expect(state.updateSettings).toHaveBeenCalledTimes(1);
+  expect(state.updateSettings).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: {
+      patch: {
+        allowUsageFor: [
+          { instanceId: readyClaude.instanceId, driver: readyClaude.driver, implicitDefault: true },
+          { instanceId: second.instanceId, driver: second.driver, implicitDefault: false },
+        ],
+      },
+    },
+  });
+});
+
 it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
   using _now = setup();
   appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
@@ -348,6 +396,9 @@ it("reads no agent history until Find my projects is pressed, which can also all
   expect(pageText()).toContain("Bring in your projects");
   expect(state.scan).not.toHaveBeenCalled();
 
+  const consent = document.querySelector<HTMLElement>('label [role="checkbox"]');
+  expect(consent?.getAttribute("aria-checked")).toBe("false");
+  await act(async () => consent?.click());
   await click("Find my projects");
   expect(state.scan).toHaveBeenCalledWith({ environmentId: primaryId });
   expect(state.mutateProviderInstance).toHaveBeenCalledWith({
@@ -388,7 +439,7 @@ it("waits for a ready agent to start, and Start without an agent still finishes 
   using _now = setup();
   appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
   await using _screen = await mountWelcome();
-  expect(button("Start").disabled).toBe(true);
+  expect(button("Start without an agent").disabled).toBe(false);
   // With no agent turned on there is no history to look through.
   expect(pageText()).not.toContain("Find my projects");
   expect(state.scan).not.toHaveBeenCalled();

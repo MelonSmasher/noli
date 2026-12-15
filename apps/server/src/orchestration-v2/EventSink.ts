@@ -1031,7 +1031,14 @@ const layerBase: Layer.Layer<
           return { receipt, event };
         }),
         (result) =>
-          result.event === undefined ? Effect.void : eventStore.publishCommitted([result.event]),
+          result.event === undefined
+            ? Effect.void
+            : (result.event.type !== "project.meta-updated" ||
+              result.event.payload.workspaceRoot !== undefined ||
+              result.event.payload.trackedFolders !== undefined
+                ? projectStore.updateCheckoutOwners(result.event)
+                : Effect.void
+              ).pipe(Effect.andThen(eventStore.publishCommitted([result.event]))),
       );
       return { receipt: result.receipt, committed: result.event !== undefined };
     });

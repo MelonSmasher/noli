@@ -1,4 +1,5 @@
-import { SourceControlProviderKind } from "@noli/contracts";
+import { repositoryOwner } from "./profileEnvironment.ts";
+import { ProjectId, SourceControlProviderKind } from "@noli/contracts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -17,7 +18,7 @@ import type {
   SourceControlManagedCliDiscoverySpec,
   SourceControlProviderDiscoverySpec,
 } from "@noli/source-control-core/server/discovery";
-import type * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
+import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import { fakeSourceControlProvider } from "@noli/source-control-testing/fakeSourceControlDriver";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
 import { SpawnExecutableResolution } from "@noli/shared/shell";
@@ -80,6 +81,10 @@ const managedCli = (
 const onPath = (command: string) => `/usr/bin/${command}`;
 
 function makeRegistry(input: {
+  readonly onListRemotes?: () => void;
+  readonly credentialEpoch?: () => number;
+  readonly projectOf?: SourceControlHost.SourceControlHost["Service"]["projectOf"];
+  readonly resolveCheckout?: SourceControlHost.SourceControlHost["Service"]["resolveCheckout"];
   readonly remotes: ReadonlyArray<{
     readonly name: string;
     readonly url: string;
@@ -90,17 +95,20 @@ function makeRegistry(input: {
 }) {
   const driver = {
     listRemotes: () =>
-      Effect.succeed({
-        remotes: input.remotes.map((remote) => ({
-          ...remote,
-          pushUrl: Option.none(),
-          isPrimary: remote.name === "origin",
-        })),
-        freshness: {
-          source: "live-local" as const,
-          observedAt: TEST_EPOCH,
-          expiresAt: Option.none(),
-        },
+      Effect.sync(() => {
+        input.onListRemotes?.();
+        return {
+          remotes: input.remotes.map((remote) => ({
+            ...remote,
+            pushUrl: Option.none(),
+            isPrimary: remote.name === "origin",
+          })),
+          freshness: {
+            source: "live-local" as const,
+            observedAt: TEST_EPOCH,
+            expiresAt: Option.none(),
+          },
+        };
       }),
   } satisfies Partial<VcsDriver.VcsDriver["Service"]>;
 
@@ -143,6 +151,9 @@ function makeRegistry(input: {
             }),
         }),
         TestSourceControlHost.layer({
+          projectOf: input.projectOf,
+          resolveCheckout: input.resolveCheckout,
+          credentialEpoch: input.credentialEpoch ?? (() => 0),
           process: {
             run: input.run ?? (() => Effect.succeed(TestSourceControlHost.processOutput(""))),
           },
@@ -298,20 +309,306 @@ const notFound = (command: string, cwd: string) =>
 const resolveUnknown = (
   registry: SourceControlProviderRegistry.SourceControlProviderRegistry["Service"],
   repository: string,
+  host = "git.example.internal",
+  web = false,
 ) =>
   registry.resolveHandle({
     cwd: `/${repository}`,
     context: {
       provider: {
         kind: kind("unknown"),
-        name: "git.example.internal",
-        baseUrl: "https://git.example.internal",
+        name: host,
+        baseUrl: "https://" + host,
       },
       remoteName: "origin",
-      remoteUrl: `git@Git.Example.Internal:team/${repository}.git`,
+      remoteUrl: web
+        ? "https://" + host + "/team/" + repository + ".git"
+        : `git@${host}:team/${repository}.git`,
     },
   });
 
+it.effect(
+  "confirms the account bound to the discovered GitLab server, and rejects a changed login",
+  () =>
+    Effect.gen(function* () {
+      const host = "gitlab.example.test";
+      let login = "managed";
+      const auth = (name: string, destination = host) => ({
+        status: "authenticated" as const,
+        account: Option.some(name),
+        host: Option.some(destination),
+        detail: Option.none<string>(),
+      });
+      const registry = yield* makeRegistry({
+        remotes: [],
+        discovery: [
+          {
+            ...managedCli("gitlab", () => Effect.succeed(null)),
+            probe: () =>
+              Effect.succeed({
+                kind: kind("gitlab"),
+                label: "GitLab",
+                installHint: "Install glab",
+                status: "available" as const,
+                version: Option.none(),
+                detail: Option.none(),
+                auth: auth("machine"),
+              }),
+            publishHosts: () => Effect.succeed([host, "gitlab.com", "gitlab.com"]),
+            probeHost: (_, destination) =>
+              Effect.succeed({
+                auth: auth(destination === host ? login : "personal", destination),
+              }),
+          },
+        ],
+      });
+      const items = yield* registry.discover.pipe(
+        Effect.provideService(SourceControlProviderRegistry.publishCheckout, "/work"),
+      );
+      const offered = items.find((item) => item.kind === "gitlab")!;
+      assert.deepEqual(offered.auth.account, Option.some("managed"));
+      const other = items.filter((item) => item.kind === "gitlab" && item !== offered);
+      assert.equal(other.length, 1);
+      assert.deepEqual(other[0]!.auth.account, Option.some("personal"));
+      const personal = yield* registry.publishSelection!("gitlab", "/work", undefined, {
+        host: "gitlab.com",
+      });
+      assert.equal(personal?.stamp, other[0]!.publishRevision);
+      assert.notEqual(personal?.stamp, offered.publishRevision);
+      const confirm = () => registry.publishSelection!("gitlab", "/work", undefined, { host });
+      assert.isString(offered.publishRevision);
+      assert.equal((yield* confirm())?.stamp, offered.publishRevision);
+      login = "machine";
+      assert.notEqual((yield* confirm())?.stamp, offered.publishRevision);
+    }),
+);
+
+it.effect("confirms each Forgejo publish destination with its own account", () =>
+  Effect.gen(function* () {
+    const hosts = ["forge.example.test", "forge.example.test:8443"];
+    const pins = Object.fromEntries(hosts.map((host, i) => ["forgejo@" + host, "profile-" + i]));
+    const machine = "machine.example.test";
+    const read = Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, sourceControlProfileIds: pins });
+    const registry = yield* makeRegistry({
+      remotes: [],
+      settings: {
+        getSettings: read,
+        credentialSettings: read,
+        subscribeChanges: Effect.succeed(Stream.empty),
+      },
+      projectOf: () => Effect.succeed(ProjectId.make("new-project")),
+      resolveCheckout: (kind, { host }) =>
+        Effect.succeed({ kind, host, id: pins["forgejo@" + host] }),
+      discovery: [
+        {
+          ...managedCli("forgejo", () => Effect.succeed(null)),
+          probe: () =>
+            Effect.map(SourceControlHost.checkoutProfile, (scope) => ({
+              kind: kind("forgejo"),
+              label: "Forgejo",
+              installHint: "Install fj",
+              status: "available" as const,
+              version: Option.none(),
+              detail: Option.none(),
+              auth: {
+                status: "authenticated" as const,
+                account: Option.some(scope?.id ?? "machine"),
+                host: Option.some(scope?.host ?? machine),
+                detail: Option.none(),
+              },
+            })),
+        },
+      ],
+    });
+    const items = (yield* registry.discover.pipe(
+      Effect.provideService(SourceControlProviderRegistry.publishCheckout, true),
+    )).filter((item) => item.kind === "forgejo");
+    assert.deepEqual(
+      items.map((item) => Option.getOrUndefined(item.auth.host)),
+      [...hosts, machine],
+    );
+    assert.notEqual(items[0]!.publishRevision, items[1]!.publishRevision);
+    for (const [i, host] of [...hosts, machine].entries()) {
+      const checked = yield* registry.publishSelection!("forgejo", "/work", "new-project", {
+        host,
+      });
+      assert.deepEqual(
+        items[i]!.auth.account,
+        Option.some(host === machine ? "machine" : "profile-" + i),
+      );
+      assert.isString(items[i]!.publishRevision);
+      assert.equal(checked?.stamp, items[i]!.publishRevision);
+    }
+  }),
+);
+
+it.effect("scopes publish discovery to the checkout while leaving Settings on the machine", () =>
+  Effect.gen(function* () {
+    let login = "work";
+    let owner: ProjectId | null | undefined;
+    const registry = yield* makeRegistry({
+      remotes: [],
+      projectOf: () => Effect.succeed(owner),
+      resolveCheckout: (kind, { cwd, purpose }) =>
+        Effect.succeed({ kind, id: cwd === "/work" && purpose === "publish" ? "work" : undefined }),
+      discovery: [
+        {
+          ...managedCli("forgejo", () => Effect.succeed(null)),
+          probe: (cwd) =>
+            Effect.map(
+              Effect.all([SourceControlHost.checkoutProfile, repositoryOwner]),
+              ([profile, owner]) => {
+                if (!profile?.id) assert.deepEqual(owner, { id: undefined });
+                return {
+                  kind: kind("forgejo"),
+                  label: "Forgejo",
+                  installHint: "Install fj",
+                  status: "available" as const,
+                  version: Option.none(),
+                  detail: Option.none(),
+                  auth: {
+                    status: "authenticated" as const,
+                    account: Option.some(profile?.id ? login : "machine"),
+                    host: Option.some(cwd),
+                    detail: Option.none(),
+                  },
+                };
+              },
+            ),
+        },
+      ],
+    });
+    const scoped = yield* registry.discover.pipe(
+      Effect.provideService(SourceControlProviderRegistry.publishCheckout, "/work"),
+    );
+    const auth = scoped.find((item) => item.kind === "forgejo")!.auth;
+    assert.deepEqual(auth.account, Option.some("work"));
+    assert.deepEqual(auth.host, Option.some("/work"));
+    const stamp = scoped.find((item) => item.kind === "forgejo")!.publishRevision;
+    assert.isString(stamp);
+    const confirm = () =>
+      registry.publishSelection!("forgejo", "/work", undefined, { host: "/work" });
+    assert.equal((yield* confirm())?.stamp, stamp);
+    login = "switched";
+    assert.notEqual((yield* confirm())?.stamp, stamp);
+    login = "work";
+    owner = ProjectId.make("project-b");
+    const changed = yield* confirm();
+    assert.notEqual(changed?.stamp, stamp);
+    const fresh = yield* registry.publishSelection!("forgejo", true);
+    assert.equal(
+      (yield* registry.publishSelection!("forgejo", "/work", owner))?.stamp,
+      fresh?.stamp,
+    );
+    assert.isNull(yield* registry.publishSelection!("forgejo", "/work", "other-project"));
+    owner = null;
+    const failed = yield* Effect.flip(confirm());
+    assert.include(failed.detail, "project that owns this checkout");
+    const unavailable = yield* registry.discover.pipe(
+      Effect.provideService(SourceControlProviderRegistry.publishCheckout, "/work"),
+    );
+    const blocked = unavailable.find((item) => item.kind === "forgejo")!;
+    assert.isUndefined(blocked.publishRevision);
+    assert.deepEqual(blocked.auth.detail, Option.some(failed.detail));
+    const machine = yield* registry.discover;
+    assert.deepEqual(
+      machine.find((item) => item.kind === "forgejo")!.auth.account,
+      Option.some("machine"),
+    );
+  }),
+);
+
+it.effect("reuses the remote list across logins and probes once per credential revision", () =>
+  Effect.gen(function* () {
+    let epoch = 0;
+    let remoteLists = 0;
+    let probes = 0;
+    const registry = yield* makeRegistry({
+      remotes: [{ name: "origin", url: "git@git.example.internal:team/repo.git" }],
+      onListRemotes: () => {
+        remoteLists++;
+      },
+      credentialEpoch: () => epoch,
+      discovery: [
+        managedCli("forgejo", ({ context }) =>
+          Effect.sync(() => {
+            probes++;
+            return epoch
+              ? { kind: kind("forgejo"), name: "Gitea", baseUrl: context.provider.baseUrl }
+              : null;
+          }),
+        ),
+      ],
+    });
+    for (const expected of ["unknown", "forgejo"]) {
+      for (let i = 0; i < 20; i++) {
+        assert.strictEqual((yield* registry.resolve({ cwd: "/repo" })).kind, expected);
+      }
+      assert.strictEqual(remoteLists, 1);
+      assert.strictEqual(probes, epoch + 1);
+      epoch++;
+    }
+  }),
+);
+it.effect("isolates positive and negative remote classifications by checkout login", () =>
+  Effect.gen(function* () {
+    for (const names of [
+      ["work", "personal"],
+      ["personal", "work"],
+    ]) {
+      const registry = yield* makeRegistry({
+        remotes: [],
+        resolveCheckout: (kind, { cwd, host }) =>
+          Effect.succeed({ kind, id: host === "git.example.internal" ? cwd : undefined }),
+        discovery: [
+          managedCli("forgejo", ({ context }) =>
+            Effect.map(SourceControlHost.checkoutProfile, (profile) =>
+              profile?.id === "/work"
+                ? { kind: kind("forgejo"), name: "Forgejo", baseUrl: context.provider.baseUrl }
+                : null,
+            ),
+          ),
+        ],
+      });
+      assert.strictEqual(
+        (yield* resolveUnknown(registry, "work", "elsewhere.example", true)).provider.kind,
+        "unknown",
+      );
+      for (const name of names)
+        assert.strictEqual(
+          (yield* resolveUnknown(registry, name)).provider.kind,
+          name === "work" ? "forgejo" : "unknown",
+        );
+    }
+  }),
+);
+it.effect("keeps GitLab classification separate across projects in both lookup orders", () =>
+  Effect.gen(function* () {
+    for (const names of [
+      ["work", "personal"],
+      ["personal", "work"],
+    ]) {
+      const registry = yield* makeRegistry({
+        remotes: [],
+        projectOf: (cwd) => Effect.succeed(ProjectId.make(cwd.slice(1))),
+        discovery: [
+          managedCli("gitlab", ({ cwd, context }) =>
+            Effect.succeed(
+              cwd === "/work"
+                ? { kind: kind("gitlab"), name: "GitLab", baseUrl: context.provider.baseUrl }
+                : null,
+            ),
+          ),
+        ],
+      });
+      for (const name of names)
+        assert.strictEqual(
+          (yield* resolveUnknown(registry, name)).provider.kind,
+          name === "work" ? "gitlab" : "unknown",
+        );
+    }
+  }),
+);
 it.effect("asks once for every checkout of a server no integration claims", () =>
   Effect.gen(function* () {
     const asked: Array<string> = [];

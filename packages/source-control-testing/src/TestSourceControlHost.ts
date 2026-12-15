@@ -19,6 +19,9 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 export interface TestSourceControlHostOptions {
+  readonly credentialEpoch?: () => number;
+  readonly projectOf?: SourceControlHost.SourceControlHost["Service"]["projectOf"];
+  readonly resolveCheckout?: SourceControlHost.SourceControlHost["Service"]["resolveCheckout"];
   readonly settings?: ServerSettings;
   readonly process?: Partial<SourceControlHost.SourceControlHost["Service"]["process"]>;
   readonly git?: Partial<SourceControlHost.SourceControlHost["Service"]["git"]>;
@@ -73,7 +76,13 @@ export const layer = (
       const settings = yield* Ref.make(options.settings ?? DEFAULT_SERVER_SETTINGS);
       const update = (patch: ServerSettingsPatch) =>
         Ref.updateAndGet(settings, (current) => applyServerSettingsPatch(current, patch));
+
       const host = SourceControlHost.SourceControlHost.of({
+        ...(options.projectOf
+          ? { projectOf: options.projectOf, remoteProject: options.projectOf }
+          : {}),
+        ...(options.resolveCheckout ? { resolveCheckout: options.resolveCheckout } : {}),
+        credentialEpoch: options.credentialEpoch ?? (() => 0),
         settings: { get: Ref.get(settings), getWithSecrets: () => Ref.get(settings), update },
         process: {
           run:

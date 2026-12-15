@@ -108,7 +108,6 @@ export const definition = defineSourceControl({
   publishDescription: "bitbucket.org",
   publishHost: () => "bitbucket.org",
   // The signed-in account does not identify a workspace.
-  newRepositoryOwner: () => null,
   defaultCloneTransport: "ssh",
   changeRequestUrl: ({ host, repository, number, webUrl }) =>
     webUrl

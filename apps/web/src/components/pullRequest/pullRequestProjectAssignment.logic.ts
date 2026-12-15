@@ -6,11 +6,13 @@ import {
   type ProjectId,
   type PullRequestProviderSummary,
   type RepositoryIdentity,
+  type ServerSettings,
   type SourceControlProviderKind,
 } from "@noli/contracts";
 
 export interface AssignableProject {
   readonly id: ProjectId;
+  readonly viewerScope?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly repositoryIdentity?:
     | Partial<Pick<RepositoryIdentity, "canonicalKey" | "provider" | "locator">>
@@ -119,6 +121,34 @@ function repositoryKey(project: AssignableProject): string | undefined {
   return project.repositoryIdentity?.canonicalKey?.toLowerCase();
 }
 
+/** Only a known assignment can establish that two machines will read as the same viewer. */
+export function sharedPullRequestAccount(
+  project: AssignableProject,
+  settings: ServerSettings | undefined,
+) {
+  const kind = project.repositoryIdentity?.provider;
+  if (!settings || (kind !== "github" && kind !== "gitlab")) return undefined;
+  const host = sourceControlClients.changeRequestHost(project.repositoryIdentity, kind);
+  if (!host || host === "unknown" || settings.pausedForgeHosts?.[host]) return undefined;
+  return (
+    settings.projectSettingsOverrides[project.id]?.forgeHostAccounts?.[host] ??
+    settings.localForgeHostAccounts?.[host] ??
+    settings.forgeHostAccounts[host]
+  );
+}
+
+function assignmentKey(project: AssignableProject) {
+  const key = repositoryKey(project);
+  return (
+    key &&
+    JSON.stringify([
+      key,
+      project.viewerScope ? "account" : "machine",
+      project.viewerScope ?? project.environmentId,
+    ])
+  );
+}
+
 export function assignProjectsToEnvironments(
   projects: ReadonlyArray<AssignableProject>,
   environmentIds: ReadonlyArray<EnvironmentId>,
@@ -141,7 +171,7 @@ export function assignProjectsToEnvironments(
   const cost = (project: AssignableProject) =>
     (unreachableEnvironmentIds.has(project.environmentId) ? 2 : 0) + (unreadable(project) ? 1 : 0);
   for (const project of projects) {
-    const key = repositoryKey(project);
+    const key = assignmentKey(project);
     if (!key) continue;
     const environmentRank = rank.get(project.environmentId);
     if (environmentRank === undefined) continue;
@@ -167,7 +197,7 @@ export function assignProjectsToEnvironments(
   const assignment = new Map<EnvironmentId, ProjectId[]>();
   for (const project of projects) {
     if (!rank.has(project.environmentId)) continue;
-    const key = repositoryKey(project);
+    const key = assignmentKey(project);
     if (key && owner.get(key)?.environmentId !== project.environmentId) continue;
     const listed = assignment.get(project.environmentId);
     if (listed === undefined) assignment.set(project.environmentId, [project.id]);

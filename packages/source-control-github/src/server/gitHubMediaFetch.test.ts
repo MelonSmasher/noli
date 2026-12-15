@@ -82,6 +82,7 @@ describe("GitHubMediaFetch", () => {
     return Effect.gen(function* () {
       const fetchMedia = yield* GitHubMediaFetch.make;
       const request = {
+        cwd: "/work",
         url: "https://raw.githubusercontent.com/owner/repo/main/shot.png",
         headers: {},
       };
@@ -95,8 +96,8 @@ describe("GitHubMediaFetch", () => {
         Layer.merge(
           Layer.mock(GitHubRest.GitHubRest)({}),
           Layer.mock(GitHubCredentials.GitHubCredentials)({
-            get: (host) =>
-              ++lookups === 1
+            get: (host, cwd) =>
+              cwd !== "/work" || ++lookups === 1
                 ? Effect.fail(new GitHubCredentials.GitHubNotSignedInError({ host }))
                 : Effect.succeed({
                     host,

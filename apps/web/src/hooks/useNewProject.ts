@@ -33,6 +33,7 @@ export function useNewProject() {
   const publishNewRepository = async (input: {
     readonly environmentId: EnvironmentId;
     readonly workspaceRoot: string;
+    readonly projectId: string;
     readonly target: NewProjectPublishTarget;
   }) => {
     const { label } = input.target.definition;
@@ -40,6 +41,13 @@ export function useNewProject() {
       environmentId: input.environmentId,
       input: {
         cwd: input.workspaceRoot,
+        ...(input.target.publishRevision
+          ? {
+              publishRevision: input.target.publishRevision,
+              newProjectId: input.projectId,
+              ...(input.target.host ? { host: input.target.host } : {}),
+            }
+          : {}),
         provider: input.target.definition.kind,
         repository: getNewProjectRepository(input.target, input.workspaceRoot),
         visibility: "private",
@@ -115,6 +123,7 @@ export function useNewProject() {
       void publishNewRepository({
         environmentId: input.environmentId,
         workspaceRoot,
+        projectId,
         target: input.publishTo,
       });
     }

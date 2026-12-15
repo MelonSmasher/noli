@@ -1,3 +1,4 @@
+import * as HostProcess from "@noli/shared/HostProcess";
 import { SourceControlProviderKind } from "@noli/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -194,6 +195,7 @@ class GitLabRemoteUnanswered extends Schema.TaggedError<GitLabRemoteUnanswered>(
 /** `discovery` run against glab's managed release, never a glab on `PATH`. */
 export const makeDiscovery = Effect.gen(function* () {
   const managedCli = yield* ManagedCli.ManagedCli;
+  const environment = yield* HostProcess.Environment;
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const process = ManagedCli.managedProcess(managedCli, "glab", sourceControlHost.process);
   return {
@@ -203,6 +205,30 @@ export const makeDiscovery = Effect.gen(function* () {
     installHint: discovery.installHint,
     probe: (cwd) =>
       ManagedCli.probeManagedCli({ cli: managedCli, tool: "glab", spec: discovery, process, cwd }),
+    publishHosts: (cwd) =>
+      managedCli
+        .boundHosts("glab", cwd)
+        .pipe(Effect.map((hosts) => [GitLabCli.defaultHost(environment), ...hosts])),
+    probeHost: (cwd, host) => {
+      const args = [...discovery.authArgs, "--hostname", host];
+      return process
+        .run({
+          cwd,
+          command: "glab",
+          operation: "source-control.discovery.auth",
+          args,
+          env: discovery.probeEnv(args, environment),
+          allowNonZeroExit: true,
+          timeoutMs: 5000,
+          maxOutputBytes: 8000,
+          appendTruncationMarker: true,
+        })
+        .pipe(
+          Effect.map(parseGitLabAuth),
+          Effect.orElseSucceed(() => providerAuth({ status: "unknown" })),
+          Effect.map((auth) => ({ auth })),
+        );
+    },
     refineUnknownRemote: ({ cwd, context }) =>
       refineUnknownRemoteProvider({ specs: [discovery], process, cwd, context }).pipe(
         Effect.flatMap(({ provider, settled }) =>
@@ -336,8 +362,7 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    // `createChangeRequest` posts to the project glab resolves `:fullpath` to: GITLAB_REPO, else
-    // glab's pick among the checkout's remotes, which prefers upstream over origin.
+    // glab expands :fullpath using its preferred checkout remote (upstream before origin).
     createsChangeRequestsIn: Effect.fn("GitLabSourceControlProvider.createsChangeRequestsIn")(
       function* ({ cwd, repository }) {
         if (repository === null) return true;

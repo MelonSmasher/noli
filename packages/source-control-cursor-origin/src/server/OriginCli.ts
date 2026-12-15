@@ -3,6 +3,8 @@
  * over one long-lived HTTP/2 connection: spawning the CLI per request costs about 0.8s, a warm
  * request about 0.2s.
  */
+import * as Equal from "effect/Equal";
+import * as Hash from "effect/Hash";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -11,7 +13,8 @@ import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
+import * as Cache from "effect/Cache";
+import * as Exit from "effect/Exit";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import { collectUint8StreamText } from "@noli/provider-core/server/collectStreamText";
@@ -314,48 +317,79 @@ const make = Effect.gen(function* () {
   // The CLI's session token, kept a few minutes or until Origin refuses it. One read at a time, so a burst of
   // requests on a cold server spawns the CLI once; a failed read is shared for a few seconds, so
   // a burst while signed out does not queue one CLI process per request either.
-  const tokenLock = yield* Semaphore.make(1);
-  let token: Result.Result<Redacted.Redacted<string>, OriginCliError> | null = null;
-  let tokenExpiresAt = 0;
-  let viewerAccount: string | null = null;
-  let viewerExpiresAt = 0;
+  const sessionHome = (cwd: string) =>
+    host.process.profileHome
+      ? host.process.profileHome("origin").pipe(
+          Effect.mapError(
+            (cause) =>
+              new OriginCliError({
+                cwd,
+                operation: "authStatus",
+                reason: "unauthenticated",
+                detail: "Could not resolve the selected Origin profile.",
+                cause,
+              }),
+          ),
+        )
+      : Effect.undefined;
+  // The first caller supplies a working directory. The credential belongs to the login home.
+  class SessionKey {
+    readonly identity: string;
+    readonly cwd: string;
+    constructor(identity: string, cwd: string) {
+      this.identity = identity;
+      this.cwd = cwd;
+    }
+    [Equal.symbol](other: unknown) {
+      return other instanceof SessionKey && this.identity === other.identity;
+    }
+    [Hash.symbol]() {
+      return Hash.string(this.identity);
+    }
+  }
+  const sessionKey = Effect.fn("OriginCli.sessionKey")(function* (cwd: string) {
+    const home = yield* sessionHome(cwd);
+    return new SessionKey(
+      (home ?? "machine") +
+        "\u0000" +
+        (host.credentialEpoch?.("cursor-origin") ?? 0) +
+        (yield* SourceControlHost.publishSession),
+      cwd,
+    );
+  });
+  const tokens = yield* Cache.makeWith(
+    ({ cwd }: SessionKey) => {
+      return execute({ cwd, operation: "authToken", args: ["auth", "token"] }).pipe(
+        Effect.flatMap((stdout) => {
+          const read = stdout.trim();
+          if (read.length === 0)
+            return Effect.fail(
+              new OriginCliError({
+                operation: "authToken",
+                cwd,
+                reason: "unauthenticated",
+                detail: UNAUTHENTICATED_DETAIL,
+              }),
+            );
+          return Effect.succeed(Redacted.make(read));
+        }),
+      );
+    },
+    {
+      capacity: 32,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? SESSION_TTL_MS : MISSING_TOKEN_TTL_MS),
+    },
+  );
   const currentToken = (cwd: string) =>
-    tokenLock.withPermits(1)(
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        if (token !== null && tokenExpiresAt > now) return yield* Effect.fromResult(token);
-        token = yield* execute({ cwd, operation: "authToken", args: ["auth", "token"] }).pipe(
-          Effect.flatMap((stdout) => {
-            const read = stdout.trim();
-            if (read.length === 0)
-              return Effect.fail(
-                new OriginCliError({
-                  operation: "authToken",
-                  cwd,
-                  reason: "unauthenticated",
-                  detail: UNAUTHENTICATED_DETAIL,
-                }),
-              );
-            return Effect.succeed(Redacted.make(read));
-          }),
-          Effect.result,
-        );
-        tokenExpiresAt =
-          (yield* Clock.currentTimeMillis) +
-          (Result.isSuccess(token) ? SESSION_TTL_MS : MISSING_TOKEN_TTL_MS);
-        return yield* Effect.fromResult(token);
-      }),
-    );
-  const forgetSession = (refused: Redacted.Redacted<string>) =>
-    tokenLock.withPermits(1)(
-      Effect.sync(() => {
-        // A late 401 from an old request must not discard another request's fresh token.
-        if (token !== null && Result.isSuccess(token) && token.success === refused) {
-          token = null;
-          viewerAccount = null;
-        }
-      }),
-    );
+    Effect.flatMap(sessionKey(cwd), (key) => Cache.get(tokens, key));
+  const forgetSession = Effect.fn("OriginCli.forgetSession")(function* (
+    cwd: string,
+    refused: Redacted.Redacted<string>,
+  ) {
+    const key = yield* sessionKey(cwd);
+    if (yield* Cache.invalidateWhen(tokens, key, (value) => value === refused))
+      yield* Cache.invalidate(viewers, key);
+  });
 
   const send = (input: OriginApiInput, bearer: string) => {
     const request = HttpClientRequest.make(input.method ?? "GET")(
@@ -401,8 +435,8 @@ const make = Effect.gen(function* () {
     const bearer = yield* currentToken(input.cwd);
     let exchange = yield* send(input, Redacted.value(bearer));
     // A refused token may have been rotated by `origin auth login`; read it again once.
-    if (exchange.response.status === 401) {
-      yield* forgetSession(bearer);
+    if (exchange.response.status === 401 && !(yield* SourceControlHost.publishSession)) {
+      yield* forgetSession(input.cwd, bearer);
       exchange = yield* send(input, Redacted.value(yield* currentToken(input.cwd)));
     }
     if (exchange.response.status < 200 || exchange.response.status >= 300)
@@ -459,32 +493,29 @@ const make = Effect.gen(function* () {
       { concurrency: "unbounded", discard: true },
     ).pipe(Effect.timeout(DEFAULT_TIMEOUT_MS), Effect.ignore);
 
-  const viewer: OriginCli["Service"]["viewer"] = Effect.fn("OriginCli.viewer")(function* (cwd) {
-    if (viewerAccount !== null && viewerExpiresAt > (yield* Clock.currentTimeMillis))
-      return viewerAccount;
-    yield* Effect.forkIn(warmUp(cwd), scope);
-    return yield* authStatus(cwd).pipe(
-      Effect.flatMap((status) => {
-        const account = originAccount(status);
-        if (account === null)
-          return Effect.fail(
-            new OriginCliError({
-              operation: "viewer",
-              cwd,
-              reason: "unauthenticated",
-              detail: UNAUTHENTICATED_DETAIL,
-            }),
-          );
-        viewerAccount = account;
-        return Clock.currentTimeMillis.pipe(
-          Effect.map((now) => {
-            viewerExpiresAt = now + SESSION_TTL_MS;
-            return account;
-          }),
-        );
-      }),
-    );
-  });
+  const viewers = yield* Cache.makeWith(
+    Effect.fn("OriginCli.lookupViewer")(function* ({ cwd }: SessionKey) {
+      yield* Effect.forkIn(warmUp(cwd), scope);
+      return yield* authStatus(cwd).pipe(
+        Effect.flatMap((status) => {
+          const account = originAccount(status);
+          if (account === null)
+            return Effect.fail(
+              new OriginCliError({
+                operation: "viewer",
+                cwd,
+                reason: "unauthenticated",
+                detail: UNAUTHENTICATED_DETAIL,
+              }),
+            );
+          return Effect.succeed(account);
+        }),
+      );
+    }),
+    { capacity: 32, timeToLive: (exit) => (Exit.isSuccess(exit) ? SESSION_TTL_MS : 0) },
+  );
+  const viewer: OriginCli["Service"]["viewer"] = (cwd) =>
+    Effect.flatMap(sessionKey(cwd), (key) => Cache.get(viewers, key));
 
   const resolveRepository: OriginCli["Service"]["resolveRepository"] = Effect.fn(
     "OriginCli.resolveRepository",

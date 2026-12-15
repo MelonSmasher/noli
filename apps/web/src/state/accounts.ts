@@ -2,4 +2,9 @@ import { createAccountsEnvironmentAtoms } from "@noli/client-runtime/state/accou
 
 import { connectionAtomRuntime } from "../connection/runtime";
 
-export const accounts = createAccountsEnvironmentAtoms(connectionAtomRuntime);
+import { serverEnvironment } from "./server";
+
+export const accounts = createAccountsEnvironmentAtoms(
+  connectionAtomRuntime,
+  serverEnvironment.configValueAtom,
+);

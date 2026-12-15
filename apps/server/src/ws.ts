@@ -229,6 +229,7 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
 import * as ServerSettings from "./serverSettings.ts";
+import { AccountStore } from "./accounts/AccountStore.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
@@ -1955,6 +1956,7 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const accountStore = yield* AccountStore;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
       const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -3680,7 +3682,12 @@ export const layerWsRpc = (
           }) {
             const nextPatch = patch;
             const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
+              ? serverSettings.updateSettings(
+                  nextPatch,
+                  nextPatch.allowUsageFor?.length
+                    ? { usageAccounts: accountStore.list }
+                    : undefined,
+                )
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
@@ -3694,13 +3701,45 @@ export const layerWsRpc = (
           sparseResult,
           settingsDefaultsDigest,
         }) {
-          const settings = yield* serverSettings.updateSettings(patch, { scope });
+          const settings = yield* serverSettings.updateSettings(patch, {
+            scope,
+            ...(patch.allowUsageFor?.length ? { usageAccounts: accountStore.list } : {}),
+          });
           const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
           return sparseResult === true && settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
             ? { ...redacted, sparseWire: true as const }
             : redacted;
         }),
-        [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
+        [WS_METHODS.serverDiscoverSourceControl]: ({
+          profileId,
+          includeSettingsStatus,
+          publishCwd,
+          publishNewProject,
+        }) =>
+          publishCwd || publishNewProject
+            ? Effect.provideService(
+                sourceControlDiscovery.discover,
+                SourceControlProviderRegistry.publishCheckout,
+                publishNewProject ? true : publishCwd,
+              )
+            : profileId
+              ? SourceControlDiscovery.discoverProfile(
+                  sourceControlDiscovery,
+                  serverSettings,
+                  profileId,
+                )
+              : includeSettingsStatus
+                ? sourceControlDiscovery.discover.pipe(
+                    Effect.flatMap((result) =>
+                      serverSettings.credentialSettings.pipe(
+                        Effect.match({
+                          onFailure: () => ({ ...result, settingsUnavailable: true }),
+                          onSuccess: () => result,
+                        }),
+                      ),
+                    ),
+                  )
+                : sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({

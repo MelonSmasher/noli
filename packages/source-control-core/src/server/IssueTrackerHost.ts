@@ -2,7 +2,7 @@
  * What a standalone tracker package may ask of the server it runs in: the credential the user
  * saved in Settings. Git-host trackers never need it; their CLIs carry their own credentials.
  */
-import type { IssueTrackerAccountId, IssueTrackerKind } from "@noli/contracts";
+import type { IssueTrackerAccountId, IssueTrackerKind, ProjectId } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -30,14 +30,27 @@ export const IssueTrackerAccount = Context.Reference<IssueTrackerAccountId | nul
   { defaultValue: () => null },
 );
 
+export interface CheckoutScope {
+  readonly projectId: ProjectId;
+  /** The unresolved SSH name is not evidence for a default-port HTTPS login. */
+  readonly sshHost?: string;
+}
+export const checkoutScope = Context.Reference<CheckoutScope | undefined>(
+  "noli/sourceControl/checkoutScope",
+  { defaultValue: () => undefined },
+);
+
 /** The tracker with every call made as one account, so no call site can forget to name it. */
 export function asIssueTrackerAccount(
   api: IssueTrackerApi,
   accountId: IssueTrackerAccountId | null,
+  scope?: CheckoutScope,
 ): IssueTrackerApi {
-  if (accountId === null) return api;
+  if (accountId === null && scope === undefined) return api;
   const as = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provideService(effect, IssueTrackerAccount, accountId);
+    accountId === null
+      ? Effect.provideService(effect, checkoutScope, scope)
+      : Effect.provideService(effect, IssueTrackerAccount, accountId);
   const {
     getIssueLink,
     create,

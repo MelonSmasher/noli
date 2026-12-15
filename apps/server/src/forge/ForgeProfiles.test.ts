@@ -1,6 +1,9 @@
+import { makeCheckoutResolver } from "../sourceControl/accountRouting.ts";
+import { checkoutProfile } from "@noli/source-control-core/server/SourceControlHost";
+import { checkoutScope } from "../sourceControl/profileEnvironment.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { AccountId, ProjectId } from "@noli/contracts";
+import { AccountId, ProjectId, ServerSettingsError } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -13,6 +16,49 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import * as ForgeProfiles from "./ForgeProfiles.ts";
 
 const ACCOUNT = AccountId.make("2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d");
+
+it("prefers the nested checkout to its Git root, without skipping an ambiguous owner", () => {
+  const child = ProjectId.make("child");
+  const parent = ProjectId.make("parent");
+  const owners = new Map<string, ProjectId | null>([
+    ["/repo", parent],
+    ["/repo/child", child],
+    ["/repo/shared", null],
+  ]);
+  assert.strictEqual(ForgeProfiles.checkoutOwner(owners, ["/repo/child", "/repo"]), child);
+  assert.strictEqual(ForgeProfiles.checkoutOwner(owners, ["/repo/shared", "/repo"]), null);
+  assert.strictEqual(ForgeProfiles.checkoutOwner(owners, ["/scratch", "/repo"]), parent);
+});
+
+it.effect(
+  "resolves nested folders from both main and linked worktrees without leaving the repository",
+  () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const parent = ProjectId.make("parent");
+      const child = ProjectId.make("child");
+      const owners = new Map<string, ProjectId | null>([
+        ["/repo", parent],
+        ["/repo/packages/api", child],
+        ["/repo/packages/shared", null],
+      ]);
+      const owner = (cwd: string, top: string) =>
+        ForgeProfiles.checkoutOwner(
+          owners,
+          ForgeProfiles.checkoutRoots(path, cwd, top, "/repo/.git"),
+        );
+      assert.equal(owner("/repo/packages/api/src", "/repo"), child);
+      assert.equal(owner("/linked/packages/api/src", "/linked"), child);
+      assert.isNull(owner("/linked/packages/shared/src", "/linked"));
+      assert.equal(owner("/linked/pkg", "/linked"), parent);
+      assert.isUndefined(
+        ForgeProfiles.checkoutOwner(
+          owners,
+          ForgeProfiles.checkoutRoots(path, "/repo/other/sub", "/repo/other", "/repo/other/.git"),
+        ),
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 const SERVER_ENVIRONMENT: NodeJS.ProcessEnv = {
   PATH: "/opt/git/bin:/usr/bin:/bin",
@@ -256,6 +302,30 @@ describe("profile writers", () => {
 });
 
 describe("forgeRunHost", () => {
+  it("keeps GitLab subgroup mutations on the supplied host or checkout", () => {
+    for (const action of ["merge", "close"]) {
+      const args = ["mr", action, "42", "--repo", "group/subgroup/project"];
+      assert.equal(
+        ForgeProfiles.forgeRunHost("glab", { args, env: { GITLAB_HOST: "git.example.test" } }),
+        "git.example.test",
+      );
+      assert.isNull(ForgeProfiles.forgeRunHost("glab", { args }));
+    }
+  });
+  it("routes merge request URLs to the named server before consulting the checkout", () => {
+    for (const args of [
+      ["mr", "view", "--output", "json"],
+      ["mr", "checkout"],
+    ]) {
+      assert.strictEqual(
+        ForgeProfiles.forgeRunHost("glab", {
+          args: [...args, "--", "https://git.example.test:8443/group/repo/-/merge_requests/1"],
+          env: { GITLAB_HOST: "gitlab.com" },
+        }),
+        "git.example.test:8443",
+      );
+    }
+  });
   it("reads the host a run names, and none when the checkout decides", () => {
     const run = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv = {}) =>
       ForgeProfiles.forgeRunHost(env.GITLAB_HOST === undefined ? "gh" : "glab", { args, env });
@@ -301,6 +371,16 @@ describe("remote hosts", () => {
       "gitlab.example.com",
     );
     assert.isNull(ForgeProfiles.checkoutRemoteHost("glab", ""));
+    assert.isNull(
+      ForgeProfiles.checkoutRemoteHost("glab", "remote.origin.url https://github.com/team/repo"),
+    );
+    assert.isNull(
+      ForgeProfiles.checkoutRemoteHost("gh", "remote.origin.url https://gitlab.com/team/repo"),
+    );
+    assert.strictEqual(
+      ForgeProfiles.checkoutRemoteHost("glab", remotes, new Set(["ghe.example.com"])),
+      "gitlab.example.com",
+    );
   });
 });
 
@@ -310,8 +390,11 @@ describe("ForgeProfiles.bind", () => {
   const PROJECT = ProjectId.make("project-forge");
 
   /** A fresh binder over `settings`, in a checkout no project owns. */
-  const binder = (settings: Parameters<typeof ServerSettingsService.layerTest>[0]) =>
-    Layer.fresh(ForgeProfiles.layer).pipe(
+  const binder = (
+    settings: Parameters<typeof ServerSettingsService.layerTest>[0],
+    allowed = true,
+  ) =>
+    Layer.fresh(ForgeProfiles.layerWithAccess(() => Effect.succeed(allowed))).pipe(
       Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "forge-bind-test" })),
       Layer.provideMerge(ServerSettingsService.layerTest(settings)),
       Layer.provideMerge(ForgeProfiles.layerProjectLookupNone),
@@ -331,6 +414,189 @@ describe("ForgeProfiles.bind", () => {
       return profile;
     });
 
+  it.effect.each(["gh", "glab"] as const)(
+    "%s carries the selected project and host through to its profile",
+    (tool) => {
+      const host = "private.example.test";
+      const kind = tool === "gh" ? "github" : "gitlab";
+      return Effect.gen(function* () {
+        const profiles = yield* ForgeProfiles.ForgeProfiles;
+        const settings = yield* ServerSettingsService;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const write = tool === "gh" ? ForgeProfiles.writeGhProfile : ForgeProfiles.writeGlabProfile;
+        yield* write(
+          ForgeProfiles.forgeProfile(path, stateDir, PROJECT_ACCOUNT),
+          { host, login: "work" },
+          { kind: "access", accessToken: "fixture" },
+        );
+        const select = makeCheckoutResolver(settings.getSettings, profiles);
+        const scope = yield* select(kind, { cwd: "/shared", host }).pipe(
+          Effect.provideService(checkoutScope, { projectId: PROJECT }),
+        );
+        const selected = yield* Effect.provideService(
+          profiles.bind(tool, {}),
+          checkoutProfile,
+          scope,
+        );
+        assert.isTrue(selected.kind === "account" && selected.accountId === PROJECT_ACCOUNT);
+        const explicitPort = yield* profiles.bind(tool, {
+          host: host + ":443",
+          projectId: PROJECT,
+        });
+        assert.isTrue(
+          explicitPort.kind === "account" && explicitPort.accountId === PROJECT_ACCOUNT,
+        );
+        const missing = yield* profiles.bind(tool, { host });
+        assert.isTrue(missing.kind === "none" && missing.blocked === true);
+        yield* settings.updateSettings({ pausedForgeHosts: { [host + ":443"]: true } });
+        const paused = yield* profiles.bind(tool, { host, projectId: PROJECT });
+        assert.isTrue(paused.kind === "none" && paused.blocked);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          binder({
+            useOwnForgeLogin: true,
+            forgeHostAccounts: { [host]: HOST_DEFAULT },
+            projectSettingsOverrides: {
+              [PROJECT]: { forgeHostAccounts: { [host]: PROJECT_ACCOUNT } },
+            },
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect("blocks CLI logins and inherited helpers when binding settings cannot be read", () =>
+    Effect.gen(function* () {
+      const profiles = yield* ForgeProfiles.ForgeProfiles;
+      const binding = yield* profiles.bind("glab", { host: "gitlab.com" });
+      assert.isTrue(binding.kind === "none" && binding.blocked === true);
+      assert.deepStrictEqual(
+        (yield* profiles.boundHosts({})).map((b) => [b.host, b.tool]),
+        [["", null]],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ForgeProfiles.layerWithAccess(() => Effect.succeed(true)).pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "forge-read-error" })),
+          Layer.provide(
+            Layer.effect(
+              ServerSettingsService,
+              Effect.map(ServerSettingsService, (service) => ({
+                ...service,
+                credentialSettings: Effect.fail(
+                  new ServerSettingsError({
+                    operation: "read-file",
+                    settingsPath: "settings.json",
+                    cause: "unavailable",
+                  }),
+                ),
+              })),
+            ).pipe(Layer.provide(ServerSettingsService.layerTest())),
+          ),
+          Layer.provide(ForgeProfiles.layerProjectLookupNone),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("uses the default outside git but blocks fallback when checkout lookup fails", () =>
+    Effect.gen(function* () {
+      const profiles = yield* ForgeProfiles.ForgeProfiles;
+      yield* signIn(HOST_DEFAULT, "personal");
+      const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const scratch = yield* profiles.bind("gh", { host: "github.com", cwd });
+      assert.strictEqual(scratch.kind === "account" ? scratch.accountId : null, HOST_DEFAULT);
+      const missing = (yield* Path.Path).join(cwd, "missing");
+      assert.strictEqual(
+        (yield* profiles.bind("glab", { host: "gitlab.com", cwd: missing })).kind,
+        "own",
+      );
+      const binding = yield* profiles.bind("gh", { host: "github.com", cwd: missing });
+      assert.isTrue(binding.kind === "none" && binding.blocked === true);
+      assert.deepStrictEqual(
+        (yield* profiles.boundHosts({ cwd: missing })).map((b) => b.tool),
+        [null],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        binder({
+          useOwnForgeLogin: true,
+          forgeHostAccounts: { "github.com": HOST_DEFAULT },
+          projectSettingsOverrides: {
+            [PROJECT]: { forgeHostAccounts: { "github.com": PROJECT_ACCOUNT } },
+          },
+        }),
+      ),
+    ),
+  );
+  it.effect("pausing a host suppresses both its bound profile and the machine fallback", () =>
+    Effect.gen(function* () {
+      const profiles = yield* ForgeProfiles.ForgeProfiles;
+      yield* signIn(HOST_DEFAULT, "octo");
+      const blocked = yield* profiles.bind("gh", { host: "github.com" });
+      assert.strictEqual(blocked.kind, "none");
+      if (blocked.kind === "none") assert.include(blocked.detail ?? "", "paused");
+      assert.deepStrictEqual(
+        (yield* profiles.boundHosts({})).map(({ host, tool }) => ({ host, tool })),
+        [{ host: "github.com", tool: null }],
+      );
+      assert.strictEqual((yield* profiles.bind("gh", { host: "another.example.com" })).kind, "own");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        binder({
+          pausedForgeHosts: { "github.com": true },
+          useOwnForgeLogin: true,
+          forgeHostAccounts: { "github.com": HOST_DEFAULT },
+        }),
+      ),
+    ),
+  );
+
+  it.effect("retains the owning CLI for an unavailable self-hosted assignment", () =>
+    Effect.gen(function* () {
+      const profiles = yield* ForgeProfiles.ForgeProfiles;
+      const host = (yield* profiles.boundHosts({}))[0];
+      assert.isTrue(host?.tool === null && host.blockedTool === "glab");
+      assert.equal((yield* profiles.bind("gh", { host: "github.com" })).kind, "own");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        binder({
+          forgeHostTools: { "git.example.test": "glab" },
+          forgeHostAccounts: { "git.example.test": HOST_DEFAULT },
+          useOwnForgeLogin: true,
+        }),
+      ),
+    ),
+  );
+  it.effect("blocks a disabled assignment even with a saved CLI login and machine fallback", () =>
+    Effect.gen(function* () {
+      const profiles = yield* ForgeProfiles.ForgeProfiles;
+      yield* signIn(HOST_DEFAULT, "octo");
+      const binding = yield* profiles.bind("gh", { host: "github.com" });
+      assert.isTrue(binding.kind === "none" && binding.blocked);
+      if (binding.kind === "none") {
+        const fs = yield* FileSystem.FileSystem;
+        assert.strictEqual((yield* fs.stat(binding.profile.gh)).type, "File");
+      }
+      assert.strictEqual((yield* profiles.boundHosts({}))[0]?.tool, null);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        binder(
+          { forgeHostAccounts: { "github.com": HOST_DEFAULT }, useOwnForgeLogin: true },
+          false,
+        ),
+      ),
+    ),
+  );
+
   it.effect("with this machine's own login off, an unbound call gets the empty profile", () =>
     Effect.gen(function* () {
       const profiles = yield* ForgeProfiles.ForgeProfiles;
@@ -341,8 +607,13 @@ describe("ForgeProfiles.bind", () => {
       // Bound, but the account has not signed in on this machine.
       assert.deepStrictEqual(yield* profiles.bind("gh", { host: "github.com" }), {
         kind: "none",
+        blocked: true,
         host: "github.com",
-        profile: noLogin,
+        profile: {
+          ...noLogin,
+          gh: path.join(noLogin.root, "disabled"),
+          glab: path.join(noLogin.root, "disabled"),
+        },
       });
       const profile = yield* signIn(HOST_DEFAULT, "octo");
       assert.deepStrictEqual(yield* profiles.bind("gh", { host: "github.com" }), {
@@ -370,6 +641,8 @@ describe("ForgeProfiles.bind", () => {
         kind: "own",
         host: "ghe.example.com",
       });
+      // An explicit binding must never fall through to another identity while signed out.
+      assert.strictEqual((yield* profiles.bind("gh", { host: "github.com" })).kind, "none");
       // A bound account still goes first.
       yield* signIn(HOST_DEFAULT, "octo");
       const bound = yield* profiles.bind("gh", { host: "github.com" });
@@ -383,6 +656,31 @@ describe("ForgeProfiles.bind", () => {
     ),
   );
 
+  it.effect(
+    "a missing project account keeps the signed-in host default and machine login out",
+    () =>
+      Effect.gen(function* () {
+        const profiles = yield* ForgeProfiles.ForgeProfiles;
+        yield* signIn(HOST_DEFAULT, "personal");
+        const bound = yield* profiles.bind("gh", { host: "github.com", projectId: PROJECT });
+        assert.isTrue(bound.kind === "none" && bound.blocked === true);
+        assert.deepStrictEqual(
+          (yield* profiles.boundHosts({ projectId: PROJECT })).map((b) => b.tool),
+          [null],
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          binder({
+            useOwnForgeLogin: true,
+            forgeHostAccounts: { "github.com": HOST_DEFAULT },
+            projectSettingsOverrides: {
+              [PROJECT]: { forgeHostAccounts: { "github.com": PROJECT_ACCOUNT } },
+            },
+          }),
+        ),
+      ),
+  );
   it.effect("a project's own binding goes ahead of the host's default", () =>
     Effect.gen(function* () {
       const profiles = yield* ForgeProfiles.ForgeProfiles;
@@ -394,6 +692,25 @@ describe("ForgeProfiles.bind", () => {
           .pipe(Effect.map((binding) => (binding.kind === "account" ? binding.accountId : null)));
 
       assert.strictEqual(yield* accountFor({ host: "github.com" }), HOST_DEFAULT);
+      assert.strictEqual(
+        yield* accountFor({ host: "github.com", cwd: "/work" }).pipe(
+          Effect.provideService(checkoutScope, { projectId: PROJECT }),
+          Effect.provideService(checkoutProfile, {
+            kind: "github",
+            id: undefined,
+            projectId: undefined,
+          }),
+        ),
+        HOST_DEFAULT,
+      );
+      assert.strictEqual(
+        yield* Effect.provideService(
+          accountFor({ host: "github.com", cwd: "/work/child" }),
+          checkoutScope,
+          { projectId: PROJECT },
+        ),
+        PROJECT_ACCOUNT,
+      );
       assert.strictEqual(
         yield* accountFor({ host: "github.com", projectId: PROJECT }),
         PROJECT_ACCOUNT,
@@ -444,13 +761,20 @@ describe("ForgeProfiles.bind in a checkout", () => {
       const nested = path.join(checkout, "src");
       yield* fs.makeDirectory(nested);
 
-      const layer = Layer.fresh(ForgeProfiles.layer).pipe(
+      const layer = Layer.fresh(ForgeProfiles.layerWithAccess(() => Effect.succeed(true))).pipe(
         Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "forge-bind-test" })),
         Layer.provideMerge(
           ServerSettingsService.layerTest({
             forgeHostAccounts: { "ghe.example.com": HOST_DEFAULT },
+            pausedForgeHosts: { "gitlab.team.example": true },
+            useOwnForgeLogin: true,
             projectSettingsOverrides: {
-              [PROJECT]: { forgeHostAccounts: { "ghe.example.com": PROJECT_ACCOUNT } },
+              [PROJECT]: {
+                forgeHostAccounts: {
+                  "ghe.example.com": PROJECT_ACCOUNT,
+                  "gitlab.com": PROJECT_ACCOUNT,
+                },
+              },
             },
           }),
         ),
@@ -471,6 +795,54 @@ describe("ForgeProfiles.bind in a checkout", () => {
         const binding = yield* (yield* ForgeProfiles.ForgeProfiles).bind("gh", { cwd: nested });
         assert.strictEqual(binding.host, "ghe.example.com");
         assert.strictEqual(binding.kind === "account" ? binding.accountId : null, PROJECT_ACCOUNT);
+        yield* git(["remote", "set-url", "origin", "git@gitlab.com:me/repo.git"]);
+        yield* git(["remote", "add", "upstream", "git@gitlab.team.example:team/repo.git"]);
+        const glab = yield* (yield* ForgeProfiles.ForgeProfiles)
+          .bind("glab", { cwd: nested, checkoutRemote: true })
+          .pipe(
+            Effect.provideService(checkoutProfile, {
+              kind: "gitlab",
+              host: "gitlab.com",
+              projectId: PROJECT,
+              id: undefined,
+            }),
+          );
+        assert.strictEqual(glab.host, "gitlab.team.example");
+        assert.isTrue(glab.kind === "none" && glab.blocked);
+
+        yield* ForgeProfiles.writeGlabProfile(
+          ForgeProfiles.forgeProfile(path, stateDir, PROJECT_ACCOUNT),
+          { host: "gitlab.com", login: "work" },
+          { kind: "access", accessToken: "fixture" },
+        );
+        const profiles = yield* ForgeProfiles.ForgeProfiles;
+        const alternate = profiles.bind("glab", { cwd: nested, checkoutRemote: true });
+        const service = yield* ServerSettingsService;
+        for (const url of [
+          "ssh://git@altssh.gitlab.com:443/group/repo.git",
+          "https://gitlab.com:443/group/repo.git",
+        ]) {
+          yield* git(["remote", "set-url", "upstream", url]);
+          yield* service.updateSettings({ pausedForgeHosts: { "gitlab.com": false } });
+          const assigned = yield* alternate;
+          assert.equal(assigned.host, "gitlab.com");
+          assert.equal(assigned.kind === "account" ? assigned.accountId : null, PROJECT_ACCOUNT);
+          yield* (yield* ServerSettingsService).updateSettings({
+            pausedForgeHosts: { "gitlab.com": true },
+          });
+          const paused = yield* alternate;
+          assert.isTrue(paused.kind === "none" && paused.blocked);
+        }
+        yield* service.updateSettings({
+          pausedForgeHosts: { "gitlab.com": false },
+          setProjectForgeAccount: {
+            projectId: PROJECT,
+            host: "gitlab.com",
+            accountId: HOST_DEFAULT,
+          },
+        });
+        const unavailable = yield* alternate;
+        assert.isTrue(unavailable.kind === "none" && unavailable.blocked);
       }).pipe(Effect.provide(layer));
     }).pipe(
       Effect.scoped,

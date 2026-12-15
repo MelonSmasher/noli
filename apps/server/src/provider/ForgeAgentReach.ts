@@ -20,13 +20,16 @@ import { ServerConfig } from "../config.ts";
 import { readForgeCredential, writeForgeProfile } from "../forge/ForgeCredential.ts";
 import {
   forgeGitCredentialConfig,
+  originGitCredentials,
   forgeGitCredentialHelper,
 } from "../forge/ForgeGitCredentials.ts";
 import {
   forgeAgentProfile,
+  forgeNoLoginProfile,
   type ForgeBoundHost,
   type ForgeProfile,
   forgeProfileConfigFile,
+  DEFAULT_FORGE_HOSTS,
   ForgeProfiles,
 } from "../forge/ForgeProfiles.ts";
 import { ensureForgeShims, forgeShimDirectory } from "../managedTools/forgeShims.ts";
@@ -59,6 +62,7 @@ export interface ForgeAgentBindings {
   readonly binDirectory: string;
   /** The access-only profile directory of each client bound for the session. */
   readonly configDirectories: Partial<Record<ManagedCliTool, string>>;
+  readonly guardMachineClients?: boolean;
   /** `credential.https://<host>.helper` entries, a reset before each helper. */
   readonly gitConfig: ReadonlyArray<readonly [key: string, value: string]>;
 }
@@ -82,10 +86,24 @@ export const forgeAgentEnvironment = (
   );
   if (tools.length === 0 && bindings.gitConfig.length === 0) return environment;
   const next = scrubForgeTokens(tools, environment);
-  const rest = (next.PATH ?? "")
-    .split(":")
-    .filter((entry) => entry !== "" && entry !== bindings.binDirectory);
-  next.PATH = [bindings.binDirectory, ...rest].join(":");
+  if (tools.length || bindings.guardMachineClients) {
+    const rest = (next.PATH ?? "")
+      .split(":")
+      .filter(
+        (entry) =>
+          entry &&
+          entry !== bindings.binDirectory &&
+          !entry.startsWith(bindings.binDirectory + "/"),
+      );
+    next.PATH = [bindings.binDirectory, ...rest].join(":");
+    // Both clients share one shim directory. An unbound tool keeps its original
+    // executable when present, with the managed binary as a fallback.
+    for (const tool of ["gh", "glab"] as const) {
+      const key = "NOLI_" + tool.toUpperCase() + "_MACHINE_PATH";
+      if (tools.includes(tool)) delete next[key];
+      else next[key] = rest.join(":");
+    }
+  }
   for (const tool of tools) next[CONFIG_VARIABLES[tool]] = bindings.configDirectories[tool];
   if (bindings.gitConfig.length > 0) {
     const inherited = Number.parseInt(next.GIT_CONFIG_COUNT ?? "", 10);
@@ -117,14 +135,15 @@ export const layer = Layer.effect(
     // failed write is retried by the next session; until then git's helper and the PATH entry
     // find nothing, which leaves the client signed out rather than on the host's login.
     let shimsWritten = false;
-    const ensureShims = Effect.gen(function* () {
-      if (shimsWritten) return;
-      yield* ensureForgeShims(binDirectory, store.currentDirectory).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(Path.Path, path),
-      );
-      shimsWritten = true;
-    }).pipe(
+    const ensureShims = Effect.fn("ForgeAgentReach.ensureShims")(
+      function* () {
+        if (shimsWritten) return;
+        yield* ensureForgeShims(binDirectory, store.currentDirectory).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+        );
+        shimsWritten = true;
+      },
       Effect.catch((cause) =>
         Effect.logWarning("Could not write the forge client shims", { cause }),
       ),
@@ -218,35 +237,105 @@ export const layer = Layer.effect(
       cwd: string,
       environment: NodeJS.ProcessEnv,
     ) {
+      const blocked: NodeJS.ProcessEnv = {};
+      const machine: Partial<Record<ManagedCliTool, string>> = {};
+      const deny = new Map<ManagedCliTool, string[]>();
+      const guardSecondary = (tool: ManagedCliTool, host: string) => {
+        if (!machine[tool] || !host || machine[tool] === host) return false;
+        const hosts = deny.get(tool) ?? [];
+        hosts.push(host);
+        deny.set(tool, hosts);
+        return true;
+      };
       const configDirectories: Partial<Record<ManagedCliTool, string>> = {};
       for (const tool of ["gh", "glab"] as const) {
         const binding = yield* profiles.bind(tool, { cwd });
+        if (binding.kind === "own" || (binding.kind === "none" && !binding.blocked))
+          machine[tool] = binding.host;
+        if (binding.kind === "none" && binding.blocked) {
+          configDirectories[tool] = binding.profile[tool];
+          if (binding.detail) blocked["NOLI_" + tool.toUpperCase() + "_BLOCKED"] = binding.detail;
+        }
         if (binding.kind !== "account") continue;
         const profile = yield* agentProfile(tool, binding.accountId);
-        configDirectories[tool] = tool === "gh" ? profile.gh : profile.glab;
+        configDirectories[tool] = profile[tool];
       }
       const hosts: Array<Pick<ForgeBoundHost, "host" | "tool" | "profile">> = [];
       for (const bound of yield* profiles.boundHosts({ cwd })) {
+        if (bound.tool === null) {
+          // A CLI can explicitly address a host other than the checkout remote.
+          // Guard secondary destinations without replacing a working machine profile.
+          for (const tool of ["gh", "glab"] as const) {
+            const other = tool === "gh" ? "glab" : "gh";
+            if (
+              bound.blockedTool
+                ? bound.blockedTool === tool
+                : bound.host !== DEFAULT_FORGE_HOSTS[other]
+            ) {
+              if (guardSecondary(tool, bound.host)) continue;
+              if (!configDirectories[tool] && bound.host)
+                blocked["NOLI_" + tool.toUpperCase() + "_BLOCKED"] =
+                  "Host access is blocked for " + bound.host + ". Check Settings → Source control.";
+              configDirectories[tool] ??= bound.profile[tool];
+            }
+          }
+          hosts.push(bound);
+          continue;
+        }
+        // Git can select a separate helper per host. A machine CLI session cannot
+        // safely switch keyrings, so refuse explicit calls to other assigned hosts.
+        guardSecondary(bound.tool, bound.host);
         const profile = yield* agentProfile(bound.tool, bound.accountId);
         hosts.push({ host: bound.host, tool: bound.tool, profile });
       }
-      if (Object.keys(configDirectories).length === 0 && hosts.length === 0) return environment;
-      yield* ensureShims;
-      return forgeAgentEnvironment(environment, {
-        binDirectory,
-        configDirectories,
-        gitConfig: forgeGitCredentialConfig(
-          hosts.map(({ host, tool, profile }) => ({
-            host,
-            helper: forgeGitCredentialHelper({
-              executable: path.join(binDirectory, tool),
-              profile,
-              path,
-              platform,
-            }),
-          })),
-        ),
-      });
+      const origin = originGitCredentials(
+        path,
+        yield* profiles.originHome?.(cwd) ?? Effect.undefined,
+      );
+      if (!origin.length && Object.keys(configDirectories).length === 0 && hosts.length === 0)
+        return environment;
+      if (
+        Object.keys(configDirectories).length ||
+        deny.size ||
+        hosts.some((host) => host.tool !== null)
+      )
+        yield* ensureShims();
+      for (const [tool, denied] of deny) {
+        if (configDirectories[tool]) continue;
+        if (!shimsWritten) {
+          configDirectories[tool] = path.join(
+            forgeNoLoginProfile(path, config.stateDir).root,
+            "disabled",
+          );
+          continue;
+        }
+        const key = "NOLI_" + tool.toUpperCase();
+        blocked[key + "_DENIED_HOSTS"] = denied.join(" ");
+        blocked[key + "_DEFAULT_HOST"] = machine[tool];
+      }
+      return forgeAgentEnvironment(
+        { ...environment, ...blocked },
+        {
+          binDirectory,
+          guardMachineClients: deny.size > 0,
+          configDirectories,
+          gitConfig: forgeGitCredentialConfig([
+            ...hosts.map(({ host, tool, profile }) => ({
+              host,
+              helper:
+                tool === null
+                  ? ""
+                  : forgeGitCredentialHelper({
+                      executable: path.join(binDirectory, tool),
+                      profile,
+                      path,
+                      platform,
+                    }),
+            })),
+            ...origin,
+          ]),
+        },
+      );
     });
 
     return ForgeAgentReach.of({

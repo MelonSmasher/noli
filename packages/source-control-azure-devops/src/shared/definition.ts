@@ -103,7 +103,6 @@ export const definition = defineSourceControl({
   publicHost: null,
   publishDescription: "dev.azure.com",
   publishHost: () => "dev.azure.com",
-  newRepositoryOwner: () => null,
   defaultCloneTransport: "ssh",
   changeRequestUrl: ({ host, repository, number, remoteUrl, webUrl }) => {
     if (webUrl) return changeRequestUrlBelow(webUrl, `pullrequest/${number}`);

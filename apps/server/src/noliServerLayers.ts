@@ -153,15 +153,12 @@ export const provideAccountsAndForge = <SOut, SE, SIn>(
   // bound accounts' credential helpers.
   const layerForgeGitCredentials = ForgeGitCredentials.layerServerGitCredentials.pipe(
     Layer.provideMerge(ForgeProfiles.layer),
+    Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(layerFleetAccounts))),
     Layer.provideMerge(ForgeProfiles.layerProjectLookup.pipe(Layer.provide(ProjectStore.layer))),
     Layer.provide(settingsAndPersistence),
   );
   return <A, E, R>(self: Layer.Layer<A, E, R>) =>
-    self.pipe(
-      // Accounts project to provider instances and terminals, and remove their vault entries.
-      Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(layerFleetAccounts))),
-      Layer.provideMerge(layerForgeGitCredentials),
-    );
+    self.pipe(Layer.provideMerge(layerForgeGitCredentials));
 };
 
 // Last in the core dependencies. The managed-tool store and its shared state: drivers,

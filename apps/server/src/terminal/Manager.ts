@@ -3,6 +3,11 @@ import * as NodeCrypto from "node:crypto";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- an aborted executable probe must not wait for the child to exit a stalled mount.
 import * as NodeChildProcess from "node:child_process";
 
+import {
+  azureExtensionDirectory,
+  profileEnvironment,
+  profileHome,
+} from "../sourceControl/profileEnvironment.ts";
 import { withTerminalLease } from "../workspace/workspaceLease.ts";
 import {
   DEFAULT_TERMINAL_ID,
@@ -57,6 +62,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
+
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Equal from "effect/Equal";
@@ -334,6 +340,9 @@ interface TerminalOutputDeltaEntry {
 }
 
 interface TerminalSessionState {
+  readonly machineLogin: TerminalOpenInput["sourceControlLoginKind"];
+  readonly sourceControlLogin: string | undefined;
+  loginReported: boolean;
   threadId: string;
   terminalId: string;
   cwd: string;
@@ -2014,6 +2023,12 @@ interface TerminalManagerOptions {
     readonly threadId: string;
     readonly terminalId: string;
   }) => Effect.Effect<void>;
+  profileSessions?: ServerSettings.CredentialState["profileSessions"];
+  notifyMachineLogin?: ServerSettings.ServerSettingsService["Service"]["notifyMachineLogin"];
+  notifySourceControlLogin?: ((id: string) => Effect.Effect<void>) | undefined;
+  resolveSourceControlEnvironment?: (
+    id: string,
+  ) => Effect.Effect<Record<string, string>, TerminalProviderEnvironmentError>;
   resolveProviderInstanceEnvironment?: (
     providerInstanceId: string,
     env: Record<string, string> | undefined,
@@ -2062,12 +2077,15 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 export const make = Effect.fn("TerminalManager.make")(function* (
   deriveConfigMap: typeof deriveProviderInstanceConfigMap,
 ) {
-  const { terminalLogsDir, providerStatusCacheDir, baseDir } = yield* ServerConfig.ServerConfig;
+  const { terminalLogsDir, providerStatusCacheDir, baseDir, stateDir } =
+    yield* ServerConfig.ServerConfig;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const { profileSessions } = yield* serverSettings.credentialState;
   const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
   const managedEnvironmentInput = yield* makeManagedTerminalEnvironmentInput();
   const resolveProviderInstanceEnvironment = Effect.fn(
     "terminal.resolveProviderInstanceEnvironment",
@@ -2094,6 +2112,53 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
+    profileSessions,
+    notifyMachineLogin: serverSettings.notifyMachineLogin,
+    notifySourceControlLogin: serverSettings.notifyProfileLogin,
+    resolveSourceControlEnvironment: Effect.fn("terminal.sourceControlProfile")(function* (
+      id: string,
+    ) {
+      const failure = () =>
+        new TerminalProviderEnvironmentError({
+          providerInstanceId: ProviderInstanceId.make("source-control"),
+          cause: "Profile unavailable",
+        });
+      const settings = yield* serverSettings.credentialSettings.pipe(Effect.mapError(failure));
+      const home = profileHome(path, stateDir, id);
+      const profile = settings.sourceControlProfiles[id];
+      if (
+        !home ||
+        !profile ||
+        profile.token !== undefined ||
+        profile.kind === "bitbucket" ||
+        ((profile.kind === "gitcafe" || profile.kind === "tanstack-source") && !profile.cliLogin)
+      )
+        return yield* failure();
+      yield* fs
+        .makeDirectory(home, { recursive: true, mode: 0o700 })
+        .pipe(Effect.mapError(failure));
+      // zsh's first-run menu otherwise consumes the first character of the pretyped login.
+      yield* fs
+        .writeFileString(path.join(home, ".zshrc"), "", { flag: "wx", mode: 0o600 })
+        .pipe(
+          Effect.catch((error) =>
+            error.reason._tag === "AlreadyExists" ? Effect.void : Effect.fail(failure()),
+          ),
+        );
+      return {
+        ...profileEnvironment(
+          path,
+          home,
+          profile.kind,
+          azureExtensionDirectory(
+            path,
+            yield* HostProcess.Environment,
+            yield* HostProcess.HomeDirectory,
+          ),
+        ),
+        ZDOTDIR: home,
+      };
+    }),
   });
 });
 
@@ -2124,6 +2189,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       Input,
       TerminalProviderInstanceNotFoundError | TerminalProviderEnvironmentError
     > {
+      if (input.sourceControlProfileId) {
+        if (!options.resolveSourceControlEnvironment)
+          return yield* new TerminalProviderEnvironmentError({
+            providerInstanceId: ProviderInstanceId.make("source-control"),
+            cause: "Profile unavailable",
+          });
+        const env = yield* options.resolveSourceControlEnvironment(input.sourceControlProfileId);
+        return { ...input, env: { ...input.env, ...env } };
+      }
       if (input.providerInstanceId === undefined) return input;
       const resolver = options.resolveProviderInstanceEnvironment;
       if (resolver === undefined) {
@@ -2282,7 +2356,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const deltaByteLimit = Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES);
   let sessionGenerationCounter = 0;
   const nextSessionGeneration = () => `${managerId}:${++sessionGenerationCounter}`;
+  const reportLogin = Effect.fn("terminal.reportLogin")(function* (session: TerminalSessionState) {
+    if (session.loginReported) return;
+    session.loginReported = true;
+    if (session.sourceControlLogin)
+      yield* options.notifySourceControlLogin?.(session.sourceControlLogin) ?? Effect.void;
+    else if (session.machineLogin)
+      yield* options.notifyMachineLogin?.(session.machineLogin) ?? Effect.void;
+  });
   const resetSessionGeneration = (session: TerminalSessionState) => {
+    session.loginReported = true;
     session.sessionGeneration = nextSessionGeneration();
     session.outputDeltas = [];
     session.outputDeltaHead = 0;
@@ -2506,6 +2589,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   };
 
   const readManagerState = SynchronizedRef.get(managerStateRef);
+  if (options.profileSessions) {
+    yield* options.profileSessions.register(
+      Effect.map(
+        readManagerState,
+        (state) =>
+          new Set(
+            [...state.sessions.values()].flatMap((s) =>
+              s.sourceControlLogin && s.status !== "exited" && s.status !== "error"
+                ? [s.sourceControlLogin]
+                : [],
+            ),
+          ),
+      ),
+    );
+  }
 
   const modifyManagerState = <A>(
     f: (state: TerminalManagerState) => readonly [A, TerminalManagerState],
@@ -3219,6 +3317,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         continue;
       }
 
+      yield* reportLogin(session);
       yield* clearKillFiber(action.process);
       yield* unregisterTerminal({
         threadId: action.threadId,
@@ -3259,6 +3358,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       return [undefined, state] as const;
     });
 
+    yield* reportLogin(session);
     yield* clearKillFiber(process);
     yield* unregisterTerminal({
       threadId: session.threadId,
@@ -3712,6 +3812,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         processIds: next.processIds,
       });
       const nextChildLabel = next.hasRunningSubprocess ? next.childCommand : null;
+      const completedLogin =
+        session.hasRunningSubprocess &&
+        !next.hasRunningSubprocess &&
+        /^(az|fj|gt|origin|cafe|src)(\.exe)?$/i.test(
+          path.basename(session.childCommandLabel ?? ""),
+        );
       const event = yield* modifyManagerState((state) => {
         const liveSession: Option.Option<TerminalSessionState> = Option.fromNullishOr(
           state.sessions.get(toSessionKey(session.threadId, session.terminalId)),
@@ -3728,6 +3834,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           return [Option.none(), state] as const;
         }
 
+        if (
+          next.hasRunningSubprocess &&
+          /^(az|fj|gt|origin|cafe|src)(\.exe)?$/i.test(path.basename(nextChildLabel ?? ""))
+        )
+          liveSession.value.loginReported = false;
         liveSession.value.hasRunningSubprocess = next.hasRunningSubprocess;
         liveSession.value.childCommandLabel = nextChildLabel;
         const eventStamp = advanceEventSequence(liveSession.value);
@@ -3748,6 +3859,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
 
       if (Option.isSome(event)) {
+        if (completedLogin) yield* reportLogin(session);
         yield* publishEvent(event.value);
       }
 
@@ -3876,6 +3988,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       const cols = input.cols ?? DEFAULT_OPEN_COLS;
       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
       const session: TerminalSessionState = {
+        loginReported: true,
+        machineLogin: input.sourceControlLoginKind,
+        sourceControlLogin: input.sourceControlProfileId,
         threadId: input.threadId,
         terminalId,
         cwd: input.cwd,
@@ -3940,6 +4055,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     const liveSession = existing;
+    if (
+      liveSession.machineLogin !== input.sourceControlLoginKind ||
+      liveSession.sourceControlLogin !== input.sourceControlProfileId
+    ) {
+      return yield* new TerminalProviderEnvironmentError({
+        providerInstanceId: ProviderInstanceId.make("source-control"),
+        cause: "A terminal cannot switch source control profiles.",
+      });
+    }
     if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const nextRuntimeEnv = normalizedRuntimeEnv(input.env);
     const currentRuntimeEnv = liveSession.runtimeEnv;
@@ -4007,11 +4131,70 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       ),
     );
 
+  const detachedLogins = new Map<string, symbol>();
+  const expireDetachedLogin = Effect.fn("terminal.expireDetachedLogin")(function* (
+    input: TerminalObserveInput,
+  ) {
+    const sessionKey = toSessionKey(input.threadId, input.terminalId);
+    if (terminalViewers.has(sessionKey)) return false;
+    const session = yield* getSession(input.threadId, input.terminalId);
+    if (
+      Option.isNone(session) ||
+      (!session.value.sourceControlLogin && !session.value.machineLogin) ||
+      terminalViewers.has(sessionKey)
+    )
+      return false;
+    // Give a reconnecting Mesh viewer time to reclaim this exact shell.
+    const token = Symbol();
+    const generation = session.value.sessionGeneration;
+    detachedLogins.set(sessionKey, token);
+    // A detached device flow may outlive the reconnect window. An abandoned
+    // prompt must still release its profile even if the command never exits.
+    const deadline = (yield* Clock.currentTimeMillis) + 15 * 60_000;
+    yield* Effect.sleep("60 seconds").pipe(
+      Effect.andThen(
+        withThreadLock(
+          input.threadId,
+          Effect.gen(function* () {
+            if (detachedLogins.get(sessionKey) !== token) return false;
+            const current = yield* getSession(input.threadId, input.terminalId);
+            if (detachedLogins.get(sessionKey) !== token) return false;
+            if (
+              !terminalViewers.has(sessionKey) &&
+              Option.isSome(current) &&
+              current.value.sessionGeneration === generation
+            ) {
+              if (current.value.hasRunningSubprocess && (yield* Clock.currentTimeMillis) < deadline)
+                return true;
+              yield* closeSession(input.threadId, input.terminalId, true);
+            }
+            detachedLogins.delete(sessionKey);
+            return false;
+          }),
+        ),
+      ),
+      Effect.repeat({ while: (running) => running }),
+      Effect.forkIn(workerScope),
+    );
+
+    return true;
+  });
+  const withProfileOpening = <A, E, R>(id: string | undefined, open: Effect.Effect<A, E, R>) =>
+    id && options.profileSessions ? options.profileSessions.withOpening(id, open) : open;
   const open: TerminalManager["Service"]["open"] = (input, options) =>
     withThreadLock(
       input.threadId,
-      resolveLaunchInputEnvironment(input).pipe(
-        Effect.flatMap(openLocked),
+      withProfileOpening(
+        input.sourceControlProfileId,
+        resolveLaunchInputEnvironment(input).pipe(
+          Effect.flatMap(openLocked),
+          Effect.tap((snapshot) =>
+            input.sourceControlProfileId || input.sourceControlLoginKind
+              ? expireDetachedLogin({ threadId: input.threadId, terminalId: snapshot.terminalId })
+              : Effect.void,
+          ),
+        ),
+      ).pipe(
         options?.closeOnInterrupt
           ? Effect.onInterrupt(() =>
               closeSession(input.threadId, input.terminalId, false).pipe(Effect.ignore),
@@ -4055,6 +4238,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
 
     const session = existing.value;
+    if (
+      session.machineLogin !== input.sourceControlLoginKind ||
+      session.sourceControlLogin !== input.sourceControlProfileId
+    ) {
+      return yield* new TerminalSessionLookupError({ threadId: input.threadId, terminalId });
+    }
     const targetCols = input.cols ?? session.cols;
     const targetRows = input.rows ?? session.rows;
 
@@ -4233,13 +4422,22 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     grid: TerminalGrid | null,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
+    detachedLogins.delete(sessionKey);
     retainViewer(sessionKey, viewer, grid);
     let retained = true;
     return () => {
       if (!retained) return;
       retained = false;
       if (releaseViewer(sessionKey, viewer)) {
-        runFork(withThreadLock(input.threadId, applySharedGrid(input.threadId, input.terminalId)));
+        runFork(
+          withThreadLock(
+            input.threadId,
+            Effect.gen(function* () {
+              if (yield* expireDetachedLogin(input)) return;
+              yield* applySharedGrid(input.threadId, input.terminalId);
+            }),
+          ),
+        );
       }
     };
   };
@@ -4260,7 +4458,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           ? { cols: input.cols, rows: input.rows }
           : null,
       );
-      return openOrAttachForStream(input);
+      return withProfileOpening(input.sourceControlProfileId, openOrAttachForStream(input));
     });
     return streamSession(
       input,
@@ -4535,6 +4733,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         try: () => {
           session.inputCount += 1;
           process.write(PtyAdapter.ptyInput(data, binary));
+          // A fast login may finish between process observations. A prefilled command
+          // alone, without submission, must not invalidate credentials on close.
+          if (
+            (session.sourceControlLogin || session.machineLogin) &&
+            !input.reply &&
+            /[\r\n]/.test(data)
+          )
+            session.loginReported = false;
         },
         catch: writeError,
       });

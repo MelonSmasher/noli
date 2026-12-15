@@ -223,6 +223,8 @@ export const make = Effect.gen(function* () {
       storageCleanup: true,
       storageCleanupRun: true,
       databaseStorage: true,
+      sourceControlProfiles: true,
+      batchUsageConsent: true,
       managedTools: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,

@@ -86,6 +86,19 @@ export function pullRequestProjectChoices<
   );
 }
 
+export function resolvePullRequestViewer(
+  entry: Pick<PullRequestListEntry, "host" | "projectId"> & { environmentId?: string },
+  viewers: PullRequestListResult["viewers"],
+) {
+  const key = entry.environmentId ? entry.environmentId + " " + entry.host : entry.host;
+  return (
+    viewers[key + " " + entry.projectId] ??
+    viewers[entry.host + " " + entry.projectId] ??
+    viewers[key] ??
+    viewers[entry.host]
+  );
+}
+
 export function pullRequestListKey(
   item: Pick<PullRequestListEntry, "host" | "repository" | "number">,
 ) {
@@ -243,7 +256,9 @@ export function pullRequestListCoveredRepositories(
         viewers = new Set();
         covered.set(resolved.key, viewers);
       }
-      const viewer = viewersByHost.get(resolved.host);
+      const viewer =
+        viewersByHost.get(resolved.host + " " + project.id.toLowerCase()) ??
+        viewersByHost.get(resolved.host);
       if (viewer) viewers.add(viewer);
     }
   }
@@ -290,7 +305,7 @@ export function filterPullRequestList<
     if (controls.projectEnvironmentId && entry.environmentId !== controls.projectEnvironmentId)
       return false;
     const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
-    const viewer = viewers[viewerKey];
+    const viewer = resolvePullRequestViewer(entry, viewers);
     if (controls.involvement === "reviewing" && !entry.viewerReviewRequested) return false;
     if (
       controls.involvement === "authored" &&
@@ -333,8 +348,7 @@ export function filterPullRequestList<
       const coveredViewers = coveredRepositories.get(pullRequestListEntryRepositoryKey(entry));
       if (coveredViewers !== undefined) {
         if (!viewerScoped) continue;
-        const viewerKey = entry.environmentId ? `${entry.environmentId} ${entry.host}` : entry.host;
-        const entryViewer = viewers[viewerKey]?.trim().toLowerCase();
+        const entryViewer = resolvePullRequestViewer(entry, viewers)?.trim().toLowerCase();
         if (entryViewer && coveredViewers.has(entryViewer)) continue;
       }
     }

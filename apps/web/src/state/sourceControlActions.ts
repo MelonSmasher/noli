@@ -241,6 +241,8 @@ export function useSourceControlPublishRepositoryAction(scope: SourceControlActi
   });
   const action = async (input: {
     provider: SourceControlProviderKind;
+    host?: string;
+    publishRevision?: string;
     repository: string;
     visibility: SourceControlRepositoryVisibility;
     remoteName: string;

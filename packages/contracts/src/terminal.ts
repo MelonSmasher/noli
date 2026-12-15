@@ -245,12 +245,22 @@ const TerminalSessionInput = Schema.Struct({
 });
 export type TerminalSessionInput = typeof TerminalSessionInput.Encoded;
 
+export const SourceControlLoginKind = Schema.Literals([
+  "cursor-origin",
+  "azure-devops",
+  "forgejo",
+  "gitcafe",
+  "tanstack-source",
+]);
+export type SourceControlLoginKind = typeof SourceControlLoginKind.Type;
 export const TerminalOpenInput = Schema.Struct({
   ...TerminalSessionInput.fields,
   cwd: TrimmedNonEmptyStringSchema,
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyStringSchema)),
   cols: Schema.optional(TerminalColsSchema),
   rows: Schema.optional(TerminalRowsSchema),
+  sourceControlProfileId: Schema.optionalKey(TrimmedNonEmptyString),
+  sourceControlLoginKind: Schema.optionalKey(SourceControlLoginKind),
   env: Schema.optional(TerminalEnvSchema),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   stopOnSettle: Schema.optional(Schema.Boolean),
@@ -275,6 +285,8 @@ export const TerminalAttachInput = Schema.Struct({
   worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyStringSchema)),
   cols: Schema.optional(TerminalColsSchema),
   rows: Schema.optional(TerminalRowsSchema),
+  sourceControlProfileId: Schema.optionalKey(TrimmedNonEmptyString),
+  sourceControlLoginKind: Schema.optionalKey(SourceControlLoginKind),
   env: Schema.optional(TerminalEnvSchema),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   stopOnSettle: Schema.optional(Schema.Boolean),

@@ -1,3 +1,5 @@
+import type { PublishCredential } from "@noli/source-control-core/server/discovery";
+import { repositoryOwner, writeProvider, writeRevision } from "./profileEnvironment.ts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -287,10 +289,13 @@ export const make = Effect.gen(function* () {
         provider: input.provider,
       });
       const provider = yield* providers.get(providerKind);
-      const urls = yield* provider.getRepositoryCloneUrls({
+      const lookup = provider.getRepositoryCloneUrls({
         cwd: input.cwd ?? config.cwd,
         repository: input.repository.trim(),
       });
+      const urls = yield* input.cwd
+        ? lookup
+        : Effect.provideService(lookup, repositoryOwner, { id: undefined });
       return toRepositoryInfo(providerKind, urls);
     },
     // Someone adding or cloning a repository is waiting, so a background rate-limit pause must not
@@ -589,17 +594,22 @@ export const make = Effect.gen(function* () {
   });
 
   const publishRepository = Effect.fn("SourceControlRepositoryService.publishRepository")(
-    function* (input: SourceControlPublishRepositoryInput) {
+    function* (input: SourceControlPublishRepositoryInput, withCredential?: PublishCredential) {
       const providerKind = yield* ensureConcreteProvider({
         operation: "publishRepository",
         provider: input.provider,
       });
       const provider = yield* providers.get(providerKind);
-      const urls = yield* provider.createRepository({
+      const create = provider.createRepository({
+        ...(input.host &&
+        (providerKind === "forgejo" || providerKind === "gitlab" || providerKind === "github")
+          ? { host: input.host }
+          : {}),
         cwd: input.cwd,
         repository: input.repository.trim(),
         visibility: input.visibility,
       });
+      const urls = yield* withCredential ? withCredential(create) : create;
       const remoteUrl = selectRemoteUrl(urls, input.protocol);
       const remoteName = yield* git.ensureRemote({
         cwd: input.cwd,
@@ -687,6 +697,7 @@ export const make = Effect.gen(function* () {
     }),
     prepareClone: Effect.fnUntraced(function* (input) {
       return yield* prepareClone(input).pipe(
+        Effect.provideService(repositoryOwner, { id: undefined }),
         mapRepositoryError(
           "cloneRepository",
           input.provider ?? SourceControlProviderKind.make("unknown"),
@@ -695,6 +706,7 @@ export const make = Effect.gen(function* () {
     }),
     cloneRepository: Effect.fnUntraced(function* (input, options) {
       return yield* cloneRepository(input, options).pipe(
+        Effect.provideService(repositoryOwner, { id: undefined }),
         mapRepositoryError(
           "cloneRepository",
           input.provider ?? SourceControlProviderKind.make("unknown"),
@@ -707,7 +719,28 @@ export const make = Effect.gen(function* () {
       );
     }),
     publishRepository: Effect.fnUntraced(function* (input) {
-      return yield* publishRepository(input).pipe(
+      const selection = yield* (
+        providers.publishSelection?.(
+          input.provider,
+          input.cwd,
+          input.newProjectId,
+          input.publishRevision === undefined ? undefined : { host: input.host },
+        ) ?? Effect.undefined
+      );
+      if (
+        selection === null ||
+        (input.publishRevision !== undefined && input.publishRevision !== selection?.stamp)
+      )
+        return yield* new SourceControlRepositoryError({
+          provider: input.provider,
+          operation: "publishRepository",
+          detail:
+            "Source control credentials changed. Go back and confirm the publishing account again.",
+        });
+      return yield* publishRepository(input, selection?.withCredential).pipe(
+        Effect.provideService(repositoryOwner, selection ? { id: selection.project } : undefined),
+        Effect.provideService(writeProvider, input.provider),
+        Effect.provideService(writeRevision, selection?.revision),
         mapRepositoryError("publishRepository", input.provider),
       );
     }),

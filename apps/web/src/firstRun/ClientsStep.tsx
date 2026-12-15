@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
   AuthEnvironmentMaintainScope,
   type EnvironmentId,
@@ -9,11 +10,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@noli/client-runtime/state/runtime";
-import { T, useGT, useMessages } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
 import { Button } from "../components/ui/button";
-import { Checkbox } from "../components/ui/checkbox";
+
 import { m } from "../i18n/messages";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -27,6 +28,7 @@ import { FirstRunBand, FirstRunNote, FirstRunRow } from "./FirstRunLayout";
 import {
   awaitsReleaseCheck,
   clientsToInstall,
+  clientSettleBudgetMs,
   type FirstRunClientRow,
   releaseCheckAnswered,
 } from "./firstRunSteps.logic";
@@ -39,14 +41,12 @@ const QUIET = { reportFailure: false, reportDefect: false } as const;
  * here asks for a refresh. A tool whose release check has not answered yet is checked first and
  * installs once the check finds its release.
  */
-export function ClientsStep({
+export function useClientInstalls({
   environmentId,
   rows,
-  onSelectedChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly rows: ReadonlyArray<FirstRunClientRow>;
-  readonly onSelectedChange: (tool: ManagedToolKey, selected: boolean) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -57,16 +57,7 @@ export function ClientsStep({
     () => new Map(),
   );
   const [errors, setErrors] = useState<ReadonlyMap<ManagedToolKey, string>>(() => new Map());
-  const controllersRef = useRef(new Set<AbortController>());
   const toInstall = clientsToInstall(rows).filter((row) => !pending.has(row.tool));
-
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- ends the waits on the managed-tools state when the page unmounts
-  useEffect(() => {
-    const controllers = controllersRef.current;
-    return () => {
-      for (const controller of controllers) controller.abort();
-    };
-  }, []);
 
   const setError = (tool: ManagedToolKey, message: string | null) =>
     setErrors((current) => {
@@ -96,7 +87,7 @@ export function ClientsStep({
   /**
    * Asks the server to check the tool, unless a check is running, and waits on the managed-tools
    * state until that check answers. Resolves with the release it found, or null once the row
-   * shows why there is none or the page closed.
+   * shows why there is none. An explicit install outlives the setup page.
    */
   const findRelease = async (row: FirstRunClientRow) => {
     setPendingTool(row.tool, "checking");
@@ -108,8 +99,6 @@ export function ClientsStep({
         return null;
       }
     }
-    const controller = new AbortController();
-    controllersRef.current.add(controller);
     const status = await waitForQuerySettled({
       registry: appAtomRegistry,
       atom: managedToolsStateAtom(environmentId),
@@ -118,10 +107,8 @@ export function ClientsStep({
         const current = state.tools.find((entry) => entry.tool === row.tool);
         return releaseCheckAnswered(current, row.checkedAt) ? (current ?? null) : undefined;
       },
-      signal: controller.signal,
+      signal: AbortSignal.timeout(clientSettleBudgetMs(row.tool)),
     });
-    controllersRef.current.delete(controller);
-    if (controller.signal.aborted) return null;
     const offerId = status?.offer?.id ?? null;
     if (offerId === null) {
       setPendingTool(row.tool, null);
@@ -134,7 +121,7 @@ export function ClientsStep({
     setError(row.tool, null);
     let offerId = row.offerId;
     if (offerId === null) {
-      if (!awaitsReleaseCheck(row)) {
+      if (!awaitsReleaseCheck(row) && !errors.has(row.tool) && !row.failed) {
         setError(row.tool, row.checkError ?? noRelease(row));
         return;
       }
@@ -168,47 +155,45 @@ export function ClientsStep({
     return row.selected ? gt`Not installed` : gt`Skipped`;
   };
 
+  return { environmentId, canMaintain, toInstall, install, detailOf, pending, errors };
+}
+
+export function ClientsStep({
+  rows,
+  installs,
+}: {
+  readonly rows: readonly FirstRunClientRow[];
+  readonly installs: ReturnType<typeof useClientInstalls>;
+}) {
+  const gt = useGT();
+  const { environmentId, install, detailOf, canMaintain, pending, errors } = installs;
+  if (!rows.length) return null;
   return (
     <FirstRunBand title={gt`Tools`}>
       {rows.map((row) => (
         <FirstRunRow
           key={row.tool}
-          icon={
-            <Checkbox
-              aria-label={gt`Install ${{ tool: row.label }}`}
-              checked={row.selected || row.version !== null}
-              disabled={row.version !== null || row.running !== null}
-              onCheckedChange={(checked) => onSelectedChange(row.tool, checked === true)}
-            />
-          }
+          icon={<span aria-hidden className="size-2 bg-muted-foreground" />}
           title={row.label}
-          detail={
-            <>
-              {detailOf(row)}
-              {row.tool === "antigravity" && row.selected && row.version === null ? (
-                <span className="block">
-                  {gt`Starting Antigravity for the first time takes about a minute.`}
-                </span>
-              ) : null}
-            </>
+          detail={detailOf(row)}
+          trailing={
+            row.version && row.tool === "opencode" ? (
+              <Button
+                size="xs"
+                variant="outline"
+                render={<Link to="/settings/providers" search={{ environmentId }} />}
+              >{gt`Configure in Settings`}</Button>
+            ) : row.version === null && !row.running && !pending.has(row.tool) && canMaintain ? (
+              <Button size="xs" variant="outline" onClick={() => void install(row)}>
+                {errors.has(row.tool) || row.failed ? gt`Retry` : gt`Install`}
+              </Button>
+            ) : null
           }
         />
       ))}
-      {canMaintain ? null : (
+      {!canMaintain ? (
         <FirstRunNote>{gt`This connection cannot install tools.`}</FirstRunNote>
-      )}
-      <div className="flex justify-end pt-2">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!canMaintain || toInstall.length === 0}
-          onClick={() => {
-            for (const row of toInstall) void install(row);
-          }}
-        >
-          <T>Install selected</T>
-        </Button>
-      </div>
+      ) : null}
     </FirstRunBand>
   );
 }

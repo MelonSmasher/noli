@@ -255,7 +255,9 @@ export interface SourceControlDefinition {
   readonly publicHost: string | null;
   readonly publishDescription: string;
   readonly publishHost: (signedInHost: string | null) => string;
-  readonly newRepositoryOwner: (account: string | null) => { readonly owner: string | null } | null;
+  readonly newRepositoryOwner?: (
+    account: string | null,
+  ) => { readonly owner: string | null } | null;
   readonly defaultCloneTransport: "https" | "ssh";
   readonly changeRequestUrl: (input: ChangeRequestUrlInput) => string | null;
   readonly commitUrl?: (input: CommitUrlInput) => string | null;
@@ -636,7 +638,6 @@ export const UNKNOWN_SOURCE_CONTROL_CLIENT: SourceControlDefinition = {
   publicHost: null,
   publishDescription: "Your signed-in server",
   publishHost: (signedInHost) => signedInHost ?? "your server",
-  newRepositoryOwner: () => null,
   defaultCloneTransport: "ssh",
   changeRequestUrl: () => null,
   parseChangeRequestUrl: () => null,

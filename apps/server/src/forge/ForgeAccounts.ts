@@ -14,9 +14,12 @@ import {
   type ForgeActingAccount,
   type ForgeActingAccountInput,
   forgeDeviceSignInAvailable,
+  forgeAuthority,
   isAccountForgeKind,
 } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
+import { readSourceControlHostSettings } from "@noli/source-control-core/shared/definition";
+import * as GitHubClient from "@noli/source-control-github/shared/definition";
 import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -29,6 +32,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+
 import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
@@ -39,6 +43,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { localProfileId } from "../sourceControl/accountRouting.ts";
+import { profileSettings, forgeScopePatch } from "../sourceControl/profileEnvironment.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { FleetSecretSync } from "../fleet/FleetSecretSync.ts";
 import {
@@ -178,6 +184,24 @@ const make = Effect.gen(function* () {
   const secretSync = yield* FleetSecretSync;
   const cli = yield* ManagedCli.ManagedCli;
   const settings = yield* ServerSettingsService;
+  const notifyBound = (changes: ReadonlyMap<AccountId, AccountForgeKind>) => {
+    const notify = settings.notifyForgeLogins;
+    if (!changes.size) return Effect.void;
+    return settings.getSettings.pipe(
+      Effect.flatMap((current) => {
+        const bound = new Set([
+          ...Object.values(current.forgeHostAccounts),
+          ...Object.values(current.localForgeHostAccounts ?? {}),
+          ...Object.values(current.projectSettingsOverrides).flatMap((p) =>
+            Object.values(p.forgeHostAccounts ?? {}),
+          ),
+        ]);
+        const kinds = new Set([...changes].filter(([id]) => bound.has(id)).map(([, kind]) => kind));
+        return kinds.size ? notify([...kinds]) : Effect.void;
+      }),
+      Effect.catch(() => notify([...new Set(changes.values())])),
+    );
+  };
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -206,7 +230,11 @@ const make = Effect.gen(function* () {
       return yield* signInError("unsupported", "Only GitHub and GitLab accounts sign in here.");
     }
     const kind: AccountForgeKind = account.kind;
-    return { account, kind, host: account.identity.host ?? FORGE_DEFAULT_HOSTS[kind] };
+    return {
+      account,
+      kind,
+      host: forgeAuthority(account.identity.host ?? FORGE_DEFAULT_HOSTS[kind]),
+    };
   });
 
   const runClient = Effect.fnUntraced(function* (input: {
@@ -359,7 +387,7 @@ const make = Effect.gen(function* () {
       data: signIn.data,
       obtainedAt: DateTime.formatIso(yield* DateTime.now),
     };
-    yield* forgeAccount(id);
+    const { account } = yield* forgeAccount(id);
     const storageFailed = () =>
       signInError("storage", "The sign-in could not be saved on this machine.");
     yield* local(saveForgeCredential(id, record)).pipe(Effect.mapError(storageFailed));
@@ -373,17 +401,19 @@ const make = Effect.gen(function* () {
     yield* store
       .reportSignIn(id, { status: "authenticated", login, host })
       .pipe(Effect.mapError(storageFailed));
-    // As the Settings "Default" switch does, for a host that has no default yet.
-    yield* settings.getSettings.pipe(
-      Effect.flatMap((current) =>
-        Object.hasOwn(current.forgeHostAccounts, host)
-          ? Effect.void
-          : settings.updateSettings({ forgeHostAccounts: { [host]: id } }),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not make a signed-in forge account its host's default", cause),
-      ),
-    );
+    // A new sign-in may change permissions without changing the login. Routine
+    // background renewals do not pass through this path.
+    if (account.state === "ready" && account.identity.login === login)
+      yield* notifyBound(new Map([[id, kind]]));
+    // The first sign-in follows the account's sharing scope. Check and set the
+    // default in one settings mutation so another sign-in cannot replace it.
+    yield* settings
+      .reconcileForgeAssignments({ host, id, scope: account.scope })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not make a signed-in forge account its host's default", cause),
+        ),
+      );
     yield* check(id);
     return (yield* forgeAccount(id)).account;
   });
@@ -660,35 +690,114 @@ const make = Effect.gen(function* () {
         Effect.logWarning("Could not rewrite a forge account's profile", cause),
       ),
     );
-  const generations = new Map<AccountId, number>();
+  let previousAccounts: Map<AccountId, AccountRecord> | undefined;
+  let machineOnly = new Set<AccountId>();
+  const reconcile = Effect.fn("ForgeAccounts.reconcile")(function* (ids: Set<AccountId>) {
+    const patch = forgeScopePatch(yield* settings.getSettings, ids);
+    if (patch) yield* settings.reconcileForgeAssignments({ localIds: ids });
+  });
   yield* store.changes.pipe(
     Stream.runForEach((accounts) => {
       const changed: Array<{ readonly id: AccountId; readonly kind: AccountForgeKind }> = [];
-      const seen = new Map<AccountId, number>();
+      const seen = new Map<AccountId, AccountRecord>();
+      const identityChanged = new Map<AccountId, AccountForgeKind>();
       for (const account of accounts) {
         if (!isAccountForgeKind(account.kind)) continue;
-        seen.set(account.id, account.credentialGeneration);
-        const previous = generations.get(account.id);
-        if (previous !== undefined && previous !== account.credentialGeneration) {
+        seen.set(account.id, account);
+        const previous = previousAccounts?.get(account.id);
+        if (
+          previousAccounts &&
+          (!previous ||
+            previous.identity.login !== account.identity.login ||
+            previous.identity.host !== account.identity.host ||
+            previous.state !== account.state ||
+            previous.scope !== account.scope ||
+            previous.enabled !== account.enabled ||
+            previous.awaitingFleetCredential !== account.awaitingFleetCredential)
+        )
+          identityChanged.set(account.id, account.kind);
+        if (previous && previous.credentialGeneration !== account.credentialGeneration) {
           changed.push({ id: account.id, kind: account.kind });
         }
       }
-      generations.clear();
-      for (const [id, generation] of seen) generations.set(id, generation);
-      return Effect.forEach(changed, ({ id, kind }) => rewriteProfile(id, kind), {
-        discard: true,
-      });
+      const ids = new Set(
+        accounts
+          .filter((a) => isAccountForgeKind(a.kind) && a.scope === "this_machine")
+          .map((a) => a.id),
+      );
+      const migrate = [...ids].some((id) => !machineOnly.has(id));
+      machineOnly = ids;
+      const removedTools: Record<string, "gh" | "glab"> = {};
+      if (previousAccounts)
+        for (const previous of previousAccounts.values()) {
+          if (!seen.has(previous.id) && isAccountForgeKind(previous.kind)) {
+            identityChanged.set(previous.id, previous.kind);
+            const host = previous.identity.host?.toLowerCase();
+            if (host && host !== FORGE_DEFAULT_HOSTS[previous.kind])
+              removedTools[forgeAuthority(host)] = FORGE_TOOLS[previous.kind];
+          }
+        }
+      previousAccounts = seen;
+      return Effect.andThen(
+        Effect.andThen(
+          Object.keys(removedTools).length
+            ? settings
+                .updateSettings({ forgeHostTools: removedTools })
+                .pipe(
+                  Effect.catch(() =>
+                    Effect.logWarning("Could not retain the client of a removed forge account"),
+                  ),
+                )
+            : Effect.void,
+          migrate
+            ? reconcile(ids).pipe(
+                Effect.catch(() => Effect.logWarning("Could not reconcile forge assignments")),
+              )
+            : Effect.void,
+        ),
+        Effect.forEach(changed, ({ id, kind }) => rewriteProfile(id, kind), {
+          discard: true,
+        }).pipe(Effect.andThen(notifyBound(identityChanged))),
+      );
     }),
     Effect.forkScoped,
   );
 
   const acting: ForgeAccounts["Service"]["acting"] = Effect.fn("ForgeAccounts.acting")(
     function* (input) {
+      if ("projectId" in input && !isAccountForgeKind(input.kind)) {
+        const { kind, host } = input;
+        const current = yield* settings.credentialSettings.pipe(Effect.orElseSucceed(() => null));
+        const id = localProfileId(current, input);
+        if (!current || !profileSettings(current, kind, id))
+          return { host, source: "none", apiCredential: "blocked" } as const;
+        return id
+          ? ({
+              host,
+              source: "account",
+              profileLabel: current.sourceControlProfiles[id]!.label,
+            } as const)
+          : ({ host, source: "own" } as const);
+      }
       const binding = yield* profiles.bind(
-        FORGE_TOOLS[input.kind],
+        input.kind === "github" ? "gh" : "glab",
         "cwd" in input ? { cwd: input.cwd } : { projectId: input.projectId, host: input.host },
       );
-      if (binding.kind !== "account") return { host: binding.host, source: binding.kind };
+      const host = binding.host;
+      const blocked = { host, source: "none", apiCredential: "blocked" } as const;
+      if (binding.kind === "none" && binding.blocked) return blocked;
+      if (input.kind === "github") {
+        const current = yield* settings.credentialSettings.pipe(Effect.orElseSucceed(() => null));
+        if (!current) return blocked;
+        const saved = readSourceControlHostSettings(
+          GitHubClient.settings,
+          current.sourceControlHosts.github,
+        );
+        if (saved.hosts[host]?.enabled === false) return blocked;
+        if (binding.kind !== "account" && saved.tokens[host])
+          return { host, source: "account", apiCredential: "saved" } as const;
+      }
+      if (binding.kind !== "account") return { host, source: binding.kind };
       const login = (yield* store.list).find((account) => account.id === binding.accountId)
         ?.identity.login;
       return {

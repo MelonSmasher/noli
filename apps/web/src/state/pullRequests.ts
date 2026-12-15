@@ -51,6 +51,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   UNDATED_PULL_REQUEST_UPDATED_AT,
   mergePullRequestLists,
+  pullRequestEntryViewer,
   type EnvironmentPullRequestStat,
   type MergedPullRequestList,
 } from "../components/pullRequest/pullRequestList.logic";
@@ -431,7 +432,18 @@ export function restorePullRequestList(
   // Answers kept before the projects were reassigned between environments can overlap.
   const seen = new Set<string>();
   const entries = merged.entries.filter((entry) => {
-    const key = `${entry.host}:${entry.repository}#${entry.number}`;
+    if (
+      Object.hasOwn(merged.viewers, entry.environmentId + " " + entry.host + " " + entry.projectId)
+    )
+      return true;
+    const viewer = pullRequestEntryViewer(entry, merged.viewers);
+    const key = JSON.stringify([
+      entry.host,
+      entry.repository,
+      entry.number,
+      viewer,
+      viewer ? null : entry.environmentId,
+    ]);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

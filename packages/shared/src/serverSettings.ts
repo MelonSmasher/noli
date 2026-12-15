@@ -1,5 +1,10 @@
 import type { ModelPreferences } from "@noli/contracts/settings";
 import {
+  accountDriverKind,
+  accountIdOfInstance,
+  canonicalForgeHosts,
+  forgeAuthority,
+  type AccountRecord,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
@@ -23,6 +28,7 @@ import {
   ServerSettings,
   type ServerSettingsPatch,
   withIdleCompaction,
+  withProviderUsageAccess,
 } from "@noli/contracts";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -251,6 +257,13 @@ function mergeSettingsEntries<Value>(
   return Object.fromEntries(next);
 }
 
+function mergeForgeEntries<T>(
+  current: Readonly<Record<string, T>>,
+  patch: Readonly<Record<string, T | null>>,
+) {
+  return mergeSettingsEntries(canonicalForgeHosts(current), canonicalForgeHosts(patch));
+}
+
 // Secret persistence keys tokens by trimmed, lowercased host, so merge on the same key.
 const byHost = (tokens: unknown) =>
   Object.fromEntries(
@@ -387,10 +400,13 @@ function patchedIdleCompaction(
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
+  usageAccounts?: ReadonlyArray<Pick<AccountRecord, "kind" | "id" | "enabled">>,
 ): ServerSettings {
   const patch = translateLegacyProjectOverridePatch(current, rawPatch);
   const selectionPatch = patch.textGenerationModelSelection;
   const {
+    setProjectForgeAccount,
+    allowUsageFor,
     migrateModelPreferences,
     setModelFavorites,
     setModelsHidden,
@@ -405,6 +421,11 @@ export function applyServerSettingsPatch(
     usageLimitSources: usageLimitSourcesPatch,
     textGenerators: textGeneratorsPatch,
     secretProviders: secretProvidersPatch,
+    sourceControlProfiles: profilesPatch,
+    sourceControlProfileIds: profileIdsPatch,
+    sourceControlProfileNames: profileNamesPatch,
+    localForgeHostAccounts: localForgeHostAccountsPatch,
+    pausedForgeHosts: pausedForgeHostsPatch,
     forgeHostAccounts: forgeHostAccountsPatch,
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
@@ -412,12 +433,54 @@ export function applyServerSettingsPatch(
     accountPlanPrices: accountPlanPricesPatch,
     mcpServers: mcpServersPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
-    projectSettingsOverrides: projectSettingsOverridesPatch,
+    projectSettingsOverrides: projectReplacements,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
     ...patchForMerge
   } = patch;
+  let projectSettingsOverridesPatch = projectReplacements;
+  if (setProjectForgeAccount) {
+    const { projectId, accountId } = setProjectForgeAccount;
+    const host = forgeAuthority(setProjectForgeAccount.host);
+    const existing =
+      projectReplacements && Object.hasOwn(projectReplacements, projectId)
+        ? projectReplacements[projectId]
+        : current.projectSettingsOverrides[projectId];
+    const { forgeHostAccounts, ...rest } = existing ?? {};
+    const hosts = { ...canonicalForgeHosts(forgeHostAccounts ?? {}) };
+    if (accountId === null) delete hosts[host];
+    else hosts[host] = accountId;
+    projectSettingsOverridesPatch = {
+      ...projectReplacements,
+      [projectId]: Object.keys(hosts).length ? { ...rest, forgeHostAccounts: hosts } : rest,
+    };
+  }
+  // Harness instances can exist solely in the account registry. Check the live
+  // account before creating a settings entry, even if the client saw a default.
+  let providerInstances = patch.providerInstances;
+  if (allowUsageFor?.length) {
+    const instances = { ...(providerInstances ?? current.providerInstances) };
+    const accounts = new Map(usageAccounts?.map((a) => [a.id, a]));
+    for (const { instanceId, driver, implicitDefault } of allowUsageFor) {
+      const id = accountIdOfInstance(instanceId);
+      if (id) {
+        const account = accounts.get(id);
+        if (!account?.enabled || accountDriverKind(account.kind) !== driver) continue;
+      }
+      const instance = instances[instanceId];
+      if (
+        instance
+          ? instance.driver !== driver ||
+            instance.enabled === false ||
+            instance.usageAccess !== undefined
+          : !implicitDefault || (!id && defaultInstanceIdForDriver(driver) !== instanceId)
+      )
+        continue;
+      instances[instanceId] = withProviderUsageAccess(instance, driver, "allowed");
+      providerInstances = instances;
+    }
+  }
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
   const backgroundActivityPatch =
     backgroundActivityProfile !== undefined
@@ -545,9 +608,7 @@ export function applyServerSettingsPatch(
     ...(backgroundActivity === undefined && backgroundActivityPatch !== undefined
       ? { backgroundActivity: backgroundActivityPatch }
       : {}),
-    ...(patch.providerInstances !== undefined
-      ? { providerInstances: patch.providerInstances }
-      : {}),
+    ...(providerInstances !== undefined ? { providerInstances } : {}),
     ...(patch.worktreesDirectory !== undefined &&
     patch.worktreesDirectory !== current.worktreesDirectory
       ? {
@@ -645,12 +706,42 @@ export function applyServerSettingsPatch(
     ...(secretProvidersPatch !== undefined
       ? { secretProviders: mergeSettingsEntries(current.secretProviders, secretProvidersPatch) }
       : {}),
+    ...(profilesPatch !== undefined
+      ? {
+          sourceControlProfiles: mergeSettingsEntries(current.sourceControlProfiles, profilesPatch),
+        }
+      : {}),
+    // Deleting credentials never authorizes a different account. Only an explicit assignment edit can do that.
+    ...(profileIdsPatch !== undefined
+      ? {
+          sourceControlProfileIds: mergeSettingsEntries(
+            current.sourceControlProfileIds,
+            profileIdsPatch,
+          ),
+        }
+      : {}),
+    ...(profileNamesPatch !== undefined
+      ? {
+          sourceControlProfileNames: mergeSettingsEntries(
+            current.sourceControlProfileNames,
+            profileNamesPatch,
+          ),
+        }
+      : {}),
+    ...(localForgeHostAccountsPatch !== undefined
+      ? {
+          localForgeHostAccounts: mergeForgeEntries(
+            current.localForgeHostAccounts,
+            localForgeHostAccountsPatch,
+          ),
+        }
+      : {}),
+    ...(pausedForgeHostsPatch !== undefined
+      ? { pausedForgeHosts: mergeForgeEntries(current.pausedForgeHosts, pausedForgeHostsPatch) }
+      : {}),
     ...(forgeHostAccountsPatch !== undefined
       ? {
-          forgeHostAccounts: mergeSettingsEntries(
-            current.forgeHostAccounts,
-            forgeHostAccountsPatch,
-          ),
+          forgeHostAccounts: mergeForgeEntries(current.forgeHostAccounts, forgeHostAccountsPatch),
         }
       : {}),
     ...(usagePriceOverridesPatch !== undefined
@@ -692,6 +783,29 @@ export function applyServerSettingsPatch(
     ...(automaticGitFetchInterval !== undefined ? { automaticGitFetchInterval } : {}),
     ...(providerHealthRefreshInterval !== undefined ? { providerHealthRefreshInterval } : {}),
   };
+  if (
+    Object.keys(nextWithReplacementsBase.forgeHostTools ?? {}).length &&
+    (patch.forgeHostTools ||
+      forgeHostAccountsPatch ||
+      pausedForgeHostsPatch ||
+      localForgeHostAccountsPatch ||
+      projectSettingsOverridesPatch)
+  ) {
+    const s = nextWithReplacementsBase;
+    const retained = new Set(
+      [
+        ...Object.keys(s.pausedForgeHosts),
+        ...Object.keys(s.forgeHostAccounts),
+        ...Object.keys(s.localForgeHostAccounts),
+        ...Object.values(s.projectSettingsOverrides).flatMap((o) =>
+          Object.keys(o.forgeHostAccounts ?? {}),
+        ),
+      ].map(forgeAuthority),
+    );
+    nextWithReplacementsBase.forgeHostTools = Object.fromEntries(
+      Object.entries(canonicalForgeHosts(s.forgeHostTools)).filter(([host]) => retained.has(host)),
+    );
+  }
   const normalizedBackgroundActivity = normalizeBackgroundActivitySettings(
     nextWithReplacementsBase.backgroundActivity,
   );

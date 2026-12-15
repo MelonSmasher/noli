@@ -25,6 +25,58 @@ export const forgeShimDirectory = (path: Path.Path, stateDir: string) =>
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 
+// When this checkout uses a machine login, keep its executable and keyring.
+// Only host selectors are interpreted here. User arguments are never evaluated.
+function machineHostGuard(tool: ManagedCliTool) {
+  const prefix = "NOLI_" + tool.toUpperCase();
+  const host = tool === "gh" ? "GH_HOST" : "GITLAB_HOST";
+  const repo = tool === "gh" ? "GH_REPO" : "GLAB_REPO";
+  return [
+    `if [ -n "$${prefix}_DENIED_HOSTS" ]; then`,
+    "  set -f",
+    "  check_host() {",
+    '    [ -n "$1" ] || return 0',
+    "    destination=${1#*://}; destination=${destination%%/*}; destination=${destination##*@}",
+    '    destination=$(printf "%s" "$destination" | LC_ALL=C tr "[:upper:]" "[:lower:]") || exit 1',
+    `    for denied in $${prefix}_DENIED_HOSTS; do`,
+    '      case "${destination%.}" in "$denied"|"$denied":443) echo "Host access is blocked for $denied. Check Settings → Source control." >&2; exit 1;; esac',
+    "    done",
+    "  }",
+    `  [ -n "$${host}" ] || export ${host}="$${prefix}_DEFAULT_HOST"`,
+    `  check_host "$${host}"`,
+    ...(tool === "glab" ? ['  check_host "$GITLAB_API_HOST"', '  check_host "$GL_HOST"'] : []),
+    "  check_repo() {",
+    '    case "$1" in *://*) check_host "$1";; *@*:*/*) check_host "${1%%:*}";; */*/*) check_host "$1";; esac',
+    "  }",
+    `  check_repo "$${repo}"`,
+    '  selector=""',
+    "  for arg do",
+    '    case "$selector" in',
+    '      host) check_host "$arg"; selector=""; continue;;',
+    '      repo) check_repo "$arg"; selector=""; continue;;',
+    '      text) selector=""; continue;;',
+    "    esac",
+    '    case "$arg" in',
+    "      --hostname|--host|-h) selector=host;;",
+    "      --repo|-R) selector=repo;;",
+    "      --body|--message|--title|--description) selector=text;;",
+    tool === "gh" ? "      -b|-t) selector=text;;" : "      -m|-t) selector=text;;",
+    "      --body=*|--message=*|--title=*|--description=*) continue;;",
+    '      --hostname=*|--host=*|-h=*) check_host "${arg#*=}";;',
+    '      --repo=*|-R=*) check_repo "${arg#*=}";;',
+    '      -R?*) check_repo "${arg#??}";;',
+    '      -h?*) check_host "${arg#??}";;',
+    '      *://*) check_host "$arg";;',
+    "    esac",
+    "  done",
+    "  set +f",
+    "fi",
+    `if [ -n "$${prefix}_MACHINE_PATH" ]; then`,
+    `  exe=$(PATH="$${prefix}_MACHINE_PATH" command -v ${tool}) && [ "$exe" != "$0" ] && [ -x "$exe" ] && exec "$exe" "$@"`,
+    "fi",
+  ];
+}
+
 /**
  * The script for `tool`; `currentDirectory` is the store's `current` link for it. The client's
  * D-Bus address names a socket in `directory` that never exists: glab 1.138 dials the session bus
@@ -38,6 +90,13 @@ export const forgeShimScript = (
 ) =>
   [
     "#!/bin/sh",
+    'case "$' +
+      (tool === "gh" ? "GH_CONFIG_DIR" : "GLAB_CONFIG_DIR") +
+      '" in */no-login/disabled) printf "%s\\n" "$' +
+      "{NOLI_" +
+      tool.toUpperCase() +
+      '_BLOCKED:-Host access is blocked. Check Settings.}" >&2; exit 1;; esac',
+    ...machineHostGuard(tool),
     `export DBUS_SESSION_BUS_ADDRESS=${shellQuote(`unix:path=${directory}/dead-bus`)}`,
     ...Object.entries({
       ...CLIENT_SWITCHES[tool],

@@ -2,6 +2,7 @@
  * Git over HTTPS with the forge accounts (port plan §7.8): per bound host, git asks the managed
  * `gh` or `glab` in that account's profile, and only that helper.
  */
+import { profileEnvironment } from "../sourceControl/profileEnvironment.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import type { ManagedCliTool } from "@noli/source-control-core/server/ManagedCli";
 import * as Effect from "effect/Effect";
@@ -33,7 +34,9 @@ export const forgeGitCredentialHelper = (input: {
   const exports = Object.entries(profileVariables(input.path, input.profile, input.platform))
     .map(([name, value]) => `${name}=${shellQuote(value)}`)
     .join(" ");
-  return `!f() { unset ${FORGE_CREDENTIAL_VARIABLES.join(" ")}; export ${exports}; exec ${shellQuote(input.executable)} auth git-credential "$@"; }; f`;
+  // The Git helper already selected the access-only profile. Do not let the
+  // session's machine-login shim replace it with a PATH or keyring lookup.
+  return `!f() { unset ${FORGE_CREDENTIAL_VARIABLES.join(" ")} NOLI_GH_MACHINE_PATH NOLI_GLAB_MACHINE_PATH NOLI_GH_DENIED_HOSTS NOLI_GLAB_DENIED_HOSTS GITLAB_HOST GITLAB_API_HOST GL_HOST; export ${exports}; exec ${shellQuote(input.executable)} auth git-credential "$@"; }; f`;
 };
 
 /**
@@ -45,12 +48,31 @@ export const forgeGitCredentialConfig = (
   entries: ReadonlyArray<{ readonly host: string; readonly helper: string }>,
 ): ReadonlyArray<readonly [key: string, value: string]> =>
   entries.flatMap(({ host, helper }) => {
+    if (!host) return [["credential.helper", ""]] as const;
     const key = `credential.https://${host}.helper`;
+    if (!helper) return [[key, ""]] as const;
     return [
       [key, ""],
       [key, helper],
     ] as const;
   });
+
+// Origin registers its own helper at login. Run it with only that profile's Git configuration.
+export function originGitCredentials(path: Path.Path, home: string | null | undefined) {
+  if (home === undefined) return [];
+  const host = "origin.cursor.com";
+  if (!home) return [{ host, helper: "" }];
+  const env = Object.entries(profileEnvironment(path, home, "cursor-origin"))
+    .map(([k, v]) => k + "=" + shellQuote(v))
+    .join(" ");
+  const helper =
+    '!f() { [ "$1" = get ] || return 0; unset GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; export ' +
+    env +
+    " GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_CEILING_DIRECTORIES=" +
+    shellQuote(path.dirname(home)) +
+    '; cd "$HOME" || exit 1; git credential fill; }; f';
+  return [{ host, helper }];
+}
 
 /** The server's own git calls get a helper for every host bound to a signed-in account. */
 export const layerServerGitCredentials = Layer.effect(
@@ -65,6 +87,10 @@ export const layerServerGitCredentials = Layer.effect(
       const executables = new Map<ManagedCliTool, string | null>();
       const entries: Array<{ readonly host: string; readonly helper: string }> = [];
       for (const { host, tool, profile } of bound) {
+        if (tool === null) {
+          entries.push({ host, helper: "" });
+          continue;
+        }
         if (!executables.has(tool)) {
           executables.set(
             tool,
@@ -75,13 +101,19 @@ export const layerServerGitCredentials = Layer.effect(
           );
         }
         const executable = executables.get(tool);
-        if (executable === undefined || executable === null) continue;
+        if (!executable) {
+          entries.push({ host, helper: "" });
+          continue;
+        }
         entries.push({
           host,
           helper: forgeGitCredentialHelper({ executable, profile, path, platform }),
         });
       }
-      return forgeGitCredentialConfig(entries);
+      return forgeGitCredentialConfig([
+        ...entries,
+        ...originGitCredentials(path, yield* profiles.originHome?.(cwd) ?? Effect.undefined),
+      ]);
     });
   }),
 );
