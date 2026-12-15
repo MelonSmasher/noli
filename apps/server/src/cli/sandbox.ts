@@ -72,11 +72,13 @@ const sandboxSetupCommand = Command.make("setup", { remove: removeFlag }).pipe(
         }
         const steps = [
           ...(hasBwrap ? [] : ["installs bubblewrap"]),
-          ...(others.length > 0
-            ? []
-            : [
+          ...(others.length === 0
+            ? [
                 `installs an AppArmor profile at ${PROFILE} that allows ${CodexSandbox.SYSTEM_BWRAP}`,
-              ]),
+              ]
+            : ours
+              ? [`removes Noli's profile at ${PROFILE}, which conflicts with ${others.join(", ")}`]
+              : []),
         ];
         yield* Console.log(
           `This host blocks the sandbox Codex runs commands in. Setup ${steps.join(" and ")}.`,
