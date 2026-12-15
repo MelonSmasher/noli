@@ -1,6 +1,5 @@
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -65,7 +64,7 @@ profile noli_unpriv_bwrap flags=(attach_disconnected,mediate_deleted) {
 // A top-level profile header for the path in its literal, variable or alternation spelling. An
 // indented exec rule such as `/usr/bin/bwrap rPx,` inside another profile attaches nothing.
 const ATTACHES_TO_SYSTEM_BWRAP =
-  /^(?:profile\s+\S+\s+)?(?:\/usr\/bin|@\{bin\}|\/\{,usr\/\}bin)\/bwrap(?:\s+[\w-]+=\([^)]*\))*\s*\{/m;
+  /^(?:profile\s+(?:\S+\s+)?)?(?:\/usr\/bin|@\{bin\}|\/\{,usr\/\}bin)\/bwrap(?:\s+[\w-]+=\([^)]*\))*\s*\{/m;
 
 // The names AppArmor itself skips: dotfiles, editor backups and package-manager leftovers.
 const IGNORED_PROFILE_NAME =
@@ -165,8 +164,8 @@ const runProbe = Effect.fn("CodexSandbox.runProbe")(function* (input: {
   );
   if (outcome !== undefined && outcome.exitCode === 0) return undefined;
   // Only bwrap's denied namespace is sure. A slow cold start, a spawn error or another failure,
-  // such as a Codex that names its flags differently, lets the turn run, unremembered.
-  if (outcome === undefined || !NAMESPACE_DENIED.test(outcome.output)) return INCONCLUSIVE;
+  // such as a Codex that names its flags differently, lets the turn run.
+  if (outcome === undefined || !NAMESPACE_DENIED.test(outcome.output)) return undefined;
   const setupCommand = yield* resolveRootCliCommand(SETUP_SUBCOMMAND);
   // With no bwrap on PATH Codex uses its bundled copy; setup installs the system one.
   const bwrapPath = yield* resolveOnPath("bwrap", input.environment);
@@ -175,45 +174,37 @@ const runProbe = Effect.fn("CodexSandbox.runProbe")(function* (input: {
     : new CodexSandboxBlockedError({ reason: "shadowed", setupCommand, bwrapPath });
 });
 
-const INCONCLUSIVE = "inconclusive";
-type ProbeResult = CodexSandboxBlockedError | typeof INCONCLUSIVE | undefined;
+type ProbeResult = CodexSandboxBlockedError | undefined;
 type ProbeServices = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path;
 
 /**
- * Asks Codex itself, so its own bwrap choice is tested. A pass is kept per binary, PATH and Codex
- * home, which pick the bwrap; a failure is not, so a setup run elsewhere counts on the next turn.
- * Concurrent asks share one run, which outlives an interrupted asker.
+ * Asks Codex itself, so its own bwrap choice is tested. Nothing is kept between turns, so setup or
+ * its removal counts on the next one. Concurrent asks for one binary, PATH and Codex home (which
+ * pick the bwrap) share one run, which outlives an interrupted asker.
  */
 export const makeSandboxProbe = Effect.gen(function* () {
   const services = yield* Effect.context<ProbeServices>();
-  const passed = new Set<string>();
   const inFlight = new Map<string, Deferred.Deferred<ProbeResult>>();
   return Effect.fn("CodexSandbox.probe")(function* (input: {
     readonly binaryPath: string;
     readonly environment: Readonly<Record<string, string | undefined>>;
   }) {
-    const key = [input.binaryPath, input.environment.PATH, input.environment.CODEX_HOME].join("\0");
-    if (passed.has(key)) return undefined;
     if (!(yield* usernsRestricted.pipe(Effect.provide(services)))) return undefined;
+    const key = [input.binaryPath, input.environment.PATH, input.environment.CODEX_HOME].join("\0");
     const pending = inFlight.get(key);
-    if (pending !== undefined) return orPass(yield* Deferred.await(pending));
+    if (pending !== undefined) return yield* Deferred.await(pending);
     const done = yield* Deferred.make<ProbeResult>();
     inFlight.set(key, done);
     yield* runProbe(input).pipe(
       Effect.provide(services),
       Effect.exit,
       Effect.flatMap((exit) =>
-        Effect.sync(() => {
-          inFlight.delete(key);
-          if (Exit.isSuccess(exit) && exit.value === undefined) passed.add(key);
-        }).pipe(Effect.andThen(Deferred.done(done, exit))),
+        Effect.sync(() => inFlight.delete(key)).pipe(Effect.andThen(Deferred.done(done, exit))),
       ),
       Effect.forkDetach,
     );
-    return orPass(yield* Deferred.await(done));
+    return yield* Deferred.await(done);
   });
 });
-
-const orPass = (result: ProbeResult) => (result === INCONCLUSIVE ? undefined : result);
 
 export type SandboxProbe = Effect.Success<typeof makeSandboxProbe>;

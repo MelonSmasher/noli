@@ -73,13 +73,16 @@ const makeHost = (input: {
     return { ask, gate, spawned, commands, spawns: () => spawns };
   }).pipe(Effect.provide(NodeServices.layer));
 
-it.effect("a blocked sandbox names setup, and setup counts on the next ask without a restart", () =>
+it.effect("a blocked sandbox names setup, and setup or its removal counts on the next ask", () =>
   Effect.gen(function* () {
     const host = yield* makeHost({
       restricted: true,
       runs: [
         { exitCode: 1, output: BLOCKED },
+        // `noli sandbox setup` ran.
         { exitCode: 0, output: "" },
+        // `noli sandbox setup --remove` ran.
+        { exitCode: 1, output: BLOCKED },
       ],
       bwraps: [CodexSandbox.SYSTEM_BWRAP],
     });
@@ -88,28 +91,11 @@ it.effect("a blocked sandbox names setup, and setup counts on the next ask witho
     expect(first?.reason).toBe("restricted");
     expect(first?.message).toContain("sandbox setup");
     expect(yield* host.ask()).toBeUndefined();
-    // A pass is kept: no third run.
-    expect(yield* host.ask()).toBeUndefined();
-    expect(host.spawns()).toBe(2);
+    expect((yield* host.ask())?.reason).toBe("restricted");
+    expect(host.spawns()).toBe(3);
     // Codex's built-in read-only profile, so a full-access default cannot skip bwrap.
     expect(host.commands[0]).toEqual([CODEX, ...CodexSandbox.PROBE_ARGS]);
     expect(CodexSandbox.PROBE_ARGS).toEqual(["sandbox", "-P", ":read-only", "--", "true"]);
-  }),
-);
-
-it.effect("a pass under one PATH does not answer for another", () =>
-  Effect.gen(function* () {
-    const host = yield* makeHost({
-      restricted: true,
-      runs: [
-        { exitCode: 0, output: "" },
-        { exitCode: 1, output: BLOCKED },
-      ],
-      bwraps: [CodexSandbox.SYSTEM_BWRAP],
-    });
-    yield* Deferred.succeed(host.gate, undefined);
-    expect(yield* host.ask("/usr/bin")).toBeUndefined();
-    expect((yield* host.ask("/usr/local/bin:/usr/bin"))?.reason).toBe("restricted");
   }),
 );
 

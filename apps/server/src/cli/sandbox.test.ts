@@ -260,6 +260,10 @@ it("finds profiles attached to /usr/bin/bwrap, ignoring comments and other paths
   expect(CodexSandbox.profileAttachesToSystemBwrap("/usr/bin/bwrap {\n}\n")).toBe(true);
   expect(CodexSandbox.profileAttachesToSystemBwrap("profile bwrap @{bin}/bwrap {\n")).toBe(true);
   expect(CodexSandbox.profileAttachesToSystemBwrap("profile b /{,usr/}bin/bwrap {\n")).toBe(true);
+  // A profile named by its path.
+  expect(
+    CodexSandbox.profileAttachesToSystemBwrap("profile /usr/bin/bwrap flags=(unconfined) {\n"),
+  ).toBe(true);
   expect(CodexSandbox.profileAttachesToSystemBwrap("# profile x /usr/bin/bwrap {\n")).toBe(false);
   // An exec rule in another program's profile attaches nothing to bwrap.
   expect(
