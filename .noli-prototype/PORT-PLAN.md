@@ -1159,7 +1159,7 @@ A review of this plan against both codebases, made after the decisions above.
 
 `staging` is the fork's train and replaces today's `main` at the cut-over (section 17). Until then `main` and the latest release are still today's Noli:
 
-- **Branch names.** Feature branches take no required prefix and their pull requests target `staging`; a promotion takes `staging` to `main`. Section 14's upstream branches are `upstream-stable` and `upstream-noli`.
+- **Branch names.** Feature branches have no required prefix; pull requests target `staging`, and until the cut-over a promotion into `main` happens only when the owner asks. Section 14's upstream branches are `upstream-stable` and `upstream-noli`.
 - **Never push directly to `main` or `staging`.** Changes reach them through pull requests.
 - **No tag and no release.** Installed Noli apps ask GitHub for this repository's latest release (section 8.1). Nothing is tagged or released from the fork until the owner says so. The updater is qualified against a loopback feed (spike S8).
 - **Never run against the live Noli's data.** After the rename the fork's default home is `~/.noli`, where the installed Noli keeps its data. Every development run names its own `--base-dir` and sources `.noli-prototype/env.sh`. The refusal to open a Noli 0.1.x data directory lands with the rename, not after it.
