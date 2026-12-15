@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import { accountIdOfInstance } from "@noli/contracts";
 
 import * as AccountStore from "../accounts/AccountStore.ts";
+import * as FleetUsageReadings from "../fleet/FleetUsageReadings.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -38,6 +39,8 @@ export const layer = Layer.effect(
     const manifest = yield* Effect.serviceOption(ModelManifest.ModelManifest);
     // Optional so provider layers built without accounts still construct.
     const accounts = yield* Effect.serviceOption(AccountStore.AccountStore);
+    // Optional: without the fleet every instance reads its own limits.
+    const fleetUsage = yield* Effect.serviceOption(FleetUsageReadings.FleetUsageReadings);
     const currentManifest = Option.match(manifest, {
       onNone: () => Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
       onSome: (service) => service.current,
@@ -63,6 +66,10 @@ export const layer = Layer.effect(
       ...Option.match(lifecycleEvents, {
         onNone: () => ({}),
         onSome: (events) => ({ awaitServerReady: events.awaitReady }),
+      }),
+      ...Option.match(fleetUsage, {
+        onNone: () => ({}),
+        onSome: (readings) => ({ fleetUsage: readings.seam }),
       }),
       ...Option.match(portDiscovery, {
         onNone: () => ({}),

@@ -6,6 +6,7 @@ import {
   ProviderDriverKind,
   ProviderSetupError,
   RuntimeMode,
+  type ServerProviderUsageLimits,
   settingsSecretLiteral,
 } from "@noli/contracts";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
@@ -13,19 +14,24 @@ import * as HostProcess from "@noli/shared/HostProcess";
 import { resolveSelfInvocation } from "@noli/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
+import { makeUnavailableUsageLimits } from "@noli/provider-core/server/usageLimits";
 import {
   isAntigravityTextGenerationAvailable,
   makeAntigravityTextGeneration,
@@ -95,7 +101,7 @@ import {
   AntigravityProbeIncompatibility,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
-import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
+import { antigravityUnreadableHere, makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
 import { quotaSpentFromUsage } from "../acp/AntigravityTurnOutcome.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
@@ -111,6 +117,10 @@ import { discoverAntigravitySkills } from "./AntigravitySkills.ts";
 import * as ForgeAgentReach from "../ForgeAgentReach.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
+// A fleet account's reader answers ordinary demand with a reading this young; its own refreshes
+// only coalesce, and urgent demand always reads.
+const FLEET_READ_INTERVAL_MS = 5 * 60_000;
+const FLEET_READ_COALESCE_MS = 10_000;
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 const isProviderSetupError = Schema.is(ProviderSetupError);
@@ -711,16 +721,109 @@ export const AntigravityDriver: ProviderDriver<
       Effect.provideService(Path.Path, path),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
+    // One machine reads a fleet account's limits with `agy usage`; the others show its readings.
+    const fleet = host.fleetUsage;
+    const followedLimits = yield* Ref.make<ServerProviderUsageLimits | undefined>(undefined);
+    const lastRead = yield* Ref.make<
+      { readonly at: number; readonly limits: ServerProviderUsageLimits } | undefined
+    >(undefined);
+    const readLock = yield* Semaphore.make(1);
+    // Raised when a sign-in change clears usage, so a read begun before it is not kept or shared.
+    const signInGeneration = yield* Ref.make(0);
+    const canRead = settings.enabled ? usage.canRead : Effect.succeed(false);
+    const unreadable = Effect.map(DateTime.now, (now) =>
+      makeUnavailableUsageLimits({ checkedAt: DateTime.formatIso(now), reason: "probeFailed" }),
+    );
+    // The reader's read: one at a time, a good read younger than `maxAgeMs` answering instead, and
+    // shared with the fleet. A machine that cannot read says so, so another machine may. Undefined
+    // once the account was handed over while this waited.
+    const readForFleet = (fleetUsage: ProviderHost.ProviderFleetUsage, maxAgeMs: number) =>
+      readLock.withPermits(1)(
+        Effect.gen(function* () {
+          if ((yield* fleetUsage.role(instanceId)) !== "read") return undefined;
+          const generation = yield* Ref.get(signInGeneration);
+          const ticket = yield* fleetUsage.begin(instanceId);
+          const last = yield* Ref.get(lastRead);
+          // An urgent ask among the ones answered, even one queued behind this read, needs a new read.
+          if (
+            !ticket.urgent &&
+            last !== undefined &&
+            (yield* Clock.currentTimeMillis) - last.at < maxAgeMs
+          ) {
+            yield* fleetUsage.publish(instanceId, { limits: last.limits }, ticket);
+            return last.limits;
+          }
+          if (!settings.enabled) {
+            yield* fleetUsage.attempt(instanceId, "incapable");
+            return yield* unreadable;
+          }
+          // Without a launch token or a new enough agy the probe answers before running agy.
+          const limits = (yield* canRead) ? yield* usage.probe : undefined;
+          const probed = limits ?? (yield* usage.probe);
+          if ((yield* Ref.get(signInGeneration)) !== generation) return probed;
+          const here = antigravityUnreadableHere(probed) ?? (limits ? undefined : "incapable");
+          if (here !== undefined || probed.unavailable?.reason === "probeFailed") {
+            // Only a good read answers from the cache: a refusal lets another machine take over.
+            yield* Ref.set(lastRead, undefined);
+            yield* fleetUsage.attempt(instanceId, here ?? "failed");
+          } else {
+            yield* Ref.set(lastRead, { at: yield* Clock.currentTimeMillis, limits: probed });
+            yield* fleetUsage.publish(instanceId, { limits: probed }, ticket);
+          }
+          return probed;
+        }),
+      );
+    const probeUsage =
+      fleet === undefined
+        ? usage.probe
+        : Effect.gen(function* () {
+            const role = yield* fleet.role(instanceId);
+            if (role === "local") return yield* usage.probe;
+            const read =
+              role === "read" ? yield* readForFleet(fleet, FLEET_READ_COALESCE_MS) : undefined;
+            if (read !== undefined) return read;
+            const answered = yield* fleet.request(instanceId, {
+              urgent: false,
+              capable: yield* canRead,
+            });
+            return answered?.limits ?? (yield* Ref.get(followedLimits)) ?? (yield* unreadable);
+          });
+    // A quota failure asks whether the quota is spent: only a reading made after it can say, so a
+    // follower asks urgently and, without an answer, leaves the usage limit standing.
+    const quotaProbe =
+      fleet === undefined
+        ? usage.probe
+        : Effect.gen(function* () {
+            const role = yield* fleet.role(instanceId);
+            if (role === "local") return yield* usage.probe;
+            // A read of its own made now, never one from before the failure.
+            if (role === "read") return (yield* readForFleet(fleet, 0)) ?? (yield* unreadable);
+            const answered = yield* fleet.request(instanceId, {
+              urgent: true,
+              capable: yield* canRead,
+            });
+            return answered?.limits ?? (yield* unreadable);
+          });
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
       canInstall: true,
       probe,
-      probeUsage: usage.probe,
+      probeUsage,
+      showsFleetReadings: fleet !== undefined,
+      ...(fleet === undefined
+        ? {}
+        : {
+            followsFleet: fleet.role(instanceId).pipe(Effect.map((role) => role === "follow")),
+          }),
       // A fleet account's sign-in is Noli's own, from its vault: reading its limits needs no
       // usage access, which covers the files of a sign-in Noli doesn't hold.
       usageAccess: accountBound ? Effect.succeed(true) : usageAccess,
-      clearUsage: usage.clear,
+      // A sign-in that changed leaves no reading of the previous one to answer the fleet with.
+      clearUsage: usage.clear.pipe(
+        Effect.andThen(Ref.update(signInGeneration, (generation) => generation + 1)),
+        Effect.andThen(Ref.set(lastRead, undefined)),
+      ),
       readAccountEmail: usage.accountEmail,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(auth.authMethod === "oauth-personal"
@@ -781,7 +884,7 @@ export const AntigravityDriver: ProviderDriver<
       ),
       profileDirectory,
       // Only a quota failure reads usage, so a refused prompt does not cool the account.
-      quotaSpent: quotaSpentFromUsage(usage.probe),
+      quotaSpent: quotaSpentFromUsage(quotaProbe),
       ...(credentialWatch === undefined ? {} : { credentialWatch }),
       onSessionStarted: (started, cwd, session) =>
         provider
@@ -873,6 +976,26 @@ export const AntigravityDriver: ProviderDriver<
       ),
     );
 
+    if (fleet !== undefined) {
+      // The fleet's readings show here as this machine's own reads would; the latest also answers
+      // the next follower probe.
+      yield* fleet.followed(instanceId).pipe(
+        Stream.runForEach((reading) =>
+          Ref.set(followedLimits, reading.limits).pipe(
+            Effect.andThen(provider.showFleetReading(reading.limits)),
+          ),
+        ),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkScoped,
+      );
+      // Fleet demand on the reader: within the read interval its latest reading answers.
+      yield* fleet.demands(instanceId).pipe(
+        Stream.runForEach((urgent) => readForFleet(fleet, urgent ? 0 : FLEET_READ_INTERVAL_MS)),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkScoped,
+      );
+    }
+
     return {
       instanceId,
       driverKind: DRIVER,
@@ -880,7 +1003,30 @@ export const AntigravityDriver: ProviderDriver<
       displayName,
       accentColor,
       enabled,
-      snapshot: provider.snapshot,
+      snapshot:
+        fleet === undefined
+          ? provider.snapshot
+          : {
+              ...provider.snapshot,
+              // A user's refresh on a follower asks the reader urgently and shows its answer.
+              refreshUsage: Effect.fn("AntigravityDriver.refreshUsage")(function* (options?: {
+                readonly fresh?: boolean;
+              }) {
+                if (
+                  settings.enabled &&
+                  options?.fresh === true &&
+                  (yield* fleet.role(instanceId)) === "follow"
+                ) {
+                  const answered = yield* fleet.request(instanceId, {
+                    urgent: true,
+                    capable: yield* canRead,
+                  });
+                  if (answered !== undefined) yield* provider.showFleetReading(answered.limits);
+                  return;
+                }
+                yield* provider.snapshot.refreshUsage?.(options) ?? Effect.void;
+              }),
+            },
       snapshotForCwd: (cwd) =>
         !enabled
           ? provider.snapshot.getSnapshot

@@ -14,6 +14,7 @@ import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import * as FleetSecrets from "./fleet/FleetSecrets.ts";
 import * as FleetSecretSync from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
+import * as FleetUsageReadings from "./fleet/FleetUsageReadings.ts";
 import * as HarnessCredentialMaterializer from "./fleet/harnessCredentialMaterializer.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ForgeGitCredentials from "./forge/ForgeGitCredentials.ts";
@@ -72,7 +73,8 @@ export const layerFleetPolicyStore = FleetPolicy.layer.pipe(
 // Account records share the journal and its membership; the account store lays them over its file.
 // Their credentials travel sealed beside them, for the replica worker and the account store alike,
 // and ledger rows of machines that share usage beside both.
-const layerFleetAccounts = FleetSecretSync.layer.pipe(
+const layerFleetAccounts = FleetUsageReadings.layer.pipe(
+  Layer.provideMerge(FleetSecretSync.layer),
   Layer.provideMerge(FleetMembers.layer),
   Layer.provideMerge(FleetUsage.layer),
   Layer.provideMerge(FleetAccounts.layer),

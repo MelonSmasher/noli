@@ -11,6 +11,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -101,6 +102,7 @@ function layerProviderHost(input: {
   readonly runBackgroundWork: boolean;
   readonly settings?: Pick<ProviderHost.ProviderHost["Service"], "settings">["settings"];
   readonly awaitServerReady?: Effect.Effect<void>;
+  readonly fleetUsage?: ProviderHost.ProviderFleetUsage;
 }) {
   return Layer.succeed(
     ProviderHost.ProviderHost,
@@ -121,6 +123,7 @@ function layerProviderHost(input: {
       },
       shouldRunBackgroundWork: () => Effect.succeed(input.runBackgroundWork),
       ...(input.awaitServerReady ? { awaitServerReady: input.awaitServerReady } : {}),
+      ...(input.fleetUsage ? { fleetUsage: input.fleetUsage } : {}),
       resolveAttachmentPath: () => null,
       credentials: () => Effect.die("unused"),
     }),
@@ -561,6 +564,79 @@ describe("makeManagedServerProvider", () => {
         assert.strictEqual(yield* Ref.get(usageReads), 3);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(layerAlwaysRunTest, TestClock.layer()))),
+  );
+
+  it.effect("a follower asks the fleet's reader and shows its readings; the reader shares", () =>
+    Effect.gen(function* () {
+      const role = yield* Ref.make<ProviderHost.FleetUsageRole>("follow");
+      const requests = yield* Queue.unbounded<boolean>();
+      const published = yield* Queue.unbounded<ServerProvider["usageLimits"]>();
+      const followed = yield* PubSub.unbounded<ProviderHost.FleetFollowedReading>();
+      const demands = yield* PubSub.unbounded<boolean>();
+      const reads = yield* Ref.make(0);
+      const reading = (checkedAt: string, usedPercent: number) =>
+        ({
+          checkedAt,
+          windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent }],
+        }) as const;
+      const answer = reading("2026-04-10T00:03:00.000Z", 30);
+      const later = reading("2026-04-10T00:04:00.000Z", 35);
+      const limits = reading("2026-04-10T00:05:00.000Z", 42);
+      const fleetUsage: ProviderHost.ProviderFleetUsage = {
+        role: () => Ref.get(role),
+        begin: () => Effect.succeed({ answered: {}, urgent: false }),
+        publish: (_instanceId, shared) => Queue.offer(published, shared.limits).pipe(Effect.asVoid),
+        attempt: () => Effect.void,
+        request: (_instanceId, options) =>
+          Queue.offer(requests, options.urgent).pipe(
+            Effect.as(options.urgent ? { limits: answer, label: "Plus" } : undefined),
+          ),
+        followed: () => Stream.fromPubSub(followed),
+        demands: () => Stream.fromPubSub(demands),
+      };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const provider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+            getSettings: Effect.succeed({ enabled: true }),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: () => false,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Effect.succeed(refreshedSnapshot),
+            checkUsageLimits: Ref.update(reads, (count) => count + 1).pipe(Effect.as(limits)),
+            usageReads: { minInterval: "5 minutes" },
+            refreshInterval: "1 hour",
+          });
+          // A follower never reads: it asks, without urgency at startup and urgently for a user,
+          // whose refresh shows the answer as it returns.
+          assert.strictEqual(yield* Queue.take(requests), false);
+          yield* provider.refreshUsage!({ fresh: true });
+          assert.strictEqual(yield* Queue.take(requests), true);
+          assert.strictEqual(yield* Ref.get(reads), 0);
+          const answered = yield* provider.getSnapshot;
+          assert.deepStrictEqual(answered.usageLimits, answer);
+          assert.strictEqual(answered.auth.label, "Plus");
+
+          const shown = yield* provider.streamChanges.pipe(
+            Stream.filter((snapshot) => snapshot.usageLimits?.checkedAt === later.checkedAt),
+            Stream.runHead,
+            Effect.forkChild,
+          );
+          yield* Effect.yieldNow;
+          yield* PubSub.publish(followed, { limits: later });
+          const snapshot = Option.getOrThrow(yield* Fiber.join(shown));
+          assert.deepStrictEqual(snapshot.usageLimits, later);
+          assert.strictEqual(snapshot.auth.label, "Plus");
+
+          // Taking the account over, it reads for the fleet's demand: the readings it followed
+          // were never its own, so they do not hold it back.
+          yield* Ref.set(role, "read");
+          yield* PubSub.publish(demands, false);
+          assert.deepStrictEqual(yield* Queue.take(published), limits);
+          assert.strictEqual(yield* Ref.get(reads), 1);
+        }),
+      ).pipe(Effect.provide(layerProviderHost({ runBackgroundWork: true, fleetUsage })));
+    }),
   );
 
   it.effect("keeps consuming settings changes after a provider check fails", () =>

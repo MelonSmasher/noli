@@ -37,6 +37,19 @@ const UPDATE_MESSAGE = `Update Antigravity to ${ANTIGRAVITY_USAGE_MIN_VERSION} o
 const SIGN_IN_MESSAGE = "Sign in with Google to see Antigravity limits.";
 const FAILED_MESSAGE = "Could not read Antigravity limits. Refresh provider status to retry.";
 
+/**
+ * Why this machine, rather than the account, could not read: its own sign-in or its `agy`. An
+ * account with no quota at all (an API key) is not one of them.
+ */
+export const antigravityUnreadableHere = (limits: ServerProviderUsageLimits) =>
+  limits.unavailable?.reason !== "unsupported"
+    ? undefined
+    : limits.unavailable.message === SIGN_IN_MESSAGE
+      ? ("needs_sign_in" as const)
+      : limits.unavailable.message === UPDATE_MESSAGE
+        ? ("incapable" as const)
+        : undefined;
+
 const UsageBucket = Schema.Struct({
   id: Schema.String,
   name: Schema.optional(Schema.String),
@@ -261,5 +274,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         : Effect.undefined,
     // Sign-out removes the copied credential with the instance's own.
     clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
+    /** Whether this machine can read at all: a launch token, and an `agy` new enough to read. */
+    canRead: Effect.gen(function* () {
+      if (input.authMethod !== "oauth-personal") return true;
+      const token = yield* readAntigravityToken(tokenPath).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+      );
+      if (token === undefined) return false;
+      const { version } = yield* Effect.scoped(input.executable);
+      return version === null || compareSemverVersions(version, ANTIGRAVITY_USAGE_MIN_VERSION) >= 0;
+    }).pipe(Effect.orElseSucceed(() => false)),
   };
 });

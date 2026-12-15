@@ -115,6 +115,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
    * refreshes at most once per `minInterval`.
    */
   readonly usageReads?: { readonly minInterval: Duration.Input };
+  /**
+   * Shows a fleet account's readings from the machine that reads it, for a provider that reads
+   * its limits outside `usageReads` and shares them itself.
+   */
+  readonly showsFleetReadings?: boolean;
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
   readonly recoverUsageOnInterval?: boolean;
   readonly invalidateUsageCache?: Effect.Effect<void>;
@@ -145,11 +150,21 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   Scope.Scope | ProviderHost.ProviderHost
 > {
   const host = yield* ProviderHost.ProviderHost;
+  // A fleet account is read on one machine; the others follow its readings.
+  const fleet =
+    input.usageReads !== undefined || input.showsFleetReadings === true
+      ? host.fleetUsage
+      : undefined;
   const refreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshQueued = yield* Ref.make<symbol | null>(null);
   // When the last read the driver actually made finished; a probe that returned nothing is no read.
   const lastUsageReadAt = yield* Ref.make<number | undefined>(undefined);
+  // When a follower last received a reading: its own reads, if it takes over, start afresh.
+  const lastFollowedAt = yield* Ref.make<number | undefined>(undefined);
+  // Fleet demand that arrives before the first check waits for it: until then this machine does
+  // not know whether it can read.
+  const firstCheckDone = yield* Deferred.make<void>();
   // Reads are numbered as they begin, so a request can tell whether a read began after it.
   const usageReadsBegun = yield* Ref.make(0);
   const lastAnsweredUsageRead = yield* Ref.make(-1);
@@ -167,6 +182,10 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     published: true,
   });
   const settingsRef = yield* Ref.make(initialSettings);
+  const fleetRole = Effect.gen(function* () {
+    if (fleet === undefined) return "local" as const;
+    return yield* fleet.role((yield* Ref.get(snapshotStateRef)).snapshot.instanceId);
+  });
   const recheckPendingRef = yield* Ref.make(false);
   const refreshIntervalChanges = yield* Queue.sliding<void>(1);
   const enrichmentFiberRef = yield* Ref.make<Fiber.Fiber<void, unknown> | null>(null);
@@ -336,6 +355,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
 
     // A probe without usage must not erase a report published while its I/O was in flight.
     const usageBeforeProbe = (yield* Ref.get(snapshotStateRef)).snapshot.usageLimits;
+    // A follower shows the reader's readings even while its own copy of the sign-in lapses.
+    const following = (yield* fleetRole) === "follow";
     const probedSnapshot = yield* input.checkProvider.pipe(
       Effect.provideService(DeferringFailedCheck, options?.deferFailure === true),
     );
@@ -375,18 +396,20 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
               input.usageReads !== undefined
                 ? switchedAccount ||
                   !probedSnapshot.enabled ||
-                  probedSnapshot.auth.status === "unauthenticated"
+                  (!following && probedSnapshot.auth.status === "unauthenticated")
                   ? undefined
                   : state.snapshot.usageLimits
                 : switchedAccount
                   ? probedSnapshot.usageLimits
-                  : probedSnapshot.usageLimits === undefined &&
-                      state.snapshot.usageLimits !== usageBeforeProbe
+                  : following && input.showsFleetReadings === true
                     ? state.snapshot.usageLimits
-                    : resolveUsageLimitsAfterProbe({
-                        published: state.snapshot.usageLimits,
-                        probed: probedSnapshot.usageLimits,
-                      });
+                    : probedSnapshot.usageLimits === undefined &&
+                        state.snapshot.usageLimits !== usageBeforeProbe
+                      ? state.snapshot.usageLimits
+                      : resolveUsageLimitsAfterProbe({
+                          published: state.snapshot.usageLimits,
+                          probed: probedSnapshot.usageLimits,
+                        });
             const workspaceId =
               usageLimits === probedSnapshot.usageLimits
                 ? undefined
@@ -430,6 +453,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         // Limits cleared for a sign-out, a switch or a turned-off provider owe the next login no wait.
         if (input.usageReads !== undefined && usageCleared) {
           yield* Ref.set(lastUsageReadAt, undefined);
+          yield* Ref.set(lastFollowedAt, undefined);
         }
         yield* Ref.set(settingsRef, nextSettings);
         if (input.retryCheckSoon !== undefined) {
@@ -546,11 +570,20 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   ) {
     const { snapshot: before } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(before)) return;
+    const role = yield* fleetRole;
+    // A read queued before another machine took the account over leaves it to that reader.
+    if (role === "follow") return;
     const readNumber = yield* Ref.getAndUpdate(usageReadsBegun, (count) => count + 1);
+    const ticket =
+      fleet !== undefined && role === "read" ? yield* fleet.begin(before.instanceId) : undefined;
     const { usageLimits: probed, auth: probedAuth } = unpackUsageLimitsProbe(
       yield* checkUsageLimits,
     );
-    if (probed === undefined) return;
+    if (probed === undefined) {
+      // No read was made (a backoff, a sign-in that changed): the reader is still alive.
+      if (ticket !== undefined) yield* fleet!.attempt(before.instanceId, "failed");
+      return;
+    }
     type UsageProbeMerge = {
       readonly next: ServerProvider | null;
       readonly applied: boolean;
@@ -632,16 +665,39 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     if (next !== null) {
       yield* PubSub.publish(changesPubSub, next);
     }
+    if (applied && ticket !== undefined) yield* shareReading(before.instanceId, probed, ticket);
+  });
+
+  // A failed read keeps the last good bars here; followers learn of it as an attempt instead.
+  const shareReading = Effect.fn("ManagedServerProvider.shareReading")(function* (
+    instanceId: ServerProvider["instanceId"],
+    probed: NonNullable<ServerProvider["usageLimits"]>,
+    ticket: ProviderHost.FleetUsageTicket,
+  ) {
+    if (fleet === undefined) return;
+    if (probed.unavailable?.reason === "probeFailed") {
+      return yield* fleet.attempt(instanceId, "failed");
+    }
+    const { snapshot } = yield* Ref.get(snapshotStateRef);
+    if (snapshot.usageLimits === undefined) return;
+    yield* fleet.publish(
+      instanceId,
+      { limits: snapshot.usageLimits, label: snapshot.auth.label },
+      ticket,
+    );
   });
 
   const usageCooldownMillis =
     input.usageReads === undefined
       ? 0
       : Duration.toMillis(Duration.fromInputUnsafe(input.usageReads.minInterval));
-  const usageCoolingDown = Effect.gen(function* () {
-    const last = yield* Ref.get(lastUsageReadAt);
+  const coolingDownFrom = Effect.fn("ManagedServerProvider.coolingDownFrom")(function* (
+    stamp: Ref.Ref<number | undefined>,
+  ) {
+    const last = yield* Ref.get(stamp);
     return last !== undefined && (yield* Clock.currentTimeMillis) - last < usageCooldownMillis;
   });
+  const usageCoolingDown = coolingDownFrom(lastUsageReadAt);
   /**
    * One read at a time. A fresh request is answered only by a reading from a read that began
    * after it; any other request is answered by any reading within the cooldown, so callers
@@ -651,6 +707,16 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     checkUsageLimits: Effect.Effect<UsageLimitsProbeResult>,
     fresh: boolean,
   ) {
+    if (fleet !== undefined && (yield* fleetRole) === "follow") {
+      const { snapshot } = yield* Ref.get(snapshotStateRef);
+      const reading = yield* fleet.request(snapshot.instanceId, {
+        urgent: fresh,
+        capable: canRefreshUsage(snapshot),
+      });
+      // Shown before returning, so a caller that reads the snapshot next sees the answer.
+      if (reading !== undefined) yield* applyFollowedReading(reading);
+      return;
+    }
     const asked = yield* Ref.get(usageReadsBegun);
     yield* usageRefreshSemaphore.withPermits(1)(
       Effect.gen(function* () {
@@ -664,10 +730,12 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
 
   const refreshUsage = Effect.fn("ManagedServerProvider.refreshUsage")(function* () {
     const { snapshot } = yield* Ref.get(snapshotStateRef);
-    if (!canRefreshUsage(snapshot)) return;
     if (input.usageReads !== undefined && input.checkUsageLimits !== undefined) {
+      // A follower asks the reader even when its own copy of the sign-in cannot read.
+      if (!snapshot.enabled) return;
       return yield* readUsageNow(input.checkUsageLimits, true);
     }
+    if (!canRefreshUsage(snapshot)) return;
     // An in-flight refresh may have read cached usage, so one refresh waits behind it.
     const claim = Symbol();
     const release = Ref.update(usageRefreshQueued, (queued) => (queued === claim ? null : queued));
@@ -702,12 +770,84 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     if (
       input.usageReads === undefined ||
       input.checkUsageLimits === undefined ||
-      !canRefreshUsage(snapshot) ||
-      (yield* usageCoolingDown)
+      !snapshot.enabled
     ) {
       return;
     }
+    const following = (yield* fleetRole) === "follow";
+    if (following ? yield* coolingDownFrom(lastFollowedAt) : !canRefreshUsage(snapshot)) return;
+    if (!following && (yield* usageCoolingDown)) return;
     yield* readUsageNow(input.checkUsageLimits, false);
+  });
+
+  const applyFollowedReading = Effect.fn("ManagedServerProvider.applyFollowedReading")(function* (
+    reading: ProviderHost.FleetFollowedReading,
+  ) {
+    const role = yield* fleetRole;
+    if (role === "local") return;
+    const next = yield* Ref.modify(snapshotStateRef, (state) => {
+      if (!state.snapshot.enabled) return [null, state] as const;
+      // As a read of its own would: newer bars here and the last good bars on a failure stay.
+      const limits = resolveUsageLimitsAfterProbe({
+        published: state.snapshot.usageLimits,
+        probed: reading.limits,
+      });
+      // The reader's own reading carries its own label back; only a follower takes the label.
+      const usageAuthLabel =
+        role === "follow" ? (reading.label ?? state.usageAuthLabel) : state.usageAuthLabel;
+      const { auth } = state.snapshot;
+      const label = usageAuthLabel === undefined ? auth.label : (usageAuthLabel ?? undefined);
+      const snapshot = withUsageLimits(
+        label === auth.label ? state.snapshot : { ...state.snapshot, auth: { ...auth, label } },
+        limits,
+      );
+      if (Equal.equals(state.snapshot, snapshot) && usageAuthLabel === state.usageAuthLabel) {
+        return [null, state] as const;
+      }
+      return [state.published ? snapshot : null, { ...state, snapshot, usageAuthLabel }] as const;
+    });
+    // A follower asks again once the reading is as old as a read would be: aged from when it
+    // was read, so a cached or replayed reading does not hold the next ask back, but at least half
+    // a cooldown apart, so a reader whose reads keep failing is not asked on every tick.
+    const now = yield* Clock.currentTimeMillis;
+    const readAt = Date.parse(reading.limits.checkedAt);
+    const aged = Number.isFinite(readAt) ? Math.min(now, readAt) : now;
+    yield* Ref.set(lastFollowedAt, Math.max(aged, now - usageCooldownMillis / 2));
+    if (next !== null) yield* PubSub.publish(changesPubSub, next);
+  });
+
+  // The reader answers the fleet even with no client of its own: a read, or its latest reading
+  // when the cooldown holds one, or the reason it cannot read.
+  const serveDemand = Effect.fn("ManagedServerProvider.serveDemand")(function* (
+    checkUsageLimits: Effect.Effect<UsageLimitsProbeResult>,
+    urgent: boolean,
+  ) {
+    yield* Deferred.await(firstCheckDone);
+    if (fleet === undefined || (yield* fleetRole) !== "read") return;
+    const { snapshot } = yield* Ref.get(snapshotStateRef);
+    if (!canRefreshUsage(snapshot)) {
+      return yield* fleet.attempt(
+        snapshot.instanceId,
+        snapshot.enabled && snapshot.installed ? "needs_sign_in" : "incapable",
+      );
+    }
+    const ticket = yield* fleet.begin(snapshot.instanceId);
+    const begun = yield* Ref.get(usageReadsBegun);
+    // Urgent demand may have arrived since this one fired: then only a new read answers it.
+    const fresh = urgent || ticket.urgent;
+    yield* readUsageNow(checkUsageLimits, fresh);
+    if ((yield* Ref.get(usageReadsBegun)) !== begun) return;
+    const { snapshot: current } = yield* Ref.get(snapshotStateRef);
+    const limits = current.usageLimits;
+    // No read ran: the latest reading answers ordinary demand, never an urgent ask.
+    if (!fresh && limits !== undefined && limits.unavailable?.reason !== "probeFailed") {
+      return yield* fleet.publish(
+        current.instanceId,
+        { limits, label: current.auth.label },
+        ticket,
+      );
+    }
+    yield* fleet.attempt(current.instanceId, "failed");
   });
 
   const needsUsageRecovery = (snapshot: ServerProvider) =>
@@ -836,10 +976,29 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         ),
       ),
     ),
-    Effect.andThen(input.usageReads === undefined ? Effect.void : refreshUsage()),
+    Effect.ensuring(Deferred.succeed(firstCheckDone, undefined)),
+    Effect.andThen(input.usageReads === undefined ? Effect.void : readUsageIfDue),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,
   );
+
+  if (fleet !== undefined) {
+    yield* fleet
+      .followed(initialSnapshot.instanceId)
+      .pipe(
+        Stream.runForEach(applyFollowedReading),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkScoped,
+      );
+    const checkUsageLimits = input.checkUsageLimits;
+    if (input.usageReads !== undefined && checkUsageLimits !== undefined) {
+      yield* fleet.demands(initialSnapshot.instanceId).pipe(
+        Stream.runForEach((urgent) => serveDemand(checkUsageLimits, urgent)),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkScoped,
+      );
+    }
+  }
 
   return {
     resolveMaintenance: input.resolveMaintenance,

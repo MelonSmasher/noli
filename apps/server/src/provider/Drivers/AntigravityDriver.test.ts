@@ -18,14 +18,19 @@ import {
   type AntigravitySettings,
   type ManagedToolsState,
   type ServerProvider,
+  type ServerProviderUsageLimits,
 } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -46,6 +51,7 @@ import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
 import * as ModelManifest from "../ModelManifest.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
+import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import { knownProviderFailureMessage } from "@noli/provider-core/server/failure";
 import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import {
@@ -101,9 +107,12 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readonly usageStdout?: string;
     /** An account's instance id, so the driver reads that account's vault entries. */
     readonly instanceId?: ProviderInstanceId;
+    /** The fleet's usage seam, as on a machine whose fleet reads this account. */
+    readonly fleetUsage?: ProviderHost.ProviderFleetUsage;
   } = {},
 ) {
   const { usageStdout } = options;
+  const host = yield* ProviderHost.ProviderHost;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
@@ -339,6 +348,10 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       ),
     }),
     Effect.provide(layerInstallation),
+    Effect.provideService(ProviderHost.ProviderHost, {
+      ...host,
+      ...(options.fleetUsage ? { fleetUsage: options.fleetUsage } : {}),
+    }),
     Effect.provideService(ManagedToolsStateRef, managedToolsState),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, observedSpawner),
     Effect.provideService(
@@ -1231,6 +1244,123 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       expect(usageArgs()).toEqual([["usage", "--json"]]);
       yield* h.assertClosed;
     }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "runs agy usage for a fleet account only as its reader, and a reading coming back runs nothing",
+    () =>
+      Effect.gen(function* () {
+        const role = yield* Ref.make<ProviderHost.FleetUsageRole>("follow");
+        const requests = yield* Ref.make(0);
+        const published = yield* Queue.unbounded<ServerProviderUsageLimits>();
+        const attempts = yield* Queue.unbounded<string>();
+        const followed = yield* PubSub.unbounded<ProviderHost.FleetFollowedReading>();
+        const demands = yield* PubSub.unbounded<boolean>();
+        const firstAsk = yield* Deferred.make<void>();
+        const h = yield* makeHarness({
+          usageAccess: Effect.succeed(true),
+          signedIn: true,
+          usageVersion: "1.5.22",
+          usageStdout: JSON.stringify({
+            status: "SUCCESS",
+            command: {
+              name: "usage",
+              data: {
+                groups: [
+                  {
+                    name: "Gemini Models",
+                    buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.5 }],
+                  },
+                ],
+              },
+            },
+          }),
+          fleetUsage: {
+            role: () => Ref.get(role),
+            begin: () => Effect.succeed({ answered: {}, urgent: false }),
+            publish: (_instanceId, reading) =>
+              Queue.offer(published, reading.limits).pipe(Effect.asVoid),
+            attempt: (_instanceId, status) => Queue.offer(attempts, status).pipe(Effect.asVoid),
+            request: () =>
+              Ref.update(requests, (count) => count + 1).pipe(
+                Effect.andThen(Deferred.succeed(firstAsk, undefined)),
+                Effect.as(undefined),
+              ),
+            followed: () => Stream.fromPubSub(followed),
+            demands: () => Stream.fromPubSub(demands),
+          },
+        });
+        const usageRuns = () => h.launches.filter((launch) => launch.args[0] === "usage").length;
+        // A follower asks the reader instead of reading, and shows the reading it receives
+        // without asking again.
+        yield* Deferred.await(firstAsk);
+        const asked = yield* Ref.get(requests);
+        expect(asked).toBeGreaterThan(0);
+        const weekly = {
+          checkedAt: DateTime.formatIso(yield* DateTime.now),
+          windows: [
+            { id: "gemini-weekly", kind: "weekly" as const, label: "Weekly", usedPercent: 50 },
+          ],
+        };
+        yield* PubSub.publish(followed, { limits: weekly });
+        const shown = yield* usageLimitsMatching(h, (limits) => limits.windows.length > 0);
+        expect(shown.usageLimits?.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
+        expect(yield* Ref.get(requests)).toBe(asked);
+        expect(usageRuns()).toBe(0);
+
+        // As the reader, demand runs agy usage once; within the interval its reading answers.
+        yield* Ref.set(role, "read");
+        yield* PubSub.publish(demands, false);
+        const shared = yield* Queue.take(published);
+        expect(shared.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
+        expect(usageRuns()).toBe(1);
+        yield* PubSub.publish(followed, { limits: shared });
+        yield* PubSub.publish(demands, false);
+        expect(yield* Queue.take(published)).toEqual(shared);
+        expect(usageRuns()).toBe(1);
+        // Urgent demand, such as a quota check, always reads: never a reading from before it.
+        yield* PubSub.publish(demands, true);
+        yield* Queue.take(published);
+        expect(usageRuns()).toBe(2);
+        // A read that cannot run lets another machine take over: the old reading answers nothing.
+        h.controls.failResolution = true;
+        yield* PubSub.publish(demands, true);
+        expect(yield* Queue.take(attempts)).toBe("incapable");
+        yield* PubSub.publish(demands, false);
+        expect(yield* Queue.take(attempts)).toBe("incapable");
+        expect(yield* Queue.size(published)).toBe(0);
+        h.controls.failResolution = false;
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a fleet account's reader whose agy cannot read says so instead of answering for the account",
+    () =>
+      Effect.gen(function* () {
+        const attempts = yield* Queue.unbounded<string>();
+        const published = yield* Queue.unbounded<ServerProviderUsageLimits>();
+        // Version 1.5.22 passes the version check; this stub still rejects the `usage` command.
+        const h = yield* makeHarness({
+          usageAccess: Effect.succeed(true),
+          signedIn: true,
+          usageVersion: "1.5.22",
+          fleetUsage: {
+            role: () => Effect.succeed("read"),
+            begin: () => Effect.succeed({ answered: {}, urgent: false }),
+            publish: (_instanceId, reading) =>
+              Queue.offer(published, reading.limits).pipe(Effect.asVoid),
+            attempt: (_instanceId, status) => Queue.offer(attempts, status).pipe(Effect.asVoid),
+            request: () => Effect.undefined,
+            followed: () => Stream.never,
+            demands: () => Stream.never,
+          },
+        });
+        // Another machine with a working agy may read instead, so this is not the account's answer.
+        expect(yield* Queue.take(attempts)).toBe("incapable");
+        expect(yield* Queue.size(published)).toBe(0);
+        yield* h.assertClosed;
+      }),
   );
 
   it.effect.skipIf(windowsHost)(

@@ -1,6 +1,9 @@
 import type {
   BackgroundScope,
   ChatAttachment,
+  FleetUsageReadingStatus,
+  ProviderInstanceId,
+  ServerProviderUsageLimits,
   ServerSettings,
   ServerSettingsError,
 } from "@noli/contracts";
@@ -34,6 +37,59 @@ export interface ProviderCredentials {
   readonly remove: Effect.Effect<void, ProviderCredentialError>;
 }
 
+/**
+ * `local`: the instance is not a fleet account the fleet reads, so it reads its own limits.
+ * `read`: this machine reads the account for the fleet. `follow`: another machine does, and this
+ * one shows its readings.
+ */
+export type FleetUsageRole = "local" | "read" | "follow";
+
+/**
+ * What a reader was asked for: `answered` goes with the reading it then publishes. When `urgent`,
+ * an urgent ask is among them, which only a read begun now answers.
+ */
+export interface FleetUsageTicket {
+  readonly answered: Readonly<Record<string, number>>;
+  readonly urgent: boolean;
+}
+
+/** One reading of a fleet account as its reader shared it, for a follower's snapshot. */
+export interface FleetFollowedReading {
+  readonly limits: ServerProviderUsageLimits;
+  readonly label?: string | undefined;
+}
+
+/** One machine per fleet account reads its usage limits; the others follow its readings. */
+export interface ProviderFleetUsage {
+  readonly role: (instanceId: ProviderInstanceId) => Effect.Effect<FleetUsageRole>;
+  /** Called by the reader as a read begins, so its reading answers only what was asked before. */
+  readonly begin: (instanceId: ProviderInstanceId) => Effect.Effect<FleetUsageTicket>;
+  /** The reader shares a reading it made and applied. */
+  readonly publish: (
+    instanceId: ProviderInstanceId,
+    reading: FleetFollowedReading,
+    ticket: FleetUsageTicket,
+  ) => Effect.Effect<void>;
+  /** The reader's latest attempt, whether it read or not: how followers know it is alive. */
+  readonly attempt: (
+    instanceId: ProviderInstanceId,
+    status: FleetUsageReadingStatus,
+  ) => Effect.Effect<void>;
+  /**
+   * A follower asks the reader for a fresher reading. An urgent request waits, bounded, for the
+   * reading that answers it and returns it; `capable` says this machine could read the account
+   * itself if the reader cannot.
+   */
+  readonly request: (
+    instanceId: ProviderInstanceId,
+    options: { readonly urgent: boolean; readonly capable: boolean },
+  ) => Effect.Effect<FleetFollowedReading | undefined>;
+  /** The fleet's readings as they arrive, on every machine the fleet reads the account for. */
+  readonly followed: (instanceId: ProviderInstanceId) => Stream.Stream<FleetFollowedReading>;
+  /** Fleet demand this machine, as reader, answers; `true` is urgent. */
+  readonly demands: (instanceId: ProviderInstanceId) => Stream.Stream<boolean>;
+}
+
 export class ProviderHost extends Context.Service<
   ProviderHost,
   {
@@ -65,5 +121,7 @@ export class ProviderHost extends Context.Service<
     ) => Effect.Effect<ProviderCredentials>;
     /** A driver declares its minimum version in the policy and asks here, not in a constant. */
     readonly compatibility: ProviderCompatibilityLookup;
+    /** Absent outside a fleet: every instance then reads its own limits. */
+    readonly fleetUsage?: ProviderFleetUsage;
   }
 >()("@noli/provider-core/server/ProviderHost") {}
