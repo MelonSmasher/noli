@@ -99,6 +99,7 @@ const sandboxSetupCommand = Command.make("setup", { remove: removeFlag }).pipe(
         // The package can bring its own profile for the path.
         const shipped = yield* CodexSandbox.otherSystemBwrapProfiles;
         if (shipped.length > 0) {
+          if (ours) yield* removeAppArmorProfile(PROFILE);
           return yield* Console.log(
             `${shipped.join(", ")} came with bubblewrap and sets up ${CodexSandbox.SYSTEM_BWRAP}; Noli leaves it as is.`,
           );

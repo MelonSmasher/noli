@@ -159,8 +159,9 @@ const runProbe = Effect.fn("CodexSandbox.runProbe")(function* (input: {
     Effect.timeout("15 seconds"),
     Effect.orElseSucceed(() => undefined),
   );
-  // A slow cold start or a spawn error says nothing about the sandbox; the turn decides.
-  if (outcome === undefined || outcome.exitCode === 0) return undefined;
+  // A slow cold start or a spawn error says nothing about the sandbox: the turn runs, unremembered.
+  if (outcome === undefined) return INCONCLUSIVE;
+  if (outcome.exitCode === 0) return undefined;
   const setupCommand = yield* resolveRootCliCommand(SETUP_SUBCOMMAND);
   if (!NAMESPACE_DENIED.test(outcome.output)) {
     return new CodexSandboxBlockedError({
@@ -176,7 +177,8 @@ const runProbe = Effect.fn("CodexSandbox.runProbe")(function* (input: {
     : new CodexSandboxBlockedError({ reason: "shadowed", setupCommand, bwrapPath });
 });
 
-type ProbeResult = CodexSandboxBlockedError | undefined;
+const INCONCLUSIVE = "inconclusive";
+type ProbeResult = CodexSandboxBlockedError | typeof INCONCLUSIVE | undefined;
 type ProbeServices = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path;
 
 /**
@@ -196,7 +198,7 @@ export const makeSandboxProbe = Effect.gen(function* () {
     if (passed.has(key)) return undefined;
     if (!(yield* usernsRestricted.pipe(Effect.provide(services)))) return undefined;
     const pending = inFlight.get(key);
-    if (pending !== undefined) return yield* Deferred.await(pending);
+    if (pending !== undefined) return orPass(yield* Deferred.await(pending));
     const done = yield* Deferred.make<ProbeResult>();
     inFlight.set(key, done);
     yield* runProbe(input).pipe(
@@ -210,8 +212,10 @@ export const makeSandboxProbe = Effect.gen(function* () {
       ),
       Effect.forkDetach,
     );
-    return yield* Deferred.await(done);
+    return orPass(yield* Deferred.await(done));
   });
 });
+
+const orPass = (result: ProbeResult) => (result === INCONCLUSIVE ? undefined : result);
 
 export type SandboxProbe = Effect.Success<typeof makeSandboxProbe>;

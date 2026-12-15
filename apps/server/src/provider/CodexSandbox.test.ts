@@ -7,6 +7,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as CodexSandbox from "./CodexSandbox.ts";
@@ -150,6 +151,20 @@ it.effect("another failure is reported without blaming AppArmor", () =>
     expect(blocked?.reason).toBe("failed");
     expect(blocked?.message).not.toContain("AppArmor");
     expect(blocked?.message).toContain("codex sandbox -P :read-only -- true");
+  }),
+);
+
+it.effect("a probe that never answers lets the turn run and is asked again next time", () =>
+  Effect.gen(function* () {
+    const host = yield* makeHost({ restricted: true, runs: [] });
+    // The gate never opens: the run times out.
+    const first = yield* Effect.forkChild(host.ask());
+    yield* Deferred.await(host.spawned);
+    yield* TestClock.adjust("16 seconds");
+    expect(yield* Fiber.join(first)).toBeUndefined();
+    yield* Deferred.succeed(host.gate, undefined);
+    expect(yield* host.ask()).toBeUndefined();
+    expect(host.spawns()).toBe(2);
   }),
 );
 
