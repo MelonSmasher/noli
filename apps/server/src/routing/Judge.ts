@@ -84,6 +84,11 @@ export interface JudgeAskInput<A, I> {
   readonly outputSchema: Schema.Codec<A, I>;
   /** The most the caller can wait; the answering source's deadline applies when it is shorter. */
   readonly budget: Duration.Duration;
+  /**
+   * `budget` alone bounds a caller that waits outside any turn, such as Auto's one choice before a
+   * thread's first launch. The source deadlines were measured for a one-word per-turn answer.
+   */
+  readonly deadlinePolicy?: "source" | "budget";
   readonly projectId?: ProjectId | null | undefined;
 }
 
@@ -117,7 +122,10 @@ const make = Effect.gen(function* () {
       });
       source = { selection, ...(route === undefined ? {} : { accountId: route.accountId }) };
       const driver = (yield* instances.getInstance(selection.instanceId))?.driverKind;
-      deadline = Duration.min(input.budget, sourceDeadline(current, selection.instanceId, driver));
+      deadline =
+        input.deadlinePolicy === "budget"
+          ? input.budget
+          : Duration.min(input.budget, sourceDeadline(current, selection.instanceId, driver));
       const remaining = Duration.millis(
         Math.max(0, Duration.toMillis(deadline) - ((yield* Clock.currentTimeMillis) - startedAt)),
       );

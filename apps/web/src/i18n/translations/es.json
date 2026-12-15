@@ -10827,7 +10827,7 @@
   "e0381a7c386170fd": ["Ahora en ", ["account"]],
   "b513df0c31a757ea": ["Auto eligió ", ["model"]],
   "49beac1def01bd8d": ["Auto usó el predeterminado, ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10835,7 +10835,7 @@
         "already_started": "El hilo ya había empezado",
         "choice_unavailable": "El modelo elegido dejó de estar disponible",
         "judge_invalid": "El juez dio una respuesta inservible",
-        "judge_no_opinion": "El juez no respondió",
+        "judge_no_opinion": "La respuesta del juez no llegó o no se pudo leer",
         "no_benchmark_data": "Esta compilación no incluye datos de benchmarks",
         "no_candidates": "No hay ningún modelo medido disponible",
         "other": ""

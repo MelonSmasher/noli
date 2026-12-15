@@ -1685,11 +1685,24 @@ const make = Effect.gen(function* () {
       let runId: RunId | null = null;
       let messageSequence: number | undefined;
       let messageWasAlreadyAccepted = false;
+      // Auto holds a first message until it chooses; its effect creates the run and prepares it.
+      let heldByAutoModel = false;
       if (initialMessage !== undefined) {
+        const holdsInitialMessage = (result: Orchestrator.OrchestratorV2DispatchResult) =>
+          !result.storedEvents.some((stored) => stored.event.type === "run.created") &&
+          result.storedEvents.some(
+            (stored) =>
+              stored.event.type === "message.updated" &&
+              stored.event.payload.id === initialMessage.messageId &&
+              stored.event.payload.runId === null,
+          );
         // A new thread's claim carries its first message. A reused thread, or a replayed
         // claim that carried none, takes it in a command of its own.
         let accepted = claimed;
-        if (!claimed.storedEvents.some((stored) => stored.event.type === "run.created")) {
+        if (
+          !claimed.storedEvents.some((stored) => stored.event.type === "run.created") &&
+          !holdsInitialMessage(claimed)
+        ) {
           const messageCommandId = CommandId.make(`${input.commandId}:initial-message`);
           const messageReceipt = yield* readReceipt(input, messageCommandId);
           messageWasAlreadyAccepted = Option.isSome(messageReceipt);
@@ -1725,7 +1738,8 @@ const make = Effect.gen(function* () {
           (stored) => stored.event.type === "run.created",
         );
         runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
-        if (runId === null) {
+        heldByAutoModel = runId === null && holdsInitialMessage(accepted);
+        if (runId === null && !heldByAutoModel) {
           return yield* mapError(
             input,
             "dispatch-message",
@@ -1742,7 +1756,9 @@ const make = Effect.gen(function* () {
         Option.isSome(launchReceipt) &&
         workspaceStrategy.type === "worktree" &&
         committedThread.worktreePath === null;
-      const shouldSchedule = runId !== null || Option.isNone(launchReceipt) || resumesEmptyWorktree;
+      const shouldSchedule =
+        !heldByAutoModel &&
+        (runId !== null || Option.isNone(launchReceipt) || resumesEmptyWorktree);
       if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
         yield* Effect.gen(function* () {
           // An overlapping retry may have bound a worktree and released the reservation
@@ -1993,3 +2009,22 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ThreadLaunchService, make);
+
+/**
+ * Starts workspace preparation for a run another command left `preparing`, as delegate_task does
+ * after its dispatch. A reference, so the effect worker below this service can reach it; the
+ * default does nothing, for runtimes without thread launches.
+ */
+export class PreparedRunLauncher extends Context.Reference<{
+  readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
+}>("noli/orchestration-v2/ThreadLaunchService/PreparedRunLauncher", {
+  defaultValue: () => ({ prepareRun: () => Effect.void }),
+}) {}
+
+export const layerPreparedRunLauncher = Layer.effect(
+  PreparedRunLauncher,
+  Effect.gen(function* () {
+    const launch = yield* ThreadLaunchService;
+    return { prepareRun: launch.prepareRun };
+  }),
+);

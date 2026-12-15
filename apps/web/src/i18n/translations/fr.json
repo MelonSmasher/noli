@@ -10893,7 +10893,7 @@
   "e0381a7c386170fd": ["Désormais sur ", ["account"]],
   "b513df0c31a757ea": ["Auto a choisi ", ["model"]],
   "49beac1def01bd8d": ["Auto a utilisé le modèle par défaut, ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10901,7 +10901,7 @@
         "already_started": "Le fil avait déjà commencé",
         "choice_unavailable": "Le modèle choisi n'est plus disponible",
         "judge_invalid": "Le juge a donné une réponse inutilisable",
-        "judge_no_opinion": "Le juge n'a pas répondu",
+        "judge_no_opinion": "La réponse du juge n'est pas arrivée ou était illisible",
         "no_benchmark_data": "Cette version ne contient aucune donnée de benchmark",
         "no_candidates": "Aucun modèle mesuré n'est disponible",
         "other": ""

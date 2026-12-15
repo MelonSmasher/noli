@@ -113,6 +113,7 @@ const ask = (
   settings?: Parameters<typeof ServerSettings.layerTest>[0],
   budget: Duration.Duration = Duration.seconds(20),
   usage?: Parameters<typeof layerJudge>[2],
+  deadlinePolicy?: "source" | "budget",
 ) =>
   Effect.gen(function* () {
     const judge = yield* Judge.Judge;
@@ -121,6 +122,7 @@ const ask = (
       prompt: "Rename one variable.",
       outputSchema: Effort,
       budget,
+      ...(deadlinePolicy === undefined ? {} : { deadlinePolicy }),
     });
   }).pipe(Effect.provide(layerJudge(runner, settings, usage)));
 
@@ -214,6 +216,47 @@ describe("the answering source's deadline", () => {
       ).pipe(Effect.forkChild);
       yield* TestClock.adjust("1 second");
       expect(yield* Fiber.join(fiber)).toMatchObject({ reason: "late", latencyMs: 1000 });
+    }),
+  );
+
+  // Auto's choice: a long prompt and a reasoned answer took Haiku 3 s warm, 7 s cold.
+  it.effect("waits a caller's whole budget when it asks outside a turn", () =>
+    Effect.gen(function* () {
+      const seen: Array<TextGenerationOperations.Request<Schema.Top>> = [];
+      const slow =
+        (delay: Duration.Duration): TextGenerationOperations.Runner =>
+        (request) => {
+          seen.push(request);
+          return Effect.sleep(delay).pipe(
+            Effect.andThen(
+              TextGenerationOperations.decodeJsonReply(request, "FakeJudge", '{"effort": "high"}'),
+            ),
+          );
+        };
+      const answered = yield* ask(
+        slow(Duration.seconds(7)),
+        judgeOn("claudeAgent-work"),
+        Duration.seconds(20),
+        undefined,
+        "budget",
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("7 seconds");
+      expect(yield* Fiber.join(answered)).toMatchObject({
+        _tag: "Opinion",
+        opinion: { effort: "high" },
+        latencyMs: 7000,
+      });
+      expect(seen[0]?.responseTimeout).toBe("20000 millis");
+
+      const late = yield* ask(
+        slow(Duration.seconds(21)),
+        judgeOn("claudeAgent-work"),
+        Duration.seconds(20),
+        undefined,
+        "budget",
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("20 seconds");
+      expect(yield* Fiber.join(late)).toMatchObject({ reason: "late", latencyMs: 20000 });
     }),
   );
 });

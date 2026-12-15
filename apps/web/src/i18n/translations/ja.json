@@ -10333,7 +10333,7 @@
   "e0381a7c386170fd": ["現在のアカウント：", ["account"]],
   "b513df0c31a757ea": ["自動で選択：", ["model"]],
   "49beac1def01bd8d": ["自動でデフォルトを使用：", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10341,7 +10341,7 @@
         "already_started": "スレッドはすでに開始していました",
         "choice_unavailable": "選ばれたモデルが利用できなくなりました",
         "judge_invalid": "判定の回答が使えませんでした",
-        "judge_no_opinion": "判定から回答がありませんでした",
+        "judge_no_opinion": "判定の回答が届かなかったか、読み取れませんでした",
         "no_benchmark_data": "このビルドにはベンチマークデータがありません",
         "no_candidates": "計測済みのモデルが利用できません",
         "other": ""

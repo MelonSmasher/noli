@@ -557,6 +557,19 @@ export interface OrchestratorV2Shape {
   readonly hasUnsettledCheckpointCapture: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, OrchestratorProjectionError>;
+  /**
+   * Runs an `auto-model.dispatch` effect: Auto's choice for the held message, then the message's
+   * own dispatch. Returns the run it created, if any.
+   */
+  readonly runAutoModelDispatch: (input: {
+    readonly effectId: string;
+    readonly command: OrchestrationV2Command;
+  }) => Effect.Effect<
+    { readonly runId: RunId; readonly preparesWorkspace: boolean } | undefined,
+    OrchestratorV2Error
+  >;
+  /** Waits until a message sent on Auto by this command is dispatched, or its hold ends. */
+  readonly awaitAutoModelDispatch: (commandId: CommandId) => Effect.Effect<void>;
   readonly awaitActiveSteerDelivery: (threadId: ThreadId) => Effect.Effect<void>;
   readonly listAppOwnedChildThreadIds: (
     threadId: ThreadId,
@@ -825,6 +838,27 @@ const decodeUserInputAnswers = Schema.decodeUnknownEffect(
   ),
 );
 
+const AUTO_MODEL_DISPATCH_EFFECT_SUFFIX = ":auto-model.dispatch";
+const AUTO_MODEL_CONTINUATION_SUFFIX = ":dispatch";
+
+/** The effect that holds a message sent on Auto until Auto chooses, keyed by the send's command. */
+export const autoModelDispatchEffectId = (commandId: CommandId) =>
+  `effect:${commandId}${AUTO_MODEL_DISPATCH_EFFECT_SUFFIX}`;
+
+/** The held message's own dispatch: a command id of its own, so a replay starts it once. */
+const autoModelContinuationCommandId = (effectId: string) =>
+  CommandId.make(`${effectId}${AUTO_MODEL_CONTINUATION_SUFFIX}`);
+
+const autoModelEffectIdOfContinuation = (commandId: CommandId): string | undefined => {
+  const effectId = commandId.endsWith(AUTO_MODEL_CONTINUATION_SUFFIX)
+    ? commandId.slice(0, -AUTO_MODEL_CONTINUATION_SUFFIX.length)
+    : undefined;
+  return effectId?.startsWith("effect:") === true &&
+    effectId.endsWith(AUTO_MODEL_DISPATCH_EFFECT_SUFFIX)
+    ? effectId
+    : undefined;
+};
+
 function pendingThreadTitleGenerationEffect(
   commandId: CommandId,
   threadId: ThreadId,
@@ -974,6 +1008,27 @@ function mayStartSubagentFollowup(
     command.usageLimitContinuationOfRunId !== undefined ||
     command.fallback !== undefined ||
     command.prewalk !== undefined
+  );
+}
+
+/** A plain new message, which Auto's choice can hold; continuations and steers are never held. */
+function holdsForAutoModel(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): boolean {
+  return (
+    (command.dispatchMode.type === "start_immediately" ||
+      command.dispatchMode.type === "queue_after_active" ||
+      command.dispatchMode.type === "defer_start") &&
+    command.notification === undefined &&
+    command.delegatedCompletion === undefined &&
+    command.idleCompaction === undefined &&
+    command.restartContinuationOfRunId === undefined &&
+    command.usageLimitContinuationOfRunId === undefined &&
+    command.manualContinuationOfRunId === undefined &&
+    command.steerFollowUpOfRunId === undefined &&
+    command.fallback === undefined &&
+    command.prewalk === undefined &&
+    command.autoModel === undefined
   );
 }
 
@@ -8595,6 +8650,71 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = applyToProjection(projection, event);
     }
     const requestedSelection = command.modelSelection ?? projection.thread.modelSelection;
+    // Auto's judge runs after the receipt: the message is accepted and shown now, and an effect
+    // chooses, then dispatches it again. Later messages wait behind it in the thread's effects.
+    const ownAutoModelEffectId = autoModelEffectIdOfContinuation(command.commandId);
+    const unsettledAutoModel = yield* effectOutbox
+      .listUnsettledAutoModelEffectIds(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (ownAutoModelEffectId !== undefined && !unsettledAutoModel.includes(ownAutoModelEffectId)) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Auto's choice for this message was cancelled.",
+      });
+    }
+    if (
+      ownAutoModelEffectId === undefined &&
+      holdsForAutoModel(command) &&
+      (unsettledAutoModel.length > 0 ||
+        (isAutoModelSelection(requestedSelection) && projection.runs.length === 0))
+    ) {
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "message.updated",
+        threadId: command.threadId,
+        occurredAt: now,
+        payload: {
+          createdBy: command.createdBy,
+          creationSource: command.creationSource,
+          ...(command.scheduledTaskId === undefined
+            ? {}
+            : { scheduledTaskId: command.scheduledTaskId }),
+          ...(command.senderThreadId === undefined
+            ? {}
+            : { senderThreadId: command.senderThreadId }),
+          ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
+          id: command.messageId,
+          threadId: command.threadId,
+          runId: null,
+          nodeId: null,
+          role: "user",
+          text: command.text,
+          ...(command.context ? { context: command.context } : {}),
+          attachments: command.attachments,
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      yield* Ref.update(effects, (existing) => [
+        ...existing,
+        {
+          id: autoModelDispatchEffectId(command.commandId),
+          commandId: command.commandId,
+          threadId: command.threadId,
+          request: { type: "auto-model.dispatch" as const, command },
+        },
+      ]);
+      return undefined;
+    }
+    // Held by Auto, the message keeps the time it was sent.
+    const heldMessageCreatedAt = projection.messages.find(
+      (message) => message.id === command.messageId && message.runId === null,
+    )?.createdAt;
     // A thread created by this command is not stored yet, and has no first run to read.
     const ownSelection =
       projection.runs.length === 0
@@ -9428,7 +9548,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
         streaming: false,
-        createdAt: now,
+        createdAt: heldMessageCreatedAt ?? now,
         updatedAt: now,
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
@@ -9892,7 +10012,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
         streaming: false,
-        createdAt: now,
+        createdAt: heldMessageCreatedAt ?? now,
         updatedAt: now,
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
@@ -18286,6 +18406,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "provider-turn.start",
               "provider-turn.restart",
               "provider-thread.rollback",
+              "auto-model.dispatch",
             ],
             reason: "Thread deleted.",
           },
@@ -18322,6 +18443,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             events,
             effects,
           );
+        }
+        if (command.type === "thread.archive") {
+          cancelUnsettledEffects = {
+            threadIds: [command.threadId, ...cascadeIds],
+            effectTypes: ["auto-model.dispatch"],
+            reason: "Thread archived before Auto chose a model.",
+          };
         }
         break;
       }
@@ -18451,9 +18579,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ]);
         }
         break;
-      case "thread.stop":
-        cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
+      case "thread.stop": {
+        const stopped = yield* dispatchThreadStop(command, events, effects);
+        const heldByAutoModel = yield* effectOutbox
+          .listUnsettledAutoModelEffectIds(command.threadId)
+          .pipe(mapDispatchError(command));
+        const thread =
+          heldByAutoModel.length > 0 && (yield* Ref.get(events)).length === 0
+            ? yield* findThread(command.threadId)
+            : null;
+        // Stop on a thread with no run records nothing else; the cancel commits with this.
+        if (thread !== null) {
+          const now = yield* DateTime.now;
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "thread.metadata-updated",
+            threadId: command.threadId,
+            occurredAt: now,
+            payload: { ...thread, updatedAt: now },
+          });
+        }
+        // A message Auto still holds has no run to interrupt; Stop keeps it unsent.
+        cancelUnsettledEffects = {
+          ...stopped,
+          effectTypes: [...(stopped?.effectTypes ?? []), "auto-model.dispatch"],
+          reason: stopped?.reason ?? "Stopped before Auto chose a model.",
+        };
         break;
+      }
       case "queued-message.promote-to-steer":
         cancelUnsettledEffects = yield* dispatchQueuedMessagePromoteToSteer(
           command,
@@ -19113,12 +19268,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* ensureLaunchWorktree(command);
     }
-    const dispatch = threadDispatch.withLock(
-      commandThreadId(command),
-      dispatchWithReceiptEffect(
-        command.type === "thread.create" ? yield* autoModel.prepareThreadCreate(command) : command,
-      ),
-    );
+    const dispatch = threadDispatch
+      .withLock(commandThreadId(command), dispatchWithReceiptEffect(command))
+      .pipe(
+        // A pick made while Auto still chooses ends its judge; the held message runs on the pick.
+        Effect.tap(() =>
+          command.type === "thread.model-selection.set"
+            ? autoModel.stopChoosing(command.threadId)
+            : Effect.void,
+        ),
+      );
     if (command.type === "thread.create" && command.importedNativeThread !== undefined) {
       // Separate app thread locks cannot serialize the check and write of a shared provider ID.
       return yield* nativeImportLocks.withLock(
@@ -19172,8 +19331,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const message =
       command.type === "thread.metadata.update" ? metadataUpdateContinuation(command) : command;
     if (message?.type === "message.dispatch") {
-      // Auto picks a thread's first model inside intake, so later messages wait their turn, and
-      // outside the thread's lock, so Stop and other commands never wait on the judge.
+      // Auto on a thread that already ran falls back here; a first message is held for its choice.
       const intakeDispatch =
         command.type === "message.dispatch"
           ? autoModel
@@ -19845,7 +20003,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Stream.mapError((cause) => new OrchestratorDomainEventStreamError({ cause })),
     );
 
+  const runAutoModelDispatch: OrchestratorV2Shape["runAutoModelDispatch"] = Effect.fn(
+    "Orchestrator.runAutoModelDispatch",
+  )(function* ({ effectId, command }) {
+    if (command.type !== "message.dispatch") return undefined;
+    const prepared = yield* autoModel.prepareChoice(command);
+    const dispatched = yield* dispatchWithReceipt({
+      ...prepared,
+      commandId: autoModelContinuationCommandId(effectId),
+    });
+    const created = dispatched.storedEvents.find(
+      (stored) => stored.event.type === "run.created" && stored.event.threadId === command.threadId,
+    )?.event;
+    return created?.type === "run.created"
+      ? {
+          runId: created.payload.id,
+          preparesWorkspace: created.payload.workspacePreparation !== undefined,
+        }
+      : undefined;
+  });
+
   return OrchestratorV2.of({
+    runAutoModelDispatch,
+    awaitAutoModelDispatch: Effect.fn("OrchestratorV2.awaitAutoModelDispatch")((commandId) =>
+      effectOutbox.awaitSettled(autoModelDispatchEffectId(commandId)).pipe(Effect.ignore),
+    ),
     resumeQueuedRuns,
     recoverDelegatedTasks,
     recoverDelegatedTask,

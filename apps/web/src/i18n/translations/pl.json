@@ -11807,7 +11807,7 @@
   "e0381a7c386170fd": ["Teraz na ", ["account"]],
   "b513df0c31a757ea": ["Auto wybrało ", ["model"]],
   "49beac1def01bd8d": ["Auto użyło domyślnego, ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -11815,7 +11815,7 @@
         "already_started": "Wątek już się rozpoczął",
         "choice_unavailable": "Wybrany model przestał być dostępny",
         "judge_invalid": "Sędzia dał bezużyteczną odpowiedź",
-        "judge_no_opinion": "Sędzia nie odpowiedział",
+        "judge_no_opinion": "Odpowiedź sędziego nie dotarła lub nie dała się odczytać",
         "no_benchmark_data": "Ta wersja nie zawiera danych z benchmarków",
         "no_candidates": "Żaden zmierzony model nie jest dostępny",
         "other": ""

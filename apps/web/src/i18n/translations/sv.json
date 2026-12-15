@@ -10799,7 +10799,7 @@
   "e0381a7c386170fd": ["Nu på ", ["account"]],
   "b513df0c31a757ea": ["Auto valde ", ["model"]],
   "49beac1def01bd8d": ["Auto använde standard, ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10807,7 +10807,7 @@
         "already_started": "Tråden hade redan startat",
         "choice_unavailable": "Den valda modellen blev otillgänglig",
         "judge_invalid": "Domaren gav ett oanvändbart svar",
-        "judge_no_opinion": "Domaren svarade inte",
+        "judge_no_opinion": "Domarens svar kom inte fram eller kunde inte läsas",
         "no_benchmark_data": "Den här versionen saknar benchmarkdata",
         "no_candidates": "Ingen uppmätt modell är tillgänglig",
         "other": ""
