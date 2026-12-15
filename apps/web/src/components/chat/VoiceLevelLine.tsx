@@ -105,6 +105,8 @@ export function VoiceLevelLine(
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ownHistoryRef = useRef<Float32Array | null>(null);
   const inputRef = useRef<DrawInput | null>(null);
+  // The pixel ratio the backing store was last sized for.
+  const sizedScaleRef = useRef(0);
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- appends each fed level to this row's own history, once per level
   useEffect(() => {
@@ -124,13 +126,13 @@ export function VoiceLevelLine(
     // A fed level is already scaled for this meter; dictation history gets the boost.
     inputRef.current = { history: drawn, fadeEdges, still, boost: level === null };
     // A pop-out window has its own pixel ratio, and zoom or a move to another screen changes it
-    // without resizing the element, so the backing store is checked on every draw too.
+    // without resizing the element: only then, refit from the fractional box before drawing.
     const scale = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
-    const width = Math.round(canvas.clientWidth * scale);
-    const height = Math.round(canvas.clientHeight * scale);
-    if (Math.abs(canvas.width - width) > 1 || Math.abs(canvas.height - height) > 1) {
-      canvas.width = width;
-      canvas.height = height;
+    if (sizedScaleRef.current !== scale) {
+      const box = canvas.getBoundingClientRect();
+      canvas.width = Math.round(box.width * scale);
+      canvas.height = Math.round(box.height * scale);
+      sizedScaleRef.current = scale;
     }
     drawLevels(canvas, scale, inputRef.current);
   }, [still, history, revision, level, fadeEdges]);
@@ -153,6 +155,7 @@ export function VoiceLevelLine(
         box && Math.abs(box.inlineSize - cssWidth) < 1 && Math.abs(box.blockSize - cssHeight) < 1;
       const width = snapped ? box.inlineSize : Math.round(cssWidth);
       const height = snapped ? box.blockSize : Math.round(cssHeight);
+      sizedScaleRef.current = scale;
       if (canvas.width === width && canvas.height === height) return;
       canvas.width = width;
       canvas.height = height;

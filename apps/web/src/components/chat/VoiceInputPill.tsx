@@ -9,8 +9,7 @@ import { VoiceLevelLine } from "./VoiceLevelLine";
  */
 export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
   return (
-    // Time runs left to right in every language, so the newest column stays in view.
-    <div dir="ltr" className="flex h-4 min-w-0 flex-1 items-center">
+    <div className="flex h-4 min-w-0 flex-1 items-center">
       <VoiceLevelLine
         level={props.level}
         fadeEdges
