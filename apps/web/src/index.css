@@ -2250,11 +2250,12 @@ body {
 
   :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
     :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after {
-    content: "esc";
+    /* The empty alternative keeps the hint out of the button's accessible name. */
+    content: "esc" / "";
   }
 
   [data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
-    content: "⏎";
+    content: "⏎" / "";
   }
 }
 

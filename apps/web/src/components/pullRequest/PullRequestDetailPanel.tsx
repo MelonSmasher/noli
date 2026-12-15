@@ -2562,7 +2562,7 @@ export function PullRequestDetailPanel({
       ) : (
         // The acting account gets its own row with the comment button, below the scroller, so it
         // never covers the controls at the bottom of a tab.
-        <div className="flex h-10 shrink-0 items-center justify-end gap-3 border-t border-border px-4">
+        <div className="flex h-10 shrink-0 items-center justify-end gap-3 border-t border-border px-4 empty:hidden">
           {actingAccount}
           {composer}
         </div>

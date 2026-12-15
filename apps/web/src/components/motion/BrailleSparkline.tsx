@@ -76,7 +76,6 @@ export function BrailleSparkline({
   rows,
   max,
   series,
-  stacked = false,
   slots = false,
   unlit = true,
 }: {
@@ -86,8 +85,6 @@ export function BrailleSparkline({
   rows: number;
   max: number;
   series: readonly SparklineSeries[];
-  /** Stack the series in each column (each a solid segment) instead of overlapping them. */
-  stacked?: boolean;
   /**
    * Give each period its own slot: a stack of whole dot columns with a gap to the next, rows in
    * braille cells, series stacked in order from the bottom. Sized by `sparklineSlots`.
@@ -136,19 +133,7 @@ export function BrailleSparkline({
       />
     </pattern>
   );
-  // Stacked, each series is drawn at its running total, tallest first, so the ones drawn after
-  // it cover all but its own segment.
-  const drawn = stacked
-    ? series
-        .map((entry, index) => ({
-          ...entry,
-          values: entry.values.map((_, at) =>
-            series.slice(0, index + 1).reduce((sum, below) => sum + (below.values[at] ?? 0), 0),
-          ),
-        }))
-        .toReversed()
-    : series;
-  const runsBySeries = drawn.map((entry) => {
+  const runsBySeries = series.map((entry) => {
     const runs: { start: number; length: number; level: number }[] = [];
     sparklineLevels(entry.values, periods, rows, max).forEach((level, column) => {
       const last = runs.at(-1);
@@ -173,7 +158,7 @@ export function BrailleSparkline({
       {unlit ? <rect width={width} height={height} fill={`url(#${id}-unlit)`} /> : null}
       {/* Overlapping series stay readable: every faint body is painted before any solid top
           dot, so no series hides or tints where another one peaks. */}
-      {(stacked ? (["solid"] as const) : (["body", "top"] as const)).map((layer) =>
+      {(["body", "top"] as const).map((layer) =>
         runsBySeries.map(({ entry, runs }) => (
           <g
             key={`${layer}-${entry.key}`}

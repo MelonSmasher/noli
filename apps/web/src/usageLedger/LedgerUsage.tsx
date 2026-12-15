@@ -520,10 +520,12 @@ export function LedgerUsageView({
         </div>
         <div data-ledger-trace="" className="flex min-w-0 flex-col items-center gap-1">
           <span className="text-xs text-muted-foreground">{traceLabel(gt, bucket)}</span>
-          {overview === null ? (
+          {overview !== null ? (
+            <LedgerTurnsTrace turns={traceTurns(overview, bucket)} />
+          ) : error === null ? (
             <Skeleton className="h-7 w-full" />
           ) : (
-            <LedgerTurnsTrace turns={traceTurns(overview, bucket)} />
+            <Absent />
           )}
         </div>
         <dl className="contents">
