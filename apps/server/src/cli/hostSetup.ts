@@ -13,10 +13,12 @@ export class HostSetupStepError extends Schema.TaggedError<HostSetupStepError>()
   }
 }
 
+/** Runs a setup step; any exit but 0 or a `tolerated` one fails it. Returns the exit code. */
 export const runStep = Effect.fn("hostSetup.runStep")(function* (
   step: string,
   command: string,
   args: ReadonlyArray<string>,
+  tolerated: ReadonlyArray<number> = [],
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const exitCode = yield* spawner
@@ -24,10 +26,14 @@ export const runStep = Effect.fn("hostSetup.runStep")(function* (
       ChildProcess.make(command, args, { stdin: "inherit", stdout: "inherit", stderr: "inherit" }),
     )
     .pipe(Effect.mapError((cause) => new HostSetupStepError({ step, detail: String(cause) })));
-  if (exitCode !== 0) {
+  if (exitCode !== 0 && !tolerated.includes(exitCode)) {
     return yield* new HostSetupStepError({ step, detail: `${command} exited with ${exitCode}` });
   }
+  return Number(exitCode);
 });
+
+// What `apparmor_parser -R` returns (-ENOENT) for a profile that is not loaded.
+const PROFILE_NOT_LOADED = 254;
 
 /**
  * Writes the profile unless it is on disk, then loads it. An existing file may carry an
@@ -56,20 +62,19 @@ export const loadAppArmorProfile = Effect.fn("hostSetup.loadAppArmorProfile")(fu
 });
 
 /**
- * Unloads and deletes the profile; returns whether it was loaded. `apparmor_parser -R` fails on a
- * profile that is not loaded ("Profile doesn't exist"), which must not keep the file.
+ * Unloads and deletes the profile; returns whether it was loaded. A profile that is not loaded
+ * still has its file deleted; any other unload failure keeps the file and fails.
  */
 export const removeAppArmorProfile = Effect.fn("hostSetup.removeAppArmorProfile")(function* (
   path: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false)))) return false;
-  const unloaded = yield* runStep("unload the AppArmor profile", "apparmor_parser", [
-    "-R",
-    path,
-  ]).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
+  const exitCode = yield* runStep(
+    "unload the AppArmor profile",
+    "apparmor_parser",
+    ["-R", path],
+    [PROFILE_NOT_LOADED],
   );
   yield* fs
     .remove(path)
@@ -78,5 +83,5 @@ export const removeAppArmorProfile = Effect.fn("hostSetup.removeAppArmorProfile"
         (cause) => new HostSetupStepError({ step: `delete ${path}`, detail: cause.message }),
       ),
     );
-  return unloaded;
+  return exitCode === 0;
 });

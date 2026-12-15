@@ -117,9 +117,11 @@ export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlo
   }
 }
 
-// bwrap's own words when a user namespace has no capabilities, as on a restricted host.
+// bwrap's own words when AppArmor keeps it from setting up a user namespace, in both the system
+// and Codex's bundled builds. Other bwrap errors (a command it cannot exec, a kernel without user
+// namespaces, a nesting limit) are nothing setup can fix.
 const NAMESPACE_DENIED =
-  /bwrap: .*(?:Operation not permitted|Permission denied)|setting up uid map/;
+  /bwrap: (?:loopback: Failed RTM_NEWADDR|setting up uid map|No permissions to create (?:a )?new namespace|Can't mount proc)/;
 
 const resolveOnPath = Effect.fn("CodexSandbox.resolveOnPath")(function* (
   name: string,

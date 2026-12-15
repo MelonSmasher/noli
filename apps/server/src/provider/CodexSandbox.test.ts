@@ -144,8 +144,12 @@ it.effect("a failure other than a denied namespace lets the turn run and is aske
   Effect.gen(function* () {
     const host = yield* makeHost({
       restricted: true,
-      // A Codex that does not know the probe's flags, as a renamed option would make it.
-      runs: [{ exitCode: 2, output: "error: unexpected argument '-P' found\n" }],
+      runs: [
+        // A Codex that does not know the probe's flags, as a renamed option would make it.
+        { exitCode: 2, output: "error: unexpected argument '-P' found\n" },
+        // A bwrap error that is not about the namespace.
+        { exitCode: 1, output: "bwrap: execvp true: Permission denied\n" },
+      ],
     });
     yield* Deferred.succeed(host.gate, undefined);
     expect(yield* host.ask()).toBeUndefined();

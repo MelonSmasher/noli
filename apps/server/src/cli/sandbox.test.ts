@@ -37,8 +37,9 @@ const runSetup = (input: {
   readonly unrestricted?: boolean;
   readonly noBwrap?: boolean;
   readonly profiles?: Readonly<Record<string, string>>;
-  /** A command line, such as `apparmor_parser -R …`, that exits with 254 as AppArmor's does. */
+  /** A command line that exits with `exitCode`, 254 by default as AppArmor's -R does when unloaded. */
   readonly failing?: string;
+  readonly failingExitCode?: number;
 }) => {
   const files = new Map<string, string>([
     [USERNS_RESTRICTION, input.unrestricted ? "0\n" : "1\n"],
@@ -71,7 +72,9 @@ const runSetup = (input: {
       if (command._tag !== "StandardCommand") throw new Error("Expected a standard command");
       const line = [command.command, ...command.args].join(" ");
       commands.push(line);
-      const exitCode = ChildProcessSpawner.ExitCode(line === input.failing ? 254 : 0);
+      const exitCode = ChildProcessSpawner.ExitCode(
+        line === input.failing ? (input.failingExitCode ?? 254) : 0,
+      );
       if (command.command === "apt-get" && command.args[0] === "install") {
         files.set(CodexSandbox.SYSTEM_BWRAP, "");
       }
@@ -225,6 +228,19 @@ it.effect("noli sandbox setup --remove deletes a profile that is not loaded", ()
     });
     expect(result.failed).toBe(false);
     expect(result.profile).toBeUndefined();
+  }),
+);
+
+it.effect("noli sandbox setup --remove keeps the profile when unloading really fails", () =>
+  Effect.gen(function* () {
+    const result = yield* runSetup({
+      args: ["--remove"],
+      profiles: { [CodexSandbox.APPARMOR_PROFILE_PATH]: CodexSandbox.APPARMOR_PROFILE },
+      failing: UNLOAD,
+      failingExitCode: 1,
+    });
+    expect(result.failed).toBe(true);
+    expect(result.profile).toBe(CodexSandbox.APPARMOR_PROFILE);
   }),
 );
 
