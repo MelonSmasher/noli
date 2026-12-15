@@ -10229,7 +10229,7 @@
   "e0381a7c386170fd": ["현재 계정: ", ["account"]],
   "b513df0c31a757ea": ["자동 선택: ", ["model"]],
   "49beac1def01bd8d": ["자동이 기본값 사용: ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10237,7 +10237,7 @@
         "already_started": "스레드가 이미 시작됨",
         "choice_unavailable": "선택한 모델을 더 이상 사용할 수 없음",
         "judge_invalid": "판정이 쓸 수 없는 답을 줌",
-        "judge_no_opinion": "판정이 답하지 않음",
+        "judge_no_opinion": "판정의 답이 도착하지 않았거나 읽을 수 없음",
         "no_benchmark_data": "이 빌드에는 벤치마크 데이터가 없음",
         "no_candidates": "측정된 모델을 사용할 수 없음",
         "other": ""

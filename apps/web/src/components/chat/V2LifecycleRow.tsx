@@ -818,7 +818,7 @@ export function AutoModelRow(props: {
               {
                 no_benchmark_data: "No benchmark data in this build",
                 no_candidates: "No measured model is available",
-                judge_no_opinion: "The judge gave no answer",
+                judge_no_opinion: "The judge's answer did not arrive or could not be read",
                 judge_invalid: "The judge gave an unusable answer",
                 choice_unavailable: "The chosen model became unavailable",
                 already_started: "The thread had already started",

@@ -10930,7 +10930,7 @@
   "e0381a7c386170fd": ["Jetzt auf ", ["account"]],
   "b513df0c31a757ea": ["Auto hat ", ["model"], " gewählt"],
   "49beac1def01bd8d": ["Auto hat den Standard verwendet, ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10938,7 +10938,7 @@
         "already_started": "Der Thread hatte schon begonnen",
         "choice_unavailable": "Das gewählte Modell war nicht mehr verfügbar",
         "judge_invalid": "Der Richter gab eine unbrauchbare Antwort",
-        "judge_no_opinion": "Der Richter gab keine Antwort",
+        "judge_no_opinion": "Die Antwort des Richters kam nicht an oder war nicht lesbar",
         "no_benchmark_data": "Dieser Build enthält keine Benchmark-Daten",
         "no_candidates": "Kein gemessenes Modell ist verfügbar",
         "other": ""

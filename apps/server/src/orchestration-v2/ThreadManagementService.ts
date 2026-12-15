@@ -585,6 +585,8 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
   readonly getThreadEventSequence: Orchestrator.OrchestratorV2["Service"]["getThreadEventSequence"];
+  readonly runAutoModelDispatch: Orchestrator.OrchestratorV2["Service"]["runAutoModelDispatch"];
+  readonly awaitAutoModelDispatch: Orchestrator.OrchestratorV2["Service"]["awaitAutoModelDispatch"];
   readonly recoverDelegatedTask: Orchestrator.OrchestratorV2["Service"]["recoverDelegatedTask"];
   readonly cancelDelegatedTask: Orchestrator.OrchestratorV2["Service"]["cancelDelegatedTask"];
   readonly delegatedTaskResultPending: Orchestrator.OrchestratorV2["Service"]["delegatedTaskResultPending"];
@@ -1011,6 +1013,19 @@ const make = Effect.gen(function* () {
       createdBy: input.createdBy,
       creationSource: input.creationSource,
     });
+    // A message sent on Auto is accepted before its run exists; this agent-facing call reports
+    // the run, so it waits for Auto's choice. The sender's receipt above did not.
+    if (
+      !dispatched.storedEvents.some(({ event }) => event.type === "run.created") &&
+      dispatched.storedEvents.some(
+        ({ event }) =>
+          event.type === "message.updated" &&
+          event.payload.id === input.messageId &&
+          event.payload.runId === null,
+      )
+    ) {
+      yield* orchestrator.awaitAutoModelDispatch(input.threadId);
+    }
     const projection = yield* getProjectThreadRecords(input, ["runs", "messages", "turnItems"], {
       messageIds: [input.messageId],
       runForMessageId: input.messageId,
@@ -2236,6 +2251,8 @@ const make = Effect.gen(function* () {
     settleThread,
     interruptThread,
     stopDelegatedTasks,
+    runAutoModelDispatch: orchestrator.runAutoModelDispatch,
+    awaitAutoModelDispatch: orchestrator.awaitAutoModelDispatch,
     stopWorkflow,
     forceStopThread,
     awaitBackgroundTasks,

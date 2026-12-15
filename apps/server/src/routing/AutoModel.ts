@@ -21,11 +21,13 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   type ServerSettings as ServerSettingsValue,
+  type ThreadId,
 } from "@noli/contracts";
 import { resolveProjectSettings } from "@noli/shared/projectSettings";
 import { exhaustedUsageWindow } from "@noli/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -38,7 +40,6 @@ import * as Benchmarks from "./benchmarks.ts";
 import * as Judge from "./Judge.ts";
 
 type MessageDispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
-type ThreadCreate = Extract<OrchestrationV2Command, { readonly type: "thread.create" }>;
 
 /** Bounds only what the judge is shown, never the frontier itself. */
 export const MAX_FRONTIER = 24;
@@ -46,7 +47,10 @@ export const MAX_FRONTIER = 24;
 export const AUTO_MODEL_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 const MAX_TASK_BYTES = 12 * 1024;
 const MAX_REASON_BYTES = 1024;
-/** Noli's judge timeout, kept as the most auto model waits; the source's deadline is shorter. */
+/**
+ * Noli's judge timeout. Auto chooses once, after the first message is accepted and before its run
+ * exists, so it waits this long rather than a per-turn source deadline.
+ */
 export const AUTO_MODEL_JUDGE_BUDGET = Duration.seconds(20);
 
 export const AUTO_MODEL_SYSTEM =
@@ -334,6 +338,8 @@ export interface AutoModelTask {
   readonly text: string;
   readonly imageCount: number;
   readonly projectId: ProjectId | null;
+  /** Lets `stopChoosing` end the judge early, when the user picks a model meanwhile. */
+  readonly threadId?: ThreadId;
 }
 
 /**
@@ -369,10 +375,19 @@ export class AutoModel extends Context.Service<
     readonly choose: (
       task: AutoModelTask,
     ) => Effect.Effect<OrchestrationV2AutoModelChoice | undefined>;
-    /** Replaces Auto in a thread's first message with Auto's concrete choice. */
-    readonly prepareMessage: (command: MessageDispatch) => Effect.Effect<MessageDispatch>;
-    /** The same for a thread created together with its first message. */
-    readonly prepareThreadCreate: (command: ThreadCreate) => Effect.Effect<ThreadCreate>;
+    /**
+     * Intake's cheap step: Auto on a thread that already ran uses the default. A first message
+     * keeps Auto, so dispatch accepts it at once and `prepareChoice` chooses after the receipt.
+     * One dispatch cannot hold (a notification, say) runs on the default, with no judge.
+     */
+    readonly prepareMessage: (
+      command: MessageDispatch,
+      options?: { readonly holdable: boolean },
+    ) => Effect.Effect<MessageDispatch>;
+    /** Replaces Auto in a thread's first message with Auto's concrete choice; may ask the judge. */
+    readonly prepareChoice: (command: MessageDispatch) => Effect.Effect<MessageDispatch>;
+    /** Ends a judge still choosing for this thread; its message then runs on the thread's pick. */
+    readonly stopChoosing: (threadId: ThreadId) => Effect.Effect<void>;
   }
 >()("noli/routing/AutoModel") {}
 
@@ -382,6 +397,7 @@ const make = Effect.gen(function* () {
   const benchmarks = yield* Benchmarks.BenchmarkSnapshots;
   const judge = yield* Judge.Judge;
   const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+  const stops = new Map<ThreadId, Deferred.Deferred<void>>();
 
   const fallBack = Effect.fn("AutoModel.fallBack")(function* (
     projectId: ProjectId | null,
@@ -413,18 +429,43 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const askJudge = (task: AutoModelTask, represented: ReturnType<typeof judgeRepresentation>) => {
+    const ask = judge.ask({
+      system: AUTO_MODEL_SYSTEM,
+      prompt: judgePrompt({ ...represented, task: task.text, imageCount: task.imageCount }),
+      outputSchema: AutoModelJudgment,
+      budget: AUTO_MODEL_JUDGE_BUDGET,
+      deadlinePolicy: "budget",
+      projectId: task.projectId,
+    });
+    const threadId = task.threadId;
+    if (threadId === undefined) return ask.pipe(Effect.map((verdict) => ({ verdict })));
+    return Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const stop = Deferred.makeUnsafe<void>();
+        stops.set(threadId, stop);
+        return stop;
+      }),
+      (stop) =>
+        Effect.raceFirst(
+          ask.pipe(Effect.map((verdict) => ({ verdict }))),
+          Deferred.await(stop).pipe(Effect.as({ verdict: undefined })),
+        ),
+      (stop) =>
+        Effect.sync(() => {
+          if (stops.get(threadId) === stop) stops.delete(threadId);
+        }),
+    );
+  };
+
   const choose = Effect.fn("AutoModel.choose")(function* (task: AutoModelTask) {
     const snapshot = yield* benchmarks.current;
     const full = frontier((yield* currentEligibility(snapshot)).candidates);
     if (full.length === 0) return yield* fallBack(task.projectId, "no_candidates");
     const represented = judgeRepresentation(full);
-    const verdict = yield* judge.ask({
-      system: AUTO_MODEL_SYSTEM,
-      prompt: judgePrompt({ ...represented, task: task.text, imageCount: task.imageCount }),
-      outputSchema: AutoModelJudgment,
-      budget: AUTO_MODEL_JUDGE_BUDGET,
-      projectId: task.projectId,
-    });
+    const { verdict } = yield* askJudge(task, represented);
+    // Stopped for the user's own pick, which the caller reads from the thread.
+    if (verdict === undefined) return undefined;
     if (verdict._tag === "NoOpinion") return yield* fallBack(task.projectId, "judge_no_opinion");
     const judgment = parseJudgment(verdict.opinion, represented.shown.length);
     const chosen = judgment === undefined ? undefined : represented.shown[judgment.candidate];
@@ -445,49 +486,73 @@ const make = Effect.gen(function* () {
   const imageCount = (attachments: ReadonlyArray<{ readonly type: string }>) =>
     attachments.filter((attachment) => attachment.type === "image").length;
 
-  const prepareThreadCreate = Effect.fn("AutoModel.prepareThreadCreate")(function* (
-    command: ThreadCreate,
-  ) {
-    const message = command.initialMessage;
-    if (message === undefined || !isAutoModelSelection(command.modelSelection)) return command;
-    const choice = yield* choose({
-      text: message.text,
-      imageCount: imageCount(message.attachments),
-      projectId: command.projectId,
-    });
-    if (choice === undefined) return command;
-    return {
-      ...command,
-      modelSelection: choice.selection,
-      initialMessage: { ...message, autoModel: choice },
-    };
-  });
-
-  const prepareMessage = Effect.fn("AutoModel.prepareMessage")(function* (
+  const autoThreadRecords = Effect.fn("AutoModel.autoThreadRecords")(function* (
     command: MessageDispatch,
   ) {
     if (command.modelSelection !== undefined && !isAutoModelSelection(command.modelSelection)) {
-      return command;
+      return undefined;
     }
     const records = yield* projectionStore
       .getThreadRecords(command.threadId, ["runs"])
       .pipe(Effect.option);
-    if (records._tag === "None") return command;
+    if (records._tag === "None") return undefined;
     const { thread, runs } = records.value;
-    if (!isAutoModelSelection(command.modelSelection ?? thread.modelSelection)) return command;
-    const choice =
-      runs.length > 0
-        ? yield* fallBack(thread.projectId, "already_started")
-        : yield* choose({
-            text: command.text,
-            imageCount: imageCount(command.attachments),
-            projectId: thread.projectId,
-          });
-    if (choice === undefined) return command;
-    return { ...command, modelSelection: choice.selection, autoModel: choice };
+    return isAutoModelSelection(command.modelSelection ?? thread.modelSelection)
+      ? { thread, runs }
+      : undefined;
   });
 
-  return AutoModel.of({ choose, prepareMessage, prepareThreadCreate });
+  const withChoice = (
+    command: MessageDispatch,
+    choice: OrchestrationV2AutoModelChoice | undefined,
+  ): MessageDispatch =>
+    choice === undefined
+      ? command
+      : { ...command, modelSelection: choice.selection, autoModel: choice };
+
+  const prepareMessage = Effect.fn("AutoModel.prepareMessage")(function* (
+    command: MessageDispatch,
+    options?: { readonly holdable: boolean },
+  ) {
+    const records = yield* autoThreadRecords(command);
+    if (records === undefined) return command;
+    if (records.runs.length > 0) {
+      return withChoice(command, yield* fallBack(records.thread.projectId, "already_started"));
+    }
+    if (options?.holdable !== false) return command;
+    const fallback = yield* fallBack(records.thread.projectId, "judge_no_opinion");
+    return fallback === undefined ? command : { ...command, modelSelection: fallback.selection };
+  });
+
+  const prepareChoice = Effect.fn("AutoModel.prepareChoice")(function* (command: MessageDispatch) {
+    const records = yield* autoThreadRecords(command);
+    if (records === undefined) return command;
+    const { thread, runs } = records;
+    if (runs.length > 0) {
+      return withChoice(command, yield* fallBack(thread.projectId, "already_started"));
+    }
+    const choice = yield* choose({
+      text: command.text,
+      imageCount: imageCount(command.attachments),
+      projectId: thread.projectId,
+      threadId: command.threadId,
+    });
+    if (choice !== undefined) return withChoice(command, choice);
+    // Stopped for the user's pick: the message follows it. Still Auto means no pick landed.
+    const { modelSelection: _auto, ...followsPick } = command;
+    if ((yield* autoThreadRecords(followsPick)) === undefined) return followsPick;
+    return withChoice(command, yield* fallBack(thread.projectId, "judge_no_opinion"));
+  });
+
+  const stopChoosing = (threadId: ThreadId) =>
+    Effect.suspend(() => {
+      const stop = stops.get(threadId);
+      return stop === undefined
+        ? Effect.void
+        : Deferred.succeed(stop, undefined).pipe(Effect.asVoid);
+    });
+
+  return AutoModel.of({ choose, prepareMessage, prepareChoice, stopChoosing });
 });
 
 export const layer = Layer.effect(AutoModel, make);

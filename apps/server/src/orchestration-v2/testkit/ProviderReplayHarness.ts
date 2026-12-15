@@ -221,6 +221,8 @@ export interface ProviderReplayLayerOptions {
    * orchestrator offers. It is a reference, so the layer's type cannot name it.
    */
   readonly continuationRequests?: Layer.Layer<never>;
+  /** Answers Auto's choice in place of the passthrough, which keeps every selection as sent. */
+  readonly autoModel?: Parameters<typeof AutoSelectionTestkit.layerWithAutoModel>[0];
 }
 
 export function runOrchestratorV2ProviderReplayScenario<
@@ -378,7 +380,7 @@ export function layerWithRegistry<Error>(
     Layer.mock(AccountResolver.AccountResolver)({
       resolve: (input) => Effect.succeed({ selection: input.selection }),
     }),
-    AutoSelectionTestkit.layerPassthrough,
+    AutoSelectionTestkit.layerWithAutoModel(options.autoModel),
     // A replay renews no sign-in, so a turn that fails one never waits for another machine's.
     Layer.mock(AccountStore.AccountStore)({ list: Effect.succeed([]) }),
     layerSoloFleet,

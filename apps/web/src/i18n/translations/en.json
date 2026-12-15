@@ -10687,7 +10687,7 @@
   "e0381a7c386170fd": ["Now on ", ["account"]],
   "b513df0c31a757ea": ["Auto chose ", ["model"]],
   "49beac1def01bd8d": ["Auto used the default, ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10695,7 +10695,7 @@
         "already_started": "The thread had already started",
         "choice_unavailable": "The chosen model became unavailable",
         "judge_invalid": "The judge gave an unusable answer",
-        "judge_no_opinion": "The judge gave no answer",
+        "judge_no_opinion": "The judge's answer did not arrive or could not be read",
         "no_benchmark_data": "No benchmark data in this build",
         "no_candidates": "No measured model is available",
         "other": ""

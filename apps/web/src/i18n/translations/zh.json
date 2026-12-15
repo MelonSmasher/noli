@@ -10053,7 +10053,7 @@
   "e0381a7c386170fd": ["现在使用 ", ["account"]],
   "b513df0c31a757ea": ["自动选择了 ", ["model"]],
   "49beac1def01bd8d": ["自动使用了默认模型 ", ["model"]],
-  "4f0b3b34dec7c736": [
+  "a41a0093e07394ba": [
     [
       "fallbackReason",
       "select",
@@ -10061,7 +10061,7 @@
         "already_started": "会话已经开始",
         "choice_unavailable": "所选模型已不可用",
         "judge_invalid": "评判给出的回答无法使用",
-        "judge_no_opinion": "评判没有回答",
+        "judge_no_opinion": "评判的回答未送达或无法读取",
         "no_benchmark_data": "此版本不含基准测试数据",
         "no_candidates": "没有可用的已测量模型",
         "other": ""

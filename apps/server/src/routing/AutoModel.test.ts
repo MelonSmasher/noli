@@ -15,6 +15,7 @@ import {
   ThreadId,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { describe, expect } from "vite-plus/test";
 
@@ -320,9 +321,12 @@ const message = (
 
 const layerAutoModel = (input: {
   readonly snapshot: Benchmarks.BenchmarkSnapshot;
-  readonly verdict: Judge.JudgeVerdict<{ candidate: number; reason: string }>;
+  readonly verdict: Judge.JudgeVerdict<{ candidate: number; reason: string }> | "never";
   readonly runs?: ReadonlyArray<unknown>;
   readonly asked: Array<string>;
+  readonly requests?: Array<Judge.JudgeAskInput<unknown, unknown>>;
+  /** The thread's stored pick, read again after the judge; Auto unless the user picked. */
+  readonly threadSelection?: () => ModelSelection;
 }) =>
   autoModelLayer.pipe(
     Layer.provide(
@@ -334,9 +338,12 @@ const layerAutoModel = (input: {
           Judge.Judge,
           Judge.Judge.of({
             ask: <A, I>(request: Judge.JudgeAskInput<A, I>) =>
-              Effect.sync(() => {
+              Effect.suspend(() => {
                 input.asked.push(request.prompt);
-                return input.verdict as Judge.JudgeVerdict<A>;
+                input.requests?.push(request as Judge.JudgeAskInput<unknown, unknown>);
+                return input.verdict === "never"
+                  ? Effect.never
+                  : Effect.succeed(input.verdict as Judge.JudgeVerdict<A>);
               }),
           }),
         ),
@@ -344,7 +351,10 @@ const layerAutoModel = (input: {
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadRecords: (() =>
             Effect.succeed({
-              thread: { projectId, modelSelection: AUTO_MODEL_SELECTION },
+              thread: {
+                projectId,
+                modelSelection: input.threadSelection?.() ?? AUTO_MODEL_SELECTION,
+              },
               runs: input.runs ?? [],
             })) as unknown as ProjectionStore.ProjectionStoreV2["Service"]["getThreadRecords"],
         }),
@@ -355,18 +365,36 @@ const layerAutoModel = (input: {
 const prepare = (input: Parameters<typeof layerAutoModel>[0], selection?: ModelSelection) =>
   Effect.gen(function* () {
     const autoModel = yield* AutoModel;
-    return yield* autoModel.prepareMessage(message(selection));
+    return yield* autoModel.prepareChoice(message(selection));
   }).pipe(Effect.provide(layerAutoModel(input)));
 
 describe("AutoModel.prepareMessage", () => {
+  // The judge runs after the receipt, so intake never waits on it (Noli rule 1).
+  it.effect("leaves a first message on Auto, without asking the judge", () => {
+    const asked: Array<string> = [];
+    return Effect.gen(function* () {
+      const autoModel = yield* AutoModel;
+      expect(yield* autoModel.prepareMessage(message())).toEqual(message());
+      // One Auto cannot hold, such as a notification, runs on the default without a judge.
+      expect(
+        (yield* autoModel.prepareMessage(message(), { holdable: false })).modelSelection,
+      ).toEqual(defaultSelection);
+      expect(asked).toEqual([]);
+    }).pipe(Effect.provide(layerAutoModel({ snapshot, asked, verdict: "never" })));
+  });
+});
+
+describe("AutoModel.prepareChoice", () => {
   const noOpinion = { _tag: "NoOpinion", reason: "late", latencyMs: 20_000 } as const;
 
   it.effect("stores the judge's pair as the concrete selection, with its reason", () =>
     Effect.gen(function* () {
       const asked: Array<string> = [];
+      const requests: Array<Judge.JudgeAskInput<unknown, unknown>> = [];
       const prepared = yield* prepare({
         snapshot,
         asked,
+        requests,
         verdict: {
           _tag: "Opinion",
           opinion: { candidate: 1, reason: "xhigh: concurrent writers" },
@@ -375,6 +403,7 @@ describe("AutoModel.prepareMessage", () => {
         },
       });
       expect(asked).toHaveLength(1);
+      expect(requests[0]).toMatchObject({ deadlinePolicy: "budget" });
       // Identities are withheld from the judge.
       expect(asked[0]).not.toContain("claude");
       expect(prepared.modelSelection).toEqual({
@@ -443,6 +472,34 @@ describe("AutoModel.prepareMessage", () => {
       const picked = yield* prepare({ snapshot, asked, verdict }, concrete);
       expect(asked).toEqual([]);
       expect(picked).toEqual(message(concrete));
+    }),
+  );
+
+  it.effect("runs the message on the user's pick when the pick stops the judge", () =>
+    Effect.gen(function* () {
+      const picked = { instanceId: anyAccountInstanceId(claude), model: "claude-small-1" };
+      let threadSelection: ModelSelection = AUTO_MODEL_SELECTION;
+      const asked: Array<string> = [];
+      yield* Effect.gen(function* () {
+        const autoModel = yield* AutoModel;
+        const choosing = yield* autoModel.prepareChoice(message()).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        expect(asked).toHaveLength(1);
+        threadSelection = picked;
+        yield* autoModel.stopChoosing(threadId);
+        const prepared = yield* Fiber.join(choosing);
+        expect(prepared.modelSelection).toBeUndefined();
+        expect(prepared.autoModel).toBeUndefined();
+      }).pipe(
+        Effect.provide(
+          layerAutoModel({
+            snapshot,
+            asked,
+            verdict: "never",
+            threadSelection: () => threadSelection,
+          }),
+        ),
+      );
     }),
   );
 });
