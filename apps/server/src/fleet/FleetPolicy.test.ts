@@ -195,6 +195,22 @@ it.effect("puts an edit where the user chose: this machine, or every machine", (
       assert.deepEqual(all.fleet.get("/branchNamePrefix"), set("team"));
       assert.deepEqual(all.machine.get("/branchNamePrefix"), { mode: "inherit" });
       assert.strictEqual(FleetPolicy.applyPolicySnapshot(stored, all).branchNamePrefix, "team");
+
+      // This machine already shows the value every machine should get, from its own layer: the
+      // fleet's value still changes.
+      yield* edit("mine", "machine");
+      const before = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+      assert.strictEqual(before.branchNamePrefix, "mine");
+      yield* a.policy.recordSettingsEdit({
+        before,
+        after: before,
+        stored,
+        scope: "fleet",
+        requested: ["branchNamePrefix"],
+      });
+      const shared = yield* a.policy.snapshot;
+      assert.deepEqual(shared.fleet.get("/branchNamePrefix"), set("mine"));
+      assert.deepEqual(shared.machine.get("/branchNamePrefix"), { mode: "inherit" });
     }),
   ),
 );

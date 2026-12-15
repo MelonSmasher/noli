@@ -256,8 +256,10 @@ const make = Effect.gen(function* () {
   const resealedSinceStart = yield* Ref.make(false);
   // Whose sign-ins counted at the last apply, so a machine joining again seals again.
   const lastAuthorised = yield* Ref.make<ReadonlySet<string>>(new Set());
-  // Whether this start's signed vetoes were checked against the grants they follow.
+  // Whether this start's signed vetoes were checked against the grants they follow, and the
+  // members they were checked for: one joining later, Sign-ins on or off, is checked again.
   const vetoesReconciled = yield* Ref.make(false);
+  const reconciledMembers = yield* Ref.make<ReadonlySet<string>>(new Set());
   const changes = yield* PubSub.unbounded<FleetSecretChange>();
   const inVault = Effect.provideService(ServerSecretStore.ServerSecretStore, vault);
   // A head marked done with nothing received (a build that could not open it) is opened again
@@ -961,8 +963,12 @@ const make = Effect.gen(function* () {
         if (total > 0 || keyed || joined || !(yield* Ref.get(resealedSinceStart))) {
           if (yield* resealLocked) yield* Ref.set(resealedSinceStart, true);
         }
-        // Again whenever a machine joins: one paired anew may carry a veto from before.
-        if (!(yield* Ref.get(vetoesReconciled)) || joined) {
+        // Again whenever a member joins: one paired anew may carry a veto from before, or need
+        // one its refused Sign-ins call for.
+        const members = new Set([...authority.members.values()].map((member) => member.author));
+        const previousMembers = yield* Ref.getAndSet(reconciledMembers, members);
+        const memberJoined = [...members].some((author) => !previousMembers.has(author));
+        if (!(yield* Ref.get(vetoesReconciled)) || joined || memberJoined) {
           yield* Ref.set(vetoesReconciled, yield* reconcileVetoesLocked);
         }
         yield* installPending;

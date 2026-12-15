@@ -366,6 +366,24 @@ const make = Effect.gen(function* () {
       );
       yield* forgetPairing(transport, stillPaired);
     }
+    // Grants of a machine paired in no direction any more, left when its last recorded direction
+    // went while an unrecorded one remained: pairing it again must be a fresh choice.
+    const granted = yield* NodeSqliteClient.readOnly(
+      sql<{ readonly peer: string }>`SELECT DISTINCT peer FROM domain_grants`,
+    );
+    const stale = new Set<string>();
+    for (const { peer } of granted) {
+      const machine = fleetMachineIdOf(peer);
+      if (machine === undefined || pairedControllers.has(machine)) continue;
+      if (fleetMachineTransports(peer).some((transport) => listed.has(transport))) continue;
+      stale.add(machine);
+    }
+    for (const machine of stale) {
+      yield* sql`
+        DELETE FROM domain_grants
+        WHERE peer IN (${`server.${machine}`}, ${`controller.${machine}`})
+      `;
+    }
   });
 
   return FleetPeers.of({

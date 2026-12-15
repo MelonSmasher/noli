@@ -145,11 +145,14 @@ export function MeshSharing({
           {gt`Waiting for that machine to turn on ${{ domains: new Intl.ListFormat(locale, { type: "conjunction" }).format(waiting) }} too.`}
         </p>
       )}
-      {waiting.length === 0 || thisMachine === undefined || peerName === undefined ? null : (
+      {waiting.length === 0 ||
+      thisMachine === undefined ||
+      !meshStatus?.instanceId ||
+      peerName === undefined ? null : (
         <p>
           {gt`Fix: on ${{ machine: peerName }}, turn them on for ${{ thisMachine }} in Settings → Environments, or run:`}{" "}
           <code className="select-all font-mono text-foreground">
-            {fleetShareCommand(meshStatus?.instanceId || thisMachine, waitingDomains)}
+            {fleetShareCommand(meshStatus.instanceId, waitingDomains)}
           </code>
         </p>
       )}

@@ -227,6 +227,11 @@ export class FleetPolicy extends Context.Service<
        * gives it to every machine and to this one. Absent: wherever the field is set now.
        */
       readonly scope?: "machine" | "fleet";
+      /**
+       * The settings the edit names. With a scope each is placed even when this machine already
+       * shows that value (its own value can match what every machine should get).
+       */
+      readonly requested?: ReadonlyArray<string>;
     }) => Effect.Effect<ServerSettings, FleetJournal.JournalError>;
     /** Fields whose heads disagree, for the fleet and this machine's profile. */
     readonly conflicts: Effect.Effect<ReadonlyArray<FleetPolicyConflict>, SqlError.SqlError>;
@@ -511,8 +516,22 @@ const make = Effect.gen(function* () {
 
   const recordSettingsEdit: FleetPolicy["Service"]["recordSettingsEdit"] = Effect.fn(
     "FleetPolicy.recordSettingsEdit",
-  )(function* ({ before, after, stored, scope }) {
-    const changed = changedPortableFields(before, after);
+  )(function* ({ before, after, stored, scope, requested }) {
+    const afterRecord: Record<string, unknown> = after;
+    const changedFields = changedPortableFields(before, after);
+    const changed =
+      scope === undefined
+        ? changedFields
+        : [
+            ...changedFields,
+            ...(requested ?? [])
+              .filter(
+                (name) =>
+                  (PORTABLE_POLICY_FIELDS as ReadonlySet<string>).has(name) &&
+                  !changedFields.some((entry) => entry.field === `/${name}`),
+              )
+              .map((name) => ({ field: `/${name}`, value: afterRecord[name] })),
+          ];
     if (changed.length === 0) return withStoredPortableFields(after, stored);
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
@@ -533,14 +552,23 @@ const make = Effect.gen(function* () {
               const own = snapshot.machine.get(field);
               const ownValue = own !== undefined && own.mode !== "inherit";
               const excluded = snapshot.excluded.has(field);
+              // A scoped edit compares with the layer it writes, never with what shows here, and
+              // writes nothing that layer already holds.
+              const holds = (layer: FleetDesiredValue | undefined, value: FleetDesiredValue) =>
+                layer !== undefined && canonicalJson(layer) === canonicalJson(value);
               if (scope === "machine") {
-                yield* appendLocked(machineProfile, field, desired);
+                if (!holds(own, desired)) yield* appendLocked(machineProfile, field, desired);
               } else if (scope === "fleet") {
-                yield* appendLocked("fleet", field, desired);
+                if (!holds(snapshot.fleet.get(field), desired)) {
+                  yield* appendLocked("fleet", field, desired);
+                }
                 // The fleet's value skips a machine it excludes, so the edit is also this
                 // machine's own; otherwise this machine follows the fleet again.
-                if (excluded) yield* appendLocked(machineProfile, field, desired);
-                else if (ownValue) yield* appendLocked(machineProfile, field, { mode: "inherit" });
+                if (excluded) {
+                  if (!holds(own, desired)) yield* appendLocked(machineProfile, field, desired);
+                } else if (ownValue) {
+                  yield* appendLocked(machineProfile, field, { mode: "inherit" });
+                }
               } else {
                 // A field this machine set for itself, or one the fleet's value skips here, is
                 // edited here.

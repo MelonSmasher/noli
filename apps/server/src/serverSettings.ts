@@ -1550,7 +1550,7 @@ const make = Effect.gen(function* () {
             before: shown,
             after: vettedProviders.settings,
             stored: current,
-            ...(scope === undefined ? {} : { scope }),
+            ...(scope === undefined ? {} : { scope, requested: Object.keys(patch) }),
           })
           .pipe(
             Effect.mapError(

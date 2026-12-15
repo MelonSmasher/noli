@@ -3,6 +3,7 @@ import {
   ClientSettingsSchema,
   type ClientSettingsPatch,
   type EnvironmentId,
+  FLEET_POLICY_DOMAIN,
   FLEET_PORTABLE_SETTINGS,
   type FleetView,
   globalIdleCompaction,
@@ -336,9 +337,17 @@ export function fleetWriteRoute(
   }[],
 ): FleetWriteRoute | null {
   if (view.status.group === null) return null;
+  // Only a machine that receives Settings from this one gets the fleet value by replication:
+  // Settings on here (the default) and, once an exchange said, shared back.
+  const receivesSettings = (peer: FleetView["status"]["peers"][number]) =>
+    (view.grants.find(
+      (grant) => grant.transport === peer.transport && grant.domain === FLEET_POLICY_DOMAIN,
+    )?.granted ??
+      true) &&
+    (peer.offers === undefined || peer.offers.includes(FLEET_POLICY_DOMAIN));
   const memberAuthors = new Map(
     view.status.peers.flatMap((peer) =>
-      peer.author !== null && RECEIVING_PEER_PROBLEMS.has(peer.problem)
+      peer.author !== null && RECEIVING_PEER_PROBLEMS.has(peer.problem) && receivesSettings(peer)
         ? [[peer.transport, peer.author] as const]
         : [],
     ),

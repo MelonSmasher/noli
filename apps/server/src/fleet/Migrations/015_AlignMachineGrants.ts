@@ -89,11 +89,9 @@ export default Effect.gen(function* () {
     SELECT peer, domain, granted_ms, revoked_ms FROM domain_grants
   `;
   const decisions = new Map<string, Map<string, Array<Grant>>>();
-  const transportsOf = new Map<string, Set<string>>();
   for (const grant of grants) {
     const machine = machineIdOf(grant.peer);
     if (machine === undefined) continue;
-    transportsOf.set(machine, (transportsOf.get(machine) ?? new Set()).add(grant.peer));
     // A quarantined key's choices are not the machine's.
     if (quarantined.has(grant.peer)) continue;
     const domains = decisions.get(machine) ?? new Map<string, Array<Grant>>();
@@ -105,9 +103,10 @@ export default Effect.gen(function* () {
   for (const transport of quarantined) {
     yield* sql`DELETE FROM domain_grants WHERE peer = ${transport}`;
   }
+  // Both directions carry the machine's decisions, even one never seen yet: a refusal made
+  // before must still hold when the other direction pairs.
   for (const [machine, domains] of decisions) {
-    const transports = transportsOf.get(machine) ?? new Set();
-    if (transports.size < 2) continue;
+    const transports = [`server.${machine}`, `controller.${machine}`];
     for (const [domain, domainGrants] of domains) {
       const merged = mergedGrant(domain, domainGrants);
       for (const transport of transports) {

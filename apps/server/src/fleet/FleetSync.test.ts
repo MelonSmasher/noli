@@ -1044,6 +1044,8 @@ it.effect("migration 015 gives each machine one key and one decision per domain"
     yield* insertGrant("controller.b", "fleet.accounts", 10, null);
     yield* insertGrant("server.b", FLEET_USAGE_DOMAIN, 1, 4);
     yield* insertGrant("controller.b", FLEET_USAGE_DOMAIN, 9, null);
+    // Machine c: reached one way only, with Settings refused.
+    yield* insertGrant("server.c", "fleet.policy", 1, 2);
 
     yield* AlignMachineGrants.pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
@@ -1076,6 +1078,8 @@ it.effect("migration 015 gives each machine one key and one decision per domain"
       "fleet.policy": false,
       "fleet.usage": true,
     });
+    // The direction never seen yet carries the refusal too, for when it pairs.
+    assert.deepEqual(of("controller.c"), { "fleet.policy": false });
   }).pipe(Effect.provide(layerFleet(seedOf(1)))),
 );
 
@@ -1084,7 +1088,7 @@ it.effect("forgets only the pairings Mesh no longer lists", () =>
     const peers = yield* FleetPeers.FleetPeers;
     const { sql } = yield* FleetDatabase.FleetDatabase;
     yield* peers.recordPairingBaseline(["server.x", "controller.x", "controller.low", "server.y"]);
-    for (const peer of ["server.x", "controller.x", "controller.low", "server.y"]) {
+    for (const peer of ["server.x", "controller.x", "controller.low", "server.y", "server.z"]) {
       yield* sql`INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
                  VALUES (${peer}, ${FLEET_SECRETS_DOMAIN}, 1, NULL)`;
     }
