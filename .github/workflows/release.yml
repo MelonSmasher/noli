@@ -282,7 +282,9 @@ jobs:
   macos:
     name: Build and qualify (macOS arm64)
     needs: version
-    runs-on: macos-latest
+    # The MACOS_RUNNER repository variable (JSON runs-on, e.g.
+    # ["self-hosted","macOS","ARM64","noli-mac"]) moves this job to a self-hosted Mac; unset, hosted.
+    runs-on: ${{ vars.MACOS_RUNNER && fromJSON(vars.MACOS_RUNNER) || 'macos-latest' }}
     timeout-minutes: 120
     env:
       VERSION: ${{ needs.version.outputs.version }}

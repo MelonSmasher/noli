@@ -29,7 +29,9 @@ jobs:
             runner: macos-15
     # Only this repository's staging promotes; the verdict refuses anything else.
     if: github.head_ref == 'staging' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ matrix.runner }}
+    # MACOS_RUNNER (see checks.yml) moves the macOS leg to a self-hosted Mac; the `if` above keeps
+    # forks off it.
+    runs-on: ${{ matrix.runner == 'macos-15' && vars.MACOS_RUNNER && fromJSON(vars.MACOS_RUNNER) || matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
