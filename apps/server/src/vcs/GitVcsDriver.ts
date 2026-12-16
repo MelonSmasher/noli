@@ -1426,6 +1426,19 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             ),
           ),
       );
+      // Batch fsync (macOS, Windows) builds a large file's pack in a nested directory and renames
+      // it into <objects>/pack, which Git does not create there: without it the capture fails.
+      yield* fileSystem.makeDirectory(path.join(privateObjects, "pack")).pipe(
+        Effect.mapError(
+          (cause) =>
+            new VcsCheckpointStorageError({
+              operation,
+              cwd: input.cwd,
+              stage: "isolate",
+              cause,
+            }),
+        ),
+      );
       // git-lfs's clean filter copies each file into <lfs.storage>/tmp while hashing it and strands
       // that copy when killed. Give it storage that is removed with the capture's private objects.
       const privateLfs = path.join(privateObjects, "lfs");
@@ -2496,6 +2509,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         // removing `components/a` deletes the `Components/a` it just wrote. The index now matches
         // the checkpoint, so a second pass only writes back what is missing.
         if (ignoreCase) {
+          // Removing the workspace's last file also removes the emptied workspace, where this runs.
+          yield* recreateWorkspace;
           const missing = yield* execute({
             operation,
             cwd: input.cwd,
