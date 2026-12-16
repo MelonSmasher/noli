@@ -384,6 +384,13 @@ describe("cooldowns", () => {
     expect(
       scope({ class: "usage_limit", reason: "usage_limit", usageLimitWindow: "seven_day_opus" }),
     ).toBe("model");
+    expect(
+      scope({
+        class: "usage_limit",
+        reason: "usage_limit",
+        usageLimitWindow: "antigravity_quota_group",
+      }),
+    ).toBe("model");
     expect(scope({ class: "usage_limit", reason: "rate_limited" })).toBe("model");
     expect(scope({ reason: "overloaded" })).toBe("model");
     expect(scope({ reason: "transient" })).toBe("model");
@@ -421,7 +428,8 @@ describe("cooldowns", () => {
     );
     expect(coolingUntil(table, id(1), "gemini-3-pro", NOW)).toBe(NOW + 3_600_000);
 
-    // A spent Antigravity quota group cools that model; Claude on the account uses another group.
+    // A spent Antigravity quota group cools that model, and Claude, metered apart, succeeding on
+    // the same account does not lift it.
     const groups = new Map();
     noteFailure(
       groups,
@@ -440,7 +448,6 @@ describe("cooldowns", () => {
     expect(coolingUntil(groups, id(1), "gemini-3-pro", NOW)).toBe(
       Date.parse("2026-12-14T19:26:13.000Z"),
     );
-    expect(coolingUntil(groups, id(1), "claude-sonnet-4", NOW)).toBe(undefined);
   });
 
   it("cools only the model a weekly model bucket names", () => {

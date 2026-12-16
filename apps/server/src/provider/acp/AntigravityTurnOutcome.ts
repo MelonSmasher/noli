@@ -309,10 +309,11 @@ function turnFailure(
       ...makeProviderFailure({
         class: "usage_limit",
         reason: "usage_limit",
-        message: quotaMessage,
+        message: "You have reached your Antigravity quota for this period.",
         code: "RESOURCE_EXHAUSTED",
         retryable: true,
-        resetAt: resetAtFrom(text, now) ?? null,
+        // The group's own reset outranks a generic retry hint elsewhere in the payload.
+        resetAt: resetAtFrom(quotaMessage, now) ?? resetAtFrom(text, now) ?? null,
       }),
       usageLimitWindow: QUOTA_GROUP_WINDOW,
     });

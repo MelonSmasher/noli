@@ -762,6 +762,13 @@ describe("watchAntigravityPromptOutcome", () => {
         ...quotaReached,
         resetAt: "1970-01-01T00:04:42.000Z",
       });
+      const withRetryHint = errorPayload(
+        "Error 429, Message: Individual quota reached. Resets in 4m42s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s]]",
+      );
+      assert.deepInclude(yield* turn(spentGroup(withRetryHint), false), {
+        ...quotaReached,
+        resetAt: "1970-01-01T00:04:42.000Z",
+      });
       const weekly = statusQuotaError(
         "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 55h26m13s.",
       );
@@ -773,9 +780,7 @@ describe("watchAntigravityPromptOutcome", () => {
         spentGroup(weekly),
         false,
         { stopReason: "end_turn" },
-        {
-          retired: true,
-        },
+        { retired: true },
       );
       assert.deepInclude(retired, quotaReached);
       assert.isUndefined(retired?.resetAt);
