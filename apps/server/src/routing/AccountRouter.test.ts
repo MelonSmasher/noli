@@ -420,6 +420,27 @@ describe("cooldowns", () => {
       NOW,
     );
     expect(coolingUntil(table, id(1), "gemini-3-pro", NOW)).toBe(NOW + 3_600_000);
+
+    // A spent Antigravity quota group cools that model; Claude on the account uses another group.
+    const groups = new Map();
+    noteFailure(
+      groups,
+      id(1),
+      "gemini-3-pro",
+      failure({
+        class: "usage_limit",
+        code: "RESOURCE_EXHAUSTED",
+        reason: "usage_limit",
+        resetAt: "2026-12-14T19:26:13.000Z",
+        usageLimitWindow: "antigravity_quota_group",
+      }),
+      NOW,
+    );
+    noteSuccess(groups, id(1), "claude-sonnet-4");
+    expect(coolingUntil(groups, id(1), "gemini-3-pro", NOW)).toBe(
+      Date.parse("2026-12-14T19:26:13.000Z"),
+    );
+    expect(coolingUntil(groups, id(1), "claude-sonnet-4", NOW)).toBe(undefined);
   });
 
   it("cools only the model a weekly model bucket names", () => {

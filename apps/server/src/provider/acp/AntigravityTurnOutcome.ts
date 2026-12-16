@@ -73,6 +73,10 @@ const RETRY_DELAY =
   /\bretryDelay"?\s*:\s*"?((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]",}])/;
 // Antigravity 1.5 may state the reset only in the message: "... Resets in 4m42s.".
 const RESETS_IN = /\bResets in ((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?!\w|\.\d)/;
+// Antigravity's own word that a quota group is spent, unlike Google's content-triggered 429 (§5.6).
+const INDIVIDUAL_QUOTA = /^Individual quota reached\b/;
+// Read as a model cooldown by AccountCooldowns: Claude/GPT on the account use another group.
+const QUOTA_GROUP_WINDOW = "antigravity_quota_group";
 const GO_DURATION_PART = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|h|m|s)/g;
 const GO_DURATION_UNIT_MS: Record<string, number> = {
   ns: 1e-6,
@@ -293,6 +297,26 @@ function turnFailure(
   const apiError = API_ERROR.exec(text) ?? statusError(text);
   const reusable = (failure: OrchestrationV2ProviderFailure) =>
     ({ failure, threadDisposition: "reusable" }) as const;
+  const quotaMessage = apiError?.[2]?.trim();
+  if (
+    apiError?.[1] === "429" &&
+    apiError[3] === "RESOURCE_EXHAUSTED" &&
+    quotaMessage !== undefined &&
+    INDIVIDUAL_QUOTA.test(quotaMessage) &&
+    RESETS_IN.test(quotaMessage)
+  ) {
+    return reusable({
+      ...makeProviderFailure({
+        class: "usage_limit",
+        reason: "usage_limit",
+        message: quotaMessage,
+        code: "RESOURCE_EXHAUSTED",
+        retryable: true,
+        resetAt: resetAtFrom(text, now) ?? null,
+      }),
+      usageLimitWindow: QUOTA_GROUP_WINDOW,
+    });
+  }
   if (stopReason === "refusal" || QUOTA_EXHAUSTED.test(text)) {
     return reusable(
       makeProviderFailure({
@@ -389,16 +413,17 @@ const REFUSED_PROMPT_MESSAGE =
   "Google refused this prompt as RESOURCE_EXHAUSTED, but the account still has quota. Rephrase the request or start a new thread; switching accounts does not help.";
 
 /**
- * A 429 from Google is not always a spent quota: Google answers RESOURCE_EXHAUSTED to some
- * prompts on an account with quota to spare (port plan §5.6). A quota failure stays a usage limit
- * only while `usage --json` shows a spent group; otherwise it is a refused prompt, which cools no
- * account. `quotaSpent` undefined, or answering undefined, keeps the usage limit.
+ * Google answers RESOURCE_EXHAUSTED to some prompts on accounts with quota left (port plan §5.6), so
+ * a quota failure stays a usage limit only while `usage --json` shows a spent group (or cannot tell).
+ * "Individual quota reached" skips the read: Google stops a group short of 100% used.
  */
 const refusedPromptUnlessSpent = (
   outcome: AntigravityTurnFailure | undefined,
   quotaSpent: Effect.Effect<boolean | undefined> | undefined,
 ): Effect.Effect<AntigravityTurnFailure | undefined> =>
-  outcome?.failure.reason !== "usage_limit" || quotaSpent === undefined
+  outcome?.failure.reason !== "usage_limit" ||
+  outcome.failure.usageLimitWindow === QUOTA_GROUP_WINDOW ||
+  quotaSpent === undefined
     ? Effect.succeed(outcome)
     : Effect.map(quotaSpent, (spent) =>
         spent === false
