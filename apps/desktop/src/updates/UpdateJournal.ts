@@ -88,12 +88,13 @@ type Flock = (fd: number) => boolean;
 let flockPromise: Promise<Flock> | undefined;
 
 // Node has no flock(2). Like Noli's, this lock is released by the kernel when its holder dies.
-const loadFlock = (platform: NodeJS.Platform): Promise<Flock> =>
+const loadFlock = (): Promise<Flock> =>
   (flockPromise ??= import("ffi-rs").then(({ DataType, load, open }) => {
     const library = "noli-update-flock";
     open({
       library,
-      path: platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6",
+      // oxlint-disable-next-line noli/no-global-process-runtime -- dlopen loads into this process, so only the real host's OS can name its C library; tests inject another platform.
+      path: process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6",
     });
     const LOCK_EX = 2;
     const LOCK_NB = 4;
@@ -263,7 +264,7 @@ export class Journal {
       throw error;
     }
     try {
-      const flock = await loadFlock(this.platform);
+      const flock = await loadFlock();
       if (!flock(handle.fd)) {
         throw new JournalError({
           code: "EWOULDBLOCK",

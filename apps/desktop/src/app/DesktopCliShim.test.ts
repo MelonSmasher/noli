@@ -149,7 +149,11 @@ describe("renderCliShim", () => {
     });
     expect(run(shim, []).stdout).toContain(`home=${root}/home`);
     expect(run(shim, [], { NOLI_HOME: "/elsewhere" }).stdout).toContain("home=/elsewhere");
-    const relative = NodeChildProcess.spawnSync("./bin/noli", [], { cwd: root, encoding: "utf8" });
+    // Through a shell: macOS's spawn resolves a relative program before it changes directory.
+    const relative = NodeChildProcess.spawnSync("/bin/sh", ["-c", "./bin/noli"], {
+      cwd: root,
+      encoding: "utf8",
+    });
     expect(relative.stdout).toContain(`cli=${shim}`);
   });
 
