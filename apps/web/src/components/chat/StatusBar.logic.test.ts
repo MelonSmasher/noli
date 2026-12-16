@@ -95,7 +95,7 @@ describe("deriveStatusBarModel", () => {
     expect(model.activity).toBe("working");
     expect(model.workStartedAt).toBe("2026-12-14T10:00:00.000Z");
     expect(model.model?.entry?.instanceId).toBe(personal.instanceId);
-    expect(model.model?.label).toBe("Claude Opus");
+    expect(model.model?.label).toBe("Opus");
     expect(model.effort).toMatchObject({ current: "high", label: "High", auto: true });
     // Two accounts of one provider: the bar names the one that ran.
     expect(model.model?.showAccount).toBe(true);

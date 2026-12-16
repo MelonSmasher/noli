@@ -302,8 +302,9 @@ it("shows routed accounts and updates the badge and hover when the family suppli
   await using screen = await render(panel());
   const claudeRow = screen.getByRole("button", { name: /claudeAgent/ });
   const codexRow = screen.getByRole("button", { name: /codex/ });
-  await expect.element(claudeRow).toHaveTextContent("SC");
-  await expect.element(codexRow).toHaveTextContent("PE");
+  // The account badge leads each row's text, ahead of the title and status.
+  await expect.element(claudeRow).toMatchTextContent(/^SC/);
+  await expect.element(codexRow).toMatchTextContent(/^PE/);
   await userEvent.hover(claudeRow);
   await expect.element(page.getByText(/Studio Cloud/)).toBeVisible();
   const updated = child(work);
@@ -312,10 +313,10 @@ it("shows routed accounts and updates the badge and hover when the family suppli
   await userEvent.hover(codexRow);
   await expect.element(page.getByText(/Work Bench/)).toBeVisible();
   await expect.element(page.getByText(/· high/)).toBeVisible();
-  await expect.element(codexRow).toHaveTextContent("PE");
+  await expect.element(codexRow).toMatchTextContent(/^PE/);
   state.families.set(projection.thread.id, family);
   await screen.rerender(panel());
-  await expect.element(codexRow).toHaveTextContent("WB");
+  await expect.element(codexRow).toMatchTextContent(/^WB/);
   await expect.element(page.getByText(/Work Bench/)).toBeVisible();
 });
 

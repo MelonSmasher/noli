@@ -98,10 +98,12 @@ fi
 next_link="$lib_dir/.current.$$"
 rm -f -- "$next_link"
 ln -s -- "$version" "$next_link"
-case $(uname -s) in
-  Darwin) mv -fh -- "$next_link" "$current" ;;
-  *) mv -fT -- "$next_link" "$current" ;;
-esac
+# GNU mv (Linux, or coreutils ahead of /bin on a Mac) takes -T; BSD mv (macOS) takes -h.
+if mv --version >/dev/null 2>&1; then
+  mv -fT -- "$next_link" "$current"
+else
+  mv -fh -- "$next_link" "$current"
+fi
 
 [ -L "$bin_link" ] || ln -s -- "$bin_target" "$bin_link"
 

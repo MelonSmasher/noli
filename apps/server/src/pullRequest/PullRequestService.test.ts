@@ -1339,10 +1339,12 @@ it.effect("batches matching pins without mixing identities or exposing account i
       ),
       providers: [
         fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-          getViewer: ({ cwd }) => {
-            reads.push(cwd);
-            return Effect.succeed(cwd === "/p3" ? "other" : "work");
-          },
+          // Count runs, not calls: the service builds one lookup per checkout and runs the first that succeeds.
+          getViewer: ({ cwd }) =>
+            Effect.sync(() => {
+              reads.push(cwd);
+              return cwd === "/p3" ? "other" : "work";
+            }),
           listChangeRequestsAcross: ({ repositories }) => {
             batches.push(repositories);
             return Effect.succeed({ items: [], truncated: false });

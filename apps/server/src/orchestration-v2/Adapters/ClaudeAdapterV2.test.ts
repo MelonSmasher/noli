@@ -4100,6 +4100,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
         ...(options?.launchAccess ? { launchAccess: options.launchAccess } : {}),
+        onSdkMessageHandled: (message) =>
+          Effect.suspend(() => {
+            const processed = processedMessages.get(message);
+            return processed === undefined ? Effect.void : Deferred.succeed(processed, undefined);
+          }),
         continuationRequests: {
           offer: (request) =>
             Effect.sync(() => {
@@ -4120,22 +4125,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 options?.freshQueueOnReopen === true && processQueues.length > 0
                   ? yield* Queue.unbounded<SDKMessage>()
                   : sdkMessages;
-              const messages = Stream.fromQueue(processMessages).pipe(
-                Stream.flatMap((message) =>
-                  Stream.make(message).pipe(
-                    Stream.concat(
-                      Stream.fromEffect(
-                        Effect.suspend(() => {
-                          const processed = processedMessages.get(message);
-                          return processed === undefined
-                            ? Effect.void
-                            : Deferred.succeed(processed, undefined);
-                        }),
-                      ).pipe(Stream.drain),
-                    ),
-                  ),
-                ),
-              );
+              const messages = Stream.fromQueue(processMessages);
               if (options?.freshQueueOnReopen === true && processQueues.length > 0) {
                 processQueues.push(processMessages);
                 return {
