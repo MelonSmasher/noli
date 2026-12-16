@@ -64,3 +64,12 @@ Every installed build pins the public key (`PRODUCTION_PUBLIC_KEY` in [`packages
 3. Replace both `release-signing` secrets. Releases after that are signed with the new key.
 
 If the old key is lost or compromised, step 2 is impossible: pin the new key, release, and every install must be upgraded by hand once. Say so in that release's notes.
+
+## Running the macOS jobs on your own Mac
+
+The macOS jobs (checks' package checks, the QA signed build, the release build and promotion's macOS leg) run on hosted `macos-latest` / `macos-15` unless the `MACOS_RUNNER` repository variable is set to a JSON `runs-on`, such as `["self-hosted","macOS","ARM64","noli-mac"]`, and the run is the owner's: pushed, merged, tagged or opened by the repository owner from this repository. Forks, bots and anyone else always run hosted, so their code never reaches the Mac.
+
+- Register the Mac as a repository runner with the label `noli-mac` (Settings → Actions → Runners, or `gh api -X POST repos/MelonSmasher/noli/actions/runners/registration-token`), then `gh variable set MACOS_RUNNER --body '["self-hosted","macOS","ARM64","noli-mac"]'`. `gh variable delete MACOS_RUNNER` goes back to hosted. Run it as a service (`./svc.sh install && ./svc.sh start`) so it survives reboots.
+- The Mac needs Xcode (or its command line tools) and `rustup`; the jobs install Node, pnpm and the Rust target themselves. Give the runner its own tool cache: `AGENT_TOOLSDIRECTORY` and `RUNNER_TOOL_CACHE` in its `.env`, pointing inside the runner directory.
+- One runner takes one job at a time, so macOS jobs queue behind each other.
+- The signed builds import the Developer ID certificate into a temporary keychain under the job's temp directory, add it to the user's keychain search list and delete it when the job ends. A job killed mid-build can leave that entry in the list: `security list-keychains -d user` shows it, and `security list-keychains -d user -s login.keychain-db` resets it.

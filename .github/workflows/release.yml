@@ -282,7 +282,8 @@ jobs:
   macos:
     name: Build and qualify (macOS arm64)
     needs: version
-    runs-on: macos-latest
+    # MACOS_RUNNER (see checks.yml) moves this job to the owner's Mac for a run the owner started.
+    runs-on: ${{ github.actor == github.repository_owner && vars.MACOS_RUNNER && fromJSON(vars.MACOS_RUNNER) || 'macos-latest' }}
     timeout-minutes: 120
     env:
       VERSION: ${{ needs.version.outputs.version }}
