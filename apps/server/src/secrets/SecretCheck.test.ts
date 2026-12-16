@@ -16,6 +16,7 @@ import * as ProviderLatestVersions from "@noli/provider-core/server/ProviderLate
 import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
 import { defineSecretProviderDriver } from "@noli/secret-provider-core/server/driver";
 import { defineSecretProvider } from "@noli/secret-provider-core/shared/definition";
+import * as HostProcess from "@noli/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Layer from "effect/Layer";
@@ -186,6 +187,12 @@ const layerTest = Layer.mergeAll(
   ServerConfig.layerTest(process.cwd(), { prefix: "noli-secret-check-" }),
   ModelManifest.layerTest,
   ProviderLatestVersions.layer,
+  // A login shell that prints nothing: a refresh re-reads PATH from it, and the test clock never
+  // times out a developer profile that waits for input.
+  Layer.effect(
+    HostProcess.Environment,
+    Effect.sync(() => ({ ...process.env, SHELL: "/usr/bin/true" })),
+  ),
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>

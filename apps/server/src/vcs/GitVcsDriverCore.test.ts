@@ -181,9 +181,9 @@ it.effect("runs background Git in its own lane so user commands never queue behi
       concurrency: "unbounded",
     }).pipe(Effect.forkChild);
 
-    yield* TestClock.adjust("2 seconds");
-    const started = yield* Queue.takeAll(starts);
-    assert.deepStrictEqual([...started].toSorted(), [
+    // Each start does real file and PATH work first, so wait for the starts rather than the clock.
+    const started = yield* Effect.forEach(Array.from({ length: 6 }), () => Queue.take(starts));
+    assert.deepStrictEqual(started.toSorted(), [
       "background",
       "background",
       "foreground",
@@ -191,6 +191,8 @@ it.effect("runs background Git in its own lane so user commands never queue behi
       "foreground",
       "foreground",
     ]);
+    yield* TestClock.adjust("2 seconds");
+    assert.deepStrictEqual([...(yield* Queue.takeAll(starts))], []);
     yield* Deferred.succeed(gate, undefined);
     assert.equal((yield* Fiber.join(background)).length, 12);
     assert.equal((yield* Fiber.join(foreground)).length, 4);

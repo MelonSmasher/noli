@@ -310,18 +310,14 @@ const runObservedSetup = Effect.fnUntraced(function* (command: string) {
   const env = yield* HostProcess.Environment;
 
   // Enter becomes a newline at the terminal boundary; transport assertions below
-  // cover line-editor submissions and canonical TTY limits that bash -c bypasses.
+  // cover line-editor submissions and canonical TTY limits that sh -c bypasses.
   const child = yield* Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const handle = yield* spawner.spawn(
-      ChildProcess.make(
-        "/bin/bash",
-        ["--noprofile", "--norc", "-c", shellInput.replaceAll("\r", "\n")],
-        {
-          cwd,
-          env: { PATH: env.PATH },
-        },
-      ),
+      ChildProcess.make("/bin/sh", ["-c", shellInput.replaceAll("\r", "\n")], {
+        cwd,
+        env: { PATH: env.PATH },
+      }),
     );
     return yield* Effect.all(
       {

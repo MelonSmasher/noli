@@ -17,7 +17,10 @@ afterEach(async () => {
 
 /** A `--version` that also fails unless its environment is the cleared, isolated one. */
 async function tool(body: string) {
-  const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-probe-"));
+  // macOS keeps the temp folder behind a symlink, and the shell reports its physical $PWD.
+  const root = await NodeFSP.realpath(
+    await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-probe-")),
+  );
   roots.push(root);
   const executable = NodePath.join(root, "tool");
   await NodeFSP.writeFile(
