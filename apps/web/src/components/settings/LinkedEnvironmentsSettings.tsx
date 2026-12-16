@@ -6,15 +6,18 @@ import {
 } from "@noli/client-runtime/state/runtime";
 import { peerLinkHealth, type PeerLinkHealth } from "@noli/client-runtime/state/peerLinks";
 import * as DateTime from "effect/DateTime";
-import { useGT, useMessages, plural, part } from "gt-react";
+import { offersMeshLinks } from "@noli/client-runtime/link-request";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useEnvironment } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
+import { LinkMachineDialog, type LinkMachineChoice } from "./LinkMachineDialog";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
@@ -25,6 +28,7 @@ import { useSearchableSetting } from "./settingsSearch";
 
 // Console log labels for the atom commands.
 const UNLINK_COMMAND_LABEL = "unlink environment";
+const LINK_COMMAND_LABEL = "link environment";
 
 const failureToast = (title: string, description: string, fullDescription?: boolean) =>
   toastManager.add(
@@ -69,6 +73,7 @@ export function LinkedEnvironmentsSettings({
     <SettingsSection
       {...(isSearchTarget ? { id: search.id } : {})}
       title={environmentLabel === null ? search.title : `${search.title} · ${environmentLabel}`}
+      headerAction={<LinkMachineButton environmentId={environmentId} />}
     >
       {links.error ? (
         <SettingsRow title={gt`Could not load linked environments`} description={links.error} />
@@ -89,6 +94,55 @@ export function LinkedEnvironmentsSettings({
         ))
       )}
     </SettingsSection>
+  );
+}
+
+/** Links a paired server over Noli Mesh, with no agent asking. Never relinks a live link. */
+function LinkMachineButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const messages = useMessages();
+  const [open, setOpen] = useState(false);
+  const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(environmentId));
+  const meshLinks = offersMeshLinks(useEnvironment(environmentId)?.serverConfig);
+  const link = useAtomCommand(peerLinkEnvironment.link, {
+    label: LINK_COMMAND_LABEL,
+    reportFailure: false,
+  });
+  if (!canLink || !meshLinks) return null;
+  const submit = async (choice: LinkMachineChoice) => {
+    if (choice.type !== "link") return null;
+    const [url, ...alternateUrls] = choice.machine.urls;
+    if (url === undefined) return gt`That machine is not paired over Noli Mesh.`;
+    const result = await link({
+      environmentId,
+      input: {
+        url,
+        ...(alternateUrls.length === 0 ? {} : { alternateUrls }),
+        access: choice.access,
+        expectedEnvironmentId: choice.machine.environmentId,
+        expectedLabel: choice.machine.label,
+      },
+    });
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
+    const failure = squashAtomCommandFailure(result);
+    return failure instanceof Error && failure.message.trim().length > 0
+      ? failure.message
+      : messages(msg("Could not link the machine. Try again."));
+  };
+  return (
+    <>
+      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
+        <T>Link a machine</T>
+      </Button>
+      <LinkMachineDialog
+        environmentId={environmentId}
+        open={open}
+        onOpenChange={setOpen}
+        initialAccess="approval-required"
+        offerExisting={false}
+        submit={submit}
+      />
+    </>
   );
 }
 

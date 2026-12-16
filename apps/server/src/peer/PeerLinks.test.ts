@@ -32,12 +32,14 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import type * as MeshControl from "../mesh/MeshControl.ts";
 import * as MeshForward from "../mesh/MeshForward.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,
+  layerMeshDialing,
   servePeer,
   type ServedPeer,
 } from "./PeerLinks.testkit.ts";
@@ -547,6 +549,9 @@ it.effect("keeps a paired server's Mesh instance and reaches it at its current p
             close: () => Effect.void,
           }),
         ),
+        layerMeshDialing((asked) =>
+          asked === instanceId ? Ref.get(forwardPort) : Effect.die("not a paired server"),
+        ),
       ).pipe(Layer.build);
       const links = Context.get(context, PeerLinks.PeerLinks);
       const peer = Context.get(context, PeerMcpClient.PeerMcpClient);
@@ -576,4 +581,92 @@ it.effect("keeps a paired server's Mesh instance and reaches it at its current p
       ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "links a paired server over the Mesh without a code, and never replaces a live link",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const instanceId = "c".repeat(64);
+        const grant = { controllerId: "a".repeat(64), role: "control", generation: "1".repeat(64) };
+        const serveOverMesh = (
+          descriptor: ExecutionEnvironmentDescriptor,
+          peer: typeof grant = grant,
+        ) =>
+          Layer.build(Layer.fresh(NodeHttpServer.layerTest)).pipe(
+            Effect.flatMap((server) =>
+              servePeer(
+                descriptor,
+                McpHttpServer.toolkitRegistration(ProbeToolkit, probeHandlers),
+                Layer.empty,
+                { peer, grantName: "Laptop (paired)" },
+              ).pipe(Effect.provideContext(server)),
+            ),
+          );
+        const dialled: Array<MeshControl.DialOptions> = [];
+        const linkingTo = (b: ServedPeer) =>
+          layerLinkingEnvironment(
+            laptop,
+            undefined,
+            undefined,
+            undefined,
+            Layer.succeed(
+              MeshForward.MeshForward,
+              MeshForward.MeshForward.of({
+                portFor: (asked) =>
+                  asked === instanceId
+                    ? Effect.succeed(Number(new URL(b.url).port))
+                    : Effect.die("not a paired server"),
+                close: () => Effect.void,
+              }),
+            ),
+            // Signing in goes over a direct helper dial, never the forward port.
+            layerMeshDialing(
+              (asked) =>
+                asked === instanceId
+                  ? Effect.succeed(Number(new URL(b.url).port))
+                  : Effect.die("not a paired server"),
+              dialled,
+            ),
+          ).pipe(
+            Layer.build,
+            Effect.map((context) => Context.get(context, PeerLinks.PeerLinks)),
+          );
+        const overMesh = { url: meshPeerLinkUrl(instanceId), access: "auto" as const };
+
+        // An older server, or a chat-only grant, cannot be linked this way.
+        const older = yield* serveOverMesh(box);
+        const olderRefused = yield* (yield* linkingTo(older)).link(overMesh).pipe(Effect.flip);
+        expect(olderRefused.reason).toBe("incompatible");
+        const meshBox = descriptorOf("environment-box", "Box", { meshLinks: true });
+        const chatOnly = yield* serveOverMesh(meshBox, { ...grant, role: "control_no_ssh" });
+        const chatRefused = yield* (yield* linkingTo(chatOnly)).link(overMesh).pipe(Effect.flip);
+        expect(chatRefused.reason).toBe("pairing_rejected");
+        expect(yield* linkedSessions(chatOnly)).toEqual([]);
+
+        const b = yield* serveOverMesh(meshBox);
+        const links = yield* linkingTo(b);
+        dialled.length = 0;
+        const linked = yield* links.link(overMesh);
+        expect(linked.urls).toEqual([meshPeerLinkUrl(instanceId)]);
+        // Register, decision and token each went over a direct helper dial (no keep-alive).
+        expect(dialled.length).toBe(3);
+        expect(dialled.every((options) => !options.forwarded)).toBe(true);
+        // The peer names the session from its own pairing, not from what this machine sent.
+        expect((yield* linkedSessions(b)).map((session) => session.client.label)).toEqual([
+          "Noli · Laptop (paired)",
+        ]);
+
+        // Linking again keeps the live link and its session, so the threads it started stay its own.
+        const again = yield* links.linkUnlessLinked(overMesh);
+        expect(again.alreadyLinked).toBe(true);
+        expect(yield* links.link(overMesh)).toEqual(linked);
+        expect(yield* linkedSessions(b)).toHaveLength(1);
+
+        // An address with no code is never linked.
+        const byAddress = yield* links.link({ url: b.url, access: "auto" }).pipe(Effect.flip);
+        expect(byAddress.reason).toBe("pairing_rejected");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

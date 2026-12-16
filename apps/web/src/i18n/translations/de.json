@@ -9727,6 +9727,27 @@
   "39aaa5d9fd739713": "Radieren",
   "ad422c0ee1a91555": "Strichfarbe",
   "e1f48e1e3fde408a": "Die Zeichnung konnte nicht gespeichert werden. Versuche es erneut oder brich ab.",
+  "eb9eb07b4eb02934": "diesem Rechner",
+  "d6ea3e6e3cae3dbb": "Rechner verknüpfen",
+  "f3dba64bd1f08974": "Einen Rechner mit dieser Umgebung verknüpfen",
+  "c7b0cf9f77921ad5": [
+    "Beantworte das auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": Nur eine Sitzung auf diesem Rechner kann ihn verknüpfen."
+  ],
+  "3910d98cf23801d2": [
+    "Aktualisiere ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", um Rechner über Noli Mesh zu verknüpfen."
+  ],
+  "a5d211c810f56b07": "Ablehnen",
+  "9ed67520d676709f": "Rechner auswählen…",
   "02a9a9ff42e37247": "einer verknüpften Umgebung",
   "4004d4b5a854dac4": ["Auf ", ["label"], " über ", ["via"], " · Arbeitet"],
   "bff148052d4f9ff3": ["Auf ", ["label"], " über ", ["via"]],
@@ -10154,7 +10175,6 @@
   "b8ac99aa6e93fc30": "Aktualisiere den Noli-Code-Server dieser Umgebung, um Issues zu durchsuchen.",
   "d11234c744676a1e": [["label"], " anzeigen"],
   "993dcd04611f9571": "Sicher speichern",
-  "a5d211c810f56b07": "Ablehnen",
   "37369a29116b293b": "Zurück zu Subagenten",
   "c4e024a0269050de": ["Nebenchat „", ["title"], "“ löschen?"],
   "a64b88f40d61fcbb": "Dadurch wird sein Gesprächsverlauf dauerhaft gelöscht.",
@@ -16466,10 +16486,28 @@
   ],
   "3836976622328d61": "Was Agenten von hier dort tun dürfen",
   "b20c269e7ad96f42": "Ein Agent bekommt dort nie mehr Zugriff als sein eigener Modus hier. Unterhalb von Vollzugriff kann er nur Threads ändern, die diese Verknüpfung gestartet hat, nicht die eigenen Threads, Projekte oder Einstellungen dieses Rechners.",
+  "9809175222c76958": "Agents hier können dann über Noli Mesh dort Threads starten, ihnen schreiben und auf sie warten. Widerrufe das unter Freigabe & Zugriff auf diesem Rechner oder indem du seine Mesh-Kopplung entfernst.",
+  "39b198b273068df8": "Linking…",
+  "27c5912abdd81aef": "Use this link",
+  "2e0d5a4cbdfc4afd": "Link",
+  "a752a4c8a0a665c4": "Machine",
+  "2756e04d7d32a352": "Rechner werden geladen…",
+  "3f2daf52c41d6ed0": "Kein gekoppelter Rechner zum Verknüpfen. Kopple einen mit voller Kontrolle unter Einstellungen › Verbindungen › Noli Mesh und verknüpfe ihn dann hier.",
+  "31ab7657a7d7036f": [
+    "Diese Umgebung ist bereits mit ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " verknüpft. Der Agent kann diese Verknüpfung so verwenden, wie sie ist."
+  ],
+  "30b696434167411f": "Linked",
+  "757c723161d13c45": "Der Rechner konnte nicht verknüpft werden. Versuche es erneut.",
   "6ae265d3fb660da8": "Verknüpfte Umgebungen konnten nicht geladen werden",
   "e0817800dcff657b": "Verknüpfte Umgebungen werden geladen…",
   "0b6c86f601844b68": "Keine verknüpften Umgebungen",
   "9ef79e73fd645be0": "Aktive Links für diese Umgebung werden hier angezeigt.",
+  "cfea60a29f67c553": "Dieser Rechner ist nicht über Noli Mesh gekoppelt.",
   "27f71c8c19d5b9e2": "Wird vergessen…",
   "fe2704928c9f0189": "Vergessen",
   "390b19792f7b1601": [
@@ -16497,6 +16535,7 @@
     ]
   ],
   "b76bd86598f18228": "Erreichbar",
+  "7457f0c1b77dc9b8": "Rechner verknüpfen",
   "9920fdb274a59504": "Bevorzugen",
   "ca272a649715dd4d": "Normal",
   "796905c02c52d80b": "Seltener",
@@ -20212,7 +20251,7 @@
   "584584f6b3d89ec3": "verbindungen server backend lokal umgebung WSL connections",
   "08732175a248196e": "mesh remote rechner koppeln kopplung emoji tailnet tailscale widerrufen vergessen pair",
   "1c1929d5704758d3": "Verknüpfte Umgebungen",
-  "4cad46bd8630129f": "verknüpfte umgebungen verwalten vergessen linked",
+  "6de3d1ad16d89b29": "verknüpfte umgebungen rechner verknüpfen hinzufügen verwalten vergessen linked link",
   "4bfcc5874edbfbc4": "Lastverteilung",
   "71d313d6073a3f20": "automatisch rechner umgebung ressourcen cpu speicher kapazität präferenz gewichtung gemeinsame projekte",
   "27c0cd860622936f": "Pull-Request-Freigabe",

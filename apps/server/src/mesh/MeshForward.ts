@@ -19,9 +19,8 @@ export class MeshForwardBindError extends Schema.TaggedError<MeshForwardBindErro
 
 /**
  * Carries this machine's ordinary HTTP and WebSocket traffic to a paired server. Each paired
- * server gets a loopback port; every connection to it becomes one stream the helper dials to
- * that server. The port is not a credential: the server still demands the session it issued
- * for this device's Mesh identity, so another local program reaching the port gets nothing.
+ * server gets a loopback port any local program can open, so each stream is dialled forwarded:
+ * the paired server grants nothing on this device's identity alone over it.
  */
 export class MeshForward extends Context.Service<
   MeshForward,
@@ -40,7 +39,7 @@ const make = Effect.gen(function* () {
   const bridge = (instanceId: string) => (client: NodeNet.Socket) => {
     client.once("error", () => client.destroy());
     runFork(
-      control.dial(instanceId).pipe(
+      control.dial(instanceId, { forwarded: true }).pipe(
         Effect.match({
           // Said in HTTP, so whoever opened the port reads why instead of a reset connection.
           onFailure: (error) =>

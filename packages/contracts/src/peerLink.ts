@@ -16,10 +16,9 @@ export const meshPeerLinkUrl = (instanceId: string) => `mesh://${instanceId}`;
 export const meshPeerLinkInstanceId = (url: string) => MESH_PEER_LINK_URL.exec(url)?.[1] ?? null;
 
 /**
- * A link from this environment to another one (the peer). This environment
- * signed in to the peer's `/mcp` as an outside agent, with a pairing code from
- * the peer, so its agents can work there. The peer enforces the access chosen
- * at linking, and revokes the link from its own Connections.
+ * A link from this environment to another one (the peer): a sign-in to the peer's `/mcp`,
+ * approved by this machine's full-control Mesh grant there (on loopback, a pairing code). The
+ * peer enforces the access chosen at linking and ends it by revoking the session or the grant.
  */
 export const PeerLink = Schema.Struct({
   environmentId: EnvironmentId,
@@ -59,8 +58,11 @@ export const PeerLinkCreateInput = Schema.Struct({
   url: TrimmedNonEmptyString,
   /** More addresses for the same peer, tried after `url`. */
   alternateUrls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  /** An MCP approval code from the peer. */
-  pairingCode: TrimmedNonEmptyString,
+  /**
+   * A pairing code from the peer. Omitted for a `mesh://` address: the peer's Mesh grant to
+   * this machine approves the link.
+   */
+  pairingCode: Schema.optionalKey(TrimmedNonEmptyString),
   access: AuthMcpClientAccess,
   /**
    * The environment the user means. Addresses that answer as another one are
@@ -210,7 +212,8 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
       /** The addresses the client knows for that machine, most preferred first. */
       urls: Schema.NonEmptyArray(TrimmedNonEmptyString),
       access: AuthMcpClientAccess,
-      pairingCode: TrimmedNonEmptyString,
+      /** Omitted for a paired server reached over Noli Mesh. */
+      pairingCode: Schema.optionalKey(TrimmedNonEmptyString),
     }),
     /** Answers with a machine this environment is already linked to, as it is. */
     Schema.Struct({ type: Schema.Literal("use-existing"), environmentId: EnvironmentId }),

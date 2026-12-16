@@ -520,6 +520,11 @@ export const AuthMcpApprovalDecision = Schema.Union([
     access: AuthMcpClientAccess,
     csrfToken: Schema.String,
   }),
+  /**
+   * A linked environment's sign-in over Noli Mesh, approved by its full-control grant here:
+   * accepted only through the Mesh ingress, for a peer-link client.
+   */
+  Schema.TaggedStruct("mesh", { access: AuthMcpClientAccess }),
 ]);
 export type AuthMcpApprovalDecision = typeof AuthMcpApprovalDecision.Type;
 

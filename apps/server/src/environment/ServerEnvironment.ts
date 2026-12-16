@@ -291,6 +291,7 @@ export const make = Effect.gen(function* () {
       threadImport: true,
       runScopedThreadWait: true,
       mcpApprovalCodes: true,
+      meshLinks: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,

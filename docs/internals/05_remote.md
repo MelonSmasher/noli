@@ -23,6 +23,8 @@ Mesh change how the client reaches the server; they do not introduce a different
 A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's agents work in another
 by signing in to the target's `/mcp` as an ordinary OAuth client (`noli-peer-link`). The receiving
 side lists and revokes it in Sharing & access like any other session, and owns its expiry/renewal.
+A person on the linking side starts it, from an agent's card or Settings; the target approves it
+by the linking machine's Mesh grant, not by a code (below).
 
 - **Mode ceilings always narrow.** Forwarded calls carry the calling agent's modes in
   `Noli-Mode-Limit`, which the receiving `/mcp` can only intersect downward with the link's approved
@@ -45,10 +47,17 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   read-only so there is no second transcript schema to maintain.
 - **A link to a paired server names its Mesh instance (`mesh://<instance>`), not a port.** The
   linking server resolves its own Mesh forward port on every use, since that port changes on
-  restart. Over the Mesh ingress the receiving server admits the link's MCP session besides the
-  controller's own Mesh session, and opens only `/mcp` and the OAuth steps a link's sign-in takes.
-  A link session issued over the ingress is bound to the controller that signed in (a signed
-  claim) and refused from any other.
+  restart.
+- **A full-control Mesh grant approves the link; there is no code.** Over the ingress the OAuth
+  decision is `{ _tag: "mesh" }`, accepted only for a peer-link client whose controller holds a
+  `control` or `control_fleet_sync` grant there ([`McpOAuth`](../../apps/server/src/auth/McpOAuth.ts)).
+  A full-control controller can already run any command there, so the link adds no power; a
+  chat-only grant cannot link. The session is signed with the controller and the grant's
+  generation, which the helper's preface carries, and is accepted only over the ingress, from that
+  controller, while the generation holds and the role stays full control
+  ([`mcpSessionAdmitted`](../../apps/server/src/mesh/MeshIngress.ts)). Revoking or pairing again
+  ends it; lowering the role suspends it. The receiving side's lasting control is the Mesh grant:
+  revoking the session in Sharing & access does not stop that machine linking again.
 
 ## Thread references are grants, not links
 
@@ -150,8 +159,21 @@ settings, its provider and forge accounts (add, sign in, remove) and its managed
 update, roll back). Accounts are not withheld because its terminal can already run any command
 there. Who may reach that machine is not its to change: Mesh pairing and approval, fleet grants
 and keys, peer links and Mesh status stay behind `access:write`, which no Mesh session holds
-([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)). A chat-only controller
-gets neither accounts nor tools.
+([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)), so a link request on a
+thread there is answered on that machine. The controller's own machine may still link to it,
+approved by the grant (see [peer links](#peer-links)). A chat-only controller gets neither
+accounts nor tools.
+
+The controller's loopback forward port carries its identity for any program on that machine, so
+the controller's helper marks those streams forwarded and this server grants nothing on identity
+alone over them: no session bootstrap, update, fleet replication, or peer-link approval and token
+(one list in [`layerIngressGate`](../../apps/server/src/mesh/http.ts), checked again in each
+handler). The controller's own server reaches those over direct helper dials. A forwarded
+connection is still that controller's, so it keeps every other controller limit and works only
+with a token it already holds. The mark needs Mesh Core 0.2.0-rc.8 on both machines: an older
+helper on either side leaves the port as it was. It is sent to every paired server, older ones
+included, as a documented exception to capability negotiation: Go's HTTP server ignores an
+unknown header, and the receiving server enforces the refusal either way.
 
 ## Editors, terminals and SSH reach a paired machine through this one
 

@@ -73,7 +73,10 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
         ),
         // A `mesh://` link goes through this machine's Mesh helper, as the server's does.
         Layer.provide(
-          MeshForward.layer.pipe(Layer.provide(MeshControl.layer), Layer.provide(MeshPaths.layer)),
+          MeshForward.layer.pipe(
+            Layer.provideMerge(MeshControl.layer),
+            Layer.provide(MeshPaths.layer),
+          ),
         ),
         Layer.provide(ServerConfig.layer(config)),
         Layer.provide(

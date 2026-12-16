@@ -1,3 +1,5 @@
+import * as NodeNet from "node:net";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -10,6 +12,8 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -35,6 +39,8 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
+import * as MeshControlTestkit from "../mesh/MeshControl.testkit.ts";
 import * as MeshForward from "../mesh/MeshForward.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
 
@@ -60,10 +66,13 @@ export const descriptorOf = (
 });
 
 /** An environment's own sessions and pairing links, on a database and secret store of its own. */
-export const layerEnvironmentAuth = (prefix: string) =>
+export const layerEnvironmentAuth = (
+  prefix: string,
+  ingress: Layer.Layer<MeshIngress.MeshIngress> = MeshIngress.layerNone,
+) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
-    Layer.provide(MeshIngress.layerNone),
+    Layer.provide(ingress),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provide(Sqlite.layerMemory),
     Layer.provideMerge(ServerSecretStore.layer),
@@ -72,6 +81,58 @@ export const layerEnvironmentAuth = (prefix: string) =>
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.fresh,
   );
+
+/**
+ * A peer reached only through its Mesh ingress: every request comes from `peer`, whose grant
+ * there is named `grantName`.
+ */
+export interface ServedOverMesh {
+  readonly peer: MeshIngress.MeshPeer;
+  readonly grantName: string;
+}
+
+const layerPeerMesh = (mesh: ServedOverMesh | undefined) => {
+  const controllers: MeshControl.HelperStatus["controllers"] =
+    mesh === undefined
+      ? []
+      : [
+          {
+            controller_id: mesh.peer.controllerId,
+            name: mesh.grantName,
+            created_ms: 0,
+            generation: mesh.peer.generation ?? "",
+            request_id: "0".repeat(64),
+            role: mesh.peer.role ?? "control",
+          },
+        ];
+  return Layer.mergeAll(
+    mesh === undefined
+      ? MeshIngress.layerNone
+      : Layer.succeed(
+          MeshIngress.MeshIngress,
+          MeshIngress.MeshIngress.of({
+            peerOf: () => Option.some(mesh.peer),
+            attach: () => {},
+            disconnects: Stream.never,
+            closeController: () => Effect.void,
+          }),
+        ),
+    MeshControlTestkit.layer(
+      Effect.succeed({
+        enabled: true,
+        state: "online",
+        auth_url: null,
+        error: null,
+        instance_id: "f".repeat(64),
+        name: "peer",
+        peers: [],
+        servers: [],
+        controllers,
+        pairings: [],
+      }),
+    ),
+  );
+};
 
 /**
  * The environment a link points at, as it runs: its descriptor, MCP OAuth,
@@ -84,6 +145,8 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
   tools: Layer.Layer<never, E, R>,
   /** More of its HTTP routes, whose handlers get the same auth and settings. */
   routes: Layer.Layer<never, E2, R2> = Layer.empty,
+  /** Serves it as reached over Noli Mesh, so a link there needs no pairing code. */
+  mesh?: ServedOverMesh,
 ) =>
   Effect.gen(function* () {
     const descriptor = yield* Ref.make(initial);
@@ -96,7 +159,10 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
       getEnvironmentId: Ref.get(descriptor).pipe(Effect.map((current) => current.environmentId)),
       getDescriptor: Ref.get(descriptor),
     });
-    const authContext = yield* Layer.build(layerEnvironmentAuth("noli-peer-link-peer-"));
+    const layerMesh = layerPeerMesh(mesh);
+    const authContext = yield* Layer.build(
+      layerEnvironmentAuth("noli-peer-link-peer-", layerMesh).pipe(Layer.provideMerge(layerMesh)),
+    );
     const layerRecordBearers = HttpRouter.middleware(
       (httpEffect) =>
         Effect.gen(function* () {
@@ -189,9 +255,14 @@ export const layerLinkingEnvironment = <E = never>(
   settings = ServerSettings.layerTest(),
   /** This machine's Mesh forward ports; only `mesh://` links reach it. */
   meshForward: Layer.Layer<MeshForward.MeshForward> = Layer.mock(MeshForward.MeshForward)({}),
+  /** This machine's Mesh helper, which a `mesh://` link signs in through. */
+  meshControl: Layer.Layer<MeshControl.MeshControl> = MeshControlTestkit.layer(
+    Effect.fail(new MeshControl.MeshHelperUnavailableError({})),
+  ),
 ) =>
   PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
+    Layer.provide(meshControl),
     Layer.provideMerge(settings),
     Layer.provideMerge(database),
     Layer.provideMerge(secrets),
@@ -224,3 +295,29 @@ export const linkTo = (
         links.link({ url: peer.url, pairingCode: pairing.credential, access }),
       ),
     );
+
+/**
+ * A Mesh helper whose dials reach a served peer's port directly, as a helper's direct dial
+ * reaches the paired server, writing each dial's options to `dialled`. The socket comes back
+ * paused, as the helper's does.
+ */
+export const layerMeshDialing = (
+  portFor: (instanceId: string) => Effect.Effect<number>,
+  dialled: Array<MeshControl.DialOptions> = [],
+) =>
+  MeshControlTestkit.layer(Effect.fail(new MeshControl.MeshHelperUnavailableError({})), {
+    dial: (instanceId, options) =>
+      Effect.flatMap(
+        Effect.sync(() => dialled.push(options)).pipe(Effect.andThen(portFor(instanceId))),
+        (port) =>
+          Effect.callback<NodeNet.Socket, MeshControl.MeshControlError>((resume) => {
+            const socket = NodeNet.connect(port, "127.0.0.1", () => {
+              socket.pause();
+              resume(Effect.succeed(socket));
+            });
+            socket.once("error", (cause) =>
+              resume(Effect.fail(new MeshControl.MeshHelperUnavailableError({ cause }))),
+            );
+          }),
+      ),
+  });

@@ -4,12 +4,14 @@ import {
   AuthSessionId,
   MESH_PROTOCOL_RANGE,
   MeshError,
+  FLEET_REPLICA_PATH,
 } from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
@@ -27,6 +29,7 @@ import * as MeshSsh from "./MeshSsh.ts";
 
 const GRANTED = "a".repeat(64);
 const STRANGER = "b".repeat(64);
+const FLEET = "e".repeat(64);
 // Stands in for the helper's preface: only the ingress socket can name a peer in the server.
 const PEER_HEADER = "x-test-mesh-controller";
 
@@ -47,6 +50,14 @@ const helperStatus: MeshControl.HelperStatus = {
       generation: "c".repeat(64),
       request_id: "d".repeat(64),
       role: "control",
+    },
+    {
+      controller_id: FLEET,
+      name: "Studio",
+      created_ms: 0,
+      generation: "f".repeat(64),
+      request_id: "9".repeat(64),
+      role: "control_fleet_sync",
     },
   ],
   pairings: [],
@@ -223,6 +234,61 @@ describe("/api/mesh/session", () => {
 });
 
 const CONSENT_PENDING = "e".repeat(64);
+describe("a connection through a controller's loopback forward port", () => {
+  // Stand-ins for routes outside this file, so a 404 is the gate's and not a missing route.
+  const layerStubs = Layer.mergeAll(
+    HttpRouter.add("POST", FLEET_REPLICA_PATH, Effect.succeed(HttpServerResponse.empty())),
+    HttpRouter.add("POST", "/oauth/mcp/decision", Effect.succeed(HttpServerResponse.empty())),
+    HttpRouter.add("POST", "/oauth/mcp/token", Effect.succeed(HttpServerResponse.empty())),
+  );
+  const withGatedHandler = <A>(
+    use: (handler: (request: Request) => Promise<Response>) => Promise<A>,
+  ) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() =>
+        HttpRouter.toWebHandler(
+          Layer.mergeAll(
+            MeshHttp.layerUpdateRoutes,
+            MeshHttp.layerSessionRoute,
+            layerStubs,
+            MeshHttp.layerIngressGate,
+          ).pipe(Layer.provideMerge(layerServices)),
+          { disableLogger: true },
+        ),
+      ),
+      ({ handler }) => Effect.promise(() => use((request) => handler(request))),
+      ({ dispose }) => Effect.promise(dispose),
+    );
+  const request = (path: string, forwarded: boolean, controllerId = GRANTED) =>
+    new Request(`http://mesh.invalid${path}`, {
+      method: "POST",
+      headers: {
+        [PEER_HEADER]: controllerId,
+        ...(forwarded ? { [`${PEER_HEADER}-forwarded`]: "1" } : {}),
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+
+  it.live("gets nothing this server grants on the controller's identity alone", () =>
+    withGatedHandler(async (handler) => {
+      // What a direct dial from the same controller gets on each path, then the same forwarded.
+      const answered = [
+        ["/api/mesh/session", GRANTED, 200],
+        // A desktop app's server answers an update request with why it will not update.
+        ["/api/mesh/update", GRANTED, 409],
+        [FLEET_REPLICA_PATH, FLEET, 204],
+        ["/oauth/mcp/decision", GRANTED, 204],
+        ["/oauth/mcp/token", GRANTED, 204],
+      ] as const;
+      for (const [path, controllerId, direct] of answered) {
+        expect((await handler(request(path, false, controllerId))).status, path).toBe(direct);
+        expect((await handler(request(path, true, controllerId))).status, path).toBe(404);
+      }
+    }),
+  );
+});
+
 const SESSION_HEADER = "x-test-session";
 
 /** A local browser session (write scope only with the header) and a stand-in alias manager. */
@@ -288,6 +354,18 @@ describe("/api/mesh/editor and /api/mesh/terminal", () => {
         (
           await handler(
             openRequest("terminal", body, { [SESSION_HEADER]: "1", [PEER_HEADER]: GRANTED }),
+          )
+        ).status,
+      ).toBe(401);
+      // Forwarded or not, a controller is never a person at this machine.
+      expect(
+        (
+          await handler(
+            openRequest("terminal", body, {
+              [SESSION_HEADER]: "1",
+              [PEER_HEADER]: GRANTED,
+              [`${PEER_HEADER}-forwarded`]: "1",
+            }),
           )
         ).status,
       ).toBe(401);

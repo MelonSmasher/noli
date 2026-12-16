@@ -145,3 +145,30 @@ it.live("a scoped context request names only the server, and a refusal reads as 
       }),
   ),
 );
+
+it.live("a dial goes ahead only when the helper echoes whether it is forwarded", () =>
+  Effect.gen(function* () {
+    const dialWith = (answer: (request: Record<string, unknown>) => unknown, forwarded: boolean) =>
+      withHelper(answer, (control, requests) =>
+        control.dial("server", { forwarded }).pipe(
+          Effect.tap((socket) => Effect.sync(() => socket.destroy())),
+          Effect.as("dialled" as const),
+          Effect.catchTags({
+            MeshHelperProtocolError: () => Effect.succeed("refused" as const),
+          }),
+          Effect.map((outcome) => ({ outcome, sent: requests[0] })),
+        ),
+      );
+    const echoing = (request: Record<string, unknown>) => ({ forwarded: request.forwarded });
+
+    const forwarded = yield* dialWith(echoing, true);
+    expect(forwarded).toEqual({
+      outcome: "dialled",
+      sent: { op: "dial", instance_id: "server", forwarded: true },
+    });
+    expect((yield* dialWith(echoing, false)).outcome).toBe("dialled");
+    // A helper older than the mark answers no echo; one that ignored it echoes the wrong value.
+    expect((yield* dialWith(() => null, true)).outcome).toBe("refused");
+    expect((yield* dialWith(() => ({ forwarded: false }), true)).outcome).toBe("refused");
+  }),
+);

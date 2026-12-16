@@ -9538,6 +9538,27 @@
   "39aaa5d9fd739713": "Erase",
   "ad422c0ee1a91555": "Stroke color",
   "e1f48e1e3fde408a": "The drawing could not be saved. Try again or cancel.",
+  "eb9eb07b4eb02934": "that machine",
+  "d6ea3e6e3cae3dbb": "Link a machine",
+  "f3dba64bd1f08974": "Link a machine to this environment",
+  "c7b0cf9f77921ad5": [
+    "Answer this on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": only a session on that machine can link it."
+  ],
+  "3910d98cf23801d2": [
+    "Update ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to link a machine over Noli Mesh."
+  ],
+  "a5d211c810f56b07": "Decline",
+  "9ed67520d676709f": "Choose machine…",
   "02a9a9ff42e37247": "a linked environment",
   "4004d4b5a854dac4": ["On ", ["label"], " via ", ["via"], " · Working"],
   "bff148052d4f9ff3": ["On ", ["label"], " via ", ["via"]],
@@ -9946,7 +9967,6 @@
   "b8ac99aa6e93fc30": "Update this environment's Noli server to browse issues.",
   "d11234c744676a1e": ["Show ", ["label"]],
   "993dcd04611f9571": "Save securely",
-  "a5d211c810f56b07": "Decline",
   "37369a29116b293b": "Back to subagents",
   "c4e024a0269050de": ["Delete side chat \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "This permanently clears its conversation history.",
@@ -16235,10 +16255,28 @@
   ],
   "3836976622328d61": "What agents here may do there",
   "b20c269e7ad96f42": "An agent never gets more access there than its own mode here. Below full access, it can change only threads this link started, not that machine's own threads, projects or settings.",
+  "9809175222c76958": "Agents here can then launch, message and wait on threads there, over Noli Mesh. Revoke it in that machine's Sharing & access, or by removing its Mesh pairing.",
+  "39b198b273068df8": "Linking…",
+  "27c5912abdd81aef": "Use this link",
+  "2e0d5a4cbdfc4afd": "Link",
+  "a752a4c8a0a665c4": "Machine",
+  "2756e04d7d32a352": "Loading machines…",
+  "3f2daf52c41d6ed0": "No paired machine to link. Pair one with full control in Settings › Connections › Noli Mesh, then link it here.",
+  "31ab7657a7d7036f": [
+    "This environment is already linked to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". The agent can use that link as it is."
+  ],
+  "30b696434167411f": "Linked",
+  "757c723161d13c45": "Could not link the machine. Try again.",
   "6ae265d3fb660da8": "Could not load linked environments",
   "e0817800dcff657b": "Loading linked environments…",
   "0b6c86f601844b68": "No linked environments",
   "9ef79e73fd645be0": "Active links for this environment appear here.",
+  "cfea60a29f67c553": "That machine is not paired over Noli Mesh.",
   "27f71c8c19d5b9e2": "Forgetting…",
   "fe2704928c9f0189": "Forget",
   "390b19792f7b1601": [
@@ -16267,6 +16305,7 @@
     ]
   ],
   "b76bd86598f18228": "Reachable",
+  "7457f0c1b77dc9b8": "Link a machine",
   "9920fdb274a59504": "Prefer",
   "ca272a649715dd4d": "Normal",
   "796905c02c52d80b": "Less often",
@@ -19950,7 +19989,7 @@
   "584584f6b3d89ec3": "connections server backend local environment WSL",
   "08732175a248196e": "mesh remote machine pair pairing emoji tailnet tailscale revoke forget",
   "1c1929d5704758d3": "Linked environments",
-  "4cad46bd8630129f": "linked environments manage forget",
+  "6de3d1ad16d89b29": "linked environments link machine add manage forget",
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
   "27c0cd860622936f": "Pull request sharing",

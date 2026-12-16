@@ -188,6 +188,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadImport: Schema.optionalKey(Schema.Boolean),
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */
   mcpApprovalCodes: Schema.optionalKey(Schema.Boolean),
+  /** Links to and from paired servers over Noli Mesh with no pairing code: a full-control
+      Mesh grant approves the link's sign-in (`{ _tag: "mesh" }` decisions). */
+  meshLinks: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */

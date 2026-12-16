@@ -369,7 +369,7 @@ const make = Effect.gen(function* () {
     },
     announce = true,
   ) =>
-    control.dial(instanceId).pipe(
+    control.dial(instanceId, { forwarded: false }).pipe(
       Effect.mapError(MeshControl.toMeshError),
       Effect.flatMap((socket) =>
         meshRequest(socket, method, path, body, limits.responseBytes).pipe(

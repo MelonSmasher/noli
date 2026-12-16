@@ -9635,6 +9635,27 @@
   "39aaa5d9fd739713": "Sudda",
   "ad422c0ee1a91555": "Streckfärg",
   "e1f48e1e3fde408a": "Teckningen kunde inte sparas. Försök igen eller avbryt.",
+  "eb9eb07b4eb02934": "den datorn",
+  "d6ea3e6e3cae3dbb": "Länka en dator",
+  "f3dba64bd1f08974": "Länka en dator till den här miljön",
+  "c7b0cf9f77921ad5": [
+    "Svara på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": bara en session på den datorn kan länka den."
+  ],
+  "3910d98cf23801d2": [
+    "Uppdatera ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att länka datorer via Noli Mesh."
+  ],
+  "a5d211c810f56b07": "Avböj",
+  "9ed67520d676709f": "Välj dator…",
   "02a9a9ff42e37247": "en länkad miljö",
   "4004d4b5a854dac4": ["På ", ["label"], " via ", ["via"], " · Arbetar"],
   "bff148052d4f9ff3": ["På ", ["label"], " via ", ["via"]],
@@ -10054,7 +10075,6 @@
   "b8ac99aa6e93fc30": "Uppdatera Noli-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
   "993dcd04611f9571": "Spara säkert",
-  "a5d211c810f56b07": "Avböj",
   "37369a29116b293b": "Tillbaka till subagenter",
   "c4e024a0269050de": ["Ta bort sidochatten ”", ["title"], "”?"],
   "a64b88f40d61fcbb": "Det här rensar dess konversationshistorik permanent.",
@@ -16341,10 +16361,28 @@
   ],
   "3836976622328d61": "Vad agenter här får göra där",
   "b20c269e7ad96f42": "En agent får aldrig mer åtkomst där än sitt eget läge här. Utan full åtkomst kan den bara ändra trådar som den här länken startade, inte den datorns egna trådar, projekt eller inställningar.",
+  "9809175222c76958": "Agenter här kan sedan starta, skriva till och vänta på trådar där, via Noli Mesh. Återkalla det under Delning och åtkomst på den datorn, eller genom att ta bort dess Mesh-parkoppling.",
+  "39b198b273068df8": "Linking…",
+  "27c5912abdd81aef": "Use this link",
+  "2e0d5a4cbdfc4afd": "Link",
+  "a752a4c8a0a665c4": "Machine",
+  "2756e04d7d32a352": "Läser in datorer…",
+  "3f2daf52c41d6ed0": "Det finns ingen parkopplad dator att länka. Parkoppla en med full kontroll under Inställningar › Anslutningar › Noli Mesh och länka den sedan här.",
+  "31ab7657a7d7036f": [
+    "Den här miljön är redan länkad till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Agenten kan använda den länken som den är."
+  ],
+  "30b696434167411f": "Linked",
+  "757c723161d13c45": "Det gick inte att länka datorn. Försök igen.",
   "6ae265d3fb660da8": "Kunde inte läsa in länkade miljöer",
   "e0817800dcff657b": "Läser in länkade miljöer…",
   "0b6c86f601844b68": "Inga länkade miljöer",
   "9ef79e73fd645be0": "Aktiva länkar för den här miljön visas här.",
+  "cfea60a29f67c553": "Den datorn är inte parkopplad via Noli Mesh.",
   "27f71c8c19d5b9e2": "Glömmer…",
   "fe2704928c9f0189": "Glöm",
   "390b19792f7b1601": [
@@ -16373,6 +16411,7 @@
     ]
   ],
   "b76bd86598f18228": "Nåbar",
+  "7457f0c1b77dc9b8": "Länka en dator",
   "9920fdb274a59504": "Föredra",
   "ca272a649715dd4d": "Normal",
   "796905c02c52d80b": "Mer sällan",
@@ -20082,7 +20121,7 @@
   "584584f6b3d89ec3": "anslutningar server backend lokal miljö WSL connections",
   "08732175a248196e": "mesh fjärr dator parkoppla parkoppling emoji tailnet tailscale återkalla glöm pair",
   "1c1929d5704758d3": "Länkade miljöer",
-  "4cad46bd8630129f": "länkade miljöer hantera glöm linked",
+  "6de3d1ad16d89b29": "länkade miljöer länka dator lägg till hantera glöm linked link",
   "4bfcc5874edbfbc4": "Lastbalansering",
   "71d313d6073a3f20": "automatisk dator miljö resurser cpu minne kapacitet preferens vikt delade projekt",
   "27c0cd860622936f": "Delning av pull requests",

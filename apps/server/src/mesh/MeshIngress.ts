@@ -28,7 +28,23 @@ export interface MeshPeer {
    * connection, so it is current. Absent from a helper older than Mesh Core 0.2.0-rc.2.
    */
   readonly role?: string;
+  /**
+   * The grant's persisted generation. Pairing again changes it and closes the connection, so it
+   * is current. Absent from a helper older than Mesh Core 0.2.0-rc.7.
+   */
+  readonly generation?: string;
+  /**
+   * The controller bridged this connection to something other than itself (its loopback forward
+   * port, which any local program can open). Such a connection is still this controller's, but
+   * nothing is granted on its identity alone: only bearer-authenticated traffic. Fixed for the
+   * socket. Absent from a controller older than Mesh Core 0.2.0-rc.8.
+   */
+  readonly forwarded?: true;
 }
+
+/** Whether a grant's role lets its controller link an environment here: full control only. */
+export const meshRoleMayLink = (role: string | undefined) =>
+  role === "control" || role === "control_fleet_sync";
 
 const MESH_SESSION_SUBJECT_PREFIX = "mesh:";
 
@@ -47,10 +63,9 @@ export const sessionAdmitted = (peer: Option.Option<MeshPeer>, subject: string) 
   });
 
 /**
- * Whether an MCP client session may be used on a connection. Over the ingress the only one is a
- * linked environment's: a person here approved that link with a pairing code, and the Mesh only
- * carries it. Its environment reaches `/mcp` through its own Mesh route to this machine, so the
- * session is accepted only from the controller it was issued to.
+ * Whether an MCP client session may be used on a connection. A link approved by a Mesh grant is
+ * accepted only through the ingress, from that controller, while its grant keeps the generation
+ * it was issued under and full control; any other MCP session only off the ingress.
  */
 export const mcpSessionAdmitted = (
   peer: Option.Option<MeshPeer>,
@@ -58,12 +73,18 @@ export const mcpSessionAdmitted = (
     readonly subject: string;
     readonly peerLink?: true;
     readonly meshControllerId?: string;
+    readonly meshGeneration?: string;
   },
 ) =>
   Option.match(peer, {
-    onNone: () => sessionAdmitted(peer, session.subject),
+    onNone: () => session.meshControllerId === undefined && sessionAdmitted(peer, session.subject),
     onSome: (controller) =>
-      session.peerLink === true && session.meshControllerId === controller.controllerId,
+      session.peerLink === true &&
+      session.meshControllerId === controller.controllerId &&
+      session.meshGeneration !== undefined &&
+      session.meshGeneration.length > 0 &&
+      session.meshGeneration === controller.generation &&
+      meshRoleMayLink(controller.role),
   });
 
 const Preface = Schema.fromJsonString(
@@ -71,6 +92,9 @@ const Preface = Schema.fromJsonString(
     version: Schema.Literal(1),
     controller_id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
     role: Schema.optionalKey(Schema.String),
+    generation: Schema.optionalKey(Schema.String),
+    // Only `true`: the helper omits the key otherwise, so any other value is not the helper.
+    forwarded: Schema.optionalKey(Schema.Literal(true)),
   }),
 );
 const decodePreface = Schema.decodeUnknownOption(Preface);
@@ -128,8 +152,13 @@ const make = Effect.gen(function* () {
         socket.destroy();
         return;
       }
-      const { controller_id: controllerId, role } = preface.value;
-      const peer: MeshPeer = role === undefined ? { controllerId } : { controllerId, role };
+      const { controller_id: controllerId, role, generation, forwarded } = preface.value;
+      const peer: MeshPeer = {
+        controllerId,
+        ...(role === undefined ? {} : { role }),
+        ...(generation === undefined ? {} : { generation }),
+        ...(forwarded === undefined ? {} : { forwarded }),
+      };
       peers.set(socket, peer);
       const sockets = live.get(peer.controllerId) ?? new Set();
       live.set(peer.controllerId, sockets.add(socket));

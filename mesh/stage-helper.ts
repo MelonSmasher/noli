@@ -1,3 +1,4 @@
+/// <reference types="node" />
 // Stages the pinned Noli Mesh Core helper. Ported from Noli's app/scripts/mesh-build.ts:
 // the lock file is the trust root, every byte is verified before it is written, and a
 // corrupt cache is an error, never a reason to fetch something else or build from source.
@@ -38,9 +39,9 @@ interface MeshLock {
   readonly artifacts: ReadonlyArray<MeshArtifact>;
 }
 
-const version = "0.2.0-rc.6";
+const version = "0.2.0-rc.9";
 const registry = `https://github.com/MelonSmasher/noli-mesh-core/releases/download/v${version}`;
-const sourceCommit = "60f4a8023375c1c53c47bed1724d3f5990f1bf62";
+const sourceCommit = "935885129ddffa85c2171a41136f89c1e9343708";
 const meshDirectory = import.meta.dirname;
 const stagedDirectory = NodePath.join(meshDirectory, "staged");
 
@@ -64,7 +65,7 @@ function validateRelease(
     value.schema_version !== 1 ||
     value.version !== version ||
     value.source_commit !== sourceCommit ||
-    value.contracts?.desktop_ipc !== 3 ||
+    value.contracts?.desktop_ipc !== 4 ||
     value.contracts?.mesh_wire !== 1 ||
     value.contracts?.state !== 2
   ) {

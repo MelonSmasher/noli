@@ -5,12 +5,16 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { MeshStatus } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as MeshIngress from "./MeshIngress.ts";
 import * as MeshPaths from "./MeshPaths.ts";
@@ -136,4 +140,52 @@ it.live("an ingress connection is presence until it closes, then last seen", () 
       expect(kept).toMatchObject({ connected: true, lastSeenMs: null });
     }),
   ).pipe(Effect.provide(layerIngress)),
+);
+
+it.live(
+  "a forwarded connection keeps its mark for every request, and a malformed mark is refused",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ingress = yield* MeshIngress.MeshIngress;
+        const paths = yield* MeshPaths.MeshPaths;
+        const handler = yield* NodeHttpServer.makeHandler(
+          Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
+            HttpServerResponse.text(
+              Option.match(ingress.peerOf(request), {
+                onNone: () => "local;",
+                onSome: (peer) => (peer.forwarded === true ? "forwarded;" : "direct;"),
+              }),
+            ),
+          ),
+          { scope: yield* Scope.Scope },
+        );
+        const server = NodeHttp.createServer({ keepAlive: true }, handler);
+        yield* Effect.addFinalizer(() => Effect.sync(() => server.closeAllConnections()));
+        ingress.attach(server);
+        // Two requests on one connection, the second closing it; answers are read to the close.
+        const answers = (preface: object) =>
+          Effect.callback<string>((resume) => {
+            let received = "";
+            const socket = NodeNet.createConnection(paths.ingressPath, () =>
+              socket.write(
+                `${JSON.stringify(preface)}\nGET / HTTP/1.1\r\nhost: mesh.invalid\r\n\r\nGET / HTTP/1.1\r\nhost: mesh.invalid\r\nconnection: close\r\n\r\n`,
+              ),
+            );
+            socket.on("data", (chunk) => (received += chunk.toString("utf8")));
+            socket.once("close", () => resume(Effect.succeed(received)));
+          });
+        const marks = (received: string) => received.match(/(forwarded|direct|local);/g) ?? [];
+
+        const preface = { version: 1, controller_id: KEPT, role: "control" };
+        expect(marks(yield* answers({ ...preface, forwarded: true }))).toEqual([
+          "forwarded;",
+          "forwarded;",
+        ]);
+        expect(marks(yield* answers(preface))).toEqual(["direct;", "direct;"]);
+        // Only the helper writes the preface, and it never writes false: anything else is refused.
+        expect(yield* answers({ ...preface, forwarded: false })).toBe("");
+        expect(yield* answers({ ...preface, forwarded: "yes" })).toBe("");
+      }),
+    ).pipe(Effect.provide(layerIngress)),
 );

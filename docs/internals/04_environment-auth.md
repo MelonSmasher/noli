@@ -9,8 +9,9 @@ The environment issues its own sessions and enforces their capabilities. See
   narrow a grant, never widen it. Client labels and device metadata have no authorization role.
 - **`access:write` hands out what the session holds and revokes anything.** Every route that
   returns a credential to the caller requires `access:write` and every scope that credential
-  carries: a pairing link, an MCP sign-in approval, and a link code from a linked environment.
-  Revoking is not capped by the caller's scopes.
+  carries: a pairing link and an MCP sign-in approval. Revoking is not capped by the caller's
+  scopes. The one exception is a peer link over Noli Mesh, approved by the linking machine's
+  full-control Mesh grant ([peer links](./05_remote.md#peer-links)).
 - **Why the default grant includes management scopes.** `terminal:operate` and
   `orchestration:operate` already grant OS-user execution (which can invoke `noli auth session issue`),
   so withholding access management from the default grant would not be a real boundary.
@@ -46,7 +47,7 @@ The environment issues its own sessions and enforces their capabilities. See
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client
   registration so unauthenticated callers cannot grow server state. Users grant read-only access or
   a runtime-mode ceiling rather than raw scopes. Every non-`/mcp` HTTP and WebSocket route rejects
-  `mcp-client` sessions (except the read-only thread relay and client-pairing routes restricted to
+  `mcp-client` sessions (except the read-only thread relay restricted to
   [peer links](./05_remote.md#peer-links)). Every MCP tool must statically declare its access level in
   [`McpToolAccess.ts`](../../apps/server/src/mcp/McpToolAccess.ts), and thread-only tools must still
   refuse outside callers in handlers—hiding from tool listings is only discovery. A workflow run
@@ -120,11 +121,6 @@ The environment issues its own sessions and enforces their capabilities. See
   there is and is taken as the person's answer.
   What those files go on to run, such as a package script or a file they source, is not part of
   the digest, so an approval is for the named files and not for everything the push executes.
-- **Peer-link client pairing.** Only a full-access peer link may mint a one-time client pairing on
-  the linked environment (since full-access agents can already run `noli auth session issue`). The
-  linked side enforces this itself, and the operation stays a human-triggered RPC/HTTP route rather
-  than an MCP tool. The same route mints a code that links another environment at a chosen access
-  level, and the linking side's RPC requires the caller to hold that level's scopes.
 
 ### Desktop frontend selection
 
