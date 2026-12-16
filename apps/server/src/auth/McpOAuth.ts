@@ -282,6 +282,7 @@ const sameMeshGrant = (grant: MeshGrant | undefined, peer: Option.Option<MeshIng
     onNone: () => grant === undefined,
     onSome: (controller) =>
       grant !== undefined &&
+      controller.forwarded !== true &&
       controller.controllerId === grant.controllerId &&
       controller.generation === grant.generation &&
       MeshIngress.meshRoleMayLink(controller.role),
@@ -504,6 +505,10 @@ const make = Effect.gen(function* () {
     peer: MeshIngress.MeshPeer,
   ) {
     const refuse = (description: string) => new McpOAuthPageError({ description });
+    // The controller's loopback port carries its identity for any local program.
+    if (peer.forwarded === true) {
+      return yield* refuse("Link from the paired machine's server, not through its local port.");
+    }
     if (!authorization.client.peerLink) {
       return yield* refuse("Only a linked environment can be approved by its Mesh pairing.");
     }

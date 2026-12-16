@@ -2,6 +2,7 @@ import * as NodeNet from "node:net";
 
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
@@ -119,7 +120,7 @@ const HelperPairing = Schema.Struct({
   error: Schema.NullOr(Schema.String),
 });
 
-/** The helper's control JSON (desktop_ipc contract 1). Unknown fields are ignored. */
+/** The helper's control JSON (desktop_ipc contract 4). Unknown fields are ignored. */
 export const HelperStatus = Schema.Struct({
   enabled: Schema.Boolean,
   state: Schema.String,
@@ -187,6 +188,16 @@ const decodeStatus = Schema.decodeUnknownEffect(HelperStatus);
 const decodePairing = Schema.decodeUnknownEffect(HelperPairing);
 const decodeSshInfo = Schema.decodeUnknownEffect(Schema.Struct({ host_key: Schema.String }));
 const decodeStatusWait = Schema.decodeUnknownEffect(HelperStatusWait);
+const decodeDialReply = Schema.decodeUnknownEffect(Schema.Struct({ forwarded: Schema.Boolean }));
+
+export interface DialOptions {
+  /**
+   * The stream is bridged to something other than this server, such as a loopback port any
+   * local program can open. The paired server then grants nothing on this device's identity
+   * alone over it. Required, so every caller decides.
+   */
+  readonly forwarded: boolean;
+}
 
 export class MeshControl extends Context.Service<
   MeshControl,
@@ -200,9 +211,13 @@ export class MeshControl extends Context.Service<
     ) => Effect.Effect<typeof HelperPairing.Type, MeshControlError>;
     /**
      * One authenticated stream to a paired server. The helper pins the server's key and enforces
-     * the grant; this never names a network address. The caller owns the paused socket.
+     * the grant; this never names a network address. The caller owns the paused socket. A helper
+     * that does not echo `forwarded` as asked is refused, so a forwarded stream is never unmarked.
      */
-    readonly dial: (instanceId: string) => Effect.Effect<NodeNet.Socket, MeshControlError>;
+    readonly dial: (
+      instanceId: string,
+      options: DialOptions,
+    ) => Effect.Effect<NodeNet.Socket, MeshControlError>;
     /** The SSH host key a paired server's helper serves, checked by the helper against its pin. */
     readonly sshInfo: (instanceId: string) => Effect.Effect<string, MeshControlError>;
     /** Like `dial`, to the paired server's SSH service. A chat-only grant refuses it. */
@@ -311,8 +326,17 @@ const make = Effect.gen(function* () {
         }),
       );
     }),
-    dial: Effect.fn("MeshControl.dial")(function* (instanceId) {
-      return (yield* call({ op: "dial", instance_id: instanceId }, true)).socket;
+    dial: Effect.fn("MeshControl.dial")(function* (instanceId, options) {
+      const { value, socket } = yield* call(
+        { op: "dial", instance_id: instanceId, forwarded: options.forwarded },
+        true,
+      );
+      const echoed = yield* decodeDialReply(value).pipe(Effect.option);
+      if (Option.isNone(echoed) || echoed.value.forwarded !== options.forwarded) {
+        socket.destroy();
+        return yield* new MeshHelperProtocolError({});
+      }
+      return socket;
     }),
     sshInfo: Effect.fn("MeshControl.sshInfo")(function* (instanceId) {
       const { value } = yield* call({ op: "ssh_info", instance_id: instanceId }, false);

@@ -32,12 +32,14 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import type * as MeshControl from "../mesh/MeshControl.ts";
 import * as MeshForward from "../mesh/MeshForward.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   descriptorOf,
   layerLinkingEnvironment,
+  layerMeshDialing,
   servePeer,
   type ServedPeer,
 } from "./PeerLinks.testkit.ts";
@@ -547,6 +549,9 @@ it.effect("keeps a paired server's Mesh instance and reaches it at its current p
             close: () => Effect.void,
           }),
         ),
+        layerMeshDialing((asked) =>
+          asked === instanceId ? Ref.get(forwardPort) : Effect.die("not a paired server"),
+        ),
       ).pipe(Layer.build);
       const links = Context.get(context, PeerLinks.PeerLinks);
       const peer = Context.get(context, PeerMcpClient.PeerMcpClient);
@@ -599,6 +604,7 @@ it.effect(
               ).pipe(Effect.provideContext(server)),
             ),
           );
+        const dialled: Array<MeshControl.DialOptions> = [];
         const linkingTo = (b: ServedPeer) =>
           layerLinkingEnvironment(
             laptop,
@@ -614,6 +620,14 @@ it.effect(
                     : Effect.die("not a paired server"),
                 close: () => Effect.void,
               }),
+            ),
+            // Signing in goes over a direct helper dial, never the forward port.
+            layerMeshDialing(
+              (asked) =>
+                asked === instanceId
+                  ? Effect.succeed(Number(new URL(b.url).port))
+                  : Effect.die("not a paired server"),
+              dialled,
             ),
           ).pipe(
             Layer.build,
@@ -633,8 +647,12 @@ it.effect(
 
         const b = yield* serveOverMesh(meshBox);
         const links = yield* linkingTo(b);
+        dialled.length = 0;
         const linked = yield* links.link(overMesh);
         expect(linked.urls).toEqual([meshPeerLinkUrl(instanceId)]);
+        // Register, decision and token each went over a direct helper dial (no keep-alive).
+        expect(dialled.length).toBe(3);
+        expect(dialled.every((options) => !options.forwarded)).toBe(true);
         // The peer names the session from its own pairing, not from what this machine sent.
         expect((yield* linkedSessions(b)).map((session) => session.client.label)).toEqual([
           "Noli · Laptop (paired)",

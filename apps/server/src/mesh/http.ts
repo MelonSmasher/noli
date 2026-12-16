@@ -63,6 +63,19 @@ const LINK_SIGN_IN_PATHS: Record<string, true> = {
   "/oauth/mcp/revoke": true,
 };
 
+/**
+ * What this server grants on a controller's Mesh identity alone: a session, an update, fleet
+ * replication, and a peer link's approval and token. A forwarded connection never reaches them,
+ * since anything that can open the controller's loopback port carries that identity.
+ */
+const IDENTITY_ONLY_PATHS: ReadonlySet<string> = new Set([
+  Mesh.MESH_SESSION_PATH,
+  Mesh.MESH_UPDATE_PATH,
+  FLEET_REPLICA_PATH,
+  "/oauth/mcp/decision",
+  "/oauth/mcp/token",
+]);
+
 /** Fleet replication answers only a controller this server granted `control_fleet_sync`. */
 const fleetSyncGranted = (controllerId: string) =>
   Effect.flatMap(MeshControl.MeshControl, (control) => control.status).pipe(
@@ -81,6 +94,9 @@ export const layerIngressGate = HttpRouter.middleware(
         const peer = ingress.peerOf(request);
         if (Option.isNone(peer)) return httpEffect;
         const path = request.url.split("?", 1)[0] ?? "";
+        if (peer.value.forwarded === true && IDENTITY_ONLY_PATHS.has(path)) {
+          return Effect.succeed(notFound);
+        }
         if (path === FLEET_REPLICA_PATH) {
           return Effect.flatMap(fleetSyncGranted(peer.value.controllerId), (granted) =>
             granted ? httpEffect : Effect.succeed(notFound),
@@ -108,7 +124,7 @@ export const layerSessionRoute = HttpRouter.add(
     const sessions = yield* MeshSessions.MeshSessions;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const peer = ingress.peerOf(request);
-    if (Option.isNone(peer)) return notFound;
+    if (Option.isNone(peer) || peer.value.forwarded === true) return notFound;
     const protocolVersions = meshServedProtocolVersions();
     const asked = yield* request.json.pipe(Effect.flatMap(decodeSessionRequest), Effect.option);
     if (Option.isSome(asked)) {
@@ -158,7 +174,7 @@ export const layerSessionRoute = HttpRouter.add(
 const updateRefusal = Effect.fnUntraced(function* () {
   const ingress = yield* MeshIngress.MeshIngress;
   const peer = ingress.peerOf(yield* HttpServerRequest.HttpServerRequest);
-  if (Option.isNone(peer)) return Option.some(notFound);
+  if (Option.isNone(peer) || peer.value.forwarded === true) return Option.some(notFound);
   const status = yield* (yield* MeshControl.MeshControl).status.pipe(Effect.option);
   const granted = Option.exists(status, (helper) =>
     helper.controllers.some(

@@ -33,6 +33,13 @@ export interface MeshPeer {
    * is current. Absent from a helper older than Mesh Core 0.2.0-rc.7.
    */
   readonly generation?: string;
+  /**
+   * The controller bridged this connection to something other than itself (its loopback forward
+   * port, which any local program can open). Such a connection is still this controller's, but
+   * nothing is granted on its identity alone: only bearer-authenticated traffic. Fixed for the
+   * socket. Absent from a controller older than Mesh Core 0.2.0-rc.8.
+   */
+  readonly forwarded?: true;
 }
 
 /** Whether a grant's role lets its controller link an environment here: full control only. */
@@ -86,6 +93,8 @@ const Preface = Schema.fromJsonString(
     controller_id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
     role: Schema.optionalKey(Schema.String),
     generation: Schema.optionalKey(Schema.String),
+    // Only `true`: the helper omits the key otherwise, so any other value is not the helper.
+    forwarded: Schema.optionalKey(Schema.Literal(true)),
   }),
 );
 const decodePreface = Schema.decodeUnknownOption(Preface);
@@ -143,11 +152,12 @@ const make = Effect.gen(function* () {
         socket.destroy();
         return;
       }
-      const { controller_id: controllerId, role, generation } = preface.value;
+      const { controller_id: controllerId, role, generation, forwarded } = preface.value;
       const peer: MeshPeer = {
         controllerId,
         ...(role === undefined ? {} : { role }),
         ...(generation === undefined ? {} : { generation }),
+        ...(forwarded === undefined ? {} : { forwarded }),
       };
       peers.set(socket, peer);
       const sockets = live.get(peer.controllerId) ?? new Set();

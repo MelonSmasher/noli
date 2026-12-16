@@ -730,6 +730,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           readonly controllerId: string;
           readonly role?: string;
           readonly generation?: string;
+          readonly forwarded?: true;
         }
         // The ingress names the controller; here headers stand in for the helper's preface.
         const over = (peer: Over | undefined, token: string) =>
@@ -784,6 +785,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             controllerId: linking,
             role: "control_fleet_sync",
             generation,
+          }),
+        ).toBe(true);
+        // Through the controller's forward port the token still works: it is the credential.
+        expect(
+          yield* accepted(overMesh.token, {
+            controllerId: linking,
+            role: "control",
+            generation,
+            forwarded: true,
           }),
         ).toBe(true);
         // Another controller, off the ingress, after pairing again, chat only, or an older helper.

@@ -164,6 +164,17 @@ thread there is answered on that machine. The controller's own machine may still
 approved by the grant (see [peer links](#peer-links)). A chat-only controller gets neither
 accounts nor tools.
 
+The controller's loopback forward port carries its identity for any program on that machine, so
+the controller's helper marks those streams forwarded and this server grants nothing on identity
+alone over them: no session bootstrap, update, fleet replication, or peer-link approval and token
+(one list in [`layerIngressGate`](../../apps/server/src/mesh/http.ts), checked again in each
+handler). The controller's own server reaches those over direct helper dials. A forwarded
+connection is still that controller's, so it keeps every other controller limit and works only
+with a token it already holds. The mark needs Mesh Core 0.2.0-rc.8 on both machines: an older
+helper on either side leaves the port as it was. It is sent to every paired server, older ones
+included, as a documented exception to capability negotiation: Go's HTTP server ignores an
+unknown header, and the receiving server enforces the refusal either way.
+
 ## Editors, terminals and SSH reach a paired machine through this one
 
 "Open in editor" or "Terminal" for a workspace on a paired machine runs on this machine's own

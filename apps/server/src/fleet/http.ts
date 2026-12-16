@@ -26,7 +26,9 @@ export const layerReplicaRoute = HttpRouter.add(
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const peer = (yield* MeshIngress.MeshIngress).peerOf(request);
-    if (Option.isNone(peer)) return HttpServerResponse.empty({ status: 404 });
+    if (Option.isNone(peer) || peer.value.forwarded === true) {
+      return HttpServerResponse.empty({ status: 404 });
+    }
     const tooLarge = HttpServerResponse.empty({ status: 413 });
     if (Number(request.headers["content-length"]) > FLEET_REPLICA_MAX_BODY_BYTES) return tooLarge;
     const body = yield* request.text.pipe(

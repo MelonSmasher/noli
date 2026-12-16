@@ -1,3 +1,5 @@
+import * as NodeNet from "node:net";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -37,7 +39,7 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import type * as MeshControl from "../mesh/MeshControl.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
 import * as MeshControlTestkit from "../mesh/MeshControl.testkit.ts";
 import * as MeshForward from "../mesh/MeshForward.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
@@ -253,9 +255,14 @@ export const layerLinkingEnvironment = <E = never>(
   settings = ServerSettings.layerTest(),
   /** This machine's Mesh forward ports; only `mesh://` links reach it. */
   meshForward: Layer.Layer<MeshForward.MeshForward> = Layer.mock(MeshForward.MeshForward)({}),
+  /** This machine's Mesh helper, which a `mesh://` link signs in through. */
+  meshControl: Layer.Layer<MeshControl.MeshControl> = MeshControlTestkit.layer(
+    Effect.fail(new MeshControl.MeshHelperUnavailableError({})),
+  ),
 ) =>
   PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
+    Layer.provide(meshControl),
     Layer.provideMerge(settings),
     Layer.provideMerge(database),
     Layer.provideMerge(secrets),
@@ -288,3 +295,29 @@ export const linkTo = (
         links.link({ url: peer.url, pairingCode: pairing.credential, access }),
       ),
     );
+
+/**
+ * A Mesh helper whose dials reach a served peer's port directly, as a helper's direct dial
+ * reaches the paired server, writing each dial's options to `dialled`. The socket comes back
+ * paused, as the helper's does.
+ */
+export const layerMeshDialing = (
+  portFor: (instanceId: string) => Effect.Effect<number>,
+  dialled: Array<MeshControl.DialOptions> = [],
+) =>
+  MeshControlTestkit.layer(Effect.fail(new MeshControl.MeshHelperUnavailableError({})), {
+    dial: (instanceId, options) =>
+      Effect.flatMap(
+        Effect.sync(() => dialled.push(options)).pipe(Effect.andThen(portFor(instanceId))),
+        (port) =>
+          Effect.callback<NodeNet.Socket, MeshControl.MeshControlError>((resume) => {
+            const socket = NodeNet.connect(port, "127.0.0.1", () => {
+              socket.pause();
+              resume(Effect.succeed(socket));
+            });
+            socket.once("error", (cause) =>
+              resume(Effect.fail(new MeshControl.MeshHelperUnavailableError({ cause }))),
+            );
+          }),
+      ),
+  });

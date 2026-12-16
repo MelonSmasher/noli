@@ -23,6 +23,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
@@ -42,9 +43,12 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { Quiescence } from "@noli/shared/Quiescence";
+import type * as Undici from "undici";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
+import { loadUndici } from "../outboundHttp.ts";
 import * as MeshForward from "../mesh/MeshForward.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
@@ -249,6 +253,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
   const forward = yield* MeshForward.MeshForward;
+  const control = yield* MeshControl.MeshControl;
   const background = yield* Scope.Scope;
   const quiescence = yield* Quiescence;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
@@ -286,6 +291,63 @@ const make = Effect.gen(function* () {
       Effect.provideService(FetchHttpClient.Fetch, peerFetch.fetch),
     ),
   );
+
+  /**
+   * One sign-in's client over a direct helper dial: the paired server grants nothing on identity
+   * alone through the forward port. URL and Host stay the port's, since the server derives the
+   * sign-in's issuer and resource from them. Its sockets end with the scope.
+   */
+  const meshClientFor = Effect.fnUntraced(function* (origin: string, instanceId: string) {
+    // A dial still pending when the sign-in ends is interrupted with it.
+    const dials = yield* FiberSet.make();
+    const runDial = yield* FiberSet.runtime(dials)<never>();
+    const { fetch } = yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const undici = loadUndici();
+        // One connection and no keep-alive: each holds one of the helper's tunnels.
+        const dispatcher = new undici.Agent({
+          connections: 1,
+          pipelining: 0,
+          connect: (_options, callback) => {
+            // Only the dial is interruptible: its outcome always reaches undici, which destroys
+            // a socket that arrives after the sign-in ended, so none is left holding a tunnel.
+            runDial(
+              Effect.uninterruptibleMask((restore) =>
+                restore(control.dial(instanceId, { forwarded: false })).pipe(
+                  Effect.matchCause({
+                    onFailure: (cause) => callback(new Error(Cause.pretty(cause)), null),
+                    onSuccess: (socket) => {
+                      callback(null, socket);
+                      // The helper hands the socket over paused; undici reads it once it flows.
+                      process.nextTick(() => socket.resume());
+                    },
+                  }),
+                ),
+              ),
+            );
+          },
+        });
+        const fetch = ((input, init) =>
+          undici.fetch(
+            input as Undici.RequestInfo,
+            { ...init, dispatcher } as Undici.RequestInit,
+          )) as typeof globalThis.fetch;
+        return { dispatcher, fetch };
+      }),
+      ({ dispatcher }) => Effect.promise(() => dispatcher.destroy()),
+    );
+    return yield* HttpApiClient.make(PeerHttpApi, { baseUrl: origin }).pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.transform(httpClient, (response) =>
+          response.pipe(
+            Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+            Effect.provideService(FetchHttpClient.Fetch, fetch),
+          ),
+        ),
+      ),
+    );
+  });
 
   const clientFor = (origin: string) =>
     HttpApiClient.make(PeerHttpApi, { baseUrl: origin }).pipe(
@@ -373,8 +435,15 @@ const make = Effect.gen(function* () {
 
   /** Signs in to the peer's `/mcp`: register, decide (a pairing code, or the Mesh grant), exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
-    function* (origin: string, input: PeerLinkCreateInput, clientName: string) {
-      const client = yield* clientFor(origin);
+    function* (
+      origin: string,
+      input: PeerLinkCreateInput,
+      clientName: string,
+      /** The paired server a `mesh://` address names: signed in over a direct helper dial. */
+      instanceId: string | null,
+    ) {
+      const client =
+        instanceId === null ? yield* clientFor(origin) : yield* meshClientFor(origin, instanceId);
       // Only the peer's own refusals are rejections. A dropped connection or
       // an answer this version cannot read is classified below.
       const registered = yield* client.mcpOAuth
@@ -490,6 +559,7 @@ const make = Effect.gen(function* () {
               }),
             ),
         }),
+        Effect.scoped,
       ),
   );
 
@@ -632,7 +702,12 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a Noli version that cannot link over Noli Mesh. Update it, then link again.`,
       });
     }
-    const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
+    const issued = yield* signIn(
+      primary,
+      input,
+      `${LINK_CLIENT_NAME_PREFIX}${self.label}`,
+      meshPeerLinkInstanceId(primaryAddress),
+    );
     const now = yield* DateTime.now;
     const linked: PeerLink = {
       environmentId: peer.environmentId,

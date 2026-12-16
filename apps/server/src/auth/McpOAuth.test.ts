@@ -878,6 +878,8 @@ it.live("approves a linked environment over the Mesh by its full-control grant, 
       expect(yield* status(mesh, { ...granted, generation: "2".repeat(64) })).toBe(400);
       expect(yield* status(mesh, { controllerId: LINKING, role: "control" })).toBe(400);
       expect(yield* status(mesh, { ...granted, controllerId: "d".repeat(64) })).toBe(400);
+      // Through the controller's loopback forward port, which any local program can open.
+      expect(yield* status(mesh, { ...granted, forwarded: true })).toBe(400);
       // Over the ingress a code never approves, so it is not spent there either.
       const pairing = yield* auth.issuePairingCredential({ access: "auto", purpose: "peer-link" });
       expect(
@@ -909,6 +911,9 @@ it.live("approves a linked environment over the Mesh by its full-control grant, 
       expect(
         (yield* exchange(yield* approvedCode, { ...granted, generation: "2".repeat(64) })).status,
       ).toBe(400);
+      expect((yield* exchange(yield* approvedCode, { ...granted, forwarded: true })).status).toBe(
+        400,
+      );
       const token = yield* exchange(yield* approvedCode, granted).pipe(
         Effect.flatMap(json<{ access_token: string }>),
       );
