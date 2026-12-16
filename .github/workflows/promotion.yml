@@ -50,6 +50,11 @@ jobs:
             **/*.tsbuildinfo
           key: promotion-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}
           restore-keys: promotion-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      # The desktop suite builds the bundled libsecret helper, as qa.yml and release.yml do.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install chromium
         working-directory: apps/web
