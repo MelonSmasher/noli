@@ -122,6 +122,7 @@ function makeFullThreadShell(
     snoozedUntil: null,
     snoozedAt: null,
     limitRecovery: null,
+    rollover: null,
     pinnedAt: null,
     autoSettleDisabledAt: null,
     pinOrderKey: null,
