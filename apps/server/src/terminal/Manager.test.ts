@@ -1332,8 +1332,9 @@ it.layer(
       const shell = { pid: 9000, ppid: 1, name: "zsh" };
       let table = [shell];
       const changes: string[] = [];
-      const { manager } = yield* createManager(5, {
+      const { manager, ptyAdapter } = yield* createManager(5, {
         subprocessPollIntervalMs: 1000,
+        processKillGraceMs: 0,
         processTable: Effect.sync(() => table),
         notifyMachineLogin: (kind) =>
           Effect.sync(() => {
@@ -1341,14 +1342,17 @@ it.layer(
           }),
       }).pipe(Effect.provide(layerWithHostPlatform("linux")));
       yield* manager.open(openInput({ sourceControlLoginKind: "gitcafe" }));
+      // Each command and its returning prompt print output, which is what wakes a quiet shell's polling.
       for (const name of ["cafe", "ls", "cafe"]) {
         table = [shell, { pid: 200, ppid: 9000, name }];
+        ptyAdapter.processes[0]!.emitData(name + "\r\n");
         yield* TestClock.adjust("6 seconds");
         table = [shell];
+        ptyAdapter.processes[0]!.emitData("$ ");
         yield* TestClock.adjust("6 seconds");
       }
       expect(changes).toEqual(["gitcafe", "gitcafe"]);
-    }),
+    }).pipe(Effect.provide(TestClock.layer())),
   );
   it.effect("backs off polling a steady command and still sees it exit within five seconds", () =>
     Effect.gen(function* () {
@@ -2224,7 +2228,9 @@ it.layer(
   );
   it.effect("expires a profile shell abandoned before attach and retains an attached shell", () =>
     Effect.gen(function* () {
+      // Shutdown escalates the attached shell's kill on the test clock, which nothing advances then.
       const { manager, ptyAdapter } = yield* createManager(5, {
+        processKillGraceMs: 0,
         env: { HOME: "/user" },
         resolveSourceControlEnvironment: (requested) =>
           Effect.succeed({ HOME: "/profiles/" + requested }),

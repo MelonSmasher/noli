@@ -1578,7 +1578,12 @@ describe("AssetAccess", () => {
         cookie: "session",
       });
       expect(fetched).toEqual([
-        { url: media.fetchUrl, headers: { range: "bytes=0-4" }, repository: "owner/repo" },
+        {
+          cwd: "/repo",
+          url: media.fetchUrl,
+          headers: { range: "bytes=0-4" },
+          repository: "owner/repo",
+        },
       ]);
       expect(response.status).toBe(206);
       // The upstream sent no type, so it comes from the file name the host gave the media.

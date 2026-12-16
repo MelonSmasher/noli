@@ -6772,6 +6772,11 @@ export interface ClaudeAdapterV2Options {
    * API-key account, whose key is already in `environment`.
    */
   readonly launchAccess?: ClaudeLaunch.ReadClaudeLaunchAccess;
+  /**
+   * Runs once the adapter has handled an SDK message. Messages are read ahead into a buffer, so
+   * the stream's own pull says nothing about handling; tests wait on this instead.
+   */
+  readonly onSdkMessageHandled?: (message: SDKMessage) => Effect.Effect<void>;
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -15785,6 +15790,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   if (isInit) {
                     const turn = yield* Ref.get(activeTurn);
                     if (turn !== null) yield* announceAutoFallback(turn, context);
+                  }
+                  if (adapterOptions.onSdkMessageHandled) {
+                    yield* adapterOptions.onSdkMessageHandled(message);
                   }
                 }),
               ),

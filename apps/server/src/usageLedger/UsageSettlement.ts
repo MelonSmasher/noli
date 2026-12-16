@@ -443,8 +443,10 @@ export const make = Effect.gen(function* () {
                 : yield* decodeGap(gap.payload_json).pipe(Effect.option);
             turns += Option.isSome(decoded) ? decoded.value.turns : 1;
           }
+          // node:sqlite binds a JS number as REAL, which json_object would write as 5.0.
           yield* sql`
-            UPDATE usage_settlement_queue SET payload_json = json_object('turns', ${turns})
+            UPDATE usage_settlement_queue
+            SET payload_json = json_object('turns', CAST(${turns} AS INTEGER))
             WHERE thread_id = ${threadId} AND seq = ${into.seq}
           `;
           yield* sql`

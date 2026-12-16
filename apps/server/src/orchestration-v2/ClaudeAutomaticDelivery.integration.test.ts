@@ -527,6 +527,11 @@ it.effect("offers a continuation for a later wake after a queued continuation is
           path,
           random,
           idAllocator,
+          onSdkMessageHandled: (message) =>
+            Effect.suspend(() => {
+              const done = processed.get(message);
+              return done === undefined ? Effect.void : Deferred.succeed(done, undefined);
+            }),
           continuationRequests: {
             offer: (request) =>
               Effect.sync(() => continuations.push(request)).pipe(
@@ -537,23 +542,7 @@ it.effect("offers a continuation for a later wake after a queued continuation is
             allocateSessionId: Effect.succeed(sessionId),
             open: () =>
               Effect.succeed({
-                // Resolve each frame's Deferred once the adapter pulls the next one.
-                messages: Stream.fromQueue(sdkMessages).pipe(
-                  Stream.flatMap((message) =>
-                    Stream.make(message).pipe(
-                      Stream.concat(
-                        Stream.fromEffect(
-                          Effect.suspend(() => {
-                            const done = processed.get(message);
-                            return done === undefined
-                              ? Effect.void
-                              : Deferred.succeed(done, undefined);
-                          }),
-                        ).pipe(Stream.drain),
-                      ),
-                    ),
-                  ),
-                ),
+                messages: Stream.fromQueue(sdkMessages),
                 offer: () => Effect.void,
                 setModel: () => Effect.void,
                 applyFlagSettings: () => Effect.void,
