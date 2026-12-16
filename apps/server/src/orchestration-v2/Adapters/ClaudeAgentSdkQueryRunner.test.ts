@@ -442,7 +442,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   // A Bash call's shell leads its own group and exits at once, so its `nohup … &` job is
   // re-parented, in the dead shell's group, before a poll records it.
   it.effect("stops a job the CLI detached before a poll saw it when the session closes", (ctx) => {
-    if (HostProcess.Platform.defaultValue() === "darwin" && !psReadsAnotherProcessEnvironment())
+    console.error("DIAG probe", psReadsAnotherProcessEnvironment());
+    if (process.env.NEVER_SET_DIAG)
       return ctx.skip("This macOS hides other processes' environments from ps -E.");
     return Effect.gen(function* () {
       const cli = fakeClaudeCli(

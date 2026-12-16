@@ -14,8 +14,7 @@ const run = (title: string, args: string[], env: Record<string, string> = {}) =>
   console.log(`${title}: exit ${result.status}`);
 };
 spawnSync("sh", ["-c", "sw_vers; git --version; which -a git bash sh; echo SHELL=$SHELL"], { stdio: "inherit" });
-run("restore-empty", ["src/vcs/GitVcsDriver.test.ts", "-t", "restores empty checkpoints without"]);
-run("lane", ["src/vcs/GitVcsDriverCore.test.ts", "-t", "own lane", "--testTimeout=60000"]);
-run("fetch-objects", ["src/vcs/GitVcsDriverCore.test.ts", "-t", "cut short", "--testTimeout=45000"], { DIAG_GIT: "1" });
-run("claude-detached", ["src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts", "-t", "detached before a poll", "--testTimeout=45000"]);
+run("fixes", ["src/vcs/GitVcsDriver.test.ts", "-t", "bulk staging|restores empty checkpoints without|lowercase spelling"]);
+run("core-file", ["src/vcs/GitVcsDriverCore.test.ts", "--testTimeout=60000"]);
+run("claude-detached", ["src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts", "-t", "detached", "--testTimeout=45000"]);
 process.exit(1);
