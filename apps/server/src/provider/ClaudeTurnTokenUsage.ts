@@ -145,6 +145,10 @@ export interface ClaudeTurnObservations {
   readonly rootModels?: ReadonlySet<string>;
   // Ledger growth across every result this turn consumed, including steered segments.
   readonly ledger?: ClaudeLedgerUsage | undefined;
+  // A compaction ran; without ledger growth its spend is unknown, so the result's counts are a floor.
+  readonly compacted?: boolean;
+  // A compaction ran in another process, so ledger growth here may not include its spend.
+  readonly unmeasuredCompaction?: boolean;
 }
 
 export function normalizeClaudeTurnTokenUsage(
@@ -236,6 +240,8 @@ export function normalizeClaudeTurnTokenUsage(
     finiteNonNegativeInteger(finalUsage?.output_tokens) !== undefined &&
     inputTokens !== undefined &&
     rawOutputTokens !== undefined &&
+    !(observed.compacted === true && otherUsage === undefined) &&
+    observed.unmeasuredCompaction !== true &&
     BILLED_USAGE_FIELDS.every(
       (field) =>
         finalUsage?.[field] == null || finiteNonNegativeInteger(finalUsage[field]) !== undefined,

@@ -292,9 +292,32 @@ describe("UsageLedger", () => {
           usage: complete({ otherUsage: { inputTokens: 500, outputTokens: 50 } }),
         }),
       );
+      yield* settle.turn(
+        ledgerTurn({
+          id: "turn-8-compact",
+          finishedAtMs: DAY_MS,
+          // Claude's /compact with no ledger baseline: its zeros leave out the compaction.
+          usage: {
+            usageScope: "main_agent",
+            hasSubagents: false,
+            usageStatus: "partial",
+            inputTokens: 0,
+            outputTokens: 0,
+            localCommand: true,
+          },
+        }),
+      );
 
-      const [partial, unpriced, cache, unavailable, subagents, subagentsUncounted, twoModels] =
-        yield* readRows;
+      const [
+        partial,
+        unpriced,
+        cache,
+        unavailable,
+        subagents,
+        subagentsUncounted,
+        twoModels,
+        compaction,
+      ] = yield* readRows;
       expect(partial).toMatchObject({
         usage_status: "partial",
         uncached_input_tokens: 1_000,
@@ -326,12 +349,14 @@ describe("UsageLedger", () => {
       expect(subagentsUncounted).toMatchObject({ cost_micros: 4_455, cost_partial: 1 });
       // No single card prices tokens of two models, so the turn is unpriced, not mispriced.
       expect(twoModels).toMatchObject({ cost_micros: null, price_card_id: `rc_${SONNET}` });
+      // A compaction priced from zeros is a floor, never a complete $0.
+      expect(compaction).toMatchObject({ cost_micros: 0, cost_partial: 1 });
       expect(yield* readTotals()).toEqual([
         {
           kind: "subscription_equiv",
-          turns: 6,
+          turns: 7,
           cost_micros: 3_000 + 2_200 + 4_455 + 4_455,
-          partial_turns: 4,
+          partial_turns: 5,
           unpriced_turns: 2,
         },
         { kind: "unclassified", turns: 1, cost_micros: null, partial_turns: 0, unpriced_turns: 1 },

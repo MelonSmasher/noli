@@ -9041,13 +9041,59 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
         !compact,
       );
-      if (terminal.status !== "failed") return;
+      if (terminal.status !== "failed") {
+        // The empty ledger leaves any attempted compaction's cost unknown, failed or not.
+        assert.equal(lastProviderTurn(harness.events).turnTokenUsage?.usageStatus, "partial");
+        return;
+      }
       assert.equal(terminal.failure.class, "usage_limit");
       assert.equal(terminal.failure.message, compactError);
       assert.equal(
         terminal.failure.resetAt,
         DateTime.formatIso(DateTime.makeUnsafe(resetsAt * 1000)),
       );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("bills a compaction between turns to the next turn only", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      const runTurn = Effect.fnUntraced(function* (ordinal: number) {
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make(`attempt-claude-idle-compaction-${ordinal}`),
+            text: "Continue.",
+            attachments: [],
+            providerTurnOrdinal: ordinal,
+            nativeThreadHasTurns: ordinal > 1,
+          }),
+        );
+        yield* harness.offerAndWait(
+          makeResultFrame({
+            uuid: `00000000-0000-4000-8000-00000000072${ordinal}`,
+            result: "Done.",
+          }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        return lastProviderTurn(harness.events).turnTokenUsage?.usageStatus;
+      });
+      assert.equal(yield* runTurn(1), "complete");
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "compact_boundary",
+          compact_metadata: { trigger: "auto", pre_tokens: 1500, post_tokens: 400 },
+          uuid: "00000000-0000-4000-8000-000000000730",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      // No result reports the idle compaction, and the empty ledger cannot show its spend.
+      assert.equal(yield* runTurn(2), "partial");
+      assert.equal(yield* runTurn(3), "complete");
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -9350,6 +9396,15 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             }),
           );
           assert.equal((yield* Queue.take(harness.terminalReceipts)).status, "completed");
+          yield* harness.offerAndWait(
+            claudeSdkFrame({
+              type: "system",
+              subtype: "compact_boundary",
+              compact_metadata: { trigger: "auto", pre_tokens: 1800, post_tokens: 300 },
+              uuid: "idle-compaction-earlier-process",
+              session_id: WAKE_NATIVE_SESSION,
+            }),
+          );
         }
         const input = turn("current-ledger");
         const runtime =
@@ -9437,6 +9492,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             // Older Claude Code restarts a resumed process's ledger, so it counts from zero.
             "per-process": { inputTokens: 90_000, outputTokens: 3000 },
           }[scenario],
+        );
+        // The earlier process compacted while idle; a later process's ledger may not show its spend.
+        assert.equal(
+          completed?.providerTurn.turnTokenUsage?.usageStatus,
+          reopen ? "partial" : "complete",
         );
       }).pipe(Effect.provide(layerAdapterTest)),
   );
