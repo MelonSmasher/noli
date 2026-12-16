@@ -133,6 +133,68 @@ describe("billable native turn usage", () => {
     expect(claudeModelLedger({})).toBeUndefined();
   });
 
+  const compactUsage = { input_tokens: 0, output_tokens: 0 };
+  const turnUsage = { input_tokens: 120, output_tokens: 30 };
+  it.each([
+    {
+      name: "a /compact with unknown ledger growth",
+      usage: compactUsage,
+      compacted: true,
+      unmeasuredCompaction: false,
+      ledger: undefined,
+      status: "partial",
+      other: undefined,
+    },
+    {
+      name: "a /compact with known zero ledger growth",
+      usage: compactUsage,
+      compacted: true,
+      unmeasuredCompaction: false,
+      ledger: { inputTokens: 0, outputTokens: 0 },
+      status: "complete",
+      other: { inputTokens: 0, outputTokens: 0 },
+    },
+    {
+      name: "a turn after a background compaction with known ledger growth",
+      usage: turnUsage,
+      compacted: false,
+      unmeasuredCompaction: true,
+      ledger: { inputTokens: 120, outputTokens: 30 },
+      status: "partial",
+      other: { inputTokens: 0, outputTokens: 0 },
+    },
+    {
+      name: "a /compact that did not compact",
+      usage: compactUsage,
+      compacted: false,
+      unmeasuredCompaction: false,
+      ledger: undefined,
+      status: "complete",
+      other: undefined,
+    },
+  ] as const)(
+    "reports $name as $status",
+    ({ usage, ledger, status, other, compacted, unmeasuredCompaction }) => {
+      const reported = normalizeClaudeTurnTokenUsage(
+        {
+          subtype: "success",
+          usage,
+          ...(usage === compactUsage ? { local_command: "compact" } : {}),
+        },
+        false,
+        "completed",
+        [],
+        { compacted, unmeasuredCompaction, ledger },
+      );
+      expect(reported).toMatchObject({
+        usageStatus: status,
+        inputTokens: usage.input_tokens,
+        outputTokens: usage.output_tokens,
+      });
+      expect(reported.otherUsage).toEqual(other);
+    },
+  );
+
   it("adds Claude steering segments to the final measured result once", () => {
     expect(
       normalizeClaudeTurnTokenUsage(

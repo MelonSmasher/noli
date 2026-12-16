@@ -61,9 +61,10 @@ export function assertClaudeCompactAfterPeerTurnOutput(
     outputTokens: 7,
     otherUsage: { inputTokens: 1015, outputTokens: 12 },
   });
-  // /compact reports zero tokens as a local command.
+  // /compact reports zero tokens as a local command; with no ledger baseline its compaction cost is
+  // unknown, so the zeros are only a floor.
   assert.deepInclude(usage[1], {
-    usageStatus: "complete",
+    usageStatus: "partial",
     inputTokens: 0,
     outputTokens: 0,
     localCommand: true,

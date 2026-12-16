@@ -4813,6 +4813,16 @@ const CLAUDE_SCHEDULED_WAKEUP_TASK: OrchestrationV2PendingBackgroundTask = {
 // most 60 s before the minute-rounded scheduledFor it reports; the rest is slack.
 const CLAUDE_SCHEDULED_WAKEUP_EARLY_FIRE_MARGIN_MS = 120_000;
 
+// A compaction started or finished; even one that failed may have spent tokens.
+function isClaudeCompactionFrame(message: SDKMessage): boolean {
+  return (
+    message.type === "system" &&
+    (message.subtype === "compact_boundary" ||
+      (message.subtype === "status" &&
+        (message.status === "compacting" || message.compact_result !== undefined)))
+  );
+}
+
 // The CLI answers a control request such as setModel with a replayed local-command user frame.
 // It belongs to no turn, so on an idle session it is not the start of a wake.
 function isClaudeLocalCommandEcho(message: SDKMessage): boolean {
@@ -6156,6 +6166,12 @@ interface ActiveClaudeTurnContext {
   readonly toolCalls: Map<string, ActiveClaudeToolCall>;
   // A successful status can precede the boundary that supplies its token counts.
   compaction: Extract<OrchestrationV2TurnItem, { type: "compaction" }> | null;
+  // Claude compacted during this turn or since the last one settled, which the result's usage
+  // leaves out and only this process's ledger growth can show.
+  compacted: boolean;
+  // A compaction ran in another process (a background copy, or before a restart), so ledger
+  // growth this turn sees may not include it.
+  unmeasuredCompaction: boolean;
   readonly ignoredTaskIds: Set<string>;
   readonly announcedUsageLimits: Set<string>;
   authenticationFailureMessage: string | undefined;
@@ -6256,6 +6272,7 @@ interface ClaudeLiveQueryContext {
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
+  readonly processId: number;
   readonly queryPolicyKey: string;
   readonly queryPolicyKeyWithoutWorkspace: string;
   selection: CompiledClaudeModelSelection;
@@ -6788,6 +6805,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const reportedContextWindows = new Map<string, number>();
   // A resumed session's result totals include its earlier turns; this anchor outlives idle release.
   const modelLedgers = new Map<string, ClaudeModelLedger>();
+  // Compactions no turn has billed yet; the next turn to attach takes them. Only the process that
+  // compacted between turns has it in its ledger. Copies keep their provider thread when adopted.
+  const compactionsBetweenTurns = new Map<string, number>();
+  let nextProcessId = 0;
+  const copyCompactions = new Set<ProviderThreadId>();
   const claudeContextWindow = (modelSelection: ModelSelection): number | null =>
     resolveClaudeCatalogContextWindowTokens(modelCatalog, modelSelection) ??
     claudeReportedContextWindow(
@@ -7621,6 +7643,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           moveMapKey(settledTurnByNativeThread, fromId, toId);
           moveMapKey(scheduledWakeupsByNativeThread, fromId, toId);
           moveMapKey(modelLedgers, fromId, toId);
+          moveMapKey(compactionsBetweenTurns, fromId, toId);
           if (sessionCronNativeThreads.delete(fromId)) sessionCronNativeThreads.add(toId);
           if (possibleEarlyWakeNativeThreads.delete(fromId)) {
             possibleEarlyWakeNativeThreads.add(toId);
@@ -11468,6 +11491,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     input.context.steeredSegmentUsage,
                     {
                       rootModels: input.context.rootModels,
+                      compacted: input.context.compacted,
+                      unmeasuredCompaction: input.context.unmeasuredCompaction,
                       ...(input.result === undefined
                         ? {}
                         : {
@@ -12641,6 +12666,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             (yield* Ref.get(activeTurn)) ??
             (yield* settledTurnForSubagentFrame(liveQuery.nativeThreadId, message));
           if (context === null) {
+            if (isClaudeCompactionFrame(message)) {
+              compactionsBetweenTurns.set(liveQuery.nativeThreadId, liveQuery.processId);
+            }
             if (isClaudeLocalCommandEcho(message) || isClaudeConversationNotFoundResult(message)) {
               return;
             }
@@ -13074,6 +13102,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
           }
 
+          if (isClaudeCompactionFrame(message)) context.compacted = true;
           if (
             message.type === "system" &&
             message.subtype === "status" &&
@@ -15590,6 +15619,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           // A new process reads its own compaction point; the old one's is not carried over.
           autoCompactThresholds.delete(nativeThreadId);
           const context: ClaudeLiveQueryContext = {
+            processId: nextProcessId++,
             options: queryOptions,
             queryPolicy,
             nativeThreadId,
@@ -16020,6 +16050,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               compactionTokens: undefined,
               toolCalls: new Map(),
               compaction: null,
+              compacted: false,
+              unmeasuredCompaction: false,
               ignoredTaskIds: new Set(),
               announcedUsageLimits: new Set(),
               authenticationFailureMessage: undefined,
@@ -16078,6 +16110,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     ? {}
                     : { cause: querySession.exitCause }),
                 });
+              }
+              const compactedIn = compactionsBetweenTurns.get(context.nativeThreadId);
+              if (compactedIn !== undefined) {
+                compactionsBetweenTurns.delete(context.nativeThreadId);
+                if (compactedIn === querySession.processId) context.compacted = true;
+                else context.unmeasuredCompaction = true;
+              }
+              if (copyCompactions.delete(context.input.providerThread.id)) {
+                context.unmeasuredCompaction = true;
               }
               if (
                 !isClaudeProviderContinuationTurn(turnInput) &&
@@ -16872,6 +16913,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const compactCopy = Effect.fnUntraced(function* (
           live: ClaudeLiveQueryContext,
           threadId: ThreadId,
+          providerThreadId: ProviderThreadId,
           copyNativeThreadId: string,
         ) {
           const {
@@ -16934,6 +16976,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 return state;
               },
             ),
+            // Flagged once the copy stops, failed or not, so a turn that ran meanwhile keeps its own.
+            Effect.ensuring(Effect.sync(() => copyCompactions.add(providerThreadId))),
           );
           return { ...result, exited: query.exited };
         }, scopedInSession);
@@ -16998,9 +17042,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               (copy, exit) =>
                 Exit.isFailure(exit) ? discardPreparedCompaction(copy) : Effect.void,
             );
-            const compaction = yield* compactCopy(live, threadId, prepared.nativeThreadId).pipe(
-              Effect.timeout(CLAUDE_BACKGROUND_COMPACTION_TIMEOUT),
-            );
+            const compaction = yield* compactCopy(
+              live,
+              threadId,
+              providerThread.id,
+              prepared.nativeThreadId,
+            ).pipe(Effect.timeout(CLAUDE_BACKGROUND_COMPACTION_TIMEOUT));
             if (!compaction.compacted) {
               return yield* backgroundCompactionError("Claude did not compact the copy");
             }
