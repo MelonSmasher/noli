@@ -1,6 +1,6 @@
 {
   "$schema": "https://noli.codes/schema/noli.json",
-  "iconPath": "assets/dev/blueprint-web-apple-touch-180.png",
+  "iconPath": "assets/prod/logo.svg",
   "scripts": [
     {
       "name": "Dev",
