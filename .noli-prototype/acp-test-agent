@@ -1,0 +1,3 @@
+#!/bin/sh
+# Launcher for the local ACP test agent (see packages/effect-acp/test/fixtures/noli-streaming-agent.ts).
+exec node "$(cd "$(dirname "$0")/.." && pwd)/packages/effect-acp/test/fixtures/noli-streaming-agent.ts" "$@"

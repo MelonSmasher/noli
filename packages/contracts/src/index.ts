@@ -1,29 +1,97 @@
-// The Noli client contract: TypeScript types generated from
-// protocol/noli-client.schema.json, plus the hashes and capability
-// declarations that identify the exact contract revision, what those
-// declarations mean for a client (capabilities.ts), and the decoder for the
-// pairing hint a pairing QR code carries (pairing-hint.ts).
-export type * from "./generated/client-api";
-export { CAPABILITIES, CLIENT_SCHEMA, SCHEMA_SHA256 } from "./generated/manifest";
-export {
-  commandAvailability,
-  familyAvailability,
-  newerOnServer,
-  sameContract,
-  streamAvailability,
-  updateRequired,
-  type Availability,
-  type ContractCapabilities,
-  type FeatureDeclaration,
-  type VersionRange,
-} from "./capabilities";
-export {
-  decodePairingHint,
-  PAIRING_HINT_CLOCK_SKEW_MS,
-  PAIRING_HINT_LIFETIME_MS,
-  PAIRING_HINT_MAX_BYTES,
-  PAIRING_HINT_NAME_MAX_CHARS,
-  PAIRING_HINT_VERSION,
-  type DecodedPairingHint,
-  type PairingHintProblem,
-} from "./pairing-hint";
+export * from "./baseSchemas.ts";
+export * from "./canonicalDigest.ts";
+export * from "./assistantCitations.ts";
+export * from "./composerContext.ts";
+export * from "./composerContextClipboard.ts";
+export * from "./background.ts";
+export * from "./acpRegistry.ts";
+export * from "./acpSessions.ts";
+export * from "./auth.ts";
+export * from "./environment.ts";
+export * from "./environmentHttp.ts";
+export * from "./desktopBootstrap.ts";
+export * from "./desktopBrowser.ts";
+export * from "./desktopAppActivation.ts";
+export * from "./ipc.ts";
+export * from "./terminal.ts";
+export * from "./provider.ts";
+export * from "./providerInstance.ts";
+export * from "./providerSetup.ts";
+export * from "./providerRuntime.ts";
+export * from "./providerUsageLimits.ts";
+export * from "./creditBalance.ts";
+export * from "./fleetUsage.ts";
+export * from "./threadStats.ts";
+export * from "./hostMetrics.ts";
+export * from "./usageLimitSourceId.ts";
+export * from "./providerPolicy.ts";
+export * from "./modelSelection.ts";
+export * from "./chatAttachment.ts";
+export * from "./checkpointDiff.ts";
+export * from "./model.ts";
+export * from "./keybindings.ts";
+export * from "./server.ts";
+export * from "./settings.ts";
+export * from "./managedPolicy.ts";
+export * from "./agentTools.ts";
+export * from "./git.ts";
+export * from "./vcs.ts";
+export * from "./sourceControl.ts";
+export * from "./projectClone.ts";
+export * from "./speech.ts";
+export * from "./pullRequest.ts";
+export * from "./pullRequestReviewGuide.ts";
+export * from "./issue.ts";
+export * from "./orchestrationDispatch.ts";
+export * from "./orchestrationProject.ts";
+export * from "./orchestrationV2.ts";
+export * from "./guestShare.ts";
+export * from "./mesh.ts";
+export * from "./meshPresence.ts";
+export * from "./threadReferences.ts";
+export * from "./managedTools.ts";
+export * from "./skills.ts";
+export * from "./fleet.ts";
+export * from "./accounts.ts";
+export * from "./accountRouting.ts";
+export * from "./qualifiedDrivers.ts";
+export * from "./autoSelection.ts";
+export * from "./desktopUpdate.ts";
+export * from "./applicationEvent.ts";
+export * from "./orchestratorMcp.ts";
+export * from "./peerLink.ts";
+export * from "./threadMetadataMcp.ts";
+export * from "./threadPullRequest.ts";
+export * from "./threadSearch.ts";
+export * from "./threadTags.ts";
+export * from "./threadTitle.ts";
+export * from "./noliProjectFile.ts";
+export * from "./editor.ts";
+export * from "./project.ts";
+export * from "./workspaceFolders.ts";
+export * from "./filesystem.ts";
+export * from "./agentSessions.ts";
+export * from "./assets.ts";
+export * from "./review.ts";
+export * from "./mcpApps.ts";
+export * from "./browserImport.ts";
+export * from "./browserProfile.ts";
+export * from "./device.ts";
+export * from "./preview.ts";
+export * from "./previewAutomation.ts";
+export * from "./previewCapture.ts";
+export * from "./usage.ts";
+export * from "./pricing.ts";
+export * from "./scheduledTask.ts";
+export * from "./milestones.ts";
+export * from "./workflow.ts";
+export * from "./worktreeMcp.ts";
+export * from "./resourceTelemetry.ts";
+export * from "./rpc.ts";
+export * from "./worktreeSetup.ts";
+export * from "./secretRequest.ts";
+export * from "./secretReference.ts";
+export * from "./settingsSecretValue.ts";
+export * from "./clientRpcPermissions.ts";
+
+export * from "./readAloud.ts";

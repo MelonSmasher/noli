@@ -1,0 +1,249 @@
+# QA builds: a Linux x64 AppImage, the Linux x64 headless archive and a Developer ID signed macOS
+# arm64 dmg of one commit, published as a GitHub prerelease for hand testing. No test suite, no
+# update qualification, no updater signature. See docs/operations/releasing.md#qa-builds.
+#
+# A QA build is versioned X.Y.Z-nightly.YYYYMMDD.N, so it brands itself "Noli (Nightly)" and sorts
+# below X.Y.Z. Its tag starts with qa-, never v: the release resolvers only read v tags, and the
+# updaters only read /releases/latest, which never returns a prerelease.
+name: QA build
+
+on:
+  push:
+    branches: [qa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-build
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.stamp.outputs.version }}
+      tag: ${{ steps.stamp.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Stamp the QA version
+        id: stamp
+        run: |
+          server=$(jq -r .version apps/server/package.json)
+          desktop=$(jq -r .version apps/desktop/package.json)
+          if [[ "$server" != "$desktop" ]]; then
+            echo "apps/server ($server) and apps/desktop ($desktop) versions differ" >&2
+            exit 1
+          fi
+          number='(0|[1-9][0-9]*)'
+          if [[ ! "$server" =~ ^$number\.$number\.$number$ ]]; then
+            echo "Expected a stable package version, got $server" >&2
+            exit 1
+          fi
+          version="$server-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+          {
+            echo "version=$version"
+            echo "tag=qa-$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "QA version: $version"
+
+  linux:
+    name: Build (Linux x64)
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config imagemagick patchelf
+          rustup target add x86_64-unknown-linux-gnu
+      - run: pnpm install --frozen-lockfile
+      - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Bundle the newest benchmark snapshot
+        run: node scripts/benchmarks-prepare.ts
+      - name: Build the AppImage
+        run: |
+          node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
+            --build-version "$VERSION" --output-dir "$RUNNER_TEMP/desktop" --verbose
+          mkdir -p "$RUNNER_TEMP/out"
+          mv "$RUNNER_TEMP/desktop/Noli_${VERSION}_amd64.AppImage" "$RUNNER_TEMP/out/"
+      # After the AppImage: it reuses the resource monitor that build compiled.
+      - name: Build and smoke the headless archive
+        run: |
+          node apps/server/scripts/cli.ts build-exe
+          monitor="$RUNNER_TEMP/resource-monitor/linux-x64"
+          mkdir -p "$monitor"
+          cp native/resource-monitor/target/x86_64-unknown-linux-gnu/release/noli-resource-monitor "$monitor/"
+          node scripts/build-cli-archive.ts --platform linux --arch x64 --version "$VERSION" \
+            --resource-monitor-dir "$RUNNER_TEMP/resource-monitor" --output-dir "$RUNNER_TEMP/out"
+          node scripts/smoke-cli-archive.ts --archive "$RUNNER_TEMP/out/noli-$VERSION-linux-x64.tar.gz" \
+            --expect-version "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-linux-x64
+          path: |
+            ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_amd64.AppImage
+            ${{ runner.temp }}/out/noli-${{ needs.version.outputs.version }}-linux-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  macos:
+    name: Build (macOS arm64, signed)
+    needs: version
+    # MACOS_RUNNER (see checks.yml) moves this job to the owner's Mac for a run the owner started.
+    runs-on: ${{ github.actor == github.repository_owner && vars.MACOS_RUNNER && fromJSON(vars.MACOS_RUNNER) || 'macos-latest' }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: rustup target add aarch64-apple-darwin
+      - run: pnpm install --frozen-lockfile
+      - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Bundle the newest benchmark snapshot
+        run: node scripts/benchmarks-prepare.ts
+      # As in release.yml, except a QA build is never published unsigned.
+      - name: Configure Developer ID signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+        run: |
+          if [[ -z "$APPLE_CERTIFICATE" || -z "$APPLE_CERTIFICATE_PASSWORD" || -z "$APPLE_SIGNING_IDENTITY" ]]; then
+            echo "A QA build must be signed: set APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and APPLE_SIGNING_IDENTITY" >&2
+            exit 1
+          fi
+          if [[ ! "$APPLE_SIGNING_IDENTITY" =~ \(([A-Z0-9]{10})\)$ ]]; then
+            echo "APPLE_SIGNING_IDENTITY must end in the team ID, as 'Developer ID Application: Name (TEAMID)'" >&2
+            exit 1
+          fi
+          team=${BASH_REMATCH[1]}
+          keychain="$RUNNER_TEMP/noli-signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/noli-signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/noli-signing.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/noli-signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain" | grep -F "\"$APPLE_SIGNING_IDENTITY\""
+          echo "NOLI_CLI_MAC_SIGN_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+          # Optional: the profile adds the in-app browser's passkey entitlements.
+          if [[ -n "$MACOS_PROVISIONING_PROFILE" ]]; then
+            profile="$RUNNER_TEMP/noli.provisionprofile"
+            printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 --decode > "$profile"
+            security cms -D -i "$profile" >/dev/null
+            {
+              echo "NOLI_APPLE_TEAM_ID=$team"
+              echo "NOLI_MACOS_PROVISIONING_PROFILE=$profile"
+            } >> "$GITHUB_ENV"
+          fi
+      - name: Build the signed app and dmg
+        env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 \
+            --build-version "$VERSION" --output-dir "$RUNNER_TEMP/desktop" --verbose --signed
+          mkdir -p "$RUNNER_TEMP/out"
+          mv "$RUNNER_TEMP/desktop/Noli_${VERSION}_aarch64.dmg" "$RUNNER_TEMP/out/"
+      - name: Check the bundle's Mesh helper and signature
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          app_dir="$RUNNER_TEMP/app-check"
+          mkdir "$app_dir"
+          tar -xzf "$RUNNER_TEMP/desktop/Noli_${VERSION}_aarch64.app.tar.gz" -C "$app_dir"
+          apps=("$app_dir"/*.app)
+          app=${apps[0]}
+          helper="$app/Contents/Resources/mesh/noli-mesh"
+          test -x "$helper"
+          file "$helper" | grep -F 'Mach-O 64-bit executable arm64'
+          codesign --verify --deep --strict "$app"
+          codesign -dvv "$app" 2>&1 | grep -Fx "Authority=$APPLE_SIGNING_IDENTITY"
+          codesign -dvv "$helper" 2>&1 | grep -Fx "Authority=$APPLE_SIGNING_IDENTITY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-macos-arm64
+          path: ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_aarch64.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Delete the signing keychain
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/noli-signing.keychain-db" ]]; then security delete-keychain "$RUNNER_TEMP/noli-signing.keychain-db"; fi
+          rm -f "$RUNNER_TEMP/noli.provisionprofile"
+
+  publish:
+    name: Publish the QA prerelease
+    needs: [version, linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      # QA prereleases kept, newest first; older ones and their tags are deleted.
+      KEEP: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qa-*
+          path: ${{ runner.temp }}/qa
+          merge-multiple: true
+      - name: Publish
+        run: |
+          cd "$RUNNER_TEMP/qa"
+          files=("Noli_${VERSION}_amd64.AppImage" "noli-${VERSION}-linux-x64.tar.gz" "Noli_${VERSION}_aarch64.dmg")
+          sha256sum -- "${files[@]}" > SHA256SUMS
+          notes=$(cat <<EOF
+          QA build of [\`${GITHUB_SHA::12}\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA) from \`$GITHUB_REF_NAME\`. [Build log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+
+          **Not a release.** No test suite or update qualification ran, and nothing carries an updater signature. It shares its data with an installed stable Noli, so a database migration it runs is one-way.
+          EOF
+          )
+          # gh uploads the files to a draft and publishes it only when every upload has finished.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "QA $VERSION" --notes "$notes" -- "${files[@]}" SHA256SUMS
+          echo "[QA $VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Prune older QA prereleases
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName,isPrerelease,createdAt \
+            --jq "[.[] | select(.isPrerelease and (.tagName | startswith(\"qa-\")))] | sort_by(.createdAt) | reverse | .[$KEEP:][].tagName" |
+            while IFS= read -r tag; do
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done

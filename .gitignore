@@ -1,145 +1,63 @@
-# Rust
-/target/
-
-# Frontend
-node_modules/
-/app/.svelte-kit/
-/app/build/
-
-# Python test bytecode
-__pycache__/
-
-# omp-noli is an external release-managed plugin, never vendored here.
-/vendor/omp-noli/
-
-# Generated at build time from protocol/*.schema.json; the schemas are the committed contract.
-/packages/contracts/src/generated/
-# The app imports contract types from @melonsmasher/noli-contracts, never a local copy.
-/app/src/lib/generated/
-
-# Built, publishable package directories (bun run packages:build)
-/packages/*/dist/
-
-# Tauri
-/app/src-tauri/gen/
-/app/src-tauri/resources/servers/
-
-# Separate versioned headless packages
-/dist/
-
-# Local implementation gates and parallel ownership state
-/.unlazy/
-# Local state
-*.db
-*.db-shm
-*.db-wal
+node_modules
+.bun
+.turbo
+.DS_Store
+*.log
+*.tsbuildinfo
+apps/*/dist
+apps/*/dist-exe
+infra/*/dist
+.astro
+packages/*/dist
 .env
-.env.*
+.env.local
+build/
+.logs/
+release/
+release-mock/
+.noli
+.idea/
+apps/web/.playwright
+apps/web/playwright-report
+apps/web/src/components/__screenshots__
+.vitest-*
+__screenshots__/
+.tanstack
+squashfs-root/
+.vercel
+.gstack/
+.plans/
+/audits/
+dist-electron/
+.electron-runtime/
+.showcase/
+apps/mobile/.showcase/
+apps/mobile/.generated/
+apps/mobile/.android-cache/
+/.generated/
+artifacts/app-store/screenshots/
+artifacts/mobile-e2e/
+artifacts/mobile-behavior/
+scripts/.e2e/
+.github/pr-assets/
+native/**/target/
+node_modules/
+.alchemy/
+*.log
+.env*
 !.env.example
 
-# OS and editors
-.idea/
-.vscode/*
-!.vscode/extensions.json
+# pnpm content-addressable store; never belongs in the repo.
+.pnpm-store/
 
-*~
+/packages/ssh/.ssh-launcher-test-*/
 
-# temporary files which can be created if a process still has a handle open of a deleted file
-.fuse_hidden*
+# Verified Noli Mesh helper cache (node mesh/stage-helper.ts).
+/mesh/staged/
 
-# Metadata left by Dolphin file manager, which comes with KDE Plasma
-.directory
-
-# Linux trash folder which might appear on any partition or disk
-.Trash-*
-
-# .nfs files are created when an open file is removed but is still being accessed
-.nfs*
-
-# Log files created by default by the nohup command
-nohup.out
-
-# General
-.DS_Store
-.localized
-__MACOSX/
-.AppleDouble
-.LSOverride
-Icon[
-]
-
-# Resource forks
-._*
-
-# Files and directories that might appear in the root of a volume
-.DocumentRevisions-V100
-.fseventsd
-.Spotlight-V100
-.TemporaryItems
-.Trashes
-.VolumeIcon.icns
-.com.apple.timemachine.donotpresent
-.com.apple.timemachine.supported
-.PKInstallSandboxManager
-.PKInstallSandboxManager-SystemSoftware
-.hotfiles.btree
-.vol
-.file
-.disk_label*
-lost+found
-.HFS+ Private Directory Data[
-]
-
-# Directories potentially created on remote AFP share
-.AppleDB
-.AppleDesktop
-Network Trash Folder
-Temporary Items
-.apdisk
-
-# Mac OS 6 to 9
-Desktop DB
-Desktop DF
-TheFindByContentFolder
-TheVolumeSettingsFolder
-.FBCIndex
-.FBCSemaphoreFile
-.FBCLockFolder
-
-# Quota system
-.quota.group
-.quota.user
-.quota.ops.group
-.quota.ops.user
-
-# TimeMachine
-Backups.backupdb
-.MobileBackups
-.MobileBackups.trash
-MobileBackups.trash
-tmbootpicker.efi
-
-# Windows thumbnail cache files
-Thumbs.db
-Thumbs.db:encryptable
-ehthumbs.db
-ehthumbs_vista.db
-
-# Dump file
-*.stackdump
-
-# Folder config file
-[Dd]esktop.ini
-
-# Recycle Bin used on file shares
-$RECYCLE.BIN/
-
-# Windows Installer files
-*.cab
-*.msi
-*.msix
-*.msm
-*.msp
-
-# Windows shortcuts
-*.lnk
+# Prototype harness: per-environment state (keys, databases), captures and logs stay local.
+/.noli-prototype/envs/
+/.noli-prototype/evidence/
+/.noli-prototype/tc/
+/.noli-prototype/*.local.md
+/.noli-prototype/spike-*.mjs

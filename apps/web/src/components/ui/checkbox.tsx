@@ -1,0 +1,109 @@
+import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
+
+import { cn } from "~/lib/utils";
+
+const rootClassName =
+  "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-[1px] border border-input bg-background not-dark:bg-clip-padding shadow-xs/5 outline-none transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-none not-data-disabled:not-data-checked:not-aria-invalid:before:shadow-[0_1px_--theme(--color-black/4%)] focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:outline-destructive/48 data-disabled:opacity-64 sm:size-4 dark:not-data-checked:bg-input/32 dark:focus-visible:aria-invalid:outline-destructive/24 dark:not-data-disabled:not-data-checked:not-aria-invalid:before:shadow-[0_-1px_--theme(--color-white/6%)] [[data-disabled],[data-checked],[aria-invalid=true]]:shadow-none";
+
+const indicatorClassName =
+  "-inset-px absolute flex items-center justify-center rounded-[1px] border border-primary text-primary data-unchecked:hidden data-checked:bg-transparent data-indeterminate:border-input data-indeterminate:text-foreground";
+
+const variantClassNames = {
+  default: "",
+  contrast: "border-foreground/55",
+};
+
+type CheckboxVariant = keyof typeof variantClassNames;
+
+function Checkbox({
+  className,
+  variant = "default",
+  ...props
+}: CheckboxPrimitive.Root.Props & { variant?: CheckboxVariant }) {
+  return (
+    <CheckboxPrimitive.Root
+      className={cn(rootClassName, variantClassNames[variant], className)}
+      data-slot="checkbox"
+      {...props}
+    >
+      {/* Explicit glyph colors resist row icon-muting rules; focus is the root dotted mark. */}
+      <CheckboxPrimitive.Indicator
+        className={indicatorClassName}
+        data-slot="checkbox-indicator"
+        render={(props, state) => (
+          <span {...props}>
+            {state.indeterminate ? (
+              <svg
+                className="size-3.5 text-current sm:size-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                strokeLinecap="square"
+                strokeLinejoin="miter"
+                strokeWidth="3"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path d="M5.252 12h13.496" />
+              </svg>
+            ) : (
+              <svg
+                className="size-3.5 text-current sm:size-3"
+                fill="none"
+                height="24"
+                stroke="currentColor"
+                strokeLinecap="square"
+                strokeLinejoin="miter"
+                strokeWidth="3"
+                viewBox="0 0 24 24"
+                width="24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path d="M7 7l10 10M17 7 7 17" />
+              </svg>
+            )}
+          </span>
+        )}
+      />
+    </CheckboxPrimitive.Root>
+  );
+}
+
+// Checkbox's look without its hidden input, for a row that is itself the button.
+function CheckboxMark({
+  checked,
+  variant = "default",
+}: {
+  checked: boolean;
+  variant?: CheckboxVariant;
+}) {
+  const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
+  return (
+    <span
+      aria-hidden
+      className={cn(rootClassName, variantClassNames[variant])}
+      data-slot="checkbox"
+      {...state}
+    >
+      <span className={indicatorClassName} data-slot="checkbox-indicator" {...state}>
+        <svg
+          className="size-3.5 text-current sm:size-3"
+          fill="none"
+          height="24"
+          stroke="currentColor"
+          strokeLinecap="square"
+          strokeLinejoin="miter"
+          strokeWidth="3"
+          viewBox="0 0 24 24"
+          width="24"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path d="M7 7l10 10M17 7 7 17" />
+        </svg>
+      </span>
+    </span>
+  );
+}
+
+export { Checkbox, CheckboxMark };

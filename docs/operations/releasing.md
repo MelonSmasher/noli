@@ -1,0 +1,75 @@
+# Releasing
+
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml) builds, qualifies, signs and publishes the two shipped systems: Linux on x86-64 and macOS on Apple silicon. Only the owner cuts a release. No workflow creates a tag, and only a stable `vX.Y.Z` tag push publishes one.
+
+## One-time setup
+
+Repository secrets (**Settings → Secrets and variables → Actions**). Noli's release already used the first three, so they carry over:
+
+| Secret                       | Holds                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APPLE_CERTIFICATE`          | The Developer ID Application certificate and key, as base64 of a `.p12`                                                                                                                                                                                                                                                                                         |
+| `APPLE_CERTIFICATE_PASSWORD` | The `.p12` password                                                                                                                                                                                                                                                                                                                                             |
+| `APPLE_SIGNING_IDENTITY`     | `Developer ID Application: <Name> (<TEAMID>)`; the team ID comes from it                                                                                                                                                                                                                                                                                        |
+| `MACOS_PROVISIONING_PROFILE` | Optional and new: base64 of the Developer ID provisioning profile for the app ID `codes.noli`. It adds the in-app browser's passkeys: Touch ID passkeys when it grants the app's `webauthn` keychain group, and passkeys for web sites when it grants `com.apple.developer.web-browser.public-key-credential`, a restricted entitlement Apple grants on request |
+
+Without the first three, the macOS build is unsigned; a tag release then fails. Without the profile, the app is signed with the base entitlements and the build log says in-app browser passkeys are off; the in-app browser then has no Touch ID passkeys and no passkey bridge. Builds are signed, not notarised, as Noli's were (port plan, section 8.5).
+
+An environment **`release-signing`** (**Settings → Environments**) with yourself as required reviewer, deployments limited to tags `v*.*.*`, and two environment secrets. Noli's names are kept so its existing key moves unchanged:
+
+| Secret                               | Holds                                                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `TAURI_SIGNING_PRIVATE_KEY`          | The updater key in Tauri's format: base64 of the minisign secret-key file (key id `44A2B2BC677555B2`) |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password                                                                                          |
+
+The updater key lives nowhere else in GitHub. Keep the offline backup.
+
+## Cutting a release
+
+1. On the commit to release, set the same `X.Y.Z` in `apps/server/package.json` and `apps/desktop/package.json`, and land it.
+2. Push an annotated tag: `git tag -a vX.Y.Z -m "<release notes>" && git push origin vX.Y.Z`. The tag message becomes the release notes; the Version job refuses a lightweight tag or an empty message before anything builds. The first release built from this codebase must tell existing Noli users to install it fresh rather than take the in-app update (port plan, section 8.2).
+3. Each build job first fetches the newest publisher-signed model-data snapshot from `raw.githubusercontent.com` and verifies it against the pinned key (`scripts/benchmarks-prepare.ts`); without network access to it, the release fails. The workflow then builds the AppImage, the dmg and `.app.tar.gz`, and both headless archives, and smoke-runs the archives. It qualifies the exact AppImage and the exact `.app.tar.gz`: on each system an older build (the highest lower stable tag that carries this updater, else this source as `0.0.0`) updates itself to it on a loopback feed. The `linux-packages` job then repackages that AppImage and the Linux archive as the Flatpak and the headless `.deb` (see [Linux packages](#linux-packages)).
+4. Approve the `release-signing` deployment. The job signs the AppImage, the macOS updater archive and both headless archives, writes `noli-updater.json` (verified against the pinned production key) and `SHA256SUMS`. The dmg, the Flatpak and the `.deb` are not updater payloads: `SHA256SUMS` covers them, and they get no minisign signature.
+5. The publish job creates a draft, downloads its assets again, checks `SHA256SUMS`, verifies the manifest, matches the AppImage's and the `.app.tar.gz`'s digests to their passing qualification reports, then publishes. It is marked latest only if it is newer than the current latest release.
+
+A failed run leaves at most a draft. Delete the draft before running it again.
+
+## Linux packages
+
+Both are standalone downloads: there is no Flathub listing, Flatpak remote or apt repository, so users install each release's file by hand.
+
+- **`Noli_<v>_x86_64.flatpak`**, app id `codes.noli.Noli`. [`scripts/package-flatpak.ts`](../../scripts/package-flatpak.ts) unpacks the qualified AppImage into `/app/noli` and the headless archive into `/app/lib/noli`, adds the files of `org.electronjs.Electron2.BaseApp` (zypak, which Chromium's sandbox needs inside Flatpak) and the files in [`packaging/flatpak`](../../packaging/flatpak), and runs `flatpak build-finish`, `build-export --disable-sandbox` and `build-bundle` with no flatpak-builder and no privileges. The runtime is `org.freedesktop.Platform` 25.08; move it and the BaseApp branch together. The app runs its server on the host with `flatpak-spawn --host` ([`FlatpakHost.ts`](../../apps/desktop/src/flatpak/FlatpakHost.ts)), so the bundle grants host access and its metainfo says it is not a sandbox; Flathub would not accept it as it is.
+- **`noli-server_<v>_amd64.deb`**, the headless server only. [`scripts/package-deb.ts`](../../scripts/package-deb.ts) unpacks the archive to `/usr/lib/noli` without `install.sh`, links `/usr/bin/noli`, and takes `Depends` from `dpkg-shlibdeps` plus `git` and `ca-certificates`. It has no maintainer scripts and enables no service; `noli service install` writes a unit that runs `/usr/bin/noli`, and `noli update` refuses and points at apt.
+
+The job installs both: the Flatpak into the runner's user installation (`flatpak run --command=/app/lib/noli/noli codes.noli.Noli --version`, `appstreamcli validate`, `desktop-file-validate`), the `.deb` with apt (`noli --version`, the `noli update --check` refusal, and `systemd-analyze verify` on the unit `noli service install` writes). It does not start the desktop app.
+
+To build them locally, install `flatpak` and `dpkg-dev`, add Flathub to a Flatpak installation, install `org.freedesktop.Platform//25.08` and `org.electronjs.Electron2.BaseApp//25.08` into it, then run both scripts against a built AppImage and archive (without flags they print the ones they need). `FLATPAK_USER_DIR` points every `flatpak --user` command at a scratch installation. Zypak starts Chromium's sandboxed processes through the Flatpak portal, which only sees the real installations: in a scratch one, start the Electron binary directly with `flatpak run --command=/app/noli/noli codes.noli.Noli --no-sandbox`.
+
+## Dry run
+
+Push any commit to `release-dry-run`, for example `git push origin HEAD:release-dry-run`. The whole pipeline runs at the package version with a throwaway minisign key generated in the job, outside `release-signing`. The release files (`release-assets-dry-run`), the throwaway public key and the qualification reports are left as workflow artifacts. No release step runs. The macOS build is signed when the Apple secrets exist.
+
+## QA builds
+
+To get something to test by hand, move `qa` to any commit, for example `git push -f origin origin/staging:qa`. Nothing merges into `qa`; it only points at the commit to build. [`.github/workflows/qa.yml`](../../.github/workflows/qa.yml) builds the Linux x64 AppImage, the Linux x64 headless archive and the signed macOS arm64 dmg in parallel and publishes them as a prerelease tagged `qa-X.Y.Z-nightly.YYYYMMDD.N`, keeping the newest ten. Once the workflow is on `main`, **Run workflow** in Actions builds any branch without moving `qa`.
+
+A QA build skips the test suites, the update qualification, the macOS headless archive, the Linux packages and the updater signature, so it takes minutes rather than the full release. The nightly version brands it "Noli (Nightly)" and sorts it below `X.Y.Z`. It never reaches anyone's updater: the desktop and headless updaters read only `/releases/latest`, which excludes prereleases, and the CLI resolvers read only `v` tags. It still shares the stable app's data directory, so a migration it runs is one-way.
+
+## Rotating the updater key
+
+Every installed build pins the public key (`PRODUCTION_PUBLIC_KEY` in [`packages/shared/src/updateManifest.ts`](../../packages/shared/src/updateManifest.ts)), so a new key cannot be delivered by an update signed with it. To rotate:
+
+1. Generate a new password-protected key in Tauri's format, for example with `tauri signer generate`, and back it up offline.
+2. Release once more with the old key, with the new public key pinned in that build.
+3. Replace both `release-signing` secrets. Releases after that are signed with the new key.
+
+If the old key is lost or compromised, step 2 is impossible: pin the new key, release, and every install must be upgraded by hand once. Say so in that release's notes.
+
+## Running the macOS jobs on your own Mac
+
+The macOS jobs (checks' package checks, the QA signed build, the release build and promotion's macOS leg) run on hosted `macos-latest` / `macos-15` unless the `MACOS_RUNNER` repository variable is set to a JSON `runs-on`, such as `["self-hosted","macOS","ARM64","noli-mac"]`, and the run is the owner's: pushed, merged, tagged or opened by the repository owner from this repository. Forks, bots and anyone else always run hosted, so their code never reaches the Mac.
+
+- Register the Mac as a repository runner with the label `noli-mac` (Settings → Actions → Runners, or `gh api -X POST repos/MelonSmasher/noli/actions/runners/registration-token`), then `gh variable set MACOS_RUNNER --body '["self-hosted","macOS","ARM64","noli-mac"]'`. `gh variable delete MACOS_RUNNER` goes back to hosted. Run it as a service (`./svc.sh install && ./svc.sh start`) so it survives reboots.
+- The Mac needs Xcode (or its command line tools) and `rustup`; the jobs install Node, pnpm and the Rust target themselves. Give the runner its own tool cache: `AGENT_TOOLSDIRECTORY` and `RUNNER_TOOL_CACHE` in its `.env`, pointing inside the runner directory.
+- One runner takes one job at a time, so macOS jobs queue behind each other.
+- The signed builds import the Developer ID certificate into a temporary keychain under the job's temp directory, add it to the user's keychain search list and delete it when the job ends. A job killed mid-build can leave that entry in the list: `security list-keychains -d user` shows it, and `security list-keychains -d user -s login.keychain-db` resets it.

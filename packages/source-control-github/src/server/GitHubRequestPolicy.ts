@@ -1,0 +1,455 @@
+import { normalizeHost } from "@noli/source-control-core/server/pullRequestUtils";
+import { SourceControlProviderKind } from "@noli/contracts";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as SourceControlRateLimit from "@noli/source-control-core/server/SourceControlRateLimit";
+
+import * as GitHubCredentials from "./GitHubCredentials.ts";
+import * as GitHubQuota from "./GitHubQuota.ts";
+
+const DEFAULT_TIMEOUT = Duration.seconds(30);
+/** GitHub's secondary limits penalize concurrent bursts. */
+const CONCURRENCY = 8;
+const REQUEST_HEADERS = { "x-github-api-version": "2022-11-28", "user-agent": "noli" };
+
+/** Pin requests to this host's credential across account switches. Keep it out of RPCs/cache keys. */
+export const PinnedGitHubCredential = Context.Reference<{
+  readonly host: string;
+  readonly token: Redacted.Redacted<string>;
+  readonly credentialFingerprint: string;
+  readonly source?: GitHubCredentials.GitHubCredentialSource;
+  readonly account?: string;
+} | null>("@noli/source-control-github/server/GitHubRequestPolicy/PinnedGitHubCredential", {
+  defaultValue: () => null,
+});
+
+/**
+ * The checkout a request works for, so its credential (and any credential pinned inside it) is
+ * the account bound to that checkout's project. Null is a host-only call: the host's binding.
+ */
+export const GitHubCheckout = Context.Reference<string | null>(
+  "@noli/source-control-github/server/GitHubRequestPolicy/GitHubCheckout",
+  { defaultValue: () => null },
+);
+
+/**
+ * `service` with every method whose first argument names a `cwd` run under that checkout. One
+ * wrapper per entry surface, so a new checkout-bound method cannot forget its checkout.
+ */
+export const withGitHubCheckouts = <S extends object>(service: S): S => {
+  const wrapped: Record<string, unknown> = {};
+  for (const [name, member] of Object.entries(service) as Array<[string, unknown]>) {
+    if (typeof member !== "function") {
+      wrapped[name] = member;
+      continue;
+    }
+    const method = member as (...args: ReadonlyArray<unknown>) => unknown;
+    wrapped[name] = (...args: ReadonlyArray<unknown>) => {
+      const result = method(...args);
+      const input = args[0];
+      const cwd =
+        typeof input === "object" && input !== null && "cwd" in input ? input.cwd : undefined;
+      return typeof cwd === "string" && Effect.isEffect(result)
+        ? // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- generic over a service's own methods; `S` carries their real types back out.
+          Effect.provideService(result, GitHubCheckout, cwd)
+        : result;
+    };
+  }
+  return wrapped as S;
+};
+
+export class GitHubApiRequestError extends Schema.TaggedError<GitHubApiRequestError>()(
+  "GitHubApiRequestError",
+  { host: Schema.String, operation: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Could not reach GitHub at ${this.host}.`;
+  }
+}
+
+export class GitHubApiAuthenticationError extends Schema.TaggedError<GitHubApiAuthenticationError>()(
+  "GitHubApiAuthenticationError",
+  { host: Schema.String, operation: Schema.String },
+) {
+  override get message(): string {
+    return `GitHub refused the credential for ${this.host}. Run \`gh auth login --hostname ${this.host}\` and retry.`;
+  }
+}
+
+export class GitHubApiRateLimitError extends Schema.TaggedError<GitHubApiRateLimitError>()(
+  "GitHubApiRateLimitError",
+  {
+    host: Schema.String,
+    operation: Schema.String,
+    retryAt: Schema.optionalKey(Schema.Finite),
+  },
+) {
+  override get message(): string {
+    return "GitHub API rate limit exceeded.";
+  }
+}
+
+export class GitHubApiNotFoundError extends Schema.TaggedError<GitHubApiNotFoundError>()(
+  "GitHubApiNotFoundError",
+  {
+    host: Schema.String,
+    operation: Schema.String,
+    githubErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** The source of the credential the refused request carried, when known. */
+    credential: Schema.optionalKey(GitHubCredentials.GitHubCredentialSource),
+    /** The login that credential belongs to, when known. */
+    account: Schema.optionalKey(Schema.String),
+    /** GitHub read the repository and missed something in it, so the credential is not why. */
+    repositoryVisible: Schema.optionalKey(Schema.Boolean),
+  },
+) {
+  /** Which credential was refused and where to change it; none when it read the repository. */
+  get accessHint(): string | undefined {
+    return this.repositoryVisible === true
+      ? undefined
+      : GitHubCredentials.credentialAccessHint({
+          host: this.host,
+          source: this.credential,
+          account: this.account,
+        });
+  }
+
+  /** What is missing, for a caller that knows the credential can read the repository. */
+  get withinRepository(): string {
+    return `GitHub could not find the requested resource.${this.said}`;
+  }
+
+  private get said(): string {
+    return this.githubErrors !== undefined && this.githubErrors.length > 0
+      ? ` GitHub said: ${this.githubErrors.join("; ")}`
+      : "";
+  }
+
+  override get message(): string {
+    const hint = this.accessHint;
+    return hint === undefined
+      ? this.withinRepository
+      : `GitHub could not find the requested resource, or the credential cannot see it.${this.said} ${hint} ${GitHubCredentials.ACCESS_HINT_STAKES}`;
+  }
+}
+
+export class GitHubApiResponseError extends Schema.TaggedError<GitHubApiResponseError>()(
+  "GitHubApiResponseError",
+  {
+    host: Schema.String,
+    operation: Schema.String,
+    status: Schema.Int,
+    githubErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+    githubErrorTypes: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+  },
+) {
+  override get message(): string {
+    return this.githubErrors !== undefined && this.githubErrors.length > 0
+      ? `GitHub returned an error: ${this.githubErrors.join("; ")}`
+      : `GitHub returned HTTP ${this.status}.`;
+  }
+}
+
+/** GraphQL reports a refusal as typed errors on an HTTP 200. */
+export const isForbiddenResponse = (error: GitHubApiResponseError): boolean =>
+  error.status === 403 ||
+  (error.githubErrorTypes?.includes("FORBIDDEN") === true &&
+    error.githubErrorTypes.every((type) => type === "FORBIDDEN" || type === "NOT_FOUND"));
+
+export type GitHubApiError =
+  | GitHubCredentials.GitHubCredentialUnavailableError
+  | GitHubApiRequestError
+  | GitHubApiAuthenticationError
+  | GitHubApiRateLimitError
+  | GitHubApiNotFoundError
+  | GitHubApiResponseError
+  | SourceControlRateLimit.SourceControlRateLimitPausedError;
+
+export function gitHubApiUrls(host: string): { readonly rest: string; readonly graphql: string } {
+  const normalized = normalizeHost(host);
+  if (normalized === "github.com") {
+    return { rest: "https://api.github.com", graphql: "https://api.github.com/graphql" };
+  }
+  if (normalized.endsWith(".ghe.com")) {
+    return {
+      rest: `https://api.${normalized}`,
+      graphql: `https://api.${normalized}/graphql`,
+    };
+  }
+  return { rest: `https://${normalized}/api/v3`, graphql: `https://${normalized}/api/graphql` };
+}
+
+function rateLimitAttributes(
+  headers: Readonly<Record<string, string | undefined>>,
+): Record<string, number | string> {
+  const attributes: Record<string, number | string> = {};
+  for (const [header, name] of [
+    ["x-ratelimit-limit", "github.ratelimit.limit"],
+    ["x-ratelimit-remaining", "github.ratelimit.remaining"],
+    ["x-ratelimit-used", "github.ratelimit.used"],
+    ["x-ratelimit-reset", "github.ratelimit.reset"],
+  ] as const) {
+    const value = Number(headers[header]);
+    if (headers[header] !== undefined && Number.isFinite(value)) attributes[name] = value;
+  }
+  const resource = headers["x-ratelimit-resource"];
+  if (resource !== undefined) attributes["github.ratelimit.resource"] = resource;
+  return attributes;
+}
+
+function retryAtFrom(
+  headers: Readonly<Record<string, string | undefined>>,
+  now: number,
+): number | undefined {
+  const fromRetryAfter = SourceControlRateLimit.retryAtFromHeader(headers["retry-after"], now);
+  if (fromRetryAfter !== undefined) return fromRetryAfter;
+  const reset = Number(headers["x-ratelimit-reset"]) * 1_000;
+  return Number.isFinite(reset) && reset > now ? reset : undefined;
+}
+
+/**
+ * HTTP 200 GraphQL rate limits use RATE_LIMITED or untyped errors with quota headers. A 403 is a
+ * limit only when its quota, body or GraphQL errors name one (older hosts say "abuse detection
+ * mechanism"): a proxy in front of GitHub Enterprise can refuse with `Retry-After` alone.
+ */
+export function isRateLimited(input: {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly graphqlErrors?: ReadonlyArray<{ readonly type?: unknown; readonly message?: unknown }>;
+  readonly body?: string;
+}): boolean {
+  const { status, headers, graphqlErrors: errors } = input;
+  return (
+    status === 429 ||
+    (errors !== undefined &&
+      (headers["x-ratelimit-remaining"] === "0" ||
+        errors.some(
+          (error) =>
+            error.type === "RATE_LIMITED" ||
+            (typeof error.message === "string" &&
+              /rate limit (already )?exceeded/i.test(error.message)),
+        ))) ||
+    (status === 403 &&
+      (headers["x-ratelimit-remaining"] === "0" ||
+        namesLimit(input.body) ||
+        (errors ?? []).some((error) => namesLimit(error.message))))
+  );
+}
+
+function namesLimit(text: unknown): boolean {
+  return typeof text === "string" && /rate limit|abuse detection mechanism/i.test(text);
+}
+
+export type GitHubAnswer<A> = {
+  readonly status: number | undefined;
+  readonly headers: Readonly<Record<string, string | undefined>>;
+} & (
+  | {
+      readonly _tag: "Ok";
+      readonly value: A;
+      /** GitHub left part of the answer out as not found or forbidden for this credential. */
+      readonly withheld?: boolean;
+    }
+  | { readonly _tag: "RateLimited" | "Unauthorized" | "NotFound" }
+  | { readonly _tag: "Failed"; readonly messages?: ReadonlyArray<string> | undefined }
+);
+
+export interface GitHubRequest {
+  readonly host: string;
+  readonly operation: string;
+  /** The quota the request spends: `core` for REST, `graphql` for GraphQL. */
+  readonly resource: string;
+  readonly allowReserve: boolean;
+  /** Covers sending and reading the answer. Defaults to 30 seconds. */
+  readonly timeout?: Duration.Input | undefined;
+}
+
+/** REST/GraphQL share credentials, slots, quota reserves and host-wide pauses. */
+export class GitHubRequestPolicy extends Context.Service<
+  GitHubRequestPolicy,
+  {
+    /**
+     * send receives auth/version headers and where the credential they carry came from; its
+     * failures pass through unchanged.
+     */
+    readonly request: <A, E, R>(
+      input: GitHubRequest,
+      send: (
+        headers: Readonly<Record<string, string>>,
+        held: GitHubCredentialOrigin,
+      ) => Effect.Effect<GitHubAnswer<A>, E, R>,
+    ) => Effect.Effect<A, E | GitHubApiError, R>;
+    /**
+     * The credential requests to `host` use: the bound forge account, else a token saved in
+     * Settings, else (when this machine's own login is allowed) `GH_TOKEN` or `gh`.
+     */
+    readonly credential: (host: string) => Effect.Effect<GitHubHeldCredential, GitHubApiError>;
+  }
+>()("@noli/source-control-github/server/GitHubRequestPolicy") {}
+
+/** Where a credential came from and whose it is: safe to put in an error, unlike the token. */
+export interface GitHubCredentialOrigin {
+  readonly source?: GitHubCredentials.GitHubCredentialSource;
+  readonly account?: string;
+}
+
+const originOf = (held: GitHubCredentialOrigin): GitHubCredentialOrigin => ({
+  ...(held.source === undefined ? {} : { source: held.source }),
+  ...(held.account === undefined ? {} : { account: held.account }),
+});
+
+export interface GitHubHeldCredential {
+  readonly source?: GitHubCredentials.GitHubCredentialSource;
+  readonly account?: string;
+  readonly token: Redacted.Redacted<string>;
+  readonly fingerprint: string;
+}
+
+/** @public */
+export const make = Effect.gen(function* () {
+  const credentials = yield* GitHubCredentials.GitHubCredentials;
+  const quota = yield* GitHubQuota.GitHubQuota;
+  const limits = yield* SourceControlRateLimit.SourceControlRateLimit;
+  const slots = yield* Semaphore.make(CONCURRENCY);
+
+  const choose = Effect.fn("GitHubRest.credential")(function* (host: string) {
+    const pinned = yield* PinnedGitHubCredential;
+    if (pinned !== null) {
+      if (pinned.host !== host) {
+        return yield* new GitHubApiAuthenticationError({ host, operation: "credential" });
+      }
+      return {
+        token: pinned.token,
+        fingerprint: pinned.credentialFingerprint,
+        ...originOf(pinned),
+      } satisfies GitHubHeldCredential;
+    }
+    const held = yield* credentials.get(host, yield* GitHubCheckout);
+    return {
+      token: held.token,
+      fingerprint: held.fingerprint,
+      ...originOf(held),
+    } satisfies GitHubHeldCredential;
+  });
+
+  const credential: GitHubRequestPolicy["Service"]["credential"] = (host) =>
+    choose(normalizeHost(host));
+
+  // The REST/GraphQL transport span owns request and quota metadata.
+  const request: GitHubRequestPolicy["Service"]["request"] = Effect.fnUntraced(function* <A, E, R>(
+    input: GitHubRequest,
+    send: (
+      headers: Readonly<Record<string, string>>,
+      held: GitHubCredentialOrigin,
+    ) => Effect.Effect<GitHubAnswer<A>, E, R>,
+  ) {
+    const host = normalizeHost(input.host);
+    const context = { host, operation: input.operation };
+    yield* Effect.annotateCurrentSpan({
+      "github.host": host,
+      "github.operation": input.operation,
+    });
+    const scope = yield* SourceControlRateLimit.CredentialScope;
+    // A refusal pauses the whole host, whichever quota it spent: the key PullRequestService
+    // records its own backoff under.
+    const key = { provider: SourceControlProviderKind.make("github"), host };
+
+    // Settlement annotates the request span with status and rate-limit attributes.
+    const settle = Effect.fnUntraced(function* (
+      lease: number,
+      answer: GitHubAnswer<A>,
+      held: GitHubHeldCredential,
+    ) {
+      yield* quota.observe(host, answer.headers);
+      yield* Effect.annotateCurrentSpan({
+        ...(answer.status === undefined ? {} : { "http.response.status_code": answer.status }),
+        ...rateLimitAttributes(answer.headers),
+      });
+      switch (answer._tag) {
+        case "Ok":
+          yield* limits.recordSuccess({ ...key, lease });
+          return answer.value;
+        case "RateLimited": {
+          const retryAt = retryAtFrom(answer.headers, yield* Clock.currentTimeMillis);
+          yield* limits.recordRateLimit({ ...key, lease, retryAt });
+          yield* Effect.annotateCurrentSpan({
+            "github.rate_limited": true,
+            ...(retryAt === undefined ? {} : { "github.retry_at": retryAt }),
+          });
+          return yield* new GitHubApiRateLimitError({
+            ...context,
+            ...(retryAt === undefined ? {} : { retryAt }),
+          });
+        }
+        case "Unauthorized":
+          // The source may hold a newer token than the one that was refused.
+          yield* credentials.invalidate(host);
+          return yield* new GitHubApiAuthenticationError(context);
+        case "NotFound":
+          return yield* new GitHubApiNotFoundError({
+            ...context,
+            ...(held.source === undefined ? {} : { credential: held.source }),
+            ...(held.account === undefined ? {} : { account: held.account }),
+          });
+        case "Failed":
+          return yield* new GitHubApiResponseError({
+            ...context,
+            status: answer.status ?? 200,
+            ...(answer.messages === undefined ? {} : { githubErrors: answer.messages }),
+          });
+      }
+    });
+
+    const held = yield* choose(host);
+    return yield* (
+      slots
+        .withPermit(
+          Effect.gen(function* () {
+            const lease = yield* quota
+              .admit(host, input.resource, { allowReserve: input.allowReserve })
+              .pipe(
+                Effect.andThen(
+                  limits.check(key, input.allowReserve ? { allowPaused: true } : undefined),
+                ),
+                Effect.tapError((paused) =>
+                  Effect.annotateCurrentSpan({
+                    "github.paused": true,
+                    "github.retry_at": paused.retryAt,
+                  }),
+                ),
+              );
+            // One deadline covers the headers and the body: a host that answers headers and then
+            // stalls must not hold a shared slot for undici's own five-minute body timeout.
+            const answer = yield* send(
+              { ...REQUEST_HEADERS, authorization: `Bearer ${Redacted.value(held.token)}` },
+              originOf(held),
+            ).pipe(
+              Effect.timeoutOrElse({
+                duration: input.timeout ?? DEFAULT_TIMEOUT,
+                orElse: () =>
+                  Effect.fail(
+                    new GitHubApiRequestError({ ...context, cause: new Cause.TimeoutError() }),
+                  ),
+              }),
+            );
+            return yield* settle(lease, answer, held);
+          }),
+        )
+        // The rate-limit scope follows the credential, so a pause on one account never blocks another.
+        .pipe(
+          Effect.provideService(SourceControlRateLimit.CredentialScope, scope || held.fingerprint),
+        )
+    );
+  });
+
+  return GitHubRequestPolicy.of({ request, credential });
+});
+
+export const layer = Layer.effect(GitHubRequestPolicy, make);

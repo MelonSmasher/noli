@@ -1,0 +1,11 @@
+import { ProviderDriverKind } from "@noli/contracts";
+import { defineProviderClient } from "@noli/provider-core/client";
+
+import { LocalAcpSettings } from "./settings.ts";
+
+export const localAcpClient = defineProviderClient({
+  driverKind: ProviderDriverKind.make("localAcp"),
+  label: "Local ACP (test)",
+  settingsSchema: LocalAcpSettings,
+  hasDefaultInstance: false,
+});

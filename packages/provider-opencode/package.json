@@ -1,0 +1,87 @@
+{
+  "name": "@noli/provider-opencode",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": {
+      "types": "./src/client.ts",
+      "import": "./src/client.ts"
+    },
+    "./settings": {
+      "types": "./src/settings.ts",
+      "import": "./src/settings.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "import": "./src/server.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
+    },
+    "./server/OpenCodeRuntime": {
+      "types": "./src/server/OpenCodeRuntime.ts",
+      "import": "./src/server/OpenCodeRuntime.ts"
+    },
+    "./server/OpenCodeServerLedger": {
+      "types": "./src/server/OpenCodeServerLedger.ts",
+      "import": "./src/server/OpenCodeServerLedger.ts"
+    },
+    "./server/OpenCodeServerOwner": {
+      "types": "./src/server/OpenCodeServerOwner.ts",
+      "import": "./src/server/OpenCodeServerOwner.ts"
+    },
+    "./server/openCode2Catalog": {
+      "types": "./src/server/openCode2Catalog.ts",
+      "import": "./src/server/openCode2Catalog.ts"
+    },
+    "./server/status": {
+      "types": "./src/server/status.ts",
+      "import": "./src/server/status.ts"
+    },
+    "./server/usage": {
+      "types": "./src/server/usage.ts",
+      "import": "./src/server/usage.ts"
+    },
+    "./server/versionProbe": {
+      "types": "./src/server/versionProbe.ts",
+      "import": "./src/server/versionProbe.ts"
+    },
+    "./server/v2/adapter": {
+      "types": "./src/server/v2/adapter.ts",
+      "import": "./src/server/v2/adapter.ts"
+    },
+    "./server/v2/OpenCode2Client": {
+      "types": "./src/server/v2/OpenCode2Client.ts",
+      "import": "./src/server/v2/OpenCode2Client.ts"
+    },
+    "./server/v2/OpenCode2Server": {
+      "types": "./src/server/v2/OpenCode2Server.ts",
+      "import": "./src/server/v2/OpenCode2Server.ts"
+    },
+    "./server/v2/textGeneration": {
+      "types": "./src/server/v2/textGeneration.ts",
+      "import": "./src/server/v2/textGeneration.ts"
+    }
+  },
+  "scripts": {
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@noli/contracts": "workspace:*",
+    "@noli/provider-core": "workspace:*",
+    "@noli/shared": "workspace:*",
+    "@opencode-ai/sdk": "^1.3.15",
+    "@opencode/client": "2.0.28",
+    "@opencode/protocol": "2.0.28",
+    "@opencode/schema": "2.0.28",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@noli/provider-testing": "workspace:*",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

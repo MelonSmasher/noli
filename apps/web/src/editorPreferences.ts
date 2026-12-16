@@ -1,0 +1,180 @@
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  EDITORS,
+  EditorId,
+  EnvironmentAuthorizationError,
+  EnvironmentId,
+} from "@noli/contracts";
+import {
+  mapAtomCommandResult,
+  type AtomCommandFailure,
+  type AtomCommandResult,
+} from "@noli/client-runtime/state/runtime";
+import { parseFileUrlHref, splitFilePathPosition } from "@noli/shared/fileLinks";
+import { safeDecodeURIComponent } from "@noli/shared/markdownLinks";
+import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
+import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
+import { msg } from "gt-react";
+import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "./hooks/useLocalStorage";
+import { m } from "./i18n/messages";
+import { type MeshEditorError, openOverMesh } from "./mesh/editor";
+import { useOpenInEditors } from "./mesh/remoteOpen";
+import { useRemoteOpenState } from "./remoteOpen";
+import { shellEnvironment } from "./state/shell";
+import { useAtomCommand } from "./state/use-atom-command";
+import { readPrimaryEnvironmentId } from "./state/environments";
+import { readEnvironmentScope } from "./state/session";
+
+const LAST_EDITOR_KEY = "noli:last-editor";
+
+export class PreferredEditorEnvironmentRequiredError extends Schema.TaggedError<PreferredEditorEnvironmentRequiredError>()(
+  "PreferredEditorEnvironmentRequiredError",
+  {
+    targetPath: Schema.String,
+  },
+) {
+  override get message(): string {
+    return m(
+      msg`Cannot open ${{ targetPath: this.targetPath }} because no environment is selected.`,
+    );
+  }
+}
+
+export class PreferredEditorUnavailableError extends Schema.TaggedError<PreferredEditorUnavailableError>()(
+  "PreferredEditorUnavailableError",
+  {
+    environmentId: EnvironmentId,
+    targetPath: Schema.String,
+    availableEditorIds: Schema.Array(EditorId),
+  },
+) {
+  override get message(): string {
+    return m(
+      msg`No available editor can open ${{ targetPath: this.targetPath }} in environment ${{ environmentId: this.environmentId }}.`,
+    );
+  }
+}
+
+export function usePreferredEditor(availableEditors: ReadonlyArray<EditorId>) {
+  const [lastEditor, setLastEditor] = useLocalStorage(LAST_EDITOR_KEY, null, EditorId);
+
+  const effectiveEditor =
+    lastEditor && availableEditors.includes(lastEditor)
+      ? lastEditor
+      : (EDITORS.find((editor) => availableEditors.includes(editor.id))?.id ?? null);
+
+  return [effectiveEditor, setLastEditor] as const;
+}
+
+function resolveAndPersistPreferredEditor(availableEditors: readonly EditorId[]): EditorId | null {
+  const availableEditorIds = new Set(availableEditors);
+  let stored: EditorId | null = null;
+  try {
+    stored = getLocalStorageItem(LAST_EDITOR_KEY, EditorId);
+  } catch (error) {
+    console.warn("Could not read the preferred editor.", error);
+  }
+  if (stored && availableEditorIds.has(stored)) return stored;
+  const editor = EDITORS.find((editor) => availableEditorIds.has(editor.id))?.id ?? null;
+  if (editor) {
+    try {
+      setLocalStorageItem(LAST_EDITOR_KEY, editor, EditorId);
+    } catch (error) {
+      console.warn("Could not save the preferred editor.", error);
+    }
+  }
+  return editor ?? null;
+}
+
+export function useOpenInPreferredEditor(
+  environmentId: EnvironmentId | null,
+  availableEditors: readonly EditorId[],
+  projectRoot?: string,
+) {
+  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
+    reportFailure: false,
+  });
+  type OpenInEditorError = AtomCommandFailure<Awaited<ReturnType<typeof openInEditor>>>;
+  const remote = useRemoteOpenState(environmentId);
+  const editors = useOpenInEditors(remote, availableEditors);
+
+  return async (
+    targetPath: string,
+    options?: { readonly exactPath?: boolean },
+  ): Promise<
+    AtomCommandResult<
+      EditorId,
+      | OpenInEditorError
+      | PreferredEditorEnvironmentRequiredError
+      | PreferredEditorUnavailableError
+      | EnvironmentAuthorizationError
+      | MeshEditorError
+    >
+  > => {
+    if (environmentId === null) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new PreferredEditorEnvironmentRequiredError({
+            targetPath,
+          }),
+        ),
+      );
+    }
+    // A paired machine's file opens through this machine's server, which Mesh access governs.
+    const scopeEnvironmentId =
+      remote.mode === "mesh-ssh" ? readPrimaryEnvironmentId() : environmentId;
+    const requiredScope =
+      remote.mode === "mesh-ssh" ? AuthAccessWriteScope : AuthOrchestrationOperateScope;
+    if (scopeEnvironmentId === null || !readEnvironmentScope(scopeEnvironmentId, requiredScope)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new EnvironmentAuthorizationError({
+            requiredScope,
+            message: m(msg("This connection cannot open an editor on this environment.")),
+          }),
+        ),
+      );
+    }
+    const editor = resolveAndPersistPreferredEditor(editors);
+    if (!editor) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new PreferredEditorUnavailableError({
+            environmentId,
+            targetPath,
+            availableEditorIds: editors,
+          }),
+        ),
+      );
+    }
+    const uri = /^file:\/\//iu.test(targetPath) ? parseFileUrlHref(targetPath) : null;
+    const { line, column } = uri ? splitFilePathPosition("", uri.hash) : {};
+    if (remote.mode === "mesh-ssh") {
+      const target = uri
+        ? { path: safeDecodeURIComponent(uri.path), line, column }
+        : splitFilePathPosition(targetPath);
+      const exit = await openOverMesh({
+        instanceId: remote.instanceId,
+        path: target.path,
+        editor,
+        ...(target.line === undefined
+          ? {}
+          : { position: { line: target.line, column: target.column } }),
+      });
+      return Exit.isSuccess(exit) ? AsyncResult.success(editor) : AsyncResult.failure(exit.cause);
+    }
+    const result = await openInEditor({
+      environmentId,
+      input: {
+        cwd: uri ? safeDecodeURIComponent(uri.path) : targetPath,
+        ...(uri ? { position: { line, column } } : options?.exactPath ? { position: {} } : {}),
+        editor,
+        ...(projectRoot ? { projectRoot } : {}),
+      },
+    });
+    return mapAtomCommandResult(result, () => editor);
+  };
+}

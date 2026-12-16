@@ -1,0 +1,633 @@
+diff --git a/crates/noli-gateway/src/auth/native.rs b/crates/noli-gateway/src/auth/native.rs
+index 677d9c77..47df61b9 100644
+--- a/crates/noli-gateway/src/auth/native.rs
++++ b/crates/noli-gateway/src/auth/native.rs
+@@ -93,13 +93,17 @@ pub trait NativeCredentialClient: Send + Sync {
+ }
+ 
+ pub fn supported(family: ProviderFamily, channel: &Channel) -> bool {
+-    *channel == Channel::Subscription && matches!(family, ProviderFamily::Anthropic | ProviderFamily::OpenAi)
++    *channel == Channel::Subscription && matches!(family, ProviderFamily::Anthropic | ProviderFamily::OpenAi | ProviderFamily::Gemini)
+ }
+ 
+ fn string<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
+     value.get(name)?.as_str().filter(|s| !s.is_empty() && s.len() <= 128 * 1024)
+ }
+ 
++fn account_text(value: &str) -> bool {
++    value.len() <= 256 && !value.chars().any(char::is_control)
++}
++
+ /// JWT expiry is scheduling metadata only. The official client authenticates
+ /// the credential; decoding an unsigned claim here grants no account authority.
+ fn jwt_expiry(token: &str) -> Option<i64> {
+@@ -126,6 +130,13 @@ pub fn from_export(family: ProviderFamily, export: &Value, account: Option<&Valu
+             ("codex", state, access, string(state, "refresh_token"), string(state, "id_token"),
+                 jwt_expiry(access).ok_or(OAuthError::Provider)?)
+         }
++        ProviderFamily::Gemini => {
++            let state = data.get("token").ok_or(OAuthError::Rejected)?;
++            let access = string(state, "access_token").ok_or(OAuthError::Rejected)?;
++            let expiry = string(state, "expiry").and_then(|expiry| chrono::DateTime::parse_from_rfc3339(expiry).ok())
++                .ok_or(OAuthError::Provider)?.timestamp_millis();
++            ("antigravity", state, access, string(state, "refresh_token"), None, expiry)
++        }
+         _ => return Err(OAuthError::Unsupported),
+     };
+     if export.get("format").and_then(Value::as_str) != Some(format) || expires_ms <= 0 {
+@@ -136,13 +147,18 @@ pub fn from_export(family: ProviderFamily, export: &Value, account: Option<&Valu
+     let mut extra = BTreeMap::from([(NATIVE_STATE.into(), serialized)]);
+     if let Some(id) = string(state, "account_id") { extra.insert("account_id".into(), id.into()); }
+     if let Some(account) = account {
+-        for (target, sources) in [("email", &["email"][..]), ("plan", &["planType", "subscriptionType", "plan"][..])] {
++        let plan: &[&str] = if family == ProviderFamily::Gemini { &["plan"] } else { &["planType", "subscriptionType", "plan"] };
++        for (target, sources) in [("email", &["email"][..]), ("plan", plan)] {
+             if let Some(value) = sources.iter().find_map(|name| string(account, name))
+-                .filter(|s| s.len() <= 256 && !s.chars().any(char::is_control)) {
++                .filter(|s| account_text(s)) {
+                 extra.insert(target.into(), value.into());
+             }
+         }
+     }
++    if family == ProviderFamily::Gemini && !extra.contains_key("email")
++        && let Some(email) = string(data, "id_token_email").filter(|s| account_text(s)) {
++        extra.insert("email".into(), email.into());
++    }
+     let scopes = state.get("scopes").and_then(Value::as_array)
+         .map(|scopes| GrantedScopes::Known(scopes.iter().filter_map(Value::as_str).map(str::to_owned).collect()))
+         .unwrap_or_default();
+@@ -159,7 +175,7 @@ pub fn export(family: ProviderFamily, tokens: &OAuthTokenSet) -> Result<Value, O
+     if let Some(raw) = tokens.extra.get(NATIVE_STATE) {
+         if raw.len() > MAX_CREDENTIAL_BYTES { return Err(OAuthError::Provider); }
+         let export: Value = serde_json::from_str(raw).map_err(|_| OAuthError::Provider)?;
+-        let expected = match family { ProviderFamily::Anthropic => "claude-code", ProviderFamily::OpenAi => "codex", _ => return Err(OAuthError::Unsupported) };
++        let expected = match family { ProviderFamily::Anthropic => "claude-code", ProviderFamily::OpenAi => "codex", ProviderFamily::Gemini => "antigravity", _ => return Err(OAuthError::Unsupported) };
+         if export.get("format").and_then(Value::as_str) != Some(expected) { return Err(OAuthError::Provider); }
+         return Ok(export);
+     }
+@@ -172,6 +188,15 @@ pub fn export(family: ProviderFamily, tokens: &OAuthTokenSet) -> Result<Value, O
+             "access_token":tokens.access.as_str(),"refresh_token":tokens.refresh.as_deref(),
+             "id_token":tokens.id_token.as_deref(),"account_id":tokens.extra.get("account_id")
+         }}})),
++        ProviderFamily::Gemini => {
++            let expiry = chrono::DateTime::from_timestamp_millis(tokens.expires_ms)
++                .filter(|date| tokens.expires_ms > 0 && chrono::Datelike::year(date) <= 9999)
++                .ok_or(OAuthError::Provider)?.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true);
++            let mut data = json!({"token":{"access_token":tokens.access.as_str(),"token_type":"Bearer",
++                "refresh_token":tokens.refresh.as_deref(),"expiry":expiry},"auth_method":"consumer"});
++            if let Some(email) = tokens.extra.get("email").filter(|email| !email.is_empty() && account_text(email)) { data["id_token_email"] = json!(email); }
++            Ok(json!({"format":"antigravity","data":data}))
++        }
+         _ => Err(OAuthError::Unsupported),
+     }
+ }
+diff --git a/crates/noli-gateway/src/auth/refresh.rs b/crates/noli-gateway/src/auth/refresh.rs
+index 83e79996..b57531ec 100644
+--- a/crates/noli-gateway/src/auth/refresh.rs
++++ b/crates/noli-gateway/src/auth/refresh.rs
+@@ -11,7 +11,7 @@ use super::{
+     lifecycle::{AccountSettings, now_ms},
+     native::{NativeCredentialClient, OAuthError},
+ };
+-use crate::accounts::{AccountState, AccountStore};
++use crate::accounts::{AccountRecord, AccountState, AccountStore};
+ use crate::ids::AccountId;
+ use crate::provider::{Channel, ProviderFamily};
+ use async_trait::async_trait;
+@@ -381,7 +381,10 @@ impl RefreshAccessProvider {
+         if matches!(material, SecretMaterial::NoKey) {
+             return Ok(());
+         }
++        // Google renews access tokens without rotating the refresh secret a
++        // removed peer might still hold. Require replacement for that grant.
+         let rotates = matches!(&material, SecretMaterial::OAuth(tokens) if tokens.refresh.is_some())
++            && matches!(record.family, ProviderFamily::Anthropic | ProviderFamily::OpenAi)
+             && super::native::supported(record.family, &record.channel);
+         if rotates {
+             match self.force_refresh(account).await {
+@@ -469,9 +472,9 @@ impl RefreshAccessProvider {
+         if !super::native::supported(record.family, &record.channel) {
+             return Err(AuthError::Refresh("This subscription integration has been removed.".into()));
+         }
+-        let refresh = force || self.invalidated.lock().contains(account) || refresh_due(record.family, &tokens, now_ms());
++        let refresh = force || self.invalidated.lock().contains(account) || refresh_due(&record, &tokens, now_ms());
+         if !refresh {
+-            self.schedule(account, refresh_at(record.family, &tokens), generation);
++            self.schedule(account, refresh_at(&record, &tokens), generation);
+             let grant = self.grant(record.family, tokens, generation);
+             return Ok(FlightOutcome { grant, source_generation: generation,
+                 oauth: true, access_changed: false, refreshed: false });
+@@ -495,14 +498,14 @@ impl RefreshAccessProvider {
+         self.ensure_enabled(account)?;
+         let now = now_ms();
+         let invalidated = self.invalidated.lock().contains(account);
+-        let due = refresh_due(record.family, &tokens, now);
++        let due = refresh_due(&record, &tokens, now);
+         if !force && !invalidated && !due {
+-            self.schedule(account, refresh_at(record.family, &tokens), self.generation(account));
++            self.schedule(account, refresh_at(&record, &tokens), self.generation(account));
+             return Ok(self.grant(record.family, tokens, self.generation(account)));
+         }
+         let gate = self.gate.read().clone();
+         self.ensure_enabled(account)?;
+-        if tokens.expires_ms.saturating_sub(now) <= canonical_window(record.family)
++        if tokens.expires_ms.saturating_sub(now) <= canonical_window(&record)
+             && let Some((canonical, valid)) = self.canonical_snapshot(account, gate.clone()).await?
+             && canonical.expires_ms > tokens.expires_ms
+         {
+@@ -514,15 +517,15 @@ impl RefreshAccessProvider {
+                 return Err(AuthError::NeedsSignIn(account.clone()));
+             }
+             // Adopted canonical material outside the lazy window needs no POST.
+-            if lazy_refresh(record.family) && !force && !invalidated && !refresh_due(record.family, &tokens, now) {
++            if lazy_refresh(&record) && !force && !invalidated && !refresh_due(&record, &tokens, now) {
+                 return Ok(self.grant(record.family, tokens, self.generation(account)));
+             }
+         }
+         if !gate.may_refresh(account) {
+             // Lazy refresh is caused by use: a follower that is about to use
+-            // a near-expiry Claude token, or whose token inference rejected,
++            // a near-expiry subscription token, or whose token inference rejected,
+             // asks the lease holder and adopts the rotation it publishes.
+-            if lazy_refresh(record.family)
++            if lazy_refresh(&record)
+                 && let Some(adopted) = self.demand_refresh(account, &mut record, &tokens, gate.clone(), force || invalidated).await?
+             {
+                 return Ok(adopted);
+@@ -583,7 +586,7 @@ impl RefreshAccessProvider {
+             self.record_scope_limit(record, &canonical.scopes, self.generation(account)).await?;
+             return Err(AuthError::NeedsSignIn(account.clone()));
+         }
+-        self.schedule(account, refresh_at(record.family, &canonical), self.generation(account));
++        self.schedule(account, refresh_at(record, &canonical), self.generation(account));
+         Ok(Some(self.grant(record.family, canonical, self.generation(account))))
+     }
+ 
+@@ -721,7 +724,7 @@ impl RefreshAccessProvider {
+                     fence.gate.stored(account, &fresh, fence.epoch, self.rotation_check(&fence)).await?;
+                     self.check_refresh(&fence)?;
+                     self.credentials_changed();
+-                    self.schedule(account, refresh_at(record.family, &fresh), self.generation(account));
++                    self.schedule(account, refresh_at(&record, &fresh), self.generation(account));
+                     return Ok(self.grant(record.family, fresh, self.generation(account)));
+                 }
+                 Err(error) if rejected(error)
+@@ -808,7 +811,7 @@ impl RefreshAccessProvider {
+                 self.record_scope_limit(&mut record.clone(), &tokens.scopes, self.generation(account)).await?;
+                 return Err(AuthError::NeedsSignIn(account.clone()));
+             }
+-            self.schedule(account, refresh_at(record.family, &tokens), self.generation(account));
++            self.schedule(account, refresh_at(record, &tokens), self.generation(account));
+             return Ok(self.grant(record.family, tokens, self.generation(account)));
+         }
+         Err(AuthError::AwaitingRefresh(account.clone()))
+@@ -867,7 +870,7 @@ impl RefreshAccessProvider {
+             let records = self.accounts.list();
+             for record in &records {
+                 let now = now_ms();
+-                if (lazy_refresh(record.family) && !startup)
++                if (lazy_refresh(record) && !startup)
+                     || self.ensure_enabled(&record.id).is_err()
+                     || !self.gate.read().may_access(&record.id)
+                     || self.next_due.lock().get(&record.id).is_some_and(|due| now < *due)
+@@ -878,7 +881,7 @@ impl RefreshAccessProvider {
+             startup = false;
+             let now = now_ms();
+             let deadline = records.iter()
+-                .filter(|record| !lazy_refresh(record.family) && self.ensure_enabled(&record.id).is_ok())
++                .filter(|record| !lazy_refresh(record) && self.ensure_enabled(&record.id).is_ok())
+                 .filter_map(|record| {
+                     let failed = self.failed_until.lock().get(&record.id).map(|(until, _)| *until);
+                     let due = self.next_due.lock().get(&record.id).copied();
+@@ -1055,23 +1058,25 @@ async fn await_refresh(mut result: FlightResult) -> Result<FlightOutcome, AuthEr
+ /// inference worker reaches token expiry. The official client owns rotation.
+ pub const CLAUDE_REFRESH_SKEW_MS: i64 = 300_000;
+ /// Native subscription families renew at use, never by a background timer.
+-fn lazy_refresh(family: ProviderFamily) -> bool {
+-    matches!(family, ProviderFamily::Anthropic | ProviderFamily::OpenAi)
++fn lazy_refresh(record: &AccountRecord) -> bool {
++    // Keep the original background-scan behavior for the two existing families.
++    matches!(record.family, ProviderFamily::Anthropic | ProviderFamily::OpenAi)
++        || super::native::supported(record.family, &record.channel)
+ }
+ /// How close to expiry a canonical fleet pull is worth trying first.
+-fn canonical_window(family: ProviderFamily) -> i64 {
+-    if lazy_refresh(family) { CLAUDE_REFRESH_SKEW_MS } else { 120_000 }
++fn canonical_window(record: &AccountRecord) -> i64 {
++    if lazy_refresh(record) { CLAUDE_REFRESH_SKEW_MS } else { 120_000 }
+ }
+-fn refresh_due(family: ProviderFamily, tokens: &OAuthTokenSet, now: i64) -> bool {
+-    now >= refresh_at(family, tokens)
++fn refresh_due(record: &AccountRecord, tokens: &OAuthTokenSet, now: i64) -> bool {
++    now >= refresh_at(record, tokens)
+ }
+-/// Claude: five minutes before expiry. Others: the 60% lifetime point, or two
+-/// minutes before expiry without an issue time.
+-fn refresh_at(family: ProviderFamily, tokens: &OAuthTokenSet) -> i64 {
++/// Native subscriptions: five minutes before expiry. Others: the 60% lifetime
++/// point, or two minutes before expiry without an issue time.
++fn refresh_at(record: &AccountRecord, tokens: &OAuthTokenSet) -> i64 {
+     if tokens.expires_ms == i64::MAX {
+         return i64::MAX;
+     }
+-    if lazy_refresh(family) {
++    if lazy_refresh(record) {
+         return tokens.expires_ms.saturating_sub(CLAUDE_REFRESH_SKEW_MS);
+     }
+     let lifetime_point = tokens
+diff --git a/crates/noli-gateway/src/provider/native_cli/host.rs b/crates/noli-gateway/src/provider/native_cli/host.rs
+index cac9e9b5..97e892e5 100644
+--- a/crates/noli-gateway/src/provider/native_cli/host.rs
++++ b/crates/noli-gateway/src/provider/native_cli/host.rs
+@@ -1,4 +1,4 @@
+-use std::{collections::HashMap, path::{Path, PathBuf}, process::Stdio, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
++use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, process::Stdio, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
+ use async_trait::async_trait;
+ use http::HeaderMap;
+ use parking_lot::Mutex;
+@@ -88,12 +88,18 @@ pub struct NativeClientHost {
+     scratch_ready: Arc<tokio::sync::OnceCell<()>>,
+     worker_slots: Arc<Semaphore>,
+     admission: std::sync::atomic::AtomicU64,
++    /// Client installations that made a model call their inference gate did
++    /// not allow. A worker ends with the request that failed, so the evidence
++    /// lives here: inference through such an installation stays off until the
++    /// client is installed again (an update or a repair, each at a new path)
++    /// or this process restarts. One entry per installation.
++    gate_bypassed: Arc<Mutex<HashSet<PathBuf>>>,
+ }
+ impl NativeClientHost {
+     pub fn new(root: PathBuf, resolver: Arc<dyn NativeRuntimeResolver>, vault: Arc<dyn CredentialVault>) -> Self {
+         Self { root, resolver, vault, workers: Mutex::new(HashMap::new()), login_slots: Arc::new(Semaphore::new(MAX_NATIVE_LOGINS)),
+             refresh_slots: Arc::new(Semaphore::new(8)), scratch_ready: Arc::new(tokio::sync::OnceCell::new()),
+-            worker_slots: Arc::new(Semaphore::new(MAX_WORKERS)), admission: std::sync::atomic::AtomicU64::new(0) }
++            worker_slots: Arc::new(Semaphore::new(MAX_WORKERS)), admission: std::sync::atomic::AtomicU64::new(0), gate_bypassed: Arc::default() }
+     }
+ 
+     pub fn invalidate(&self, account: &AccountId) {
+@@ -177,8 +183,9 @@ impl NativeClientHost {
+             let access = access.clone();
+             let worker_slots = self.worker_slots.clone();
+             let scratch_ready = self.scratch_ready.clone();
++            let gate_bypassed = self.gate_bypassed.clone();
+             tokio::spawn(async move {
+-                run_actor(root, resolver, family, env, tokens, rx, stop, retire, vault, record, access, worker_slots, one_shot, scratch_ready, done).await;
++                run_actor(root, resolver, family, env, tokens, rx, stop, retire, vault, record, access, worker_slots, one_shot, scratch_ready, done, gate_bypassed).await;
+             });
+         }
+         Ok(receive)
+@@ -278,10 +285,24 @@ impl NativeCredentialClient for NativeClientHost {
+     }
+ }
+ 
++fn access_only_export(family: ProviderFamily, tokens: &OAuthTokenSet) -> Result<Value, ProviderError> {
++    let mut export = auth::native::export(family, tokens).map_err(|_| unavailable())?;
++    let (path, key) = match family {
++        ProviderFamily::Anthropic => ("/data/claudeAiOauth", "refreshToken"),
++        ProviderFamily::OpenAi => ("/data/tokens", "refresh_token"),
++        ProviderFamily::Gemini => ("/data/token", "refresh_token"),
++        _ => return Err(ProviderError::Unsupported("native credential family".into())),
++    };
++    if let Some(data) = export.pointer_mut(path).and_then(Value::as_object_mut) { data.remove(key); }
++    export["allowRefresh"] = json!(false);
++    Ok(export)
++}
++
+ async fn run_actor(root: PathBuf, resolver: Arc<dyn NativeRuntimeResolver>, family: ProviderFamily,
+     env: Value, tokens: OAuthTokenSet, mut rx: mpsc::Receiver<Call>, stop: CancellationToken,
+     retire: CancellationToken, vault: Arc<dyn CredentialVault>, record: AccountRecord, access: AccessGrant,
+     worker_slots: Arc<Semaphore>, one_shot: bool, scratch_ready: Arc<tokio::sync::OnceCell<()>>, done: CancellationToken,
++    gate_bypassed: Arc<Mutex<HashSet<PathBuf>>>,
+ ) {
+     let _lifetime = ActorLifetime(done);
+     let Some(first) = rx.recv().await else { return; };
+@@ -289,15 +310,10 @@ async fn run_actor(root: PathBuf, resolver: Arc<dyn NativeRuntimeResolver>, fami
+         let permit = worker_slots.acquire_owned().await.map_err(|_| unavailable())?;
+         ensure_scratch(&root, &scratch_ready).await?;
+         let runtime = resolver.resolve(family, &first.cancel).await?;
++        if first.method == "infer" && gate_bypassed.lock().contains(&runtime.executable) { return Err(gate_denied()); }
+         let mut worker = Worker::start(root, runtime, family, env, &first.cancel).await?;
+         worker._permit = Some(permit);
+-        let mut export = auth::native::export(family, &tokens).map_err(|_| unavailable())?;
+-        match family {
+-            ProviderFamily::Anthropic => { if let Some(data) = export.pointer_mut("/data/claudeAiOauth").and_then(Value::as_object_mut) { data.remove("refreshToken"); } },
+-            ProviderFamily::OpenAi => { if let Some(data) = export.pointer_mut("/data/tokens").and_then(Value::as_object_mut) { data.remove("refresh_token"); } },
+-            _ => return Err(ProviderError::Unsupported("native credential family".into())),
+-        }
+-        export["allowRefresh"] = json!(false);
++        let export = access_only_export(family, &tokens)?;
+         worker.invoke("importCredentials", export, &first.cancel, None, None).await?;
+         Ok::<_, ProviderError>(worker)
+     };
+@@ -318,6 +334,7 @@ async fn run_actor(root: PathBuf, resolver: Arc<dyn NativeRuntimeResolver>, fami
+         }
+     };
+     worker.inference_credentials = Some(InferenceCredentials { vault: vault.clone(), secret: record.secret.clone(), access: access.clone(), account: record.id.clone(), retire: retire.clone() });
++    worker.gate_bypassed = Some(gate_bypassed.clone());
+     drop(tokens);
+     let mut next = Some(first);
+     loop {
+@@ -336,6 +353,14 @@ async fn run_actor(root: PathBuf, resolver: Arc<dyn NativeRuntimeResolver>, fami
+             },
+         };
+         if call.cancel.is_cancelled() || call.output.is_closed() { continue; }
++        // Another worker of this client build saw the gate bypassed since this one started.
++        if call.method == "infer" && gate_bypassed.lock().contains(&worker.runtime.executable) {
++            drop(worker);
++            let error = gate_denied();
++            reject_queued(&mut rx, queued_failure(&error, &record.id, &stop, &retire));
++            let _ = call.output.try_send(Err(error));
++            return;
++        }
+         let result = {
+             let invoke = async {
+                 let snapshot = vault.read_snapshot(&record.secret).await.map_err(|_| unavailable())?;
+@@ -430,6 +455,8 @@ struct Worker {
+     dispatch: Option<Dispatch>,
+     authority: Option<auth::RejectionCheck>,
+     inference_credentials: Option<InferenceCredentials>,
++    /// The host's record of client builds whose gate was bypassed; inference workers only.
++    gate_bypassed: Option<Arc<Mutex<HashSet<PathBuf>>>>,
+     _permit: Option<tokio::sync::OwnedSemaphorePermit>,
+ }
+ impl Worker {
+@@ -438,7 +465,7 @@ impl Worker {
+             || runtime.sdk_module.as_ref().is_some_and(|path| !path.is_absolute()) {
+             return Err(ProviderError::Unsupported("absolute installed native runtime paths".into()));
+         }
+-        let family_name = match family { ProviderFamily::Anthropic => "claude", ProviderFamily::OpenAi => "codex", _ => return Err(ProviderError::Unsupported("native provider family".into())) };
++        let family_name = match family { ProviderFamily::Anthropic => "claude", ProviderFamily::OpenAi => "codex", ProviderFamily::Gemini => "antigravity", _ => return Err(ProviderError::Unsupported("native provider family".into())) };
+         let directory = root.join(uuid::Uuid::new_v4().to_string());
+         let prepared = directory.clone();
+         let scratch = tokio::task::spawn_blocking(move || scratch::Scratch::prepare(&root, prepared)).await.map_err(|_| unavailable())?.map_err(|_| unavailable())?;
+@@ -457,7 +484,7 @@ impl Worker {
+             let stdin = child.stdin.take().ok_or_else(unavailable)?;
+             let stdout = BufReader::new(child.stdout.take().ok_or_else(unavailable)?);
+             let worker = Self { child: Some(child), group, stdin, stdout, runtime: owned_runtime, scratch: Some(scratch),
+-                login_input: None, refresh_export: None, refresh_deadline: None, sequence: 0, dispatch: None, authority: None, inference_credentials: None, _permit: None };
++                login_input: None, refresh_export: None, refresh_deadline: None, sequence: 0, dispatch: None, authority: None, inference_credentials: None, gate_bypassed: None, _permit: None };
+             registration.map_err(|_| unavailable())?;
+             // If the awaiting task is cancelled, JoinHandle drops this Worker,
+             // not a bare Child: descendants and scratch keep their owner.
+@@ -565,6 +592,12 @@ impl Worker {
+                 self.refresh_export = Some(export.take());
+             }
+             if let Some(error) = value.get("error") {
++                if error.get("code").and_then(Value::as_str) == Some(GATE_BYPASSED)
++                    && let Some(bypassed) = &self.gate_bypassed
++                    && bypassed.lock().insert(self.runtime.executable.clone())
++                {
++                    tracing::warn!(client = %self.runtime.executable.display(), "official client made a model call its inference gate did not allow; inference through this client build is off until it is installed again or Noli restarts");
++                }
+                 if let Some(attempt) = &attempt { warn_native_failure(error, attempt, published, &self.runtime.executable); }
+                 let error = native_error(error);
+                 if !published && dispatched && rejected
+@@ -605,6 +638,11 @@ impl Worker {
+                             if self.dispatch.as_ref().is_some_and(|(_, progress)| !progress.dispatch_allowed()) {
+                                 return Err(ProviderError::Cancelled);
+                             }
++                            // This request may have waited on its client since it was admitted,
++                            // and another worker of the same build may have seen the gate bypassed.
++                            if self.gate_bypassed.as_ref().is_some_and(|bypassed| bypassed.lock().contains(&self.runtime.executable)) {
++                                return Err(gate_denied());
++                            }
+                             dispatched = true;
+                             if let Some((accepted, progress)) = &self.dispatch {
+                                 accepted.store(true, Ordering::Release);
+@@ -721,6 +759,10 @@ pub(crate) fn reject_headers(headers: &HeaderMap) -> Result<(), ProviderError> {
+ }
+ fn capacity() -> ProviderError { ProviderError::Transport("native client capacity exceeded".into()) }
+ fn unavailable() -> ProviderError { ProviderError::Transport("official client unavailable".into()) }
++/// A live model call got past the official client's inference gate: the
++/// client build, not the request or the account, is what cannot be used.
++const GATE_BYPASSED: &str = "native_gate_bypassed";
++fn gate_denied() -> ProviderError { ProviderError::Unsupported(format!("official client capability ({GATE_BYPASSED})")) }
+ /// Refusals a native client derives from the request body alone, with the
+ /// Gateway's own wording. Every account served through that client refuses
+ /// the same body identically.
+@@ -731,10 +773,10 @@ const BODY_REFUSALS: [(&str, &str); 4] = [
+     ("unsupported_tool_name", "tool names outside 1-64 letters, digits, '_' or '-'"),
+ ];
+ /// The official client emitted frames outside Noli's stream contract.
+-const BROKEN_STREAM: [&str; 8] = [
++const BROKEN_STREAM: [&str; 9] = [
+     "native_subagent_forbidden", "native_generation_boundary_violation", "native_nonstreaming_fallback",
+     "native_unrequested_generation", "native_duplicate_response", "native_invalid_stream",
+-    "native_tool_forbidden", "native_tool_identity_missing",
++    "native_tool_forbidden", "native_tool_identity_missing", GATE_BYPASSED,
+ ];
+ /// Resuming the retained transcript replayed an imported tool: the same body
+ /// replays it again, so this stays a permanent capability failure.
+@@ -817,7 +859,7 @@ fn native_error(error: &Value) -> ProviderError {
+ fn quota_scope(limit: Option<&Value>) -> (crate::canonical::QuotaScope, Option<i64>) {
+     let field = |name: &str| limit.and_then(|limit| limit.get(name));
+     let model = field("type").and_then(Value::as_str)
+-        .is_some_and(|bucket| matches!(bucket, "seven_day_overage_included" | "seven_day_opus" | "seven_day_sonnet"));
++        .is_some_and(|bucket| matches!(bucket, "seven_day_overage_included" | "seven_day_opus" | "seven_day_sonnet" | "model_group"));
+     if !model || field("paused").and_then(Value::as_bool) == Some(true) {
+         return (crate::canonical::QuotaScope::Credential, None);
+     }
+diff --git a/crates/noli-gateway/src/quota/native.rs b/crates/noli-gateway/src/quota/native.rs
+index cc1b3233..b31484df 100644
+--- a/crates/noli-gateway/src/quota/native.rs
++++ b/crates/noli-gateway/src/quota/native.rs
+@@ -1,4 +1,4 @@
+-//! Pure normalization of official Claude SDK usage and Codex app-server snapshots.
++//! Pure normalization of official-client subscription quota snapshots.
+ //! No provider transport or credential handling belongs in this module.
+ use super::{CreditBalance, QuotaObservation, QuotaSource, QuotaWindow, RecoveryEvidence,
+     UnifiedRateLimit, UnifiedWindow, probe::ProbeSnapshot};
+@@ -37,6 +37,7 @@ pub fn parse(family: ProviderFamily, value: &Value, at_ms: i64) -> Option<ProbeS
+     match family {
+         ProviderFamily::Anthropic => claude(value, at_ms),
+         ProviderFamily::OpenAi => codex(value, at_ms),
++        ProviderFamily::Gemini => antigravity(value, at_ms),
+         _ => None,
+     }
+ }
+@@ -155,6 +156,48 @@ fn claude(value: &Value, at_ms: i64) -> Option<ProbeSnapshot> {
+     });
+     Some(result)
+ }
++fn antigravity(value: &Value, at_ms: i64) -> Option<ProbeSnapshot> {
++    use super::scope::{ANTIGRAVITY_WINDOW, antigravity_labeled_window};
++    let mut result = snapshot(at_ms, QuotaSource::Probe);
++    let groups = value.get("groups")?.as_array()?;
++    for group in groups.iter().take(MAX_WINDOWS) {
++        let Some(buckets) = group["buckets"].as_array() else { continue };
++        let name = text(&group["name"]).map(str::trim);
++        'buckets: for bucket in buckets.iter().take(MAX_WINDOWS) {
++            let Some(id) = text(&bucket["id"]).filter(|id| id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) else { continue };
++            let (prefix, fallback) = if id.starts_with("gemini-") { ("gemini-", "Gemini") }
++                else if id.starts_with("3p-") { ("3p-", "Claude and GPT") }
++                else { continue };
++            let (window, duration) = match bucket["window"].as_str() {
++                Some("5h") => ("5h", 18_000),
++                Some("weekly") => ("weekly", 604_800),
++                _ => continue,
++            };
++            let key_len = ANTIGRAVITY_WINDOW.len() + id.len();
++            let name = name.filter(|name| key_len + name.len() + window.len() + 2 <= 128).unwrap_or(fallback);
++            let mut duplicate_label = false;
++            for known in &result.observation.windows {
++                let Some((other_id, label)) = antigravity_labeled_window(&known.window) else { continue };
++                if other_id == id { continue 'buckets; }
++                duplicate_label |= label.strip_prefix(name).and_then(|suffix| suffix.strip_prefix(' ')) == Some(window);
++            }
++            let identity = if id.strip_prefix(prefix) == Some(window) && !duplicate_label {
++                format!("{ANTIGRAVITY_WINDOW}{id} {name} {window}")
++            } else if key_len + name.len() + window.len() + id.len() + 5 <= 128 {
++                format!("{ANTIGRAVITY_WINDOW}{id} {name} {window} ({id})")
++            } else {
++                format!("{ANTIGRAVITY_WINDOW}{id}")
++            };
++            let used_bp = bucket["remaining_fraction"].as_f64().filter(|value| (0.0..=1.0).contains(value))
++                .and_then(|remaining| basis_points(1.0 - remaining, 10_000.0));
++            result.observation.windows.push(QuotaWindow { window: identity, used_bp,
++                resets_ms: iso(&bucket["reset_time"]), limit_window_seconds: Some(duration) });
++            if result.observation.windows.len() == MAX_WINDOWS { return Some(result); }
++        }
++    }
++    (!result.observation.windows.is_empty()).then_some(result)
++}
++
+ fn codex(value: &Value, at_ms: i64) -> Option<ProbeSnapshot> {
+     let root = value.as_object()?;
+     let rates = root.get("rateLimits")?.as_object()?;
+diff --git a/crates/noli-gateway/src/quota/scope.rs b/crates/noli-gateway/src/quota/scope.rs
+index c77f3f03..ec62e2a8 100644
+--- a/crates/noli-gateway/src/quota/scope.rs
++++ b/crates/noli-gateway/src/quota/scope.rs
+@@ -17,6 +17,7 @@ pub fn applies_to_model(family: ProviderFamily, model: &str, window: &str) -> bo
+             claude_applies(model, scope)
+         }
+         ProviderFamily::Gemini => {
++            if let Some(gemini) = antigravity_group(window) { return model.starts_with("gemini-") == gemini; }
+             // `model:` can also precede an opaque bucketId or a fallback index.
+             // Only an actual Gemini identity proves model-specific scope. Do
+             // not invent version/family sharing between distinct modelIds.
+@@ -70,8 +71,27 @@ fn claude_scope(window: &str) -> Option<&str> {
+     }
+ }
+ 
++pub(super) const ANTIGRAVITY_WINDOW: &str = "model_group:";
++
++fn antigravity_group(window: &str) -> Option<bool> {
++    let id = antigravity_labeled_window(window).map(|(id, _)| id)
++        .or_else(|| matches!(window, "gemini-5h" | "gemini-weekly" | "3p-5h" | "3p-weekly").then_some(window))?;
++    if id.starts_with("gemini-") { Some(true) }
++    else if id.starts_with("3p-") { Some(false) }
++    else { None }
++}
++
++// The id is the routing key; an optional display label follows the first space.
++pub(super) fn antigravity_labeled_window(window: &str) -> Option<(&str, &str)> {
++    let remainder = window.strip_prefix(ANTIGRAVITY_WINDOW)?;
++    Some(remainder.split_once(' ').unwrap_or((remainder, remainder)))
++}
++
+ /// Probe display names and response-header names can describe one allowance.
+ pub(crate) fn window_key(family: ProviderFamily, window: &str) -> &str {
++    if family == ProviderFamily::Gemini && let Some((id, _)) = antigravity_labeled_window(window) {
++        return &window[..ANTIGRAVITY_WINDOW.len() + id.len()];
++    }
+     if family == ProviderFamily::Anthropic && let Some(scope) = claude_scope(window) {
+         if scope.eq_ignore_ascii_case("Fable") { return "weekly_scoped Fable"; }
+         if scope.eq_ignore_ascii_case("Opus") { return "weekly_scoped Opus"; }
+@@ -84,7 +104,7 @@ pub(crate) fn window_key(family: ProviderFamily, window: &str) -> &str {
+ pub(crate) fn model_specific(family: ProviderFamily, window: &str) -> bool {
+     match family {
+         ProviderFamily::Anthropic => claude_scope(window).is_some(),
+-        ProviderFamily::Gemini => window.starts_with("model:gemini-"),
++        ProviderFamily::Gemini => window.starts_with("model:gemini-") || antigravity_group(window).is_some(),
+         ProviderFamily::OpenAi => native_codex_model(window).is_some()
+             || (!window.starts_with("model:") && ["/primary", "/secondary", "_primary", "_secondary", "-primary", "-secondary"]
+                 .into_iter().filter_map(|suffix| window.strip_suffix(suffix))
+diff --git a/crates/noli-server/src/gateway/auth.rs b/crates/noli-server/src/gateway/auth.rs
+index 092f5965..167566d2 100644
+--- a/crates/noli-server/src/gateway/auth.rs
++++ b/crates/noli-server/src/gateway/auth.rs
+@@ -140,6 +140,11 @@ impl AuthService {
+         service.register_adapter(Arc::new(noli_gateway::provider::native_cli::NativeAdapter::new(
+             Arc::new(anthropic), native,
+         )));
++        service.register_adapter(Arc::new(noli_gateway::provider::native_cli::NativeAdapter::new(
++            Arc::new(noli_gateway::provider::gemini::GeminiAdapter::new(service.accounts.vault.clone())
++                .map_err(|_| unavailable())?.with_replay_store(replay_store.clone())),
++            service.native.clone(),
++        )));
+         service.register_adapter(Arc::new(
+             noli_gateway::provider::xai::XaiAdapter::new().map_err(|_| unavailable())?
+                 .with_replay_store(replay_store.clone()),
+@@ -217,10 +222,15 @@ impl AuthService {
+         (self.publish)(ui::GatewayItem::Accounts(self.list().await?));
+         Ok(())
+     }
+-    pub fn providers() -> Vec<ui::LoginOption> {
++    pub(super) fn providers(antigravity_available: bool) -> Vec<ui::LoginOption> {
+         vec![
+             ui::LoginOption { provider: ui::LoginProvider::Claude, label: "Claude Code".into(), method: ui::LoginMethod::Browser },
+             ui::LoginOption { provider: ui::LoginProvider::Codex, label: "Codex".into(), method: ui::LoginMethod::Browser },
++            ui::LoginOption { provider: ui::LoginProvider::Antigravity, label: "Antigravity".into(), method: if antigravity_available {
++                ui::LoginMethod::Browser
++            } else {
++                ui::LoginMethod::Unsupported { why: crate::provider_cli_updates::INSTALL_OFFICIAL_CLIENT_HINT.into() }
++            } },
+         ]
+     }
+     pub async fn login(
+@@ -235,6 +245,7 @@ impl AuthService {
+         let (family, label) = match provider {
+             ui::LoginProvider::Claude => (ProviderFamily::Anthropic, "Claude Code"),
+             ui::LoginProvider::Codex => (ProviderFamily::OpenAi, "Codex"),
++            ui::LoginProvider::Antigravity => (ProviderFamily::Gemini, "Antigravity"),
+             _ => return Err(Failure::input("gateway.login_unsupported", "This subscription sign-in is no longer supported.")),
+         };
+         let reconnect = reconnect.map(AccountId::new);
+@@ -497,6 +508,20 @@ pub(super) fn label(family: ProviderFamily) -> &'static str {
+         ProviderFamily::OpenAiCompatible => "OpenAI-compatible",
+     }
+ }
++/// The provider an account belongs to. Google's API is branded Gemini; the
++/// subscription its Antigravity client serves is Google's.
++pub(super) fn account_provider_label(family: ProviderFamily, channel: &Channel) -> &'static str {
++    if family == ProviderFamily::Gemini && *channel == Channel::Subscription { "Google" } else { label(family) }
++}
++/// Retired sign-ins stay subscriptions of their family, but no official client serves them.
++pub(super) fn subscription_client(family: ProviderFamily, channel: &Channel) -> Option<ui::SubscriptionClient> {
++    match (family, channel) {
++        (ProviderFamily::Anthropic, Channel::Subscription) => Some(ui::SubscriptionClient::ClaudeCode),
++        (ProviderFamily::OpenAi, Channel::Subscription) => Some(ui::SubscriptionClient::Codex),
++        (ProviderFamily::Gemini, Channel::Subscription) => Some(ui::SubscriptionClient::Antigravity),
++        _ => None,
++    }
++}
+ pub(super) fn scope(scope: ui::SyncChoice) -> SecretSyncScope {
+     match scope {
+         ui::SyncChoice::Fleet => SecretSyncScope::Fleet,
+@@ -518,7 +543,7 @@ fn view(manager: &AccountManager, row: &AccountRecord, observed_at: i64) -> Resu
+                 ui::AccountStatus::Problem {
+                     message: format!(
+                         "A removed machine had this credential. Revoke it at {} and sign in again or replace the API key.",
+-                        label(row.family)
++                        account_provider_label(row.family, &row.channel)
+                     ),
+                 }
+             }
+@@ -530,7 +555,7 @@ fn view(manager: &AccountManager, row: &AccountRecord, observed_at: i64) -> Resu
+     Ok(ui::AccountView {
+         id: row.id.to_string(),
+         provider: kind(row.family),
+-        provider_label: label(row.family).into(),
++        provider_label: account_provider_label(row.family, &row.channel).into(),
+         label: row.label.clone(),
+         kind: match row.channel {
+             Channel::ApiKey { .. } => ui::AccountKind::ApiKey,
+@@ -538,6 +563,7 @@ fn view(manager: &AccountManager, row: &AccountRecord, observed_at: i64) -> Resu
+             Channel::Custom { .. } => ui::AccountKind::Custom,
+             _ => ui::AccountKind::Subscription,
+         },
++        client: subscription_client(row.family, &row.channel),
+         plan: row.plan.clone(),
+         status,
+         quota: manager
