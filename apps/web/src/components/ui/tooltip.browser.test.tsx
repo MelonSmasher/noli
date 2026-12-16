@@ -118,13 +118,14 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
     <SharedTooltipProvider>
       <div className="group flex w-80 justify-end p-2">
         {/* Like a sidebar row whose hover actions push its badge aside, then hide when the row loses hover. */}
+        {/* Not group-hover: Tailwind gates it on (hover: hover), which headless Chromium on CI does not match. */}
         <SharedTooltipTrigger
           label="Linked pull request"
           side="right"
           align="start"
           sideOffset={0}
           holdPositionOnExit
-          render={<button type="button" className="group-hover:mr-24" />}
+          render={<button type="button" className="[.group:hover_&]:mr-24" />}
         >
           Badge
         </SharedTooltipTrigger>
@@ -138,25 +139,20 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   await expect.element(label).toBeVisible();
   const popup = label.element().closest<HTMLElement>('[data-slot="tooltip-popup"]')!;
   const triggerLeft = trigger.element().getBoundingClientRect().left;
-  // Positioning settles over animation frames; a loaded CI runner can take longer than a second.
-  const settled = { timeout: 5_000 };
-  await vi.waitFor(
-    () =>
-      expect(popup.getBoundingClientRect().left).toBeCloseTo(
-        trigger.element().getBoundingClientRect().right,
-        0,
-      ),
-    settled,
+  await vi.waitFor(() =>
+    expect(popup.getBoundingClientRect().left).toBeCloseTo(
+      trigger.element().getBoundingClientRect().right,
+      0,
+    ),
   );
   const popupLeft = popup.getBoundingClientRect().left;
 
   await userEvent.hover(popup);
-  await vi.waitFor(
-    () => expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
-    settled,
+  await vi.waitFor(() =>
+    expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
   );
   await expect.element(label).toBeVisible();
-  await vi.waitFor(() => expect(document.getAnimations()).toEqual([]), settled);
+  await vi.waitFor(() => expect(document.getAnimations()).toEqual([]));
   expect(popup.getBoundingClientRect().left).toBeCloseTo(popupLeft, 0);
 });
 
