@@ -304,7 +304,7 @@ export function ThemeSearchSection({
     extension: OpenVsxThemeExtension,
     license: string,
     snapshot: ReadonlyArray<ThemeDefinition>,
-    installSignal = themeSearch.beginInstall(),
+    installSignal: AbortSignal,
   ) => {
     setBusyId(extension.collectionId);
     setError(null);
@@ -377,7 +377,7 @@ export function ThemeSearchSection({
       setError(gt`Your installed themes changed while this update was open. Review it again.`);
       return;
     }
-    void install(pending.extension, pending.license, pending.snapshot);
+    void install(pending.extension, pending.license, pending.snapshot, themeSearch.beginInstall());
   };
 
   return (

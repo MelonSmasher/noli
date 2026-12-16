@@ -6,11 +6,12 @@ import { DiffFileLoadingBoundary } from "./DiffFileLoadingBoundary";
 function stubIntersectionObserver() {
   let observeCount = 0;
   // Like the real observer, every observe() reports the target's current state; this boundary
-  // is always in range.
+  // is always in range. Only the boundary's own observations count: its skeletons observe their
+  // shimmer to pause it offscreen.
   class InRangeIntersectionObserver {
     constructor(readonly callback: IntersectionObserverCallback) {}
     observe(target: Element) {
-      observeCount += 1;
+      if (target.getAttribute("role") === "status") observeCount += 1;
       this.callback(
         [{ target, isIntersecting: true } as IntersectionObserverEntry],
         this as unknown as IntersectionObserver,

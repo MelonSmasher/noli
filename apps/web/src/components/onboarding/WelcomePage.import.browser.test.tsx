@@ -78,7 +78,10 @@ vi.mock(import("../../state/server"), async (original) => {
       configValueAtom: (() => state.config) as never,
       refreshProviders: "refreshProviders" as never,
       mutateProviderInstance: "mutateProviderInstance" as never,
-      updateSettings: "updateSettings" as never,
+      // First run's source control pickers read the save permission from the command itself.
+      updateSettings: Object.assign(state.updateSettings, {
+        permissionAtom: () => Atom.make(true),
+      }) as never,
     },
   };
 });
@@ -148,15 +151,15 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((
     command:
+      | typeof state.updateSettings
       | "createProject"
       | "importThreads"
       | "refreshProviders"
       | "mutateProviderInstance"
-      | "updateSettings"
       | "openTerminal"
       | "writeTerminal"
       | "closeTerminal",
-  ) => state[command]) as never,
+  ) => (typeof command === "string" ? state[command] : command)) as never,
 }));
 
 import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
@@ -389,7 +392,7 @@ it("saves usage consent when starting without scanning projects", async () => {
 it("reads no agent history until Find my projects is pressed, which can also allow usage stats", async () => {
   using _now = setup();
   appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
-    environment: { platform: { os: "darwin" } },
+    environment: { platform: { os: "darwin" }, capabilities: {} },
     settings: { providerInstances: {} },
   });
   await using _screen = await mountWelcome({ findProjects: false });

@@ -242,6 +242,7 @@ vi.mock(import("../state/use-atom-command"), async (original) => ({
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { SourceControlProfiles } from "../components/settings/SourceControlSettings";
+import { sourceControlEnvironment } from "../state/sourceControl";
 import { FirstRunSteps } from "./FirstRunSteps";
 
 const primaryId = EnvironmentId.make("primary");
@@ -535,7 +536,8 @@ it("keeps a pending Tailscale sign-in reachable after continuing and going Back"
   await press("Sign in with Tailscale");
   expect(state.openExternal).toHaveBeenCalledWith("https://login.tailscale.com/a/abc");
   await press("Continue");
-  expect(localStorage.getItem("noli:first-run-choices:primary")).not.toContain(
+  // Continuing past a pending sign-in stores no choice at all, so nothing marks Mesh skipped.
+  expect(localStorage.getItem("noli:first-run-choices:primary") ?? "").not.toContain(
     '"meshSkipped":true',
   );
   await press("Back");
@@ -747,6 +749,12 @@ it("keeps each provider's checked identity after switching two defaults", async 
     );
     return item;
   });
+  // Settings holds the machine's scan before any profile is checked, so each check is the newer one.
+  using _scan = {
+    [Symbol.dispose]: appAtomRegistry.mount(
+      sourceControlEnvironment.discovery({ environmentId: primaryId, input: {} }),
+    ),
+  };
   await using _screen = await render(
     <RegistryContext.Provider value={appAtomRegistry}>
       <SourceControlProfiles
@@ -756,12 +764,16 @@ it("keeps each provider's checked identity after switching two defaults", async 
       />
     </RegistryContext.Provider>,
   );
+  const showProvider = async (name: string) => {
+    await userEvent.click(page.getByRole("combobox", { name: "Source control providers" }));
+    await userEvent.click(page.getByRole("option", { name }));
+  };
   await press("Use profile");
   await expect.element(page.getByText(/checked Bitbucket/)).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: /GitCafe/ }));
+  await showProvider("GitCafe");
   await press("Use profile");
   await expect.element(page.getByText(/checked GitCafe/)).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: /Bitbucket/ }));
+  await showProvider("Bitbucket");
   await expect.element(page.getByText(/checked Bitbucket/)).toBeVisible();
   expect(state.saveProfile).toHaveBeenCalledTimes(2);
 });

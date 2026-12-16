@@ -33,7 +33,7 @@ it("reports the manifest version even when HEAD carries an upstream release tag"
   repo.git("add", ".");
   repo.git("commit", "--quiet", "--no-gpg-sign", "-m", "source");
   repo.git("tag", "--no-sign", "-a", "v0.1.16", "-m", "upstream release");
-  repo.git("tag", "v0.1.17-nightly.20261031.3977");
+  repo.git("tag", "--no-sign", "v0.1.17-nightly.20261031.3977");
 
   expect(resolveTaggedSourceVersion(repo.root, "0.2.0", {})).toBe("0.2.0");
 });

@@ -170,10 +170,9 @@ function RolloverAction({ target, onAccept }: { target: string; onAccept: () => 
         title: m(msg("Could not continue on another account")),
         description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
       });
-    } finally {
-      // Once recorded, the banner follows the thread; an offer that returns is clickable again.
-      setPending(false);
     }
+    // Once recorded, the banner follows the thread; an offer that returns is clickable again.
+    setPending(false);
   }
   return (
     <InlineButton touchTarget="padded" disabled={pending} onClick={() => void accept()}>

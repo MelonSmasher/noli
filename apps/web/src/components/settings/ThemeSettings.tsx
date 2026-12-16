@@ -663,7 +663,7 @@ export function ThemeLibrary({
         notifyHalfFailure();
         return null;
       }
-      released ||= next === null;
+      if (next === null) released = true;
     }
     return released;
   };

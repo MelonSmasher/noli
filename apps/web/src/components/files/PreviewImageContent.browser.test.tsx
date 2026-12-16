@@ -37,8 +37,15 @@ it("fits the image inside a pane with a fractional width", async () => {
 
 it("cancels the pending image request when the preview closes", async () => {
   const session = cdp();
-  const paused = vi.fn<(event: { networkId?: string }) => void>();
-  const failed = vi.fn();
+  // CDP events cross to the test page through the runner, which lags under a loaded run, so the
+  // test awaits each event instead of polling for it.
+  const firstPause = Promise.withResolvers<{ networkId?: string }>();
+  const cancelled = Promise.withResolvers<void>();
+  let requestId: string | undefined;
+  const paused = vi.fn((event: { networkId?: string }) => firstPause.resolve(event));
+  const failed = vi.fn((event: { requestId: string; canceled?: boolean }) => {
+    if (event.canceled && event.requestId === requestId) cancelled.resolve();
+  });
   session.on("Fetch.requestPaused", paused);
   session.on("Network.loadingFailed", failed);
   await session.send("Network.enable");
@@ -56,14 +63,12 @@ it("cancels the pending image request when the preview closes", async () => {
       </Suspense>,
     );
     await screen.rerender(preview());
-    await vi.waitFor(() => expect(paused).toHaveBeenCalledTimes(1));
-    const requestId = paused.mock.calls[0]![0].networkId;
+    requestId = (await firstPause.promise).networkId;
     expect(requestId).toBeDefined();
+    expect(paused).toHaveBeenCalledTimes(1);
     expect(screen.container.querySelector("img")?.complete).toBe(false);
     await screen.unmount();
-    await vi.waitFor(() =>
-      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ requestId, canceled: true })),
-    );
+    await cancelled.promise;
   } finally {
     session.off("Fetch.requestPaused", paused);
     session.off("Network.loadingFailed", failed);
