@@ -1570,7 +1570,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Linked environments"),
     to: "/settings/connections",
     targetId: "linked-environments",
-    searchTerms: [msg("linked environments manage forget")],
+    searchTerms: [msg("linked environments link machine add manage forget")],
   },
   {
     id: "load-balancing",

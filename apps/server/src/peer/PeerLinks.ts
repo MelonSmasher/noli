@@ -32,6 +32,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -40,6 +41,7 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
 import * as HostProcess from "@noli/shared/HostProcess";
+import { Quiescence } from "@noli/shared/Quiescence";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -61,6 +63,7 @@ export const probeTimeout = (origin: string) =>
   isLocalLoopbackHost(new URL(origin).hostname) ? Duration.seconds(3) : Duration.seconds(10);
 /** How long a listing waits on a link's addresses; a real call still gives a waking peer `probeTimeout`. */
 const LIST_PROBE_TIMEOUT = Duration.seconds(3);
+const LINK_TIMEOUT = Duration.seconds(60);
 
 /** Node's TLS verification code in a failed request's cause chain, if any. */
 const certificateErrorCode = (error: unknown) => {
@@ -246,6 +249,8 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
   const forward = yield* MeshForward.MeshForward;
+  const background = yield* Scope.Scope;
+  const quiescence = yield* Quiescence;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
 
   /** A fresh name for one link's token; the row records it. */
@@ -366,7 +371,7 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => Option.fromNullishOr(rows[0])),
     );
 
-  /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
+  /** Signs in to the peer's `/mcp`: register, decide (a pairing code, or the Mesh grant), exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
     function* (origin: string, input: PeerLinkCreateInput, clientName: string) {
       const client = yield* clientFor(origin);
@@ -410,7 +415,11 @@ const make = Effect.gen(function* () {
               state: Redacted.make(state),
               resource,
             },
-            decision: { _tag: "pairing-code", access: input.access, code: input.pairingCode },
+            // Without a code, this machine's full-control Mesh grant there approves the link.
+            decision:
+              input.pairingCode === undefined
+                ? { _tag: "mesh", access: input.access }
+                : { _tag: "pairing-code", access: input.access, code: input.pairingCode },
           },
         })
         .pipe(
@@ -434,7 +443,7 @@ const make = Effect.gen(function* () {
           reason: "pairing_rejected",
           message:
             redirect.searchParams.get("error_description") ??
-            "The peer did not approve the link. Check the pairing code and try again.",
+            "The peer did not approve the link. Try again.",
         });
       }
       return yield* client.mcpOAuth
@@ -581,6 +590,17 @@ const make = Effect.gen(function* () {
         ? stored
         : undefined;
     if (keepLinked && current !== undefined) return { link: current, alreadyLinked: true };
+    const overMesh = input.pairingCode === undefined;
+    if (overMesh) {
+      if (meshPeerLinkInstanceId(primaryAddress) === null) {
+        return yield* new PeerLinkError({
+          reason: "pairing_rejected",
+          message: "Only a machine paired over Noli Mesh can be linked without a pairing code.",
+        });
+      }
+      // Linking again would end the link's hold on the threads it started there.
+      if (current !== undefined) return { link: current, alreadyLinked: true };
+    }
     // Anything can answer as a linked machine, so an address alone renews its
     // link only where the link already reaches it, and never moves it.
     if (
@@ -606,6 +626,12 @@ const make = Effect.gen(function* () {
         message: `${peer.label} runs a Noli version that cannot keep a linked agent's limits. Update it, then link again.`,
       });
     }
+    if (overMesh && peer.capabilities.meshLinks !== true) {
+      return yield* new PeerLinkError({
+        reason: "incompatible",
+        message: `${peer.label} runs a Noli version that cannot link over Noli Mesh. Update it, then link again.`,
+      });
+    }
     const issued = yield* signIn(primary, input, `${LINK_CLIENT_NAME_PREFIX}${self.label}`);
     const now = yield* DateTime.now;
     const linked: PeerLink = {
@@ -624,11 +650,13 @@ const make = Effect.gen(function* () {
     yield* secrets
       .set(secretName, new TextEncoder().encode(issued.access_token))
       .pipe(Effect.catch(failStorage));
+    const urlsJson = yield* encodeUrls(addresses).pipe(Effect.catch(failStorage));
+    const nowIso = DateTime.formatIso(now);
     // A token no row names could never be removed.
-    const previous = yield* Effect.gen(function* () {
-      const urlsJson = yield* encodeUrls(addresses).pipe(Effect.catch(failStorage));
+    const upserted = yield* Effect.gen(function* () {
       const previous = yield* readRow(peer.environmentId);
-      yield* sql`
+      // Over the Mesh a link that another answer made meanwhile stands; this token is not stored.
+      const written = yield* sql<{ secret_name: string }>`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
           last_reached_at, last_error, fenced
@@ -647,21 +675,58 @@ const make = Effect.gen(function* () {
           expires_at = excluded.expires_at,
           last_reached_at = excluded.last_reached_at,
           last_error = NULL
+        WHERE ${overMesh ? 0 : 1} = 1 OR peer_environment_links.expires_at <= ${nowIso}
+        RETURNING secret_name
       `.pipe(Effect.catch(failStorage));
-      return previous;
+      return { previous, written: written.length > 0 };
     }).pipe(Effect.onError(() => secrets.remove(secretName).pipe(Effect.ignore)));
-    // Linking again replaces the old token. A racing link may leave its own
-    // behind; it is unused either way.
+    if (!upserted.written) {
+      yield* secrets.remove(secretName).pipe(Effect.ignore);
+      yield* revokeInBackground(peer.environmentId, urlsJson, issued.access_token);
+      const raced = yield* get(peer.environmentId);
+      if (Option.isSome(raced)) return { link: raced.value, alreadyLinked: true };
+      return yield* new PeerLinkError({
+        reason: "storage",
+        message: "Another link to that machine was made at the same time. Try again.",
+      });
+    }
+    // Linking again replaces the old token, which still works there until it expires: end it.
+    // A racing link may leave its own behind; it is unused either way.
+    const { previous } = upserted;
     if (Option.isSome(previous) && previous.value.secret_name !== secretName) {
+      const oldToken = yield* secrets
+        .get(previous.value.secret_name)
+        .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
       yield* secrets.remove(previous.value.secret_name).pipe(Effect.ignore);
+      if (Option.isSome(oldToken)) {
+        yield* revokeInBackground(
+          peer.environmentId,
+          previous.value.urls_json,
+          new TextDecoder().decode(oldToken.value),
+        );
+      }
     }
     return { link: linked, alreadyLinked: false };
   });
 
+  // Linking makes several round trips to the other machine; one that stops answering fails it.
+  const bounded = <A>(effect: Effect.Effect<A, PeerLinkError>) =>
+    effect.pipe(
+      Effect.timeoutOrElse({
+        duration: LINK_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new PeerLinkError({
+              reason: "unreachable",
+              message: "The other machine did not finish linking in time. Try again.",
+            }),
+          ),
+      }),
+    );
   const link: PeerLinks["Service"]["link"] = (input) =>
-    linkWith(input, false).pipe(Effect.map((result) => result.link));
+    bounded(linkWith(input, false)).pipe(Effect.map((result) => result.link));
   const linkUnlessLinked: PeerLinks["Service"]["linkUnlessLinked"] = (input) =>
-    linkWith(input, true);
+    bounded(linkWith(input, true));
 
   /** A peer's label follows its machine name, so the link takes the one its own address answers with. */
   const withLabel = (link: PeerLink, label: string) =>
@@ -757,6 +822,12 @@ const make = Effect.gen(function* () {
       ),
     ),
   );
+
+  /** Ends a token at the peer without making the caller wait for that machine to answer. */
+  const revokeInBackground = (environmentId: EnvironmentId, urlsJson: string, token: string) =>
+    quiescence
+      .busy(revokeAtPeer(environmentId, urlsJson, token))
+      .pipe(Effect.forkIn(background), Effect.asVoid);
 
   const unlink: PeerLinks["Service"]["unlink"] = Effect.fn("PeerLinks.unlink")(
     function* (environmentId) {

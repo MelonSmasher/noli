@@ -10632,6 +10632,27 @@
   "39aaa5d9fd739713": "Gumka",
   "ad422c0ee1a91555": "Kolor linii",
   "e1f48e1e3fde408a": "Nie udało się zapisać rysunku. Spróbuj ponownie lub anuluj.",
+  "eb9eb07b4eb02934": "tym komputerze",
+  "d6ea3e6e3cae3dbb": "Powiąż komputer",
+  "f3dba64bd1f08974": "Powiąż komputer z tym środowiskiem",
+  "c7b0cf9f77921ad5": [
+    "Odpowiedz na komputerze ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": tylko sesja na tym komputerze może go powiązać."
+  ],
+  "3910d98cf23801d2": [
+    "Zaktualizuj ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", aby powiązywać komputery przez Noli Mesh."
+  ],
+  "a5d211c810f56b07": "Odrzuć",
+  "9ed67520d676709f": "Wybierz komputer…",
   "02a9a9ff42e37247": "powiązane środowisko",
   "4004d4b5a854dac4": ["Na ", ["label"], " przez ", ["via"], " · Działa"],
   "bff148052d4f9ff3": ["Na ", ["label"], " przez ", ["via"]],
@@ -11054,7 +11075,6 @@
   "b8ac99aa6e93fc30": "Zaktualizuj serwer Noli tego środowiska, aby przeglądać zgłoszenia.",
   "d11234c744676a1e": ["Pokaż ", ["label"]],
   "993dcd04611f9571": "Zapisz bezpiecznie",
-  "a5d211c810f56b07": "Odrzuć",
   "37369a29116b293b": "Wróć do subagentów",
   "c4e024a0269050de": ["Usuń czat boczny \\\"", ["title"], "\\\"?"],
   "a64b88f40d61fcbb": "To trwale wyczyści jego historię rozmowy.",
@@ -17829,10 +17849,28 @@
   ],
   "3836976622328d61": "Co agenci tutaj mogą robić tam",
   "b20c269e7ad96f42": "Agent nigdy nie uzyska tam więcej dostępu niż wynika z jego trybu tutaj. Poniżej pełnego dostępu może zmieniać tylko wątki rozpoczęte przez to powiązanie, a nie własne wątki, projekty ani ustawienia tamtego komputera.",
+  "9809175222c76958": "Agenci stąd będą mogli tam uruchamiać wątki, pisać do nich i na nie czekać, przez Noli Mesh. Cofnij to w Udostępnianiu i dostępie na tamtym komputerze albo usuwając jego parowanie Mesh.",
+  "39b198b273068df8": "Linking…",
+  "27c5912abdd81aef": "Use this link",
+  "2e0d5a4cbdfc4afd": "Link",
+  "a752a4c8a0a665c4": "Machine",
+  "2756e04d7d32a352": "Wczytywanie komputerów…",
+  "3f2daf52c41d6ed0": "Brak sparowanego komputera do powiązania. Sparuj go z pełną kontrolą w Ustawienia › Połączenia › Noli Mesh, a potem powiąż go tutaj.",
+  "31ab7657a7d7036f": [
+    "To środowisko jest już powiązane z ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Agent może użyć tego powiązania bez zmian."
+  ],
+  "30b696434167411f": "Linked",
+  "757c723161d13c45": "Nie udało się powiązać komputera. Spróbuj ponownie.",
   "6ae265d3fb660da8": "Nie udało się wczytać powiązanych środowisk",
   "e0817800dcff657b": "Wczytywanie powiązanych środowisk…",
   "0b6c86f601844b68": "Brak powiązanych środowisk",
   "9ef79e73fd645be0": "Tutaj pojawiają się aktywne linki tego środowiska.",
+  "cfea60a29f67c553": "Ten komputer nie jest sparowany przez Noli Mesh.",
   "27f71c8c19d5b9e2": "Zapominanie…",
   "fe2704928c9f0189": "Zapomnij",
   "390b19792f7b1601": [
@@ -17863,6 +17901,7 @@
     ]
   ],
   "b76bd86598f18228": "Osiągalny",
+  "7457f0c1b77dc9b8": "Powiąż komputer",
   "9920fdb274a59504": "Preferuj",
   "ca272a649715dd4d": "Normalnie",
   "796905c02c52d80b": "Rzadziej",
@@ -21659,7 +21698,7 @@
   "584584f6b3d89ec3": "połączenia serwer backend lokalne środowisko WSL connections",
   "08732175a248196e": "mesh zdalny komputer sparuj parowanie emoji tailnet tailscale cofnij zapomnij pair",
   "1c1929d5704758d3": "Powiązane środowiska",
-  "4cad46bd8630129f": "powiązane środowiska zarządzaj zapomnij linked",
+  "6de3d1ad16d89b29": "powiązane środowiska powiąż komputer dodaj zarządzaj zapomnij linked link",
   "4bfcc5874edbfbc4": "Równoważenie obciążenia",
   "71d313d6073a3f20": "automatyczne maszyna środowisko zasoby cpu pamięć pojemność preferencja waga współdzielone projekty",
   "27c0cd860622936f": "Udostępnianie pull requestów",

@@ -3,6 +3,7 @@ import {
   type AuthMcpClientAccess,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  meshPeerLinkInstanceId,
   meshPeerLinkUrl,
   type OrchestrationV2TurnItem,
   type PeerLinkRequestAnswerInput,
@@ -11,11 +12,10 @@ import {
   resolveEnvironmentMachineKind,
   type ServerConfig,
 } from "@noli/contracts";
-import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
 
 import { meshInstanceId } from "./connection/mesh.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
-import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
+import { connectionRoutes } from "./connection/routes.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -27,6 +27,12 @@ export const offersLinkedEnvironments = (
 ): boolean =>
   config?.environment.capabilities.peerLinks === true &&
   config.managedPolicy?.limits?.linkedEnvironments !== false;
+
+/** Whether an environment links to paired servers over Noli Mesh, which needs no pairing code. */
+export const offersMeshLinks = (
+  config: Pick<ServerConfig, "environment" | "managedPolicy"> | null | undefined,
+): boolean =>
+  offersLinkedEnvironments(config) && config?.environment.capabilities.meshLinks === true;
 
 /**
  * The machines an environment's agents can work on, by name: its unexpired links (the server
@@ -87,22 +93,13 @@ export interface LinkableMachine {
   readonly connectOnly: boolean;
   /** Whether the thread's environment already has a link to it. */
   readonly linked: boolean;
-  /**
-   * Where the client knows it answers, most preferred first: reported addresses, saved routes,
-   * its Noli Connect address, or `mesh://<instance>` for a paired server, which the linking
-   * server reaches through its own pairing. Empty for a machine reached only over SSH or loopback.
-   */
+  /** `mesh://<instance>`: the linking server reaches the paired server through its own pairing. */
   readonly urls: ReadonlyArray<string>;
 }
 
-/** A loopback address names whichever machine opens it: the linking server, not this one. */
-const isLoopbackUrl = (url: string) => {
-  const hostname = parsedUrl(url)?.hostname;
-  return hostname !== undefined && isLocalLoopbackHost(hostname);
-};
-
 /**
- * The catalog's machines other than the thread's own, in catalog order. `links` are the thread
+ * The catalog's paired servers other than the thread's own, in catalog order, each at its
+ * `mesh://` address: Noli Mesh is the only route a link takes. `links` are the thread
  * environment's; an expired one no longer counts as linked.
  */
 export function linkableMachines(input: {
@@ -127,12 +124,15 @@ export function linkableMachines(input: {
       linked: linkedIds.has(environment.environmentId),
       urls: connectionRoutes(environment.entry).flatMap((route) => {
         const instanceId = meshInstanceId(route.target);
-        if (instanceId !== null) return [meshPeerLinkUrl(instanceId)];
-        const url = routeHttpBaseUrl(route);
-        return url === null || isLoopbackUrl(url) ? [] : [url];
+        return instanceId === null ? [] : [meshPeerLinkUrl(instanceId)];
       }),
-    }));
+    }))
+    .filter((machine) => machine.urls.length > 0);
 }
+
+/** The words a card matches machines by: the agent's hint, else the host of an address it named. */
+export const linkRequestHint = (item: Pick<LinkRequestItem, "hint" | "url">): string | undefined =>
+  item.hint ?? (item.url === undefined ? undefined : (parsedUrl(item.url)?.hostname ?? item.url));
 
 const words = (text: string) =>
   ` ${text
@@ -172,17 +172,21 @@ export function rankMachinesByHint<T extends { readonly label: string }>(
     .map(({ machine }) => machine);
 }
 
-/** The machine a card opens on: the one it names, else the hint's best match. */
+/** The machine a card opens on: the one it names, else the best match for its hint or address. */
 export function linkRequestInitialMachine(
-  item: Pick<LinkRequestItem, "environmentId" | "hint">,
+  item: Pick<LinkRequestItem, "environmentId" | "hint" | "url">,
   machines: ReadonlyArray<LinkableMachine>,
 ): EnvironmentId | null {
-  if (item.environmentId !== undefined) return item.environmentId;
-  if (item.hint === undefined) return null;
-  const [best] = rankMachinesByHint(machines, item.hint);
-  return best !== undefined && hintRank(best.label, item.hint) < NO_MATCH
-    ? best.environmentId
-    : null;
+  // Beside an address, an id is what answered there on an older server: unauthenticated.
+  if (item.environmentId !== undefined && item.url === undefined) {
+    return machines.some((machine) => machine.environmentId === item.environmentId)
+      ? item.environmentId
+      : null;
+  }
+  const hint = linkRequestHint(item);
+  if (hint === undefined) return null;
+  const [best] = rankMachinesByHint(machines, hint);
+  return best !== undefined && hintRank(best.label, hint) < NO_MATCH ? best.environmentId : null;
 }
 
 /** The machine choice for linking by an address typed in. */
@@ -302,8 +306,8 @@ export function linkRequestDisplay(
 }
 
 /**
- * Builds the RPC payload for an answer. A link with a blank code returns null,
- * since the server rejects it; callers keep Link disabled instead.
+ * Builds the RPC payload for an answer. A paired server over Noli Mesh needs no code; an
+ * address without one returns null, since the server rejects it.
  */
 export function linkRequestAnswerInput(
   item: Pick<LinkRequestItem, "id" | "threadId">,
@@ -315,23 +319,26 @@ export function linkRequestAnswerInput(
           | Pick<LinkableMachine, "environmentId" | "label" | "urls">
           | { readonly url: string };
         readonly access: AuthMcpClientAccess;
-        readonly pairingCode: string;
+        readonly pairingCode?: string;
       }
     | { readonly type: "use-existing"; readonly environmentId: EnvironmentId }
     | { readonly type: "decline" },
 ): PeerLinkRequestAnswerInput | null {
   const base = { threadId: item.threadId, turnItemId: item.id };
   if (answer.type !== "link") return { ...base, answer };
-  const pairingCode = answer.pairingCode.trim();
-  if (pairingCode.length === 0) return null;
+  const pairingCode = answer.pairingCode?.trim() ?? "";
+  const code = pairingCode.length === 0 ? {} : { pairingCode };
   const { target } = answer;
   if ("url" in target) {
     const url = target.url.trim();
-    if (url.length === 0) return null;
+    if (url.length === 0 || pairingCode.length === 0) return null;
     return { ...base, answer: { type: "link", urls: [url], access: answer.access, pairingCode } };
   }
   const [first, ...rest] = target.urls;
   if (first === undefined) return null;
+  if (pairingCode.length === 0 && target.urls.some((url) => meshPeerLinkInstanceId(url) === null)) {
+    return null;
+  }
   return {
     ...base,
     answer: {
@@ -340,7 +347,7 @@ export function linkRequestAnswerInput(
       label: target.label,
       urls: [first, ...rest],
       access: answer.access,
-      pairingCode,
+      ...code,
     },
   };
 }

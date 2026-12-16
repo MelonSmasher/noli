@@ -52,6 +52,8 @@ import {
 import { VersionSkewNotice } from "./ConnectionDiagnosisDetails";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import { MeshServerUpdateAction } from "./MeshServerUpdate";
+import { usePeerLinkHosts } from "~/state/peerLinks";
+import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { MeshSettings } from "./MeshSettings";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -69,6 +71,7 @@ export function ConnectionsSettings({ view }: { readonly view: "environments" | 
 function EnvironmentsSettings() {
   const setting = useSearchableSetting();
   const { environments } = useEnvironments();
+  const peerLinkHosts = usePeerLinkHosts();
   return (
     <SettingsPageContainer>
       <SettingsSection {...setting("connections-environment")}>
@@ -101,6 +104,18 @@ function EnvironmentsSettings() {
         ))}
       </SettingsSection>
       <MeshSettings />
+      {peerLinkHosts.map((environment, index) => (
+        <LinkedEnvironmentsSettings
+          key={environment.environmentId}
+          environmentId={environment.environmentId}
+          environmentLabel={
+            peerLinkHosts.length > 1
+              ? settingsScopeEnvironmentLabel(environment, environments)
+              : null
+          }
+          isSearchTarget={index === 0}
+        />
+      ))}
     </SettingsPageContainer>
   );
 }

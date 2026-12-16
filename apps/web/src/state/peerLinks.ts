@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
+  linkableMachines,
   linkedEnvironmentNames,
   offersLinkedEnvironments,
 } from "@noli/client-runtime/link-request";
@@ -71,4 +72,23 @@ export function usePeerLinkHosts() {
   );
   const readable = useEnvironmentsWithScope(supported, AuthAccessReadScope);
   return supported.filter((environment) => readable.has(environment.environmentId));
+}
+
+/**
+ * The paired servers `environmentId` could link to, over Noli Mesh. Reads its links only while
+ * `enabled`, since listing them asks every linked machine whether it answers.
+ */
+export function useLinkableMachines(environmentId: EnvironmentId, enabled: boolean) {
+  const { environments } = useEnvironments();
+  const links = useEnvironmentQuery(
+    enabled ? peerLinkEnvironment.list({ environmentId, input: {} }) : null,
+  );
+  return {
+    machines: linkableMachines({
+      environments,
+      threadEnvironmentId: environmentId,
+      links: links.data?.links ?? [],
+    }),
+    loading: enabled && links.data === null && links.error === null,
+  };
 }

@@ -1,10 +1,11 @@
-import { EnvironmentId, ThreadId, TurnItemId } from "@noli/contracts";
+import { EnvironmentId, meshPeerLinkUrl, ThreadId, TurnItemId } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   ANOTHER_ADDRESS,
   linkRequestAnswerInput,
   linkRequestFailureMessage,
+  linkRequestInitialMachine,
   linkRequestTarget,
   linkRequestTargetName,
 } from "./linkRequest.ts";
@@ -42,6 +43,55 @@ describe("linkRequestAnswerInput", () => {
         pairingCode: "abc",
       }),
     ).toMatchObject({ answer: { urls: ["https://box.ts.net"] } });
+  });
+
+  it("links a paired server over the Mesh with no code, and never an address without one", () => {
+    const paired = { ...vps, urls: [meshPeerLinkUrl("c".repeat(64))] };
+    expect(linkRequestAnswerInput(item, { type: "link", target: paired, access: "auto" })).toEqual({
+      threadId: item.threadId,
+      turnItemId: item.id,
+      answer: { type: "link", ...paired, access: "auto" },
+    });
+    expect(linkRequestAnswerInput(item, { type: "link", target: vps, access: "auto" })).toBeNull();
+    expect(
+      linkRequestAnswerInput(item, {
+        type: "link",
+        target: { url: "https://box.ts.net" },
+        access: "auto",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("linkRequestInitialMachine", () => {
+  const machine = (label: string, id: string) => ({
+    environmentId: EnvironmentId.make(id),
+    label,
+    machine: "server" as const,
+    connected: true,
+    connectOnly: false,
+    linked: false,
+    urls: [meshPeerLinkUrl("c".repeat(64))],
+  });
+  const machines = [machine("Laptop", "environment-laptop"), machine("box", "environment-box")];
+
+  it("opens on the machine the agent named, its hint, or the host of an address it gave", () => {
+    expect(linkRequestInitialMachine({ environmentId: machines[0]!.environmentId }, machines)).toBe(
+      machines[0]!.environmentId,
+    );
+    expect(linkRequestInitialMachine({ hint: "my box" }, machines)).toBe(
+      machines[1]!.environmentId,
+    );
+    expect(linkRequestInitialMachine({ url: "https://box/" }, machines)).toBe(
+      machines[1]!.environmentId,
+    );
+    // An id beside an address is unauthenticated, so only the address counts.
+    expect(
+      linkRequestInitialMachine(
+        { url: "https://elsewhere", environmentId: machines[0]!.environmentId },
+        machines,
+      ),
+    ).toBeNull();
   });
 });
 

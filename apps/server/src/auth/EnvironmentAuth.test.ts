@@ -721,17 +721,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
-    it.effect("accepts a peer link over the Mesh only from the controller it was issued to", () =>
+    it.effect("accepts a Mesh-approved peer link only over the ingress, from its grant", () =>
       Effect.gen(function* () {
         const linking = "a".repeat(64);
         const other = "b".repeat(64);
-        // The ingress names the controller; here a header stands in for the helper's preface.
-        const over = (controllerId: string | undefined, token?: string) =>
+        const generation = "1".repeat(64);
+        interface Over {
+          readonly controllerId: string;
+          readonly role?: string;
+          readonly generation?: string;
+        }
+        // The ingress names the controller; here headers stand in for the helper's preface.
+        const over = (peer: Over | undefined, token: string) =>
           ({
             cookies: {},
             headers: {
-              ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-              ...(controllerId === undefined ? {} : { "x-test-controller": controllerId }),
+              authorization: `Bearer ${token}`,
+              ...(peer === undefined ? {} : { "x-test-peer": JSON.stringify(peer) }),
             },
           }) as never;
         const serverAuth = yield* EnvironmentAuth.make.pipe(
@@ -740,8 +746,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             MeshIngress.MeshIngress.of({
               peerOf: (request) =>
                 Option.map(
-                  Option.fromNullishOr(request.headers["x-test-controller"]),
-                  (controllerId) => ({ controllerId }),
+                  Option.fromNullishOr(request.headers["x-test-peer"]),
+                  (json): MeshIngress.MeshPeer => JSON.parse(json),
                 ),
               attach: () => {},
               disconnects: Stream.never,
@@ -755,25 +761,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             ),
           ),
         );
-        const issue = (controllerId: string | undefined) =>
+        const issue = (meshGrant?: {
+          readonly controllerId: string;
+          readonly generation: string;
+        }) =>
           serverAuth.issueMcpClientSession({
             label: "Noli · A",
             access: "auto",
             peerLink: true,
             client: requestMetadata,
-            request: over(controllerId),
+            ...(meshGrant === undefined ? {} : { meshGrant }),
           });
-        const accepted = (token: string, controllerId: string | undefined) =>
-          serverAuth.authenticateMcpClient(over(controllerId, token)).pipe(Effect.isSuccess);
+        const accepted = (token: string, peer: Over | undefined) =>
+          serverAuth.authenticateMcpClient(over(peer, token)).pipe(Effect.isSuccess);
 
-        const overMesh = yield* issue(linking);
-        expect(yield* accepted(overMesh.token, linking)).toBe(true);
-        expect(yield* accepted(overMesh.token, other)).toBe(false);
+        const overMesh = yield* issue({ controllerId: linking, generation });
+        expect(
+          yield* accepted(overMesh.token, { controllerId: linking, role: "control", generation }),
+        ).toBe(true);
+        expect(
+          yield* accepted(overMesh.token, {
+            controllerId: linking,
+            role: "control_fleet_sync",
+            generation,
+          }),
+        ).toBe(true);
+        // Another controller, off the ingress, after pairing again, chat only, or an older helper.
+        expect(
+          yield* accepted(overMesh.token, { controllerId: other, role: "control", generation }),
+        ).toBe(false);
+        expect(yield* accepted(overMesh.token, undefined)).toBe(false);
+        expect(
+          yield* accepted(overMesh.token, {
+            controllerId: linking,
+            role: "control",
+            generation: "2".repeat(64),
+          }),
+        ).toBe(false);
+        expect(
+          yield* accepted(overMesh.token, {
+            controllerId: linking,
+            role: "control_no_ssh",
+            generation,
+          }),
+        ).toBe(false);
+        expect(yield* accepted(overMesh.token, { controllerId: linking, role: "control" })).toBe(
+          false,
+        );
 
         // A link made on this machine was bound to no controller, so none may carry it.
-        const local = yield* issue(undefined);
+        const local = yield* issue();
         expect(yield* accepted(local.token, undefined)).toBe(true);
-        expect(yield* accepted(local.token, linking)).toBe(false);
+        expect(
+          yield* accepted(local.token, { controllerId: linking, role: "control", generation }),
+        ).toBe(false);
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 

@@ -33,6 +33,8 @@ import * as Schema from "effect/Schema";
 import { HttpServerRequest } from "effect/http";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
+import * as MeshIngress from "../mesh/MeshIngress.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -199,7 +201,17 @@ interface PendingCode {
   readonly access: AuthMcpClientAccess;
   readonly approvedAtRevocationCount: number;
   readonly expiresAtMs: number;
+  /** The Mesh grant that approved it; the token request must come from the same grant. */
+  readonly meshGrant: MeshGrant | undefined;
 }
+
+interface MeshGrant {
+  readonly controllerId: string;
+  readonly generation: string;
+}
+
+/** The prefix a linking environment names its client with; the session list keeps it. */
+const LINK_CLIENT_NAME_PREFIX = "Noli · ";
 
 export type ApprovalDecision = Exclude<AuthMcpApprovalDecision, { readonly _tag: "deny" }>;
 
@@ -261,6 +273,20 @@ export const redirectForError = (error: McpOAuthRedirectError, issuer: string) =
     iss: issuer,
   });
 
+/**
+ * A code approved over the ingress is exchanged only through it, by the same controller under the
+ * same grant generation and still with full control; one approved off the ingress, only off it.
+ */
+const sameMeshGrant = (grant: MeshGrant | undefined, peer: Option.Option<MeshIngress.MeshPeer>) =>
+  Option.match(peer, {
+    onNone: () => grant === undefined,
+    onSome: (controller) =>
+      grant !== undefined &&
+      controller.controllerId === grant.controllerId &&
+      controller.generation === grant.generation &&
+      MeshIngress.meshRoleMayLink(controller.role),
+  });
+
 const make = Effect.gen(function* () {
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -268,6 +294,8 @@ const make = Effect.gen(function* () {
   const digester = yield* Digest.Digest;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const linksDisabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  const meshIngress = yield* MeshIngress.MeshIngress;
+  const meshControl = yield* MeshControl.MeshControl;
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32).pipe(Effect.orDie),
   );
@@ -443,6 +471,7 @@ const make = Effect.gen(function* () {
     authorization: AuthorizationRequest,
     access: AuthMcpClientAccess,
     approvedAtRevocationCount: number,
+    mesh?: { readonly grant: MeshGrant; readonly clientName: string },
   ) {
     const now = yield* Clock.currentTimeMillis;
     const code = Buffer.from(yield* random.randomBytes(32)).toString("base64url");
@@ -450,7 +479,7 @@ const make = Effect.gen(function* () {
       const next = new Map(Array.from(current).filter(([, pending]) => pending.expiresAtMs > now));
       next.set(code, {
         clientId: authorization.client.clientId,
-        clientName: authorization.client.name,
+        clientName: mesh?.clientName ?? authorization.client.name,
         peerLink: authorization.client.peerLink,
         redirectUri: authorization.redirectUri,
         codeChallenge: authorization.codeChallenge,
@@ -458,10 +487,53 @@ const make = Effect.gen(function* () {
         access,
         approvedAtRevocationCount,
         expiresAtMs: now + AUTHORIZATION_CODE_TTL_MS,
+        meshGrant: mesh?.grant,
       });
       return next;
     });
     return code;
+  });
+
+  /**
+   * A linked environment's sign-in approved by its controller's grant here. The preface names
+   * the controller, its role and generation; the helper's status must still hold that grant,
+   * with full control. The client's own name is not trusted for the session list.
+   */
+  const meshApproval = Effect.fnUntraced(function* (
+    authorization: AuthorizationRequest,
+    peer: MeshIngress.MeshPeer,
+  ) {
+    const refuse = (description: string) => new McpOAuthPageError({ description });
+    if (!authorization.client.peerLink) {
+      return yield* refuse("Only a linked environment can be approved by its Mesh pairing.");
+    }
+    if (peer.generation === undefined || peer.generation.length === 0 || peer.role === undefined) {
+      return yield* refuse("Update Noli Mesh on this machine, then link again.");
+    }
+    if (!MeshIngress.meshRoleMayLink(peer.role)) {
+      return yield* refuse(
+        "This machine's pairing here is chat only. Give it full control here to link it.",
+      );
+    }
+    const status = yield* meshControl.status.pipe(
+      Effect.mapError(() => refuse("Noli Mesh did not answer here. Try again.")),
+    );
+    const grant = status.controllers.find(
+      (entry) =>
+        entry.controller_id === peer.controllerId &&
+        entry.generation === peer.generation &&
+        entry.role === peer.role,
+    );
+    if (grant === undefined) {
+      return yield* refuse("This machine's pairing here changed. Link again.");
+    }
+    return {
+      grant: { controllerId: peer.controllerId, generation: peer.generation },
+      clientName: `${LINK_CLIENT_NAME_PREFIX}${grant.name.trim() || "Paired machine"}`.slice(
+        0,
+        MAX_CLIENT_NAME_LENGTH,
+      ),
+    };
   });
 
   const approve: McpOAuth["Service"]["approve"] = Effect.fn("McpOAuth.approve")(function* (input) {
@@ -472,8 +544,22 @@ const make = Effect.gen(function* () {
     // Read before the approver is checked: "revoke all others" then ends this sign-in whether
     // it lands before the check or after the code is handed out.
     const approvedAtRevocationCount = yield* environmentAuth.otherSessionRevocationCount;
+    const peer = meshIngress.peerOf(input.request);
     let access = decision.access;
-    if (decision._tag === "pairing-code") {
+    let mesh: { readonly grant: MeshGrant; readonly clientName: string } | undefined;
+    if (decision._tag === "mesh") {
+      if (Option.isNone(peer)) {
+        return yield* new McpOAuthPageError({
+          description: "Only a paired machine over Noli Mesh can approve with its pairing.",
+        });
+      }
+      mesh = yield* meshApproval(input.authorization, peer.value);
+    } else if (Option.isSome(peer)) {
+      // Over the ingress the controller's Mesh grant is the approver, never a code or a cookie.
+      return yield* new McpOAuthPageError({
+        description: "Over Noli Mesh, a link is approved by the pairing, not a code.",
+      });
+    } else if (decision._tag === "pairing-code") {
       // An approval code is for one app's sign-in, never for linking another environment.
       if (input.authorization.client.peerLink && parseMcpApprovalCode(decision.code)) {
         return yield* new McpOAuthPageError({
@@ -507,7 +593,7 @@ const make = Effect.gen(function* () {
         });
       }
     }
-    const code = yield* mintCode(input.authorization, access, approvedAtRevocationCount);
+    const code = yield* mintCode(input.authorization, access, approvedAtRevocationCount, mesh);
     yield* Effect.logInfo("Approved an MCP client sign-in.", {
       client: input.authorization.client.name,
       access,
@@ -563,7 +649,8 @@ const make = Effect.gen(function* () {
         pending.resource !== urls.resource ||
         !sameResource(urls, token.resource) ||
         !(yield* pkceVerifies(verifier, pending.codeChallenge)) ||
-        (pending.peerLink && linksDisabled !== undefined)
+        (pending.peerLink && linksDisabled !== undefined) ||
+        !sameMeshGrant(pending.meshGrant, meshIngress.peerOf(request))
       ) {
         return yield* fail("invalid_grant", "The authorization code is invalid or expired.");
       }
@@ -573,7 +660,7 @@ const make = Effect.gen(function* () {
           access: pending.access,
           peerLink: pending.peerLink,
           client: deriveAuthClientMetadata({ request }),
-          request,
+          ...(pending.meshGrant === undefined ? {} : { meshGrant: pending.meshGrant }),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })
         .pipe(

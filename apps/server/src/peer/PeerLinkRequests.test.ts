@@ -27,6 +27,8 @@ import * as Layer from "effect/Layer";
 import * as HandoffTestkit from "./handoff/ThreadHandoff.testkit.ts";
 import * as ThreadReferencesTestkit from "../references/ThreadReferences.testkit.ts";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -809,6 +811,29 @@ it.live("a code the box refuses fails the request with its reason, and links not
       expect(messages[0]!.text).toContain(reason);
       expect(Option.isNone(yield* a.links.get(box.environmentId))).toBe(true);
       expect(yield* storedText(a)).not.toContain("not-a-real-code");
+    }),
+  ),
+);
+
+it.live("a second answer is refused at once while the first is still linking", () =>
+  withBoth((a, b) =>
+    Effect.gen(function* () {
+      yield* seedThread(a);
+      yield* a.call({ url: b.url });
+      const card = yield* pendingCard(a);
+      const linkAnswer = {
+        threadId,
+        turnItemId: card.id,
+        answer: { type: "link", urls: [b.url], access: "auto", pairingCode: "a-code" },
+      } as const;
+      // The box stops answering, so the first answer stays on its probe.
+      yield* Ref.set(b.asleep, true);
+      const first = yield* a.requests.answer(linkAnswer).pipe(Effect.forkChild);
+      yield* Queue.take(b.unanswered);
+      const second = yield* a.requests.answer(linkAnswer).pipe(Effect.flip);
+      expect(second.reason).toBe("already_answered");
+      yield* Fiber.join(first);
+      expect(yield* cardOf(a)).toMatchObject({ linkStatus: "failed" });
     }),
   ),
 );

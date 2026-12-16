@@ -9676,6 +9676,27 @@
   "39aaa5d9fd739713": "Borrar",
   "ad422c0ee1a91555": "Color del trazo",
   "e1f48e1e3fde408a": "No se pudo guardar el dibujo. Inténtalo de nuevo o cancela.",
+  "eb9eb07b4eb02934": "esa máquina",
+  "d6ea3e6e3cae3dbb": "Vincular una máquina",
+  "f3dba64bd1f08974": "Vincular una máquina a este entorno",
+  "c7b0cf9f77921ad5": [
+    "Responde esto en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": solo una sesión en esa máquina puede vincularla."
+  ],
+  "3910d98cf23801d2": [
+    "Actualiza ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para vincular máquinas a través de Noli Mesh."
+  ],
+  "a5d211c810f56b07": "Rechazar",
+  "9ed67520d676709f": "Elegir máquina…",
   "02a9a9ff42e37247": "un entorno vinculado",
   "4004d4b5a854dac4": ["En ", ["label"], " a través de ", ["via"], " · Trabajando"],
   "bff148052d4f9ff3": ["En ", ["label"], " a través de ", ["via"]],
@@ -10086,7 +10107,6 @@
   "b8ac99aa6e93fc30": "Actualiza el servidor de Noli de este entorno para explorar issues.",
   "d11234c744676a1e": ["Mostrar ", ["label"]],
   "993dcd04611f9571": "Guardar de forma segura",
-  "a5d211c810f56b07": "Rechazar",
   "37369a29116b293b": "Volver a subagentes",
   "c4e024a0269050de": ["¿Eliminar el chat lateral \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "Esto borra de forma permanente su historial de conversación.",
@@ -16411,10 +16431,28 @@
   ],
   "3836976622328d61": "Qué pueden hacer allí los agentes de aquí",
   "b20c269e7ad96f42": "Un agente nunca tiene allí más acceso que su propio modo aquí. Por debajo del acceso total, solo puede cambiar los hilos que inició este vínculo, no los hilos, proyectos ni ajustes propios de esa máquina.",
+  "9809175222c76958": "Los agentes de aquí podrán iniciar, escribir y esperar hilos allí, a través de Noli Mesh. Revócalo en Compartir y acceso de esa máquina, o quitando su emparejamiento de Mesh.",
+  "39b198b273068df8": "Linking…",
+  "27c5912abdd81aef": "Use this link",
+  "2e0d5a4cbdfc4afd": "Link",
+  "a752a4c8a0a665c4": "Machine",
+  "2756e04d7d32a352": "Cargando máquinas…",
+  "3f2daf52c41d6ed0": "No hay ninguna máquina emparejada que vincular. Empareja una con control total en Ajustes › Conexiones › Noli Mesh y vincúlala aquí.",
+  "31ab7657a7d7036f": [
+    "Este entorno ya está vinculado a ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". El agente puede usar ese vínculo tal como está."
+  ],
+  "30b696434167411f": "Linked",
+  "757c723161d13c45": "No se pudo vincular la máquina. Inténtalo de nuevo.",
   "6ae265d3fb660da8": "No se pudieron cargar los entornos vinculados",
   "e0817800dcff657b": "Cargando entornos vinculados…",
   "0b6c86f601844b68": "No hay entornos vinculados",
   "9ef79e73fd645be0": "Los enlaces activos de este entorno aparecen aquí.",
+  "cfea60a29f67c553": "Esa máquina no está emparejada a través de Noli Mesh.",
   "27f71c8c19d5b9e2": "Olvidando…",
   "fe2704928c9f0189": "Olvidar",
   "390b19792f7b1601": [
@@ -16443,6 +16481,7 @@
     ]
   ],
   "b76bd86598f18228": "Accesible",
+  "7457f0c1b77dc9b8": "Vincular una máquina",
   "9920fdb274a59504": "Preferir",
   "ca272a649715dd4d": "Normal",
   "796905c02c52d80b": "Con menos frecuencia",
@@ -20154,7 +20193,7 @@
   "584584f6b3d89ec3": "conexiones servidor backend local entorno WSL connections",
   "08732175a248196e": "mesh remoto máquina emparejar emparejamiento emoji tailnet tailscale revocar olvidar pair",
   "1c1929d5704758d3": "Entornos vinculados",
-  "4cad46bd8630129f": "entornos vinculados gestionar olvidar linked",
+  "6de3d1ad16d89b29": "entornos vinculados vincular máquina añadir gestionar olvidar linked link",
   "4bfcc5874edbfbc4": "Equilibrio de carga",
   "71d313d6073a3f20": "automático máquina entorno recursos cpu memoria capacidad preferencia peso proyectos compartidos",
   "27c0cd860622936f": "Compartir pull requests",

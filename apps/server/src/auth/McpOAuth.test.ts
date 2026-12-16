@@ -11,6 +11,8 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -30,6 +32,8 @@ import * as McpOAuthHttp from "./mcpOAuthHttp.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as AuthHttp from "./http.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
+import * as MeshControlTestkit from "../mesh/MeshControl.testkit.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
 
 class AuthTestApi extends HttpApi.make("environment")
@@ -37,9 +41,46 @@ class AuthTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.mcpOAuth) {}
 
 const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: "noli-mcp-oauth-test-" });
+
+/** Stands in for the helper's preface: a request carrying it came through the Mesh ingress. */
+const PEER_HEADER = "x-test-mesh-peer";
+const layerTestIngress = Layer.succeed(
+  MeshIngress.MeshIngress,
+  MeshIngress.MeshIngress.of({
+    peerOf: (request) =>
+      Option.map(Option.fromNullishOr(request.headers[PEER_HEADER]), (peer): MeshIngress.MeshPeer =>
+        JSON.parse(peer),
+      ),
+    attach: () => {},
+    disconnects: Stream.never,
+    closeController: () => Effect.void,
+  }),
+);
+const LINKING = "a".repeat(64);
+const GENERATION = "1".repeat(64);
+const helperStatus: MeshControl.HelperStatus = {
+  enabled: true,
+  state: "online",
+  auth_url: null,
+  error: null,
+  instance_id: "b".repeat(64),
+  name: "box",
+  peers: [],
+  servers: [],
+  controllers: [
+    {
+      controller_id: LINKING,
+      name: "studio",
+      created_ms: 0,
+      generation: GENERATION,
+      request_id: "c".repeat(64),
+      role: "control",
+    },
+  ],
+  pairings: [],
+};
 const layerEnvironmentAuth = EnvironmentAuth.layer.pipe(
   Layer.provide(ManagedPolicy.layerTest()),
-  Layer.provide(MeshIngress.layerNone),
   Layer.provide(Sqlite.layerMemory),
   Layer.provideMerge(ServerSecretStore.layer),
   Layer.provideMerge(ServerEnvironment.layerIdentity),
@@ -56,6 +97,7 @@ const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Servic
         McpOAuthHttp.layer.pipe(
           Layer.provide(McpOAuth.layer),
           Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(MeshControlTestkit.layer(Effect.succeed(helperStatus))),
         ),
       ),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -63,6 +105,7 @@ const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Servic
     ),
   ).pipe(
     Layer.provideMerge(layerEnvironmentAuth),
+    Layer.provideMerge(layerTestIngress),
     Layer.provide(layerConfig),
     Layer.provideMerge(
       HttpPlatform.layer.pipe(
@@ -799,3 +842,90 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://bot.example/cb?x=1")).toBe(false);
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
 });
+
+it.live("approves a linked environment over the Mesh by its full-control grant, bound to it", () =>
+  withRoutes((handler, auth) =>
+    Effect.gen(function* () {
+      const peerHeaders = (peer: MeshIngress.MeshPeer) => ({ [PEER_HEADER]: JSON.stringify(peer) });
+      const granted = { controllerId: LINKING, role: "control", generation: GENERATION };
+      const registerClient = (peerLink: boolean) =>
+        handler(
+          at("/oauth/mcp/register", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: encodeJson({
+              client_name: "Anything A says",
+              ...(peerLink ? { software_id: MCP_PEER_LINK_SOFTWARE_ID } : {}),
+              redirect_uris: [REDIRECT],
+            }),
+          }),
+        ).pipe(
+          Effect.flatMap(json<{ client_id: string }>),
+          Effect.map((body) => body.client_id),
+        );
+      const link = authorizeParams(yield* registerClient(true));
+      const mesh = { _tag: "mesh", access: "auto" };
+      const status = (decision: Record<string, string>, peer?: MeshIngress.MeshPeer) =>
+        decide(handler, link, decision, peer === undefined ? undefined : peerHeaders(peer)).pipe(
+          Effect.map((decided) => decided.status),
+        );
+
+      // Only over the ingress, only for a link, only for a full-control grant the helper holds.
+      expect(yield* status(mesh)).toBe(400);
+      const app = authorizeParams(yield* registerClient(false));
+      expect((yield* decide(handler, app, mesh, peerHeaders(granted))).status).toBe(400);
+      expect(yield* status(mesh, { ...granted, role: "control_no_ssh" })).toBe(400);
+      expect(yield* status(mesh, { ...granted, generation: "2".repeat(64) })).toBe(400);
+      expect(yield* status(mesh, { controllerId: LINKING, role: "control" })).toBe(400);
+      expect(yield* status(mesh, { ...granted, controllerId: "d".repeat(64) })).toBe(400);
+      // Over the ingress a code never approves, so it is not spent there either.
+      const pairing = yield* auth.issuePairingCredential({ access: "auto", purpose: "peer-link" });
+      expect(
+        yield* status({ _tag: "pairing-code", access: "auto", code: pairing.credential }, granted),
+      ).toBe(400);
+
+      const approvedCode = Effect.gen(function* () {
+        const approved = yield* decide(handler, link, mesh, peerHeaders(granted));
+        expect(approved.status).toBe(200);
+        return new URL(approved.redirectTo!).searchParams.get("code")!;
+      });
+      const exchange = (code: string, peer?: MeshIngress.MeshPeer) => {
+        const request = form({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: link.redirect_uri,
+          client_id: link.client_id,
+          code_verifier: verifier,
+        });
+        return handler(
+          at("/oauth/mcp/token", {
+            ...request,
+            headers: { ...request.headers, ...(peer === undefined ? {} : peerHeaders(peer)) },
+          }),
+        );
+      };
+      // The token request must come from the same grant: not off the ingress, not after re-pairing.
+      expect((yield* exchange(yield* approvedCode)).status).toBe(400);
+      expect(
+        (yield* exchange(yield* approvedCode, { ...granted, generation: "2".repeat(64) })).status,
+      ).toBe(400);
+      const token = yield* exchange(yield* approvedCode, granted).pipe(
+        Effect.flatMap(json<{ access_token: string }>),
+      );
+      const use = (peer?: MeshIngress.MeshPeer) =>
+        auth.authenticateMcpClient(
+          HttpServerRequest.fromWeb(
+            at("/mcp", {
+              headers: {
+                authorization: `Bearer ${token.access_token}`,
+                ...(peer === undefined ? {} : peerHeaders(peer)),
+              },
+            }),
+          ),
+        );
+      const signedIn = yield* use(granted);
+      expect(signedIn).toMatchObject({ access: "auto", peerLink: true, label: "Noli · studio" });
+      expect(yield* use().pipe(Effect.isSuccess)).toBe(false);
+    }),
+  ),
+);

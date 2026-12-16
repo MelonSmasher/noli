@@ -61,6 +61,8 @@ export interface VerifiedSession {
   readonly peerLink?: true;
   /** The paired controller a peer link was issued to over the Mesh ingress. */
   readonly meshControllerId?: string;
+  /** The generation of that controller's grant when the link was approved. */
+  readonly meshGeneration?: string;
 }
 
 export interface VerifiedWebSocketTicket extends VerifiedSession {
@@ -408,6 +410,7 @@ export class SessionStore extends Context.Service<
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
       readonly meshControllerId?: string;
+      readonly meshGeneration?: string;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
@@ -501,6 +504,8 @@ const SessionClaims = Schema.Struct({
   plk: Schema.optionalKey(Schema.Literal(1)),
   /** Signed: the paired controller a peer link was issued to, accepted from no other. */
   mci: Schema.optionalKey(Schema.String),
+  /** Signed: that controller's grant generation; pairing again ends the link. */
+  mgn: Schema.optionalKey(Schema.String),
   /** Signed, so only sessions issued as renewable can renew. */
   rnw: Schema.optionalKey(Schema.Literal(1)),
   iat: Schema.Number,
@@ -741,6 +746,7 @@ const make = Effect.gen(function* () {
         ...(input?.runtimeModeCeiling ? { rtc: input.runtimeModeCeiling } : {}),
         ...(input?.peerLink === true ? { plk: 1 as const } : {}),
         ...(input?.meshControllerId === undefined ? {} : { mci: input.meshControllerId }),
+        ...(input?.meshGeneration === undefined ? {} : { mgn: input.meshGeneration }),
         ...(input?.renewalWindow ? { rnw: 1 as const } : {}),
         iat: issuedAt.epochMilliseconds,
         exp: expiresAt.epochMilliseconds,
@@ -922,6 +928,7 @@ const make = Effect.gen(function* () {
         ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
         ...(claims.mci === undefined ? {} : { meshControllerId: claims.mci }),
+        ...(claims.mgn === undefined ? {} : { meshGeneration: claims.mgn }),
       } satisfies VerifiedSession;
     },
   );

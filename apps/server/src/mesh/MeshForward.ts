@@ -20,8 +20,8 @@ export class MeshForwardBindError extends Schema.TaggedError<MeshForwardBindErro
 /**
  * Carries this machine's ordinary HTTP and WebSocket traffic to a paired server. Each paired
  * server gets a loopback port; every connection to it becomes one stream the helper dials to
- * that server. The port is not a credential: the server still demands the session it issued
- * for this device's Mesh identity, so another local program reaching the port gets nothing.
+ * that server as this device's Mesh identity, so anything on this machine that reaches the port
+ * speaks as this device there.
  */
 export class MeshForward extends Context.Service<
   MeshForward,

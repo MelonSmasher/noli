@@ -28,6 +28,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as KeyedLock from "@noli/shared/KeyedLock";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -144,12 +145,13 @@ const make = Effect.gen(function* () {
     linkedAccess: linked.access,
   });
 
-  // One answer per card at a time: two answers racing on one card must not
-  // both link. Other cards go on while a slow peer holds one.
-  const answerLocks = yield* KeyedLock.make<TurnItemId>();
+  // The cards being answered. One answer per card: a second one is refused at once rather than
+  // waiting out a link, and no lock is held while linking.
+  const answering = yield* Ref.make<ReadonlySet<TurnItemId>>(new Set());
+  const answeringIds = Effect.map(Ref.get(answering), (ids) => [...ids]);
   // Per thread, held only to read a card before answering and to record the
   // answer, never while linking. A link ends older cards for the same
-  // machine, but not one already being answered (its key is in answerLocks);
+  // machine, but not one already being answered (it is in `answering`);
   // an answer that starts after that reads the ended card and links nothing.
   const lifecycleLocks = yield* KeyedLock.make<ThreadId>();
 
@@ -158,29 +160,28 @@ const make = Effect.gen(function* () {
    * meanwhile. Nothing wakes the agent: the retry itself returns the link.
    */
   const closeAsLinked = (threadId: ThreadId, turnItemId: TurnItemId, linked: PeerLink) =>
-    answerLocks.withLock(
-      turnItemId,
-      lifecycleLocks.withLock(
-        threadId,
-        Effect.gen(function* () {
-          const card = yield* readCard(threadId, turnItemId);
-          if (
-            card === undefined ||
-            card.linkStatus !== "pending" ||
-            card.runId === null ||
-            card.nodeId === null
-          ) {
-            return;
-          }
-          yield* record(
-            { ...card, runId: card.runId, nodeId: card.nodeId },
-            linkedOutcome(linked),
-            CommandId.make(`link-request:${card.id}:linked-on-retry`),
-            undefined,
-            yield* answerLocks.activeKeys,
-          );
-        }),
-      ),
+    lifecycleLocks.withLock(
+      threadId,
+      Effect.gen(function* () {
+        // A card being answered keeps its answer.
+        if ((yield* Ref.get(answering)).has(turnItemId)) return;
+        const card = yield* readCard(threadId, turnItemId);
+        if (
+          card === undefined ||
+          card.linkStatus !== "pending" ||
+          card.runId === null ||
+          card.nodeId === null
+        ) {
+          return;
+        }
+        yield* record(
+          { ...card, runId: card.runId, nodeId: card.nodeId },
+          linkedOutcome(linked),
+          CommandId.make(`link-request:${card.id}:linked-on-retry`),
+          undefined,
+          yield* answeringIds,
+        );
+      }),
     );
 
   const request: PeerLinkRequests["Service"]["request"] = Effect.fn("PeerLinkRequests.request")(
@@ -329,7 +330,7 @@ const make = Effect.gen(function* () {
           .link({
             url,
             ...(alternateUrls.length === 0 ? {} : { alternateUrls }),
-            pairingCode: answer.pairingCode,
+            ...(answer.pairingCode === undefined ? {} : { pairingCode: answer.pairingCode }),
             access: answer.access,
             ...(answer.environmentId === undefined
               ? {}
@@ -366,47 +367,65 @@ const make = Effect.gen(function* () {
           if (card.linkStatus !== "pending") {
             return yield* new PeerLinkRequestError({ reason: "already_answered" });
           }
+          const claimed = yield* Ref.modify(answering, (ids) =>
+            ids.has(card.id) ? [false, ids] : [true, new Set(ids).add(card.id)],
+          );
+          if (!claimed) return yield* new PeerLinkRequestError({ reason: "already_answered" });
           return { ...card, runId: card.runId, nodeId: card.nodeId };
         }),
       );
-      // An id beside an address is what answered there, recorded by an older
-      // server. Linking that machine could send its pairing code to the address.
-      const outcome: LinkRequestOutcome =
-        card.url !== undefined &&
-        card.environmentId !== undefined &&
-        input.answer.type === "link" &&
-        input.answer.environmentId !== undefined
-          ? {
-              linkStatus: "failed",
-              failure: "This request is from before an update. Ask for the link again.",
-            }
-          : yield* answerOutcome(input.answer);
-      // If Stop closed the card while linking, the card keeps that; the link
-      // itself stands and Settings lists it.
-      yield* lifecycleLocks.withLock(
-        input.threadId,
-        Effect.flatMap(answerLocks.activeKeys, (answering) =>
-          record(
-            card,
-            outcome,
-            CommandId.make(`link-request:${card.id}:${outcome.linkStatus}`),
-            {
-              messageId: MessageId.make(`message:link-request:${card.id}`),
-              ...outcomeNotice(card, outcome),
-            },
-            answering,
-          ),
-        ).pipe(
-          Effect.mapError((cause) => new PeerLinkRequestError({ reason: "record_failed", cause })),
+      // Only the answer that claimed the card releases it. Once linking starts it runs to its
+      // outcome, bounded by the link's own timeout, so a link made there is always recorded.
+      yield* finishAnswer(input, card).pipe(
+        Effect.uninterruptible,
+        Effect.ensuring(
+          Ref.update(answering, (ids) => {
+            const next = new Set(ids);
+            next.delete(card.id);
+            return next;
+          }),
         ),
       );
     },
-    (effect, input) =>
-      effect.pipe(
-        (effect) => answerLocks.withLock(input.turnItemId, effect),
-        Effect.withSpan("PeerLinkRequests.answer"),
-      ),
+    Effect.withSpan("PeerLinkRequests.answer"),
   );
+
+  const finishAnswer = Effect.fnUntraced(function* (
+    input: PeerLinkRequestAnswerInput,
+    card: LinkRequestAsk,
+  ) {
+    // An id beside an address is what answered there, recorded by an older
+    // server. Linking that machine could send its pairing code to the address.
+    const outcome: LinkRequestOutcome =
+      card.url !== undefined &&
+      card.environmentId !== undefined &&
+      input.answer.type === "link" &&
+      input.answer.environmentId !== undefined
+        ? {
+            linkStatus: "failed",
+            failure: "This request is from before an update. Ask for the link again.",
+          }
+        : yield* answerOutcome(input.answer);
+    // If Stop closed the card while linking, the card keeps that; the link
+    // itself stands and Settings lists it.
+    yield* lifecycleLocks.withLock(
+      input.threadId,
+      Effect.flatMap(answeringIds, (ids) =>
+        record(
+          card,
+          outcome,
+          CommandId.make(`link-request:${card.id}:${outcome.linkStatus}`),
+          {
+            messageId: MessageId.make(`message:link-request:${card.id}`),
+            ...outcomeNotice(card, outcome),
+          },
+          ids,
+        ),
+      ).pipe(
+        Effect.mapError((cause) => new PeerLinkRequestError({ reason: "record_failed", cause })),
+      ),
+    );
+  });
 
   return PeerLinkRequests.of({ request, answer });
 });
