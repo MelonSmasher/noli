@@ -419,6 +419,7 @@ export const make = Effect.gen(function* () {
     }
 
     if (!input.allowNonZeroExit && result.code !== 0) {
+      console.error("DIAG vcs exit", result.code, input.operation, input.cwd, JSON.stringify(input.args), JSON.stringify(result.stderr));
       const failureKind = classifyNonZeroExit(result.stderr, input.classifyFailure);
       const error = VcsProcessExitError.fromProcessExit(
         baseError,

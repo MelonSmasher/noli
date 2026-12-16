@@ -1921,6 +1921,7 @@ export const layerQueryRunner: Layer.Layer<
           maxOutputBytes: 8 * 1024 * 1024,
         })
         .pipe(
+          Effect.tap((result) => Effect.sync(() => console.error("DIAG psE", marker, JSON.stringify(rows), result.code, JSON.stringify(result.stdout.slice(0, 4000))))),
           Effect.flatMap((result) =>
             selectMarkedMacOsDescendants(rows, result.stdout, marker, (pids) =>
               processRunner
@@ -1950,6 +1951,7 @@ export const layerQueryRunner: Layer.Layer<
       // shell's group, so what started since the CLI is also checked for the CLI's marker.
       const stop = tracker.leftovers.pipe(
         Effect.flatMap(({ tracked, startedSince }) => {
+          console.error("DIAG leftovers", cliPid, JSON.stringify(tracked), JSON.stringify(startedSince));
           for (const row of tracked) killClaudeDescendant(row);
           return withMarker(startedSince, marker);
         }),

@@ -1624,6 +1624,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
             : ["-c", `core.hooksPath=${limits.hooksPath}`, ...commandInput.args];
         const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
         const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
+        if (process.env.DIAG_GIT) console.error("DIAG git start", input.operation, JSON.stringify(spawnArgs).slice(0, 300));
         const spawnError = (cause: unknown) =>
           new GitCommandError({
             ...gitCommandContext(commandInput),
@@ -1733,7 +1734,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ).pipe(Effect.map(([stdout, stderr, exitCode]) => [stdout, stderr, exitCode] as const));
         yield* trace2Monitor.flush;
 
+        if (process.env.DIAG_GIT) console.error("DIAG git done", exitCode, input.operation, JSON.stringify(commandInput.args).slice(0, 300));
         if (!input.allowNonZeroExit && exitCode !== 0) {
+          console.error("DIAG git exit", exitCode, input.operation, input.cwd, JSON.stringify(commandInput.args), JSON.stringify(stderr.text));
           const reason = classifyGitFailure(stderr.text);
           return yield* new GitCommandError({
             ...gitCommandContext(commandInput),
