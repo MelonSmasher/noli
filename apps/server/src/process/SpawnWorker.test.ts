@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/process-env-in-effect -- fixtures need real paths, the process resource list and the live environment.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -33,7 +34,8 @@ describe("SpawnWorker", () => {
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const literal = "quote' \" $HOME; * & %PATH%";
-      const cwd = NodeOS.tmpdir();
+      // The child reports process.cwd(), which resolves symlinks such as macOS /tmp -> /private/tmp.
+      const cwd = yield* Effect.promise(() => NodeFSP.realpath(NodeOS.tmpdir()));
       const script = `
         const fs = require('node:fs');
         const input = fs.readFileSync(0, 'utf8');

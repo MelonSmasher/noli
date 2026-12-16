@@ -326,6 +326,21 @@ function fakeClaudeCli(script: string): string {
   return cli;
 }
 
+// A job that left the CLI's tree is known only by the marker in its environment, which macOS
+// `ps -E` may withhold from a caller that is not root. `ps` reads its parent shell, never itself.
+function psReadsAnotherProcessEnvironment(): boolean {
+  try {
+    const listed = NodeChildProcess.execFileSync(
+      "/bin/sh",
+      ["-c", 'ps -E -ww -o command= -p "$$"; :'],
+      { env: { ...process.env, NOLI_PS_ENV_PROBE: "visible" }, encoding: "utf8" },
+    );
+    return listed.split(/\s+/).includes("NOLI_PS_ENV_PROBE=visible");
+  } catch {
+    return false;
+  }
+}
+
 const openFakeCli = (cli: string) =>
   Effect.gen(function* () {
     const runner = yield* ClaudeAgentSdkQueryRunner;
@@ -426,8 +441,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
 
   // A Bash call's shell leads its own group and exits at once, so its `nohup … &` job is
   // re-parented, in the dead shell's group, before a poll records it.
-  it.effect("stops a job the CLI detached before a poll saw it when the session closes", () =>
-    Effect.gen(function* () {
+  it.effect("stops a job the CLI detached before a poll saw it when the session closes", (ctx) => {
+    if (HostProcess.Platform.defaultValue() === "darwin" && !psReadsAnotherProcessEnvironment())
+      return ctx.skip("This macOS hides other processes' environments from ps -E.");
+    return Effect.gen(function* () {
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
@@ -454,8 +471,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       yield* Effect.promise(() => leftoverStarted);
       yield* session.close;
       yield* Effect.promise(() => leftoverStopped);
-    }),
-  );
+    });
+  });
 
   const processRow = (pid: number, ppid: number, startedSecond: number) => ({
     pid,

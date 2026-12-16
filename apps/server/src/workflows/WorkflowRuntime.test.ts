@@ -477,6 +477,8 @@ it.live("a load that cannot find a helper counts it among the files it imports",
       import { loadDefinitions } from ${JSON.stringify(new URL("./WorkflowRuntime.ts", import.meta.url).href)};
       const file = process.argv.at(-1);
       const helpers = NodePath.join(NodePath.dirname(file), "helpers");
+      // Node resolves imports to real paths, so a symlinked tmp (macOS /tmp) differs from file.
+      const folder = NodeFS.realpathSync(NodePath.dirname(file));
       const program = Effect.gen(function* () {
         const missing = new Set();
         const failed = yield* loadDefinitions(file, 1, missing).pipe(Effect.flip);
@@ -486,8 +488,8 @@ it.live("a load that cannot find a helper counts it among the files it imports",
         const loaded = yield* loadDefinitions(file, 2, found);
         return [
           failed._tag,
-          [...missing].map((path) => NodePath.relative(NodePath.dirname(file), path)),
-          [...found].map((path) => NodePath.relative(NodePath.dirname(file), path)),
+          [...missing].map((path) => NodePath.relative(folder, path)),
+          [...found].map((path) => NodePath.relative(folder, path)),
           loaded.length,
         ];
       });

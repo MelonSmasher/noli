@@ -345,6 +345,40 @@ export function runOrchestratorV2Scenario(
           return yield* waitForPendingRuntimeRequest(threadId, attemptsRemaining - 1, deadlineAt);
         });
 
+      // A live question's turn item is projected after its runtime request, and answers are
+      // checked against that item's question ids.
+      const waitForUserInputQuestions = (
+        threadId: ThreadId,
+        requestId: OrchestrationV2RuntimeRequest["id"],
+        attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
+        deadlineAt = scenarioWaitDeadline(),
+      ): Effect.Effect<
+        ReadonlyArray<string>,
+        Orchestrator.OrchestratorV2Error | OrchestratorV2ScenarioStepError,
+        never
+      > =>
+        Effect.gen(function* () {
+          const item = (yield* orchestrator.getThreadProjection(threadId)).turnItems.find(
+            (item) => item.type === "user_input_request" && item.requestId === requestId,
+          );
+          if (item?.type === "user_input_request") {
+            return item.questions.map((question) => question.id);
+          }
+          if (scenarioWaitExhausted(attemptsRemaining, deadlineAt)) {
+            return yield* new OrchestratorV2ScenarioStepError({
+              scenario: scenario.name,
+              step: `respond_to_next_runtime_request:${threadId}:questions=${requestId}`,
+            });
+          }
+          yield* yieldToRuntime;
+          return yield* waitForUserInputQuestions(
+            threadId,
+            requestId,
+            attemptsRemaining - 1,
+            deadlineAt,
+          );
+        });
+
       const waitForThreadIdle = (
         threadId: ThreadId,
         attemptsRemaining = SCENARIO_WAIT_ATTEMPTS,
@@ -736,11 +770,11 @@ export function runOrchestratorV2Scenario(
             const request = yield* waitForPendingRuntimeRequest(step.threadId);
             // Fixture inputs are shared across providers, so they carry every provider's question ids.
             const questionIds = new Set(
-              (yield* orchestrator.getThreadProjection(step.threadId)).turnItems.flatMap((item) =>
-                item.type === "user_input_request" && item.requestId === request.id
-                  ? item.questions.map((question) => question.id)
-                  : [],
-              ),
+              step.answers !== undefined &&
+                request.kind === "user_input" &&
+                request.responseCapability.type === "live"
+                ? yield* waitForUserInputQuestions(step.threadId, request.id)
+                : [],
             );
             const answers =
               step.answers === undefined || questionIds.size === 0

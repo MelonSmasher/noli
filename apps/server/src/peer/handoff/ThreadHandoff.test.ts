@@ -701,6 +701,17 @@ it.live("a thread whose subagents were stopped moves with their task and their w
         threadId,
         commandId: CommandId.make("command:delegate:laptop-login:stop"),
       });
+      const [halted] = (yield* until(a.orchestrator, threadId, (projection) =>
+        ["cancelled", "interrupted"].includes(projection.subagents[0]?.status ?? ""),
+      )).subagents;
+      // Nothing here delivers the stop note to the thread, which is what clears the task.
+      // Disposed before the slow git work below, while the wake the stop reserved is still queued.
+      yield* a.orchestrator.dispatch({
+        type: "delegated_task.completion-delivery.dispose",
+        commandId: CommandId.make("command:delegate:laptop-login:dispose"),
+        parentThreadId: threadId,
+        taskId: halted!.id,
+      });
       // The subagent worked in a checkout of its own, and left a file there.
       const child = (yield* a.orchestrator.getThreadProjection(threadId)).subagents[0]!
         .childThreadId!;
@@ -722,16 +733,7 @@ it.live("a thread whose subagents were stopped moves with their task and their w
         branch: "sub/bisect",
         worktreePath: own,
       });
-      const [stopped] = (yield* until(a.orchestrator, threadId, (projection) =>
-        ["cancelled", "interrupted"].includes(projection.subagents[0]?.status ?? ""),
-      )).subagents;
-      // Nothing here delivers the stop note to the thread, which is what clears the task.
-      yield* a.orchestrator.dispatch({
-        type: "delegated_task.completion-delivery.dispose",
-        commandId: CommandId.make("command:delegate:laptop-login:dispose"),
-        parentThreadId: threadId,
-        taskId: stopped!.id,
-      });
+      const stopped = (yield* a.orchestrator.getThreadProjection(threadId)).subagents[0];
       // The newest result alone exceeds one report chunk. Older reports exhaust both budgets.
       const newest = "結果".repeat(3900) + " NEWEST_RESULT";
       yield* a.sink.write({

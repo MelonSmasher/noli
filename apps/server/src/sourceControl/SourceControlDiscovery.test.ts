@@ -21,6 +21,7 @@ import {
   fakeDiscovery,
   fakeSourceControlProvider,
 } from "@noli/source-control-testing/fakeSourceControlDriver";
+import * as HostProcess from "@noli/shared/HostProcess";
 import { SpawnExecutableResolution } from "@noli/shared/shell";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
 
@@ -187,5 +188,8 @@ it.effect("reports every hosting integration in registry order with its sign-in"
   }).pipe(
     Effect.provide(SourceControlDiscovery.layer.pipe(Layer.provide(layerDiscovery()))),
     Effect.provideService(SpawnExecutableResolution, onPath),
+    // Discovery re-reads PATH from the login shell; the test clock never times out a profile
+    // that waits for input.
+    Effect.provideService(HostProcess.Environment, { ...process.env, SHELL: "/usr/bin/true" }),
   ),
 );
