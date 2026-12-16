@@ -6459,12 +6459,31 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
                 transfer === "followed by a push"
                   ? `git --git-dir='${remote}' update-ref refs/heads/${initialBranch} refs/pending/push;`
                   : "";
+              // Stops upload-pack at the cut: shell tools buffer, or leave an upload-pack that
+              // already wrote everything waiting for a client that waits for the rest.
+              const cut = path.join(remote, "cut.cjs");
+              NodeFS.writeFileSync(
+                cut,
+                `const child = require("node:child_process").spawn("git", ["upload-pack", ...process.argv.slice(2)], { stdio: ["inherit", "pipe", "inherit"] });
+let room = 50000;
+const done = () => process.stdout.write("", () => process.exit(0));
+child.stdout.on("data", (chunk) => {
+  if (chunk.length < room) { room -= chunk.length; process.stdout.write(chunk); return; }
+  child.kill("SIGKILL");
+  process.stdout.write(chunk.subarray(0, room), done);
+  room = 0;
+});
+child.stdout.on("end", done);
+`,
+              );
               const later =
-                transfer === "followed by a push" ? "" : "| dd bs=1 count=50000 2>/dev/null";
+                transfer === "followed by a push"
+                  ? `git upload-pack "$@"`
+                  : `'${process.execPath}' '${cut}' "$@"`;
               yield* git(cwd, [
                 "config",
                 "remote.origin.uploadpack",
-                `f() { if [ -e '${served}' ]; then git upload-pack "$@" ${later}; else : > '${served}'; git upload-pack "$@"; ${push} fi; }; f`,
+                `f() { if [ -e '${served}' ]; then ${later}; else : > '${served}'; git upload-pack "$@"; ${push} fi; }; f`,
               ]);
               yield* git(cwd, ["config", "fetch.unpackLimit", unpackLimit]);
               const objects = path.join(cwd, ".git", "objects");
