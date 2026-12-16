@@ -2,6 +2,7 @@ import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@noli/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as MeshControlTestkit from "../mesh/MeshControl.testkit.ts";
 import * as MeshForward from "../mesh/MeshForward.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -4156,6 +4157,7 @@ const layerWorkflowAgentThreadsDependencies = Layer.mergeAll(
         }),
       ),
     ),
+    Layer.provide(MeshControlTestkit.layer(Effect.die("these workflow tests open no Mesh link"))),
   ),
 ).pipe(
   Layer.provideMerge(
