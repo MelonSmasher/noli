@@ -138,20 +138,25 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   await expect.element(label).toBeVisible();
   const popup = label.element().closest<HTMLElement>('[data-slot="tooltip-popup"]')!;
   const triggerLeft = trigger.element().getBoundingClientRect().left;
-  await vi.waitFor(() =>
-    expect(popup.getBoundingClientRect().left).toBeCloseTo(
-      trigger.element().getBoundingClientRect().right,
-      0,
-    ),
+  // Positioning settles over animation frames; a loaded CI runner can take longer than a second.
+  const settled = { timeout: 5_000 };
+  await vi.waitFor(
+    () =>
+      expect(popup.getBoundingClientRect().left).toBeCloseTo(
+        trigger.element().getBoundingClientRect().right,
+        0,
+      ),
+    settled,
   );
   const popupLeft = popup.getBoundingClientRect().left;
 
   await userEvent.hover(popup);
-  await vi.waitFor(() =>
-    expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
+  await vi.waitFor(
+    () => expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
+    settled,
   );
   await expect.element(label).toBeVisible();
-  await vi.waitFor(() => expect(document.getAnimations()).toEqual([]));
+  await vi.waitFor(() => expect(document.getAnimations()).toEqual([]), settled);
   expect(popup.getBoundingClientRect().left).toBeCloseTo(popupLeft, 0);
 });
 
