@@ -754,6 +754,7 @@ describe("watchAntigravityPromptOutcome", () => {
       const quotaReached = {
         class: "usage_limit",
         reason: "usage_limit",
+        message: "You have reached your Antigravity quota for this period.",
         code: "RESOURCE_EXHAUSTED",
         retryable: true,
         usageLimitWindow: "antigravity_quota_group",
