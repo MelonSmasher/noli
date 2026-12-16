@@ -1087,7 +1087,7 @@ A review of this plan against both codebases, made after the decisions above.
 
 **A promotion** takes one fixed commit of `staging` to `main` and runs everything on it at once:
 
-- every test suite, and the typecheck and lint of the whole repository;
+- every test suite, and the typecheck and lint of the whole repository. Test suites run on Linux only, as upstream's CI runs them. Builds cover macOS, Windows and Linux; every other system's leg formats, lints, typechecks, builds and checks the built app's identity. Decided 2026-12-16 (owner); the Windows build is not wired yet;
 - the Mesh end-to-end checks (`.noli-prototype/checks/mesh-api.mjs`);
 - the audit of section 14: removal gates, identity check, outbound capture;
 - for a release, the updater qualification of section 8.1.
