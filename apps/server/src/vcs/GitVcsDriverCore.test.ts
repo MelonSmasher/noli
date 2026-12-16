@@ -6460,7 +6460,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
                   ? `git --git-dir='${remote}' update-ref refs/heads/${initialBranch} refs/pending/push;`
                   : "";
               const later =
-                transfer === "followed by a push" ? "" : "| dd bs=1 count=50000 2>/dev/null";
+                transfer === "followed by a push" ? "" : "| head -c 50000";
               yield* git(cwd, [
                 "config",
                 "remote.origin.uploadpack",

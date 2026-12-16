@@ -25,8 +25,7 @@ const run = (title: string, cmd: string, args: string[], env: NodeJS.ProcessEnv,
   });
 const tests = ["src/vcs/GitVcsDriverCore.test.ts", "-t", "background upstream fetch", "--testTimeout=40000"];
 console.log("TMPDIR=" + (process.env.TMPDIR ?? "<unset>"));
-await run("via-vp-run", "pnpm", ["exec", "vp", "run", "--filter", "noli", "--cache", "test", ...tests], { ...process.env, VP_DIAG_GIT: "1" }, root);
-const { TMPDIR: _tmp, ...noTmp } = process.env;
-await run("direct-no-tmpdir", "pnpm", ["exec", "vp", "test", "run", ...tests], { ...noTmp, VP_DIAG_GIT: "1" }, server);
-await run("direct", "pnpm", ["exec", "vp", "test", "run", ...tests], { ...process.env, VP_DIAG_GIT: "1" }, server);
+console.log("ENV NAMES direct: " + Object.keys(process.env).sort().join(" "));
+spawnSync("pnpm", ["exec", "vp", "run", "--filter", "noli", "env-names"], { cwd: root, stdio: "inherit" });
+await run("via-vp-run-head", "pnpm", ["exec", "vp", "run", "--filter", "noli", "--cache", "test", ...tests], { ...process.env, VP_DIAG_GIT: "1" }, root);
 process.exit(1);
