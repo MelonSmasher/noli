@@ -5,6 +5,7 @@ import type {
   ResourceMonitorCommand,
   ResourceMonitorEvent,
   ResourceMonitorExternalProcess,
+  ResourceMonitorFdMarker,
   ResourceMonitorHelloEvent,
   ResourceMonitorProcessTableEntry,
   ResourceMonitorSnapshotEvent,
@@ -209,6 +210,10 @@ export class NativeTelemetryClient extends Context.Service<
       ReadonlyArray<ResourceMonitorProcessTableEntry>,
       NativeTelemetryClientError
     >;
+    /** This user's processes, with identities, whose `marker.fd` is the marker's file. */
+    readonly processesHoldingFile?: (
+      marker: ResourceMonitorFdMarker,
+    ) => Effect.Effect<ReadonlyArray<ResourceMonitorProcessTableEntry>, NativeTelemetryClientError>;
     readonly processTable: Effect.Effect<
       ReadonlyArray<ResourceMonitorProcessTableEntry>,
       NativeTelemetryClientError
@@ -1060,7 +1065,10 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     );
   });
 
-  const processTable = Effect.fnUntraced(function* (identities: boolean) {
+  const processTable = Effect.fnUntraced(function* (
+    identities: boolean,
+    fdMarker?: ResourceMonitorFdMarker,
+  ) {
     const current = yield* Ref.get(state);
     if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
       return yield* new NativeTelemetryUnavailable({
@@ -1068,12 +1076,17 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       });
     }
 
-    if (identities && !Option.getOrUndefined(current.hello)?.capabilities.processIdentities) {
+    const capabilities = Option.getOrUndefined(current.hello)?.capabilities;
+    if (identities && !capabilities?.processIdentities) {
       return yield* new NativeTelemetryUnavailable({ reason: "process identities unavailable" });
+    }
+    if (fdMarker !== undefined && !capabilities?.processFdMarker) {
+      return yield* new NativeTelemetryUnavailable({ reason: "fd marker lookup unavailable" });
     }
 
     // A busy monitor must leave time for the cleanup tracker's ps fallback.
-    const timeout = identities ? Duration.millis(250) : PROCESS_TABLE_REQUEST_TIMEOUT;
+    const timeout =
+      identities && fdMarker === undefined ? Duration.millis(250) : PROCESS_TABLE_REQUEST_TIMEOUT;
     const requestId = yield* random
       .uuidV4()
       .pipe(
@@ -1094,6 +1107,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       version: RESOURCE_MONITOR_PROTOCOL_VERSION,
       type: "processTable",
       ...(identities ? { identities } : {}),
+      ...(fdMarker === undefined ? {} : { fdMarker }),
       requestId,
     });
     return yield* requestProcessTable(write, deferred, timeout).pipe(
@@ -1227,6 +1241,11 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     sampleNow,
     processTable: processTable(false),
     processIdentities: processTable(true),
+    processesHoldingFile: Effect.fn("NativeTelemetryClient.processesHoldingFile")(function* (
+      marker: ResourceMonitorFdMarker,
+    ) {
+      return yield* processTable(true, marker);
+    }),
     memoryPressureLevel,
     hostCounters,
     retry: Ref.get(state).pipe(

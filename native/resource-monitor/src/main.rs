@@ -79,6 +79,9 @@ enum Command {
         #[cfg(target_os = "macos")]
         #[serde(default)]
         identities: bool,
+        #[cfg(target_os = "macos")]
+        #[serde(default)]
+        fd_marker: Option<mac_process_identities::FdMarker>,
         version: u32,
         request_id: String,
     },
@@ -133,6 +136,7 @@ struct Capabilities {
     process_start_time: bool,
     process_tree: bool,
     process_identities: bool,
+    process_fd_marker: bool,
     host_counters: bool,
 }
 
@@ -225,8 +229,25 @@ struct ProcessTableEvent<'a, T> {
 
 #[cfg(target_os = "macos")]
 mod mac_process_identities {
-    use serde::Serialize;
+    use serde::{Deserialize, Deserializer, Serialize, de::Error};
     use std::ffi::{CStr, c_char, c_void};
+
+    /// A regular file a process holds open on `fd`. `dev` and `ino` are decimal strings, so no
+    /// 64-bit value passes through a JavaScript number.
+    #[derive(Debug, Deserialize)]
+    pub struct FdMarker {
+        fd: i32,
+        #[serde(deserialize_with = "decimal_u64")]
+        dev: u64,
+        #[serde(deserialize_with = "decimal_u64")]
+        ino: u64,
+    }
+
+    fn decimal_u64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(D::Error::custom)
+    }
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -242,6 +263,13 @@ mod mac_process_identities {
         fn noli_process_identities(
             context: *mut c_void,
             visit: extern "C" fn(*mut c_void, i32, i32, i32, i64, *const c_char),
+        ) -> i32;
+        fn noli_fd_marker_processes(
+            context: *mut c_void,
+            visit: extern "C" fn(*mut c_void, i32, i32, i32, i64, *const c_char),
+            fd: i32,
+            dev: u64,
+            ino: u64,
         ) -> i32;
     }
 
@@ -272,6 +300,79 @@ mod mac_process_identities {
             rows.clear();
         }
         rows
+    }
+
+    /// This user's processes holding `marker`, other than the monitor itself.
+    pub fn holding(marker: &FdMarker) -> Vec<Identity> {
+        let mut rows = Vec::<Identity>::new();
+        let status = unsafe {
+            noli_fd_marker_processes(
+                (&raw mut rows).cast(),
+                visit,
+                marker.fd,
+                marker.dev,
+                marker.ino,
+            )
+        };
+        if status != 0 {
+            rows.clear();
+        }
+        rows
+    }
+
+    #[test]
+    fn finds_only_the_processes_holding_the_marker_on_its_descriptor() {
+        use std::os::unix::{fs::MetadataExt, process::CommandExt};
+        use std::process::{Command, Stdio};
+        let dir = std::env::temp_dir().join(format!("noli-fd-marker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker_path = dir.join("marker");
+        let other_path = dir.join("other");
+        std::fs::write(&marker_path, b"").unwrap();
+        std::fs::write(&other_path, b"").unwrap();
+        let metadata = std::fs::metadata(&marker_path).unwrap();
+        // Each child holds one file on fd 19: the marker, or another file.
+        let spawn = |path: &std::path::Path| {
+            use std::os::fd::AsRawFd;
+            let file = std::fs::File::open(path).unwrap();
+            let fd = file.as_raw_fd();
+            let mut command = Command::new("/bin/sleep");
+            command.arg("30").stdin(Stdio::null());
+            unsafe {
+                command.pre_exec(move || {
+                    if dup2(fd, 19) == 19 {
+                        Ok(())
+                    } else {
+                        Err(std::io::Error::last_os_error())
+                    }
+                });
+            }
+            command.spawn().unwrap()
+        };
+        let mut marked = spawn(&marker_path);
+        let mut other = spawn(&other_path);
+        let marker = FdMarker {
+            fd: 19,
+            dev: metadata.dev(),
+            ino: metadata.ino(),
+        };
+        let pids: Vec<i32> = holding(&marker).iter().map(|row| row.pid).collect();
+        let wrong_fd: Vec<i32> = holding(&FdMarker { fd: 18, ..marker })
+            .iter()
+            .map(|row| row.pid)
+            .collect();
+        marked.kill().unwrap();
+        other.kill().unwrap();
+        let _ = marked.wait();
+        let _ = other.wait();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(pids, vec![marked.id() as i32]);
+        assert!(!wrong_fd.contains(&(marked.id() as i32)));
+    }
+
+    #[cfg(test)]
+    unsafe extern "C" {
+        fn dup2(from: i32, to: i32) -> i32;
     }
     #[test]
     fn reports_the_same_process_group_and_start_second_as_ps() {
@@ -1223,6 +1324,7 @@ fn main() -> io::Result<()> {
                 process_start_time: true,
                 process_tree: true,
                 process_identities: cfg!(target_os = "macos"),
+                process_fd_marker: cfg!(target_os = "macos"),
                 host_counters: host_counters::SUPPORTED,
             },
         },
@@ -1367,6 +1469,7 @@ fn main() -> io::Result<()> {
                     #[cfg(target_os = "macos")]
                     Command::ProcessTable {
                         identities: true,
+                        fd_marker,
                         request_id,
                         ..
                     } => {
@@ -1376,7 +1479,10 @@ fn main() -> io::Result<()> {
                                 version: PROTOCOL_VERSION,
                                 event_type: "processTable",
                                 request_id: &request_id,
-                                processes: mac_process_identities::read(),
+                                processes: match fd_marker {
+                                    Some(marker) => mac_process_identities::holding(&marker),
+                                    None => mac_process_identities::read(),
+                                },
                             },
                         )?;
                     }
