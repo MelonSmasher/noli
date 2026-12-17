@@ -890,7 +890,7 @@ export const AntigravityDriver: ProviderDriver<
       ),
       profileDirectory,
       // Only a quota failure reads usage, so a refused prompt does not cool the account.
-      quotaSpent: quotaSpentFromUsage(quotaProbe),
+      quotaSpent: (model) => quotaSpentFromUsage(quotaProbe, model),
       ...(credentialWatch === undefined ? {} : { credentialWatch }),
       onSessionStarted: (started, cwd, session) =>
         provider

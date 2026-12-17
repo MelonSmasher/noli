@@ -132,8 +132,8 @@ export interface AntigravityAdapterV2Options {
   readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]["continuationRequests"];
   /** The agent's GEMINI_HOME. Its session logs show turns that ended on an upstream error. */
   readonly profileDirectory?: string;
-  /** Whether the account has a spent quota group; tells a spent quota from a refused prompt. */
-  readonly quotaSpent?: Effect.Effect<boolean | undefined>;
+  /** Whether the group that meters a model is spent; tells a spent quota from a refused prompt. */
+  readonly quotaSpent?: (model: string | undefined) => Effect.Effect<boolean | undefined>;
 }
 
 /**
@@ -410,12 +410,13 @@ export function makeAntigravityAcpAdapterFlavor(
       : {
           // Verify silent prompts shortly after usage_update closes a reply instead of waiting 15m.
           unsettledReplyVerifyGrace: "10 seconds",
-          watchPromptOutcome: (sessionId, turnStart) =>
+          watchPromptOutcome: (sessionId, turnStart, model) =>
             watchAntigravityPromptOutcome(
               profileDirectory,
               sessionId,
               turnStart,
-              options.quotaSpent,
+              // An alias nothing resolved names no quota group.
+              options.quotaSpent?.(model === ANTIGRAVITY_DEFAULT_MODEL ? undefined : model),
             ),
           subagentsOutlivingPrompt: ({ sessionId, nativeTaskIds, childSessionIds }) =>
             readAntigravityChildrenAtWork({

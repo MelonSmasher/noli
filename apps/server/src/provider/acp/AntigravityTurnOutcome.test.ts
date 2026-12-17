@@ -711,21 +711,22 @@ describe("watchAntigravityPromptOutcome", () => {
         code: "RESOURCE_EXHAUSTED",
         retryable: false,
       });
-      // A spent group, or a usage read that could not tell, keeps the usage limit.
+      // The model's spent group keeps the usage limit and cools only that group; a read that
+      // could not tell keeps it account-wide.
       assert.deepInclude(yield* turn(limited, true), {
         class: "usage_limit",
         reason: "usage_limit",
+        usageLimitWindow: "antigravity_quota_group",
       });
-      assert.deepInclude(
-        yield* turn(
-          [
-            [USER_INPUT, input],
-            [ERROR_MESSAGE, QUOTA_ERROR],
-          ],
-          undefined,
-        ),
-        { class: "usage_limit", reason: "usage_limit" },
+      const unread = yield* turn(
+        [
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, QUOTA_ERROR],
+        ],
+        undefined,
       );
+      assert.deepInclude(unread, { class: "usage_limit", reason: "usage_limit" });
+      assert.isUndefined(unread?.usageLimitWindow);
       // The SDK's QUOTA_EXHAUSTED refusal follows the same rule.
       assert.deepInclude(yield* turn([], false, { stopReason: "refusal" }), {
         reason: "refused_prompt",
@@ -816,24 +817,36 @@ describe("quotaSpentFromUsage", () => {
     ...(unavailable === undefined ? {} : { unavailable }),
   });
 
-  it.effect("reads a spent group, and answers undefined when the read cannot tell", () =>
+  it.effect("reads the model's own group, and answers undefined when the read cannot tell", () =>
     Effect.gen(function* () {
-      assert.isTrue(
-        yield* quotaSpentFromUsage(
-          Effect.succeed(usage([group("gemini-5h", 12), group("3p-weekly", 100)])),
-        ),
-      );
+      const spent = (windows: ReadonlyArray<ServerProviderUsageWindow>, model?: string) =>
+        quotaSpentFromUsage(Effect.succeed(usage(windows)), model);
+      // A spent Claude/GPT group says nothing about a Gemini prompt, and the reverse.
       assert.isFalse(
+        yield* spent([group("gemini-5h", 12), group("3p-weekly", 100)], "gemini-4-neon"),
+      );
+      assert.isTrue(
+        yield* spent([group("gemini-5h", 12), group("3p-weekly", 100)], "claude-opus-5-5"),
+      );
+      assert.isFalse(yield* spent([group("gemini-5h", 100), group("3p-weekly", 40)], "gpt-6-oss"));
+      // Google stops a group short of 100% used.
+      assert.isTrue(yield* spent([group("gemini-weekly", 99.58)], "gemini-4-neon"));
+      assert.isTrue(yield* spent([group("gemini-weekly", 95)], "gemini-4-neon"));
+      assert.isFalse(yield* spent([group("gemini-weekly", 94.9)], "gemini-4-neon"));
+      // A legacy id still belongs to its family's group.
+      assert.isTrue(yield* spent([group("gemini-weekly", 100)], "gemini-3.8-flash-high"));
+      // No group for the model, or no model, cannot tell.
+      assert.isUndefined(yield* spent([group("other-weekly", 100)], "gemini-4-neon"));
+      assert.isUndefined(yield* spent([group("gemini-weekly", 100)]));
+      assert.isUndefined(
         yield* quotaSpentFromUsage(
-          Effect.succeed(usage([group("gemini-5h", 12), group("3p-weekly", 40)])),
+          Effect.succeed(usage([], { reason: "probeFailed" })),
+          "gemini-4-neon",
         ),
       );
-      assert.isUndefined(
-        yield* quotaSpentFromUsage(Effect.succeed(usage([], { reason: "probeFailed" }))),
-      );
-      assert.isUndefined(yield* quotaSpentFromUsage(Effect.succeed(usage([]))));
+      assert.isUndefined(yield* spent([], "gemini-4-neon"));
       // A read slower than 10 seconds keeps the usage limit rather than holding the turn.
-      const slow = yield* quotaSpentFromUsage(Effect.never).pipe(Effect.forkChild);
+      const slow = yield* quotaSpentFromUsage(Effect.never, "gemini-4-neon").pipe(Effect.forkChild);
       yield* TestClock.adjust("10 seconds");
       assert.isUndefined(yield* Fiber.join(slow));
     }),

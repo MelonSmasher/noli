@@ -26,6 +26,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as AccountCooldowns from "../routing/AccountCooldowns.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -44,6 +45,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as RoleThreads from "../roles/RoleThreads.ts";
 import { modelSelectionsEqual } from "@noli/shared/model";
+import { modelSlugOf } from "@noli/shared/usageLimits";
 import { routineSpan } from "@noli/shared/observability";
 
 /** A dispatch the orchestrator refused is tried again on the thread's next events, this often. */
@@ -182,6 +184,13 @@ export const layer = Layer.effectDiscard(
         driverOf: (instanceId) =>
           providers.find((provider) => provider.instanceId === instanceId && provider.enabled)
             ?.driver ?? anyAccountDriverOf(instanceId),
+        modelOf: (selection) =>
+          modelSlugOf(
+            providers.find((provider) => provider.instanceId === selection.instanceId),
+            selection.model,
+          ),
+        failedAccountOut:
+          failure != null && AccountCooldowns.classifyFailure(failure)?.scope === "account",
         route: (selection, { excludeInstanceIds }) =>
           accountResolver
             .resolve({
@@ -190,6 +199,8 @@ export const layer = Layer.effectDiscard(
               excludeAccountIds: excludeInstanceIds.flatMap(
                 (instanceId) => accountIdOfInstance(instanceId) ?? [],
               ),
+              // A chain entry pinned to an account that cannot serve the model is skipped.
+              refuseOutPin: true,
               // The router keeps the accepted account while it can serve, under any schedule.
               ...(accepted && standing !== null ? { lastInstanceId: standing.to.instanceId } : {}),
             })

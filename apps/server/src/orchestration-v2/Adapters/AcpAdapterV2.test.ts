@@ -1367,6 +1367,7 @@ describe("AcpAdapterV2", () => {
       let checks = 0;
       const watchedChecks: Array<unknown> = [];
       const turnStarts: Array<unknown> = [];
+      const watchedModels: Array<string | undefined> = [];
       const adapter = yield* makeAcpAdapterV2({
         instanceId,
         selfInvocation: yield* resolveSelfInvocation(),
@@ -1374,8 +1375,11 @@ describe("AcpAdapterV2", () => {
           driver: ACP_TEST_DRIVER,
           capabilities: AcpProviderCapabilitiesV2,
           steersWithPrompt: () => true,
-          watchPromptOutcome: (_sessionId, turnStart) =>
+          // The session runs the model the flavor applied, not the alias the turn names.
+          applyModelSelection: () => Effect.succeed("applied-model"),
+          watchPromptOutcome: (_sessionId, turnStart, model) =>
             Effect.sync(() => {
+              watchedModels.push(model);
               checks += 1;
               const outcome =
                 checks === 2
@@ -1468,6 +1472,8 @@ describe("AcpAdapterV2", () => {
       assert.deepEqual(promptTexts.slice(3), ["continue"], "a turn resumes only once");
       // The resume reads evidence from its whole turn, and a new turn starts over.
       assert.deepEqual(turnStarts, [undefined, watchedChecks[0], undefined, watchedChecks[2]]);
+      // Prompt and resume alike check the outcome of the model the session applied.
+      assert.deepEqual(watchedModels, Array(4).fill("applied-model"));
     }).pipe(Effect.provide(layerTest)),
   );
 

@@ -506,14 +506,15 @@ export interface AcpAdapterV2Flavor {
   /** The flavor's runtime refuses a version the policy rates broken when it starts. */
   readonly checksVersionAtHandshake?: boolean;
   /**
-   * Runs before `session/prompt`; the check reports a failure hidden by a clean stop or a
-   * retired (silent) prompt, or `completed` if the agent had finished. A failure restarts the
-   * runtime; a `broken` thread starts a fresh session. A prompt-steer passes its turn's first
-   * check as `turnStart`, so evidence from earlier in the turn still counts.
+   * Runs before `session/prompt`; reports a failure a clean stop or retired prompt hid, or
+   * `completed`. A failure restarts the runtime; a `broken` thread starts a fresh session. A
+   * prompt-steer passes its turn's first check as `turnStart`, so earlier evidence still counts.
+   * `model` is the one the session applied for this turn.
    */
   readonly watchPromptOutcome?: (
     sessionId: string,
     turnStart?: AcpPromptOutcomeCheck,
+    model?: string,
   ) => Effect.Effect<AcpPromptOutcomeCheck>;
   /**
    * The agent ends its prompt when Noli's policy denies a tool call, as if a user had stopped it.
@@ -3083,6 +3084,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         } | null>(null);
         const activeSessionSetup =
           yield* Ref.make<AcpSessionRuntime.AcpSessionRuntimeStartResult | null>(null);
+        // The model the last configure applied, which an alias or a legacy id may differ from.
+        const appliedModelId = yield* Ref.make<string | undefined>(undefined);
         const lastPublishedCatalogKey = yield* Ref.make<{
           readonly epoch: number;
           readonly key: string | null;
@@ -10455,6 +10458,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           unsetOptionDefaults: NonNullable<ModelSelection["options"]> = [],
         ) {
           yield* Ref.set(activeSelection, null);
+          yield* Ref.set(appliedModelId, undefined);
           const requestedModel = flavor.resolveModelId?.(modelSelection) ?? modelSelection.model;
           // Invalid params is the agent refusing the value, and the runtime
           // raises the same code when the session's model option does not offer
@@ -10465,19 +10469,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ? new AcpModelSelectionError({ model: modelSelection.model, cause: error })
               : error;
           const recordAppliedModel = (applied: string) =>
-            Ref.update(activeSessionSetup, (setup) => {
-              const models = setup?.sessionSetupResult.models;
-              if (setup === null || models == null || models.currentModelId === applied) {
-                return setup;
-              }
-              return {
-                ...setup,
-                sessionSetupResult: {
-                  ...setup.sessionSetupResult,
-                  models: { ...models, currentModelId: applied },
-                },
-              };
-            });
+            Ref.set(appliedModelId, applied).pipe(
+              Effect.andThen(
+                Ref.update(activeSessionSetup, (setup) => {
+                  const models = setup?.sessionSetupResult.models;
+                  if (setup === null || models == null || models.currentModelId === applied) {
+                    return setup;
+                  }
+                  return {
+                    ...setup,
+                    sessionSetupResult: {
+                      ...setup.sessionSetupResult,
+                      models: { ...models, currentModelId: applied },
+                    },
+                  };
+                }),
+              ),
+            );
           // Returns false when the live catalog does not offer the model yet.
           const applyCatalogModel = Effect.fnUntraced(function* () {
             // Stored catalog choices can expire; explicitly configured custom IDs
@@ -12652,7 +12660,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const checkPromptOutcome =
               flavor.watchPromptOutcome === undefined
                 ? undefined
-                : yield* flavor.watchPromptOutcome(requestedSessionId);
+                : yield* flavor.watchPromptOutcome(
+                    requestedSessionId,
+                    undefined,
+                    (yield* Ref.get(appliedModelId)) ?? turnInput.modelSelection.model,
+                  );
             context.turnOutcomeCheck = checkPromptOutcome;
             context.inactivityOutcomeCheck = checkPromptOutcome;
             const promptGeneration = yield* Ref.get(runtimeCallbackGeneration);
@@ -12769,6 +12781,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   : yield* flavor.watchPromptOutcome(
                       context.nativeThreadId,
                       context.turnOutcomeCheck,
+                      (yield* Ref.get(appliedModelId)) ?? context.input.modelSelection.model,
                     );
               const dispatched = yield* Deferred.make<void, never>();
               let pendingSteer: PendingPromptSteer | undefined;
