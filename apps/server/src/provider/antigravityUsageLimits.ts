@@ -96,7 +96,7 @@ export function antigravityBucketMeters(bucketId: string, model: string): boolea
 }
 
 function gatedModelIds(bucketId: string, models: ReadonlyArray<string>) {
-  if (models.length === 0 || antigravityBucketMeters(bucketId, "") === undefined) return undefined;
+  if (models.length === 0 || !/^(gemini|3p)-/.test(bucketId)) return undefined;
   return models.filter((model) => antigravityBucketMeters(bucketId, model) === true);
 }
 

@@ -286,7 +286,7 @@ it.layer(
 )("AccountResolver during fallback selection", (it) => {
   it.effect("refuses a pin that cannot serve the model, and only when asked", () =>
     Effect.gen(function* () {
-      // A spent quota group under the alias cools that model only.
+      // A model-scoped limit under the alias cools that model only.
       yield* (yield* AccountCooldowns.AccountCooldowns).noteFailure({
         accountId: spent,
         model: "codex-default",
@@ -297,7 +297,7 @@ it.layer(
           code: null,
           retryable: null,
           resetAt: "2099-01-01T00:00:00.000Z",
-          usageLimitWindow: "antigravity_quota_group",
+          usageLimitWindow: "seven_day_opus",
         },
         now: 0,
       });

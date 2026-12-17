@@ -506,9 +506,10 @@ export interface AcpAdapterV2Flavor {
   /** The flavor's runtime refuses a version the policy rates broken when it starts. */
   readonly checksVersionAtHandshake?: boolean;
   /**
-   * Runs before `session/prompt`; the check reports a failure hidden by a clean stop or a retired
-   * prompt, or `completed`. A failure restarts the runtime; a `broken` thread starts afresh. A
-   * prompt-steer passes its turn's first check as `turnStart`. `model` is what the session applied.
+   * Runs before `session/prompt`; reports a failure a clean stop or retired prompt hid, or
+   * `completed`. A failure restarts the runtime; a `broken` thread starts a fresh session. A
+   * prompt-steer passes its turn's first check as `turnStart`, so earlier evidence still counts.
+   * `model` is the one the session applied for this turn.
    */
   readonly watchPromptOutcome?: (
     sessionId: string,
