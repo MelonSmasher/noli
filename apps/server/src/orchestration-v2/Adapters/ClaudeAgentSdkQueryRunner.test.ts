@@ -24,13 +24,21 @@ import { AgentScope } from "@noli/shared/AgentScope";
 import { ProviderEventLoggers } from "@noli/provider-core/server/ProviderEventLoggers";
 import { makeProviderFailure } from "@noli/provider-core/server/failure";
 import { signalProcessGroup } from "@noli/provider-core/server/processGroup";
+import * as ServerConfig from "../../config.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as NativeTelemetry from "../../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ResourceMonitorBinary from "../../resourceTelemetry/ResourceMonitorBinary.ts";
 import {
+  CLAUDE_SHELL_WRAPPER,
   ClaudeAgentSdkQueryRunner,
   type ClaudeAgentSdkQueryOpenInput,
+  claudeFdMarkedProcesses,
+  claudeRealShell,
+  claudeSameProcesses,
+  claudeShellEnvironment,
   layerQueryRunner,
   makeClaudeDescendantPoll,
-  selectMarkedMacOsDescendants,
+  spareMacOsAppBundles,
   spawnClaudeProcessGroup,
 } from "./ClaudeAdapterV2.ts";
 
@@ -326,7 +334,7 @@ function fakeClaudeCli(script: string): string {
   return cli;
 }
 
-const openFakeCli = (cli: string) =>
+const openFakeCli = (cli: string, env?: Record<string, string | undefined>) =>
   Effect.gen(function* () {
     const runner = yield* ClaudeAgentSdkQueryRunner;
     return yield* runner.open({
@@ -338,9 +346,37 @@ const openFakeCli = (cli: string) =>
         tools: [],
         permissionMode: "default",
         pathToClaudeCodeExecutable: cli,
+        ...(env === undefined ? {} : { env }),
       },
     });
   });
+
+const isMacOs = HostProcess.Platform.defaultValue() === "darwin";
+const resourceMonitorBuilt = NodeFS.existsSync(
+  NodePath.resolve(
+    import.meta.dirname,
+    "../../../../../native/resource-monitor/target/release/noli-resource-monitor",
+  ),
+);
+// On macOS a detached job is found by the marker its shell holds, which the resource monitor reads.
+const fdMarkerQueryRunner = layerQueryRunner.pipe(
+  Layer.provide(PortScanner.layerTest),
+  Layer.provide(Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined })),
+  Layer.provideMerge(NativeTelemetry.layer.pipe(Layer.provide(ResourceMonitorBinary.layer))),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "noli-claude-fd-marker-" })),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+const monitorHealthy = Effect.gen(function* () {
+  const { latest, changes } = yield* (yield* NativeTelemetry.NativeTelemetryClient).subscribeHealth;
+  // A degraded monitor still answers commands.
+  const answers = (status: string) => status === "healthy" || status === "degraded";
+  if (answers(latest.status)) return;
+  yield* changes.pipe(
+    Stream.filter((health) => answers(health.status)),
+    Stream.take(1),
+    Stream.runDrain,
+  );
+});
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI process", () => {
   // The leftover child holds a FIFO open; its death produces EOF without polling.
@@ -425,21 +461,29 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
   );
 
   // A Bash call's shell leads its own group and exits at once, so its `nohup … &` job is
-  // re-parented, in the dead shell's group, before a poll records it.
+  // re-parented, in the dead shell's group, before a poll records it. The fake CLI runs it in the
+  // shell Claude Code would, so on macOS it holds the marker the server's wrapper opens.
   it.effect("stops a job the CLI detached before a poll saw it when the session closes", (ctx) => {
-    // macOS 26 `ps -E` shows no other process's environment, so the job's marker is unreadable.
-    if (HostProcess.Platform.defaultValue() === "darwin")
-      return ctx.skip("macOS ps -E hides the marker that identifies the job (#301).");
+    if (isMacOs && !resourceMonitorBuilt)
+      return ctx.skip("macOS finds the job's marker through the resource monitor; build it first.");
     return Effect.gen(function* () {
       const cli = fakeClaudeCli(
         [
           'dir=$(dirname "$0")',
-          `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 600 > "$1/alive" & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          `perl -e 'setpgrp(0, 0); exec @ARGV' "\${CLAUDE_CODE_SHELL:-/bin/sh}" -c 'nohup sleep 600 > "$1/alive" 2>/dev/null & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          // The shell has exited, so the job is already out of the CLI's tree.
+          'echo > "$dir/shell-exited"',
           "cat > /dev/null",
         ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "alive")]);
+      NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "shell-exited")]);
+      const shellExited = new Promise<void>((resolve) =>
+        NodeFS.createReadStream(NodePath.join(dir, "shell-exited"))
+          .once("end", () => resolve())
+          .resume(),
+      );
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           try {
@@ -453,11 +497,96 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const leftoverStopped = new Promise<void>((resolve) => alive.once("close", () => resolve()));
       alive.resume();
 
-      const session = yield* openFakeCli(cli).pipe(Effect.provide(realQueryRunner));
-      yield* Effect.promise(() => leftoverStarted);
-      yield* session.close;
-      yield* Effect.promise(() => leftoverStopped);
+      const { CLAUDE_CODE_SHELL: _shell, NOLI_CLAUDE_REAL_SHELL: _real, ...env } = process.env;
+      const closeOnceTheJobRuns = Effect.gen(function* () {
+        const session = yield* openFakeCli(cli, { ...env, SHELL: "/bin/bash" });
+        yield* Effect.promise(() => Promise.all([leftoverStarted, shellExited]));
+        yield* session.close;
+        yield* Effect.promise(() => leftoverStopped);
+      });
+      yield* isMacOs
+        ? monitorHealthy.pipe(
+            Effect.andThen(closeOnceTheJobRuns),
+            Effect.provide(fdMarkerQueryRunner),
+          )
+        : closeOnceTheJobRuns.pipe(Effect.provide(realQueryRunner));
     });
+  });
+
+  it.effect(
+    "keeps the shell's output, stderr and arguments when its wrapper opens the marker",
+    () =>
+      Effect.sync(() => {
+        const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noli-claude-shell-"));
+        try {
+          const wrapper = NodePath.join(dir, "bash");
+          const marker = NodePath.join(dir, "marker");
+          NodeFS.writeFileSync(wrapper, CLAUDE_SHELL_WRAPPER, { mode: 0o700 });
+          NodeFS.writeFileSync(marker, "");
+          const run = (env: Record<string, string>) =>
+            NodeChildProcess.spawnSync(
+              wrapper,
+              [
+                "-c",
+                'echo "<$1>"; echo err >&2; [ -e /dev/fd/19 ] && echo marked; exit 3',
+                "sh",
+                "a b",
+              ],
+              { env: { PATH: process.env.PATH ?? "", ...env }, encoding: "utf8" },
+            );
+          const opened = run({
+            NOLI_CLAUDE_REAL_SHELL: "/bin/bash",
+            NOLI_CLAUDE_FD_MARKER: marker,
+          });
+          assert.deepStrictEqual(
+            [opened.stdout, opened.stderr, opened.status],
+            ["<a b>\nmarked\n", "err\n", 3],
+          );
+          const missing = run({
+            NOLI_CLAUDE_REAL_SHELL: "/bin/bash",
+            NOLI_CLAUDE_FD_MARKER: NodePath.join(dir, "gone"),
+          });
+          assert.deepStrictEqual([missing.stdout, missing.stderr], ["<a b>\n", "err\n"]);
+          // A wrapper named as its own shell exits instead of running itself forever.
+          assert.strictEqual(run({ NOLI_CLAUDE_REAL_SHELL: wrapper }).status, 127);
+        } finally {
+          NodeFS.rmSync(dir, { recursive: true, force: true });
+        }
+      }),
+  );
+
+  it("never hands Claude another server's wrapper as its shell", () => {
+    const outer = "/state/run/claude-shell/zsh";
+    // A server started from an agent's shell inherits that agent's wrapper and marker.
+    const inherited = {
+      SHELL: "/bin/zsh",
+      CLAUDE_CODE_SHELL: outer,
+      NOLI_CLAUDE_REAL_SHELL: "/opt/homebrew/bin/zsh",
+      NOLI_CLAUDE_FD_MARKER: "/state/run/claude-shell/cli-outer",
+    };
+    assert.strictEqual(claudeRealShell(inherited), "/opt/homebrew/bin/zsh");
+    assert.deepStrictEqual(claudeShellEnvironment(inherited), {
+      SHELL: "/bin/zsh",
+      CLAUDE_CODE_SHELL: "/opt/homebrew/bin/zsh",
+    });
+    assert.deepStrictEqual(
+      claudeShellEnvironment(inherited, {
+        wrapper: "/inner/run/claude-shell/zsh",
+        shell: "/opt/homebrew/bin/zsh",
+        marker: "/inner/run/claude-shell/cli-inner",
+      }),
+      {
+        SHELL: "/bin/zsh",
+        CLAUDE_CODE_SHELL: "/inner/run/claude-shell/zsh",
+        NOLI_CLAUDE_REAL_SHELL: "/opt/homebrew/bin/zsh",
+        NOLI_CLAUDE_FD_MARKER: "/inner/run/claude-shell/cli-inner",
+      },
+    );
+    // A user's own shell choice stands, even one Noli does not wrap.
+    assert.strictEqual(
+      claudeRealShell({ SHELL: "/bin/zsh", CLAUDE_CODE_SHELL: "/usr/local/bin/fish" }),
+      "/usr/local/bin/fish",
+    );
   });
 
   const processRow = (pid: number, ppid: number, startedSecond: number) => ({
@@ -539,7 +668,6 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
 
   it.effect("spares LaunchServices .app bundles but still stops other marked macOS jobs", () =>
     Effect.gen(function* () {
-      const marker = "NOLI_CLAUDE_CLI=cli-test-id";
       const rows = [
         processRow(4728, 1, 10),
         processRow(4729, 4728, 11),
@@ -547,15 +675,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         processRow(6001, 6000, 10),
         processRow(7000, 1, 10),
       ];
-      const psEnvOutput = [
-        ` 4728 /Applications/My App.app/Contents/MacOS/My App PATH=/usr/bin ${marker}`,
-        ` 4729 /Applications/My App.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper ${marker}`,
-        ` 5100 /usr/local/bin/node server.js /Applications/My App.app/Contents/MacOS/My App ${marker}`,
-        ` 6001 /Applications/My App.app/Contents/MacOS/My App ${marker}`,
-        " 7000 /usr/local/bin/node unrelated.js PATH=/usr/bin",
-      ].join("\n");
+      const marked = rows.filter((row) => [4728, 4729, 5100, 6001].includes(row.pid));
       const select = (comm: string) =>
-        selectMarkedMacOsDescendants(rows, psEnvOutput, marker, () => Effect.succeed(comm));
+        spareMacOsAppBundles(rows, marked, () => Effect.succeed(comm));
 
       const selected = yield* select(
         [" 4728 /Applications/My App.app/Contents/MacOS/My App", " 5100 /usr/local/bin/node"].join(
@@ -574,6 +696,48 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       );
     }),
   );
+
+  it("stops what holds the marker only while it is still the process found, with what it started", () => {
+    const row = (pid: number, ppid: number, startTimeMicros: number) => ({
+      pid,
+      ppid,
+      pgid: pid,
+      startTimeSeconds: Math.floor(startTimeMicros / 1_000_000),
+      startTimeMicros,
+    });
+    const rows = [
+      row(100, 1, 5_000_100),
+      // Closed the marker, but its parent holds it.
+      row(101, 100, 5_000_200),
+      // Older than its parent: the pid of a process the job started was reused.
+      row(102, 100, 4_000_000),
+      // Took a marked job's pid in the same second, after the lookup saw the job.
+      row(200, 1, 5_000_900),
+      row(201, 200, 5_001_000),
+      row(300, 1, 1_000_000),
+    ];
+    // A pid can be reused while the executables of launchd roots are read.
+    assert.deepStrictEqual(
+      claudeSameProcesses(
+        [row(100, 1, 5_000_100), row(101, 100, 5_000_200)],
+        [row(100, 1, 5_000_100), row(101, 1, 5_000_999)],
+      ).map((r) => r.pid),
+      [100],
+    );
+    const table = {
+      byPid: new Map(rows.map((r) => [r.pid, r])),
+      children: Map.groupBy(rows, (r) => r.ppid),
+    };
+    const found = claudeFdMarkedProcesses(table, [
+      { pid: 100, startTimeMicros: 5_000_100 },
+      { pid: 200, startTimeMicros: 5_000_300 },
+      { pid: 400, startTimeMicros: 5_000_400 },
+    ]);
+    assert.deepStrictEqual(
+      found.map((r) => r.pid),
+      [100, 101],
+    );
+  });
 
   const rootRefusal =
     "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";

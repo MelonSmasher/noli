@@ -175,6 +175,8 @@ export const ResourceMonitorCapabilities = Schema.Struct({
   processStartTime: Schema.Boolean,
   processTree: Schema.Boolean,
   processIdentities: Schema.optionalKey(Schema.Boolean),
+  /** Answers an identities `processTable` with only the processes holding its `fdMarker`. */
+  processFdMarker: Schema.optionalKey(Schema.Boolean),
   /** Answers `hostCounters` (macOS and Windows; Linux reads `/proc` in the server). */
   hostCounters: Schema.optionalKey(Schema.Boolean),
 });
@@ -223,10 +225,19 @@ export const ResourceMonitorSampleNowCommand = Schema.Struct({
 });
 export type ResourceMonitorSampleNowCommand = typeof ResourceMonitorSampleNowCommand.Type;
 
+/** A regular file held open on `fd`; `dev` and `ino` are decimal so 64-bit values stay exact. */
+export const ResourceMonitorFdMarker = Schema.Struct({
+  fd: NonNegativeInt,
+  dev: Schema.String.check(Schema.isPattern(/^\d+$/)),
+  ino: Schema.String.check(Schema.isPattern(/^\d+$/)),
+});
+export type ResourceMonitorFdMarker = typeof ResourceMonitorFdMarker.Type;
+
 export const ResourceMonitorProcessTableCommand = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("processTable"),
   identities: Schema.optionalKey(Schema.Boolean),
+  fdMarker: Schema.optionalKey(ResourceMonitorFdMarker),
   requestId: TrimmedNonEmptyString,
 });
 export type ResourceMonitorProcessTableCommand = typeof ResourceMonitorProcessTableCommand.Type;

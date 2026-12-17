@@ -459,6 +459,23 @@ const CLAUDE_STDERR_DRAIN_TIMEOUT = Duration.seconds(1);
 const CLAUDE_DESCENDANT_POLL = "1 second";
 // Names one CLI in the environment of every process it starts, so a detached job is found by it.
 const CLAUDE_CLI_MARKER_ENV = "NOLI_CLAUDE_CLI";
+// macOS shows no other process's environment, so there Claude's shell holds a file only this CLI
+// owns open on fd 19, and every job it starts inherits it, wherever it moves in the tree.
+const CLAUDE_FD_MARKER = 19;
+const CLAUDE_FD_MARKER_ENV = "NOLI_CLAUDE_FD_MARKER";
+const CLAUDE_REAL_SHELL_ENV = "NOLI_CLAUDE_REAL_SHELL";
+// The wrapper is bash: dash, which /bin/sh can be, rejects fds above 9. `-p` ignores BASH_ENV and
+// SHELLOPTS. Its 2>/dev/null redirections are scoped to braces so the shell keeps stderr.
+export const CLAUDE_SHELL_WRAPPER = [
+  "#!/bin/bash -p",
+  `[ "$${CLAUDE_REAL_SHELL_ENV}" -ef "$0" ] && exit 127`,
+  `if [ -r "$${CLAUDE_FD_MARKER_ENV}" ] && ! { : <&${CLAUDE_FD_MARKER}; } 2>/dev/null; then`,
+  `  { exec ${CLAUDE_FD_MARKER}<"$${CLAUDE_FD_MARKER_ENV}"; } 2>/dev/null || :`,
+  "fi",
+  `exec "$${CLAUDE_REAL_SHELL_ENV}" "$@"`,
+  "",
+].join("\n");
+const CLAUDE_SHELL_WRAPPER_PATH = /\/run\/claude-shell\/(?:bash|zsh)$/;
 const CLAUDE_FORKED_SKILL_TRANSCRIPT_POLL = "1 second";
 // Claude Code's refusal of bypassPermissions as root, which it explains only on stderr.
 const CLAUDE_ROOT_REFUSAL =
@@ -556,6 +573,37 @@ interface ClaudeProcessRow {
   readonly startTimeMicros?: number;
 }
 
+/** The file one CLI's shells hold on fd 19, kept open by the server so its inode stays unique. */
+interface ClaudeFdMarker {
+  readonly path: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+  readonly release: Effect.Effect<void>;
+}
+
+/** The native identity table as rows, or undefined if any row lacks a microsecond identity. */
+function claudeRowsFromIdentities(
+  rows: ReadonlyArray<{
+    readonly pid: number;
+    readonly ppid: number;
+    readonly pgid?: number | undefined;
+    readonly startTimeMicros?: number | undefined;
+  }>,
+): ReadonlyArray<ClaudeProcessRow> | undefined {
+  const table: Array<ClaudeProcessRow> = [];
+  for (const { pid, ppid, pgid, startTimeMicros } of rows) {
+    if (pgid === undefined || startTimeMicros === undefined) return undefined;
+    table.push({
+      pid,
+      ppid,
+      pgid,
+      startTimeSeconds: Math.floor(startTimeMicros / 1_000_000),
+      startTimeMicros,
+    });
+  }
+  return table;
+}
+
 const isClaudeProcessRow = Schema.is(
   Schema.Struct({
     pid: Schema.Int,
@@ -579,6 +627,12 @@ function parseClaudeProcessTable(table: string): ReadonlyArray<ClaudeProcessRow>
     };
     return isClaudeProcessRow(row) ? [row] : [];
   });
+}
+
+function killClaudeProcess(pid: number) {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {}
 }
 
 // A job leading its own group takes the processes it started since with it.
@@ -625,30 +679,24 @@ function findProcessRootInTable(
 }
 
 /**
- * Selects macOS processes carrying `marker` in `ps -E` output, except LaunchServices-launched
- * `.app` bundles (`ppid === 1` with an executable under `.app/Contents/MacOS/`) and their
- * descendants in `rows`. A launchd root whose executable is unknown is spared too.
+ * Drops from `candidates` LaunchServices-launched `.app` bundles (`ppid === 1` with an executable
+ * under `.app/Contents/MacOS/`) and their descendants in `table`. A launchd root whose executable
+ * is unknown is spared too.
  */
-export function selectMarkedMacOsDescendants(
-  rows: ReadonlyArray<ClaudeProcessRow>,
-  psEnvOutput: string,
-  marker: string,
+export function spareMacOsAppBundles(
+  table: ReadonlyArray<ClaudeProcessRow>,
+  candidates: ReadonlyArray<ClaudeProcessRow>,
   readExecutables: (pids: ReadonlyArray<number>) => Effect.Effect<string>,
 ): Effect.Effect<ReadonlyArray<ClaudeProcessRow>> {
-  const marked = parseMarkedMacOsPsPids(psEnvOutput, marker);
-  const byPid = new Map(rows.map((row) => [row.pid, row] as const));
-  const candidates = rows.flatMap((row) =>
-    marked.has(row.pid) ? [{ row, root: findProcessRootInTable(row, byPid) }] : [],
-  );
-  const launchdRoots = new Set(
-    candidates.flatMap(({ root }) => (root.ppid === 1 ? [root.pid] : [])),
-  );
-  if (launchdRoots.size === 0) return Effect.succeed(candidates.map(({ row }) => row));
+  const byPid = new Map(table.map((row) => [row.pid, row] as const));
+  const rooted = candidates.map((row) => ({ row, root: findProcessRootInTable(row, byPid) }));
+  const launchdRoots = new Set(rooted.flatMap(({ root }) => (root.ppid === 1 ? [root.pid] : [])));
+  if (launchdRoots.size === 0) return Effect.succeed(candidates);
   // `comm` is the executable path, never argv, so a CLI job passing a `.app` path is still stopped.
   return readExecutables([...launchdRoots]).pipe(
     Effect.map((psCommOutput) => {
       const executables = parsePsExecutablePaths(psCommOutput);
-      return candidates.flatMap(({ row, root }) => {
+      return rooted.flatMap(({ row, root }) => {
         if (root.ppid !== 1) return [row];
         const executable = executables.get(root.pid);
         return executable === undefined || MACOS_APP_BUNDLE_EXECUTABLE.test(executable)
@@ -684,6 +732,87 @@ function claudeDescendants(
     }
   }
   return found;
+}
+
+/**
+ * Of the processes found holding a CLI's fd marker, those `table` lists as the same process (pid
+ * and start µs), and what each started since: a child that closed the marker is still its child.
+ * A child older than its parent took a reused pid.
+ */
+export function claudeFdMarkedProcesses(
+  table: ClaudeProcessTable,
+  marked: ReadonlyArray<{ readonly pid: number; readonly startTimeMicros?: number | undefined }>,
+): ReadonlyArray<ClaudeProcessRow> {
+  const found = new Map<number, ClaudeProcessRow>();
+  const pending: Array<ClaudeProcessRow> = [];
+  for (const { pid, startTimeMicros } of marked) {
+    const row = table.byPid.get(pid);
+    if (startTimeMicros === undefined || row?.startTimeMicros !== startTimeMicros) continue;
+    found.set(pid, row);
+    pending.push(row);
+  }
+  for (let parent = pending.pop(); parent !== undefined; parent = pending.pop()) {
+    const parentStart = parent.startTimeMicros!;
+    for (const child of table.children.get(parent.pid) ?? []) {
+      if (found.has(child.pid)) continue;
+      if (child.startTimeMicros === undefined || child.startTimeMicros < parentStart) continue;
+      found.set(child.pid, child);
+      pending.push(child);
+    }
+  }
+  return [...found.values()];
+}
+
+/** Those of `rows` that `current` still lists with the same pid and start microsecond. */
+export function claudeSameProcesses(
+  rows: ReadonlyArray<ClaudeProcessRow>,
+  current: ReadonlyArray<ClaudeProcessRow>,
+): ReadonlyArray<ClaudeProcessRow> {
+  const byPid = new Map(current.map((row) => [row.pid, row.startTimeMicros] as const));
+  return rows.filter(
+    (row) => row.startTimeMicros !== undefined && byPid.get(row.pid) === row.startTimeMicros,
+  );
+}
+
+/** The shell Claude would run, unless it is one of Noli's wrappers. */
+export function claudeRealShell(env: Readonly<Record<string, string | undefined>>) {
+  return [env[CLAUDE_REAL_SHELL_ENV], env.CLAUDE_CODE_SHELL, env.SHELL].find(
+    (shell): shell is string => !!shell && !CLAUDE_SHELL_WRAPPER_PATH.test(shell),
+  );
+}
+
+/** Only an absolute bash or zsh is wrapped; Claude Code picks its own shell for anything else. */
+export function claudeWrappableShell(shell: string | undefined) {
+  return shell !== undefined && /^\/(?:.*\/)?(?:bash|zsh)$/.test(shell) ? shell : undefined;
+}
+
+/**
+ * The CLI's environment on macOS: with `wrap`, Claude's shell is the wrapper that opens the
+ * marker; without it, no other server's wrapper or marker is inherited, so a server started from
+ * an agent's shell never hands its CLI a wrapper that may run itself or be deleted.
+ */
+export function claudeShellEnvironment(
+  env: Readonly<Record<string, string | undefined>>,
+  wrap?: { readonly wrapper: string; readonly shell: string; readonly marker: string },
+): Record<string, string | undefined> {
+  const {
+    [CLAUDE_REAL_SHELL_ENV]: inheritedShell,
+    [CLAUDE_FD_MARKER_ENV]: _inheritedMarker,
+    ...rest
+  } = env;
+  if (wrap !== undefined)
+    return {
+      ...rest,
+      CLAUDE_CODE_SHELL: wrap.wrapper,
+      [CLAUDE_REAL_SHELL_ENV]: wrap.shell,
+      [CLAUDE_FD_MARKER_ENV]: wrap.marker,
+    };
+  const shell = rest.CLAUDE_CODE_SHELL;
+  if (shell === undefined || !CLAUDE_SHELL_WRAPPER_PATH.test(shell)) return rest;
+  const { CLAUDE_CODE_SHELL: _wrapper, ...withoutWrapper } = rest;
+  return inheritedShell === undefined
+    ? withoutWrapper
+    : { ...withoutWrapper, CLAUDE_CODE_SHELL: inheritedShell };
 }
 
 /** What one CLI started, validated by pid and start time on every successful read. */
@@ -1862,18 +1991,10 @@ export const layerQueryRunner: Layer.Layer<
         ? psProcessTable
         : nativeTable.pipe(
             Effect.flatMap((rows) => {
-              const table: ClaudeProcessRow[] = [];
-              for (const { pid, ppid, pgid, startTimeMicros } of rows) {
-                if (pgid === undefined || startTimeMicros === undefined) return psProcessTable;
-                table.push({
-                  pid,
-                  ppid,
-                  pgid,
-                  startTimeSeconds: Math.floor(startTimeMicros / 1_000_000),
-                  startTimeMicros,
-                });
-              }
-              return table.length === 0 ? psProcessTable : Effect.succeed(table);
+              const table = claudeRowsFromIdentities(rows);
+              return table === undefined || table.length === 0
+                ? psProcessTable
+                : Effect.succeed(table);
             }),
             Effect.catch(() => psProcessTable),
           );
@@ -1898,6 +2019,18 @@ export const layerQueryRunner: Layer.Layer<
         ),
       );
     };
+    // `ps -p` exits 1 when any pid has exited but still lists the rest.
+    const readExecutables = (pids: ReadonlyArray<number>) =>
+      processRunner
+        .run({
+          command: "ps",
+          args: ["-ww", "-o", "pid=,comm=", "-p", pids.join(",")],
+          timeout: "5 seconds",
+        })
+        .pipe(
+          Effect.map((comm) => comm.stdout),
+          Effect.orElseSucceed(() => ""),
+        );
     /** Which rows still carry `marker` (`NAME=value`) in their launch environment. */
     const withMarker = (rows: ReadonlyArray<ClaudeProcessRow>, marker: string) => {
       if (rows.length === 0) return Effect.succeed([]);
@@ -1912,7 +2045,7 @@ export const layerQueryRunner: Layer.Layer<
           { concurrency: 16 },
         ).pipe(Effect.map((marked) => marked.flat()));
       }
-      // macOS `ps -E` appends each process's launch environment to its argv with spaces.
+      // macOS 15 and earlier: `ps -E` appends each process's launch environment to its argv.
       return processRunner
         .run({
           command: "ps",
@@ -1921,25 +2054,55 @@ export const layerQueryRunner: Layer.Layer<
           maxOutputBytes: 8 * 1024 * 1024,
         })
         .pipe(
-          Effect.flatMap((result) =>
-            selectMarkedMacOsDescendants(rows, result.stdout, marker, (pids) =>
-              processRunner
-                .run({
-                  command: "ps",
-                  args: ["-ww", "-o", "pid=,comm=", "-p", pids.join(",")],
-                  timeout: "5 seconds",
-                })
-                // `ps -p` exits 1 when any pid has exited but still lists the rest.
-                .pipe(
-                  Effect.map((comm) => comm.stdout),
-                  Effect.orElseSucceed(() => ""),
-                ),
-            ),
-          ),
+          Effect.flatMap((result) => {
+            const marked = parseMarkedMacOsPsPids(result.stdout, marker);
+            const candidates = rows.filter((row) => marked.has(row.pid));
+            return spareMacOsAppBundles(rows, candidates, readExecutables);
+          }),
           Effect.orElseSucceed(() => []),
         );
     };
-    const trackDescendants = (cliPid: number, marker: string) => {
+    const holdingFile = monitor?.processesHoldingFile;
+    // Without microsecond identities nothing is matched, so cleanup waits for a busy monitor.
+    const identities = monitor?.processIdentitiesForCleanup;
+    /**
+     * Stops what holds `marker` on fd 19 and is still the process found, with what it started.
+     * Each is signalled alone. Whenever a pass finds the marker held, one more pass catches what
+     * a job forked meanwhile, even one whose parent exited before its signal.
+     */
+    const stopFdMarked = (marker: ClaudeFdMarker) => {
+      if (holdingFile === undefined || identities === undefined) return Effect.void;
+      const pass = Effect.gen(function* () {
+        const held = yield* holdingFile({
+          fd: CLAUDE_FD_MARKER,
+          dev: marker.dev.toString(),
+          ino: marker.ino.toString(),
+        });
+        // The server holds the marker itself, on any descriptor.
+        const marked = held.filter((row) => row.pid !== process.pid);
+        if (marked.length === 0) return false;
+        const rows = claudeRowsFromIdentities(yield* identities);
+        if (rows === undefined) return true;
+        const found = claudeFdMarkedProcesses(indexClaudeProcessTable(rows), marked);
+        const stopping = yield* spareMacOsAppBundles(rows, found, readExecutables);
+        if (stopping.length === 0) return true;
+        // Reading executables can take seconds, so each pid is checked again right before its signal.
+        const current = claudeRowsFromIdentities(yield* identities);
+        if (current === undefined) return true;
+        for (const row of claudeSameProcesses(stopping, current)) killClaudeProcess(row.pid);
+        return true;
+      });
+      return pass.pipe(
+        Effect.flatMap((held) => (held ? pass : Effect.succeed(false))),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning("orchestration-v2.claude-fd-marker-cleanup-failed", { cause }),
+        ),
+        Effect.asVoid,
+      );
+    };
+    const trackDescendants = (cliPid: number, marker: string | ClaudeFdMarker) => {
       const tracker = descendantPoll.track(cliPid);
       const work = () => {
         tracker.work();
@@ -1947,18 +2110,100 @@ export const layerQueryRunner: Layer.Layer<
       };
       work();
       // A detached job (`nohup … &`) can leave the tree before a poll sees it and sit in its dead
-      // shell's group, so what started since the CLI is also checked for the CLI's marker.
+      // shell's group, so it is also found by the CLI's marker: the fd marker where its shell was
+      // wrapped, else the environment marker.
       const stop = tracker.leftovers.pipe(
         Effect.flatMap(({ tracked, startedSince }) => {
           for (const row of tracked) killClaudeDescendant(row);
-          return withMarker(startedSince, marker);
-        }),
-        Effect.map((rows) => {
-          for (const row of rows) killClaudeDescendant(row);
+          if (typeof marker !== "string") return stopFdMarked(marker);
+          return withMarker(startedSince, marker).pipe(
+            Effect.map((rows) => {
+              for (const row of rows) killClaudeDescendant(row);
+            }),
+          );
         }),
       );
       return { refresh: tracker.refresh, work, settle: tracker.settle, stop };
     };
+    // A server shutting down waits, briefly, for cleanups already running after a CLI exited, so
+    // the resource monitor they read is still there.
+    const exitCleanups = new Set<Fiber.Fiber<unknown, unknown>>();
+    yield* Effect.addFinalizer(() =>
+      Fiber.awaitAll([...exitCleanups]).pipe(Effect.timeout("10 seconds"), Effect.ignore),
+    );
+    // The wrappers live in the state dir, as macOS deletes temp files unused for three days. They
+    // are written once when the server starts; a failure leaves macOS jobs to the poll alone.
+    const serverConfig = Option.getOrUndefined(
+      yield* Effect.serviceOption(ServerConfig.ServerConfig),
+    );
+    const shellWrappers =
+      platform !== "darwin" || serverConfig === undefined || holdingFile === undefined
+        ? undefined
+        : yield* Effect.gen(function* () {
+            const dir = path.join(serverConfig.stateDir, "run", "claude-shell");
+            // One server runs per state dir, so what is here was left by a stopped one.
+            yield* fileSystem.remove(dir, { recursive: true, force: true });
+            yield* fileSystem.makeDirectory(dir, { recursive: true, mode: 0o700 });
+            for (const shell of ["bash", "zsh"])
+              yield* fileSystem.writeFileString(path.join(dir, shell), CLAUDE_SHELL_WRAPPER, {
+                mode: 0o700,
+              });
+            return dir;
+          }).pipe(
+            Effect.asSome,
+            // Any failure, even a defect, leaves sessions unwrapped rather than unable to start.
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("orchestration-v2.claude-shell-wrappers-unavailable", {
+                  cause,
+                }).pipe(Effect.as(Option.none<string>())),
+            ),
+            Effect.forkScoped,
+          );
+    /** A marker for one CLI whose shell is `shell`, or undefined to run it unwrapped. */
+    const openFdMarker = Effect.fn("ClaudeAgentSdkQueryRunner.openFdMarker")(
+      function* (shell: string) {
+        if (shellWrappers === undefined || monitor === undefined) return undefined;
+        // An older monitor cannot find the marker, so its CLIs keep the environment marker alone.
+        const canFind = yield* monitor.capabilities.pipe(
+          Effect.map((capabilities) => capabilities.processFdMarker === true),
+          Effect.orElseSucceed(() => true),
+        );
+        if (!canFind) return undefined;
+        const dir = Option.getOrUndefined(yield* Fiber.join(shellWrappers));
+        if (dir === undefined) return undefined;
+        const wrapper = path.join(dir, path.basename(shell));
+        const wrapperInfo = yield* fileSystem.stat(wrapper);
+        if (wrapperInfo.type !== "File" || (wrapperInfo.mode & 0o100) === 0) return undefined;
+        const markerPath = path.join(dir, `cli-${NodeCrypto.randomUUID()}`);
+        const scope = yield* Scope.make();
+        const release = yield* Effect.cached(
+          Scope.close(scope, Exit.void).pipe(
+            Effect.andThen(fileSystem.remove(markerPath, { force: true })),
+            Effect.ignore,
+          ),
+        );
+        const info = yield* fileSystem.open(markerPath, { flag: "wx", mode: 0o600 }).pipe(
+          Effect.flatMap((file) => file.stat),
+          Scope.provide(scope),
+          Effect.option,
+        );
+        const ino = Option.flatMap(info, (stat) => stat.ino);
+        if (Option.isNone(info) || Option.isNone(ino)) {
+          yield* release;
+          return undefined;
+        }
+        const marker: ClaudeFdMarker = {
+          path: markerPath,
+          dev: info.value.dev,
+          ino: ino.value,
+          release,
+        };
+        return { wrapper, marker };
+      },
+      Effect.orElseSucceed(() => undefined),
+    );
 
     // The open span below is the tracing boundary for both attempts.
     const openQuery = Effect.fnUntraced(function* (input: ClaudeAgentSdkQueryOpenInput) {
@@ -2056,6 +2301,9 @@ export const layerQueryRunner: Layer.Layer<
         stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
       };
       let descendants: ReturnType<typeof trackDescendants> | undefined;
+      // Opened just before query() on macOS; released once the CLI's exit cleanup is done.
+      let fdMarker: ClaudeFdMarker | undefined;
+      const releaseFdMarker = Effect.suspend(() => fdMarker?.release ?? Effect.void);
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
@@ -2075,13 +2323,20 @@ export const layerQueryRunner: Layer.Layer<
               launchChild,
             );
             if (unit === undefined) {
+              const marker = fdMarker ?? `${CLAUDE_CLI_MARKER_ENV}=${cliId}`;
               const track = (pid: number) => {
-                const tracker = trackDescendants(pid, `${CLAUDE_CLI_MARKER_ENV}=${cliId}`);
-                child.once("exit", () => runFork(tracker.stop));
+                const tracker = trackDescendants(pid, marker);
+                child.once("exit", () => {
+                  const cleanup = runFork(tracker.stop.pipe(Effect.ensuring(releaseFdMarker)));
+                  exitCleanups.add(cleanup);
+                  cleanup.addObserver(() => exitCleanups.delete(cleanup));
+                });
                 descendants = tracker;
               };
               if (child.pid !== undefined) track(child.pid);
               else child.once("spawn", () => child.pid !== undefined && track(child.pid));
+              // A CLI that never started has no exit to clean up after.
+              child.once("error", () => child.pid === undefined && runFork(releaseFdMarker));
             }
             return child;
           }
@@ -2122,17 +2377,40 @@ export const layerQueryRunner: Layer.Layer<
         });
         return child;
       };
+      // On macOS the marker's shell wrapper replaces Claude's shell; an inherited one never runs.
+      const realShell =
+        platform === "darwin" && unit === undefined && options.spawnClaudeCodeProcess === undefined
+          ? claudeWrappableShell(claudeRealShell(options.env))
+          : undefined;
       const queryRuntime = yield* Effect.uninterruptibleMask((restore) =>
-        Effect.try({
-          try: () =>
-            withoutClaudeCanUseToolShadowedWarning(() =>
-              query({
-                prompt,
-                options: { ...options, spawnClaudeCodeProcess },
-              }),
-            ),
-          catch: (cause) => queryRunnerError(cause, "query"),
-        }).pipe(
+        (realShell === undefined ? Effect.undefined : openFdMarker(realShell)).pipe(
+          Effect.flatMap((wrapped) => {
+            fdMarker = wrapped?.marker;
+            const env =
+              platform !== "darwin"
+                ? options.env
+                : claudeShellEnvironment(
+                    options.env,
+                    wrapped === undefined || realShell === undefined
+                      ? undefined
+                      : {
+                          wrapper: wrapped.wrapper,
+                          shell: realShell,
+                          marker: wrapped.marker.path,
+                        },
+                  );
+            return Effect.try({
+              try: () =>
+                withoutClaudeCanUseToolShadowedWarning(() =>
+                  query({
+                    prompt,
+                    options: { ...options, env, spawnClaudeCodeProcess },
+                  }),
+                ),
+              catch: (cause) => queryRunnerError(cause, "query"),
+            });
+          }),
+          Effect.tapError(() => (spawnedProcess === undefined ? releaseFdMarker : Effect.void)),
           Effect.tap((queryRuntime) =>
             restore(
               Effect.gen(function* () {
@@ -2211,6 +2489,11 @@ export const layerQueryRunner: Layer.Layer<
                       try: () => queryRuntime[Symbol.asyncDispose](),
                       catch: (cause) => queryRunnerError(cause, "close"),
                     }).pipe(Effect.orDie),
+                  ),
+                  Effect.ensuring(
+                    Effect.suspend(() =>
+                      spawnedProcess === undefined ? releaseFdMarker : Effect.void,
+                    ),
                   ),
                   Effect.orDie,
                 ),
@@ -2500,6 +2783,9 @@ export const layerQueryRunner: Layer.Layer<
         ).pipe(
           Effect.andThen(Queue.shutdown(promptQueue)),
           Effect.andThen(closeClaudeQuery(queryRuntime)),
+          Effect.andThen(
+            Effect.suspend(() => (spawnedProcess === undefined ? releaseFdMarker : Effect.void)),
+          ),
           Effect.tap(() =>
             logProtocolEvent({
               direction: "outgoing",
