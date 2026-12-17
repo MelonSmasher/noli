@@ -1,4 +1,9 @@
-import type { EnvironmentId, ProjectId, PullRequestContextMetadata } from "@noli/contracts";
+import type {
+  EnvironmentId,
+  IssueContextRecord,
+  ProjectId,
+  PullRequestContextMetadata,
+} from "@noli/contracts";
 import { useGT } from "gt-react";
 import { CircleDashedIcon, FilmIcon, ImageIcon, PaperclipIcon, RefreshCwIcon } from "lucide-react";
 import { type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";
@@ -13,6 +18,8 @@ import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
 import { preloadPullRequestDetailPanel } from "./chat/rightPanelSurfacePreload";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { IssueLinkPreview } from "./issue/IssueLinkPreview";
+import { issueStatePresentation } from "./issue/issuePresentation";
 
 export const PULL_REQUEST_CHIP_KINDS = {
   open: "pr-open",
@@ -143,6 +150,58 @@ export function PullRequestChip(props: {
       }
     />
   );
+}
+
+/** Open and completed wear the pull request colours the Issues page gives them; stopped work wears grey. */
+export function issueChipKind(state: IssueContextRecord["state"]): ContextChipKind {
+  if (state.category === "open") return "pr-open";
+  return state.closeReason === undefined || state.closeReason === "completed"
+    ? "pr-merged"
+    : "pr-draft";
+}
+
+export function IssueChip(props: {
+  record: IssueContextRecord;
+  environmentId: EnvironmentId | null;
+  projectId: ProjectId | undefined;
+  copyMarkdown?: string;
+  onOpen: (event: MouseEvent<HTMLElement>, record: IssueContextRecord) => void;
+}) {
+  const gt = useGT();
+  const { record } = props;
+  const StateIcon = issueStatePresentation(record.state).Icon;
+  const button = (
+    <ContextChip
+      kind={issueChipKind(record.state)}
+      render={<button type="button" />}
+      aria-label={gt`Open issue ${{ key: record.displayKey }}: ${{ title: record.title }}`}
+      data-markdown-copy={props.copyMarkdown}
+      onClick={(event) => props.onOpen(event, record)}
+      onAuxClick={(event) => props.onOpen(event, record)}
+    >
+      <StateIcon />
+      <ContextChipLabel>{record.displayKey}</ContextChipLabel>
+    </ContextChip>
+  );
+  if (props.environmentId !== null && props.projectId !== undefined) {
+    return (
+      <IssueLinkPreview
+        link={button}
+        originalUrl={record.url}
+        target={{
+          environmentId: props.environmentId,
+          input: {
+            projectId: props.projectId,
+            tracker: record.tracker,
+            host: record.host,
+            scope: record.scope,
+            key: record.key,
+          },
+        }}
+      />
+    );
+  }
+  return <SharedTooltipTrigger render={button} label={`${record.displayKey} ${record.title}`} />;
 }
 
 /** An attachment where it was placed in the text: its name in the text's own color. */

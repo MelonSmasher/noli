@@ -11,6 +11,7 @@ import type {
   ChatAttachment,
   ComposerContextId,
   EnvironmentContextRecord,
+  IssueContextRecord,
   EnvironmentId,
   PreviewAnnotationPayload,
   ThreadContextRecord,
@@ -66,6 +67,7 @@ import {
   FileChip,
   ImageChipButton,
   PULL_REQUEST_CHIP_KINDS,
+  IssueChip,
   PullRequestChip,
   UnresolvedChip,
 } from "./contextChipParts";
@@ -97,7 +99,8 @@ export type ComposerDraftContextRecord =
       contextId?: ComposerContextId | undefined;
     }
   | { kind: "thread"; record: ThreadContextRecord }
-  | { kind: "environment"; record: EnvironmentContextRecord };
+  | { kind: "environment"; record: EnvironmentContextRecord }
+  | { kind: "issue"; record: IssueContextRecord };
 
 export {
   ComposerContextActionsContext,
@@ -123,6 +126,7 @@ export function composerContextRecordsFromDraft(input: {
   previewAnnotations?: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
+  issueContexts?: ReadonlyArray<IssueContextRecord>;
   images?: ReadonlyArray<ComposerImageAttachment>;
   files?: ReadonlyArray<ComposerFileAttachment>;
   existingAttachments?:
@@ -196,6 +200,9 @@ export function composerContextRecordsFromDraft(input: {
   }
   for (const record of input.environmentContexts ?? []) {
     records.set(record.contextId, { kind: "environment", record });
+  }
+  for (const record of input.issueContexts ?? []) {
+    records.set(record.contextId, { kind: "issue", record });
   }
   return records;
 }
@@ -339,6 +346,18 @@ function PullRequestContextChip(props: { record: ReviewCommentContext; kind: Con
       kindLabel={pullRequestContextKindLabel(props.record, messages)}
       kind={props.kind}
       onOpen={actions.openPullRequest}
+    />
+  );
+}
+
+function ComposerIssueContextChip(props: { record: IssueContextRecord }) {
+  const actions = use(ComposerContextActionsContext);
+  return (
+    <IssueChip
+      record={props.record}
+      environmentId={actions.environmentId}
+      projectId={actions.projectId}
+      onOpen={actions.openIssue}
     />
   );
 }
@@ -575,6 +594,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
     "preview-annotation",
     "thread",
     "environment",
+    "issue",
   ],
   handlers: [
     {
@@ -667,6 +687,16 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       render: (entry, context) =>
         entry.kind === "environment" ? (
           <EnvironmentContextChip record={entry.record} />
+        ) : (
+          <UnresolvedContextChip label={context.label} />
+        ),
+    },
+    {
+      kind: "issue",
+      canRender: (entry) => entry.kind === "issue",
+      render: (entry, context) =>
+        entry.kind === "issue" ? (
+          <ComposerIssueContextChip record={entry.record} />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),

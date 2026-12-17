@@ -213,6 +213,7 @@ describe("detectComposerTrigger", () => {
     for (const [token, kind, query] of [
       ["@src", "path", "src"],
       ["#123", "pull-request", "123"],
+      ["!123", "issue", "123"],
       ["$review", "skill", "review"],
       ["/model", "slash-command", "model"],
     ]) {
@@ -303,6 +304,18 @@ describe("detectComposerTrigger", () => {
       rangeStart: "Compare this with ".length,
       rangeEnd: text.length,
     });
+  });
+
+  it("detects an issue reference only where a word starts with `!` and a key or word", () => {
+    expect(detectComposerTrigger("Fixes !ENG-12", "Fixes !ENG-12".length)).toEqual({
+      kind: "issue",
+      query: "ENG-12",
+      rangeStart: "Fixes ".length,
+      rangeEnd: "Fixes !ENG-12".length,
+    });
+    for (const text of ["Merci !", "if(!ready", "a !=", "Done!"]) {
+      expect(detectComposerTrigger(text, text.length)).toBeNull();
+    }
   });
 
   it("does not keep pull request completion active for headings or embedded hashes", () => {

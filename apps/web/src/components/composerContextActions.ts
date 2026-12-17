@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@noli/contracts";
+import type { EnvironmentId, IssueContextRecord, ProjectId } from "@noli/contracts";
 import { createContext, type MouseEvent } from "react";
 
 export interface ComposerContextActions {
@@ -11,6 +11,7 @@ export interface ComposerContextActions {
   retryFileUpload?: (fileId: string) => void;
   openMention: (path: string) => void;
   openPullRequest: (event: MouseEvent<HTMLElement>, url: string) => void;
+  openIssue: (event: MouseEvent<HTMLElement>, record: IssueContextRecord) => void;
 }
 
 export const ComposerContextActionsContext = createContext<ComposerContextActions>({
@@ -20,4 +21,5 @@ export const ComposerContextActionsContext = createContext<ComposerContextAction
   openFile: () => {},
   openMention: () => {},
   openPullRequest: () => {},
+  openIssue: () => {},
 });

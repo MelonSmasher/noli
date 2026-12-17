@@ -1585,6 +1585,9 @@ export default function ChatView(props: ChatViewProps) {
   const attachmentUploadsCapabilityKnown = attachmentEnvironmentConfig !== null;
   const supportsQuestionAttachments = attachmentEnvironmentConfig !== null;
   const supportsAttachmentUploads = attachmentEnvironmentConfig !== null;
+  const supportsIssueReferences =
+    attachmentEnvironmentConfig?.environment.capabilities.issues === true &&
+    attachmentEnvironmentConfig.environment.capabilities.issueReferences === true;
   const maxFileAttachmentBytes = environmentFileAttachmentBytes(
     attachmentEnvironmentConfig,
     Option.getOrNull(usePreparedConnection(environmentId)),
@@ -4430,6 +4433,10 @@ export default function ChatView(props: ChatViewProps) {
                                 threadPullRequests={
                                   (activeThreadShell ?? activeThread)?.pullRequests
                                 }
+                                issueProjectId={
+                                  supportsIssueReferences ? (activeProject?.id ?? null) : null
+                                }
+                                threadIssues={(activeThreadShell ?? activeThread)?.issues}
                                 onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
                                 permissionsShownInStrip={
                                   showComposerContextStrip && !isServerThread

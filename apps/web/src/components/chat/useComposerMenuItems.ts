@@ -10,16 +10,20 @@ import {
 } from "@noli/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  PullRequestListInput,
-  ServerProvider,
-  ThreadId,
-  ThreadPullRequestLink,
+import {
+  threadIssueKeyOf,
+  type EnvironmentId,
+  type IssueListResult,
+  type ProjectId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type PullRequestListInput,
+  type ServerProvider,
+  type ThreadId,
+  type ThreadIssueLink,
+  type ThreadPullRequestLink,
 } from "@noli/contracts";
+import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
@@ -46,6 +50,9 @@ import {
   type EnvironmentQueryTarget,
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
+import { issueEnvironment } from "~/state/issues";
+import { issueContextRecord } from "~/lib/composerContextRecords";
+import { composerIssueMatches } from "./composerIssueMatches";
 import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/state/queries";
 import {
   matchesPullRequestQuery,
@@ -62,10 +69,21 @@ import {
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
+const COMPOSER_ISSUE_LIST_LIMIT = 30;
+const COMPOSER_ISSUE_RESULT_LIMIT = 12;
+const COMPOSER_ISSUE_QUERY_MAX_LENGTH = 200;
+
+/** The first git-host scope the listing read, whose issues a bare number names. */
+function exactIssueScope(answer: IssueListResult | null) {
+  return (
+    answer?.scopes?.find((scope) => sourceControlClients.find(scope.tracker) !== undefined) ?? null
+  );
+}
+
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
-/** Builds the @, /, $ and # suggestion lists, running the searches each trigger needs. */
+/** Builds the @, /, $, # and ! suggestion lists, running the searches each trigger needs. */
 export function useComposerMenuItems({
   composerTrigger,
   environmentId,
@@ -75,6 +93,8 @@ export function useComposerMenuItems({
   pullRequestProjectId,
   pullRequestRepository,
   threadPullRequests,
+  issueProjectId,
+  threadIssues,
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
@@ -93,6 +113,9 @@ export function useComposerMenuItems({
   readonly gitCwd: string | null;
   readonly activeThreadId: ThreadId | null;
   readonly pullRequestProjectId: ProjectId | null;
+  /** The project `!` lists issues from; null where this environment can't take issue references. */
+  readonly issueProjectId: ProjectId | null;
+  readonly threadIssues: ReadonlyArray<ThreadIssueLink> | undefined;
   readonly pullRequestRepository: string | null;
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
   readonly sideChatAvailable: boolean;
@@ -210,6 +233,47 @@ export function useComposerMenuItems({
             repository: pullRequestRepository,
             number: settledPullRequestNumber,
           },
+        }),
+  );
+
+  // An answer to an agent's question carries no issues, as it carries no machines.
+  const issueListProjectId = questionAttachmentTarget === null ? issueProjectId : null;
+  const issueTriggerQuery =
+    composerTrigger?.kind === "issue"
+      ? composerTrigger.query.slice(0, COMPOSER_ISSUE_QUERY_MAX_LENGTH)
+      : null;
+  const debouncedIssueQuery = useDebouncedValue(issueTriggerQuery, 180);
+  const settledIssueQuery = issueTriggerQuery === debouncedIssueQuery ? issueTriggerQuery : null;
+  const issueListLookup = useEnvironmentQuery(
+    settledIssueQuery === null || issueListProjectId === null
+      ? null
+      : issueEnvironment.list({
+          environmentId,
+          input: {
+            state: "all",
+            projectId: issueListProjectId,
+            limit: COMPOSER_ISSUE_LIST_LIMIT,
+            query: settledIssueQuery,
+          },
+        }),
+  );
+  // Git hosts search text, not numbers: `!123` there is read directly, once, from one scope.
+  const exactIssueKey =
+    settledIssueQuery !== null && /^[1-9]\d*$/u.test(settledIssueQuery) ? settledIssueQuery : null;
+  const exactIssueScopeRef = exactIssueKey === null ? null : exactIssueScope(issueListLookup.data);
+  const exactIssueLookup = useEnvironmentQuery(
+    exactIssueScopeRef === null ||
+      exactIssueKey === null ||
+      issueListLookup.data?.entries.some(
+        (entry) =>
+          entry.tracker === exactIssueScopeRef.tracker &&
+          entry.scope.toLowerCase() === exactIssueScopeRef.scope.toLowerCase() &&
+          entry.key === exactIssueKey,
+      ) !== false
+      ? null
+      : issueEnvironment.detail({
+          environmentId,
+          input: { ...exactIssueScopeRef, key: exactIssueKey },
         }),
   );
 
@@ -435,6 +499,41 @@ export function useComposerMenuItems({
             : `${pullRequest.repository} · ${pullRequest.title}`,
       }));
     }
+    if (composerTrigger.kind === "issue" && issueListProjectId !== null) {
+      const answer = issueListLookup.data;
+      const linkedKeys = new Set(
+        (threadIssues ?? [])
+          .filter((link) => link.projectId === issueListProjectId)
+          .map(threadIssueKeyOf),
+      );
+      const matches = composerIssueMatches({
+        entries: answer?.entries ?? [],
+        exact: exactIssueLookup.data?.key === exactIssueKey ? exactIssueLookup.data : null,
+        query: composerTrigger.query,
+        searchedByTracker: (entry) =>
+          answer?.trackers.find(
+            (tracker) =>
+              tracker.tracker === entry.tracker &&
+              tracker.host.toLowerCase() === entry.host.toLowerCase(),
+          )?.capabilities?.search === true,
+        linkedKeys,
+        limit: COMPOSER_ISSUE_RESULT_LIMIT,
+      });
+      return matches.flatMap((entry) => {
+        const record = issueContextRecord(entry);
+        return record === null
+          ? []
+          : [
+              {
+                id: `issue:${record.contextId}`,
+                type: "issue" as const,
+                record,
+                label: record.displayKey,
+                description: record.title,
+              },
+            ];
+      });
+    }
     return [];
   })();
   const isLoading =
@@ -447,7 +546,12 @@ export function useComposerMenuItems({
       (pullRequestLookup.isPending ||
         pullRequestTextQuery !== debouncedPullRequestTextQuery ||
         pullRequestTriggerNumber !== debouncedPullRequestNumber ||
-        exactPullRequestLookup.isPending));
+        exactPullRequestLookup.isPending)) ||
+    (composerTriggerKind === "issue" &&
+      issueListProjectId !== null &&
+      (issueTriggerQuery !== debouncedIssueQuery ||
+        issueListLookup.isPending ||
+        exactIssueLookup.isPending));
   const emptyState = (() => {
     if (composerTriggerKind === "skill") {
       return gt`No skills found. Try / to browse provider commands.`;
@@ -465,6 +569,21 @@ export function useComposerMenuItems({
       return composerTrigger?.query
         ? gt`No pull request matches ${{ query: composerTrigger.query }}.`
         : gt`No pull requests found in this repository.`;
+    }
+    if (composerTriggerKind === "issue") {
+      if (issueListProjectId === null) {
+        return questionAttachmentTarget === null
+          ? gt`Issues are not available for this project.`
+          : gt`Issues can't be referenced in an answer.`;
+      }
+      if (
+        issueListLookup.error !== null ||
+        (issueListLookup.data?.entries.length === 0 &&
+          (issueListLookup.data?.errors.length ?? 0) > 0)
+      ) {
+        return gt`Issues could not be read for this project.`;
+      }
+      return gt`No issue matches ${{ query: composerTrigger?.query ?? "" }}.`;
     }
     return composerTriggerKind === "path"
       ? gt`No matching files or folders.`

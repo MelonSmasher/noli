@@ -4,6 +4,7 @@ import { unified } from "unified";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  detectComposerIssueTrigger,
   detectComposerTrigger,
   parseSideChatCommand,
   serializeComposerFileLink,
@@ -93,6 +94,27 @@ describe("detectComposerTrigger", () => {
     "does not detect a pull request in %j",
     (text) => {
       expect(detectComposerTrigger(text, text.length)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["Fix !42", "42"],
+    ["Fix !ENG-12", "ENG-12"],
+    ["!login", "login"],
+  ])("detects an issue reference in %j", (text, query) => {
+    const token = `!${query}`;
+    expect(detectComposerIssueTrigger(token, text.length)).toEqual({
+      kind: "issue",
+      query,
+      rangeStart: text.length - token.length,
+      rangeEnd: text.length,
+    });
+  });
+
+  it.each(["!", "Done!", "!=", "!!", "![image]", "(!isValid", "wait!42"])(
+    "does not detect an issue in the word %j",
+    (token) => {
+      expect(detectComposerIssueTrigger(token, token.length)).toBeNull();
     },
   );
 
