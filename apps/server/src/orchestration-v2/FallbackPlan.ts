@@ -274,7 +274,12 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   const triedAccounts = [
     ...new Set(
       triedRuns
-        .filter((selection) => modelOf(selection) === modelOf(run.modelSelection))
+        // An alias can name different models on different accounts: resolve it on each one.
+        .filter(
+          (selection) =>
+            modelOf(selection) ===
+            modelOf({ ...run.modelSelection, instanceId: selection.instanceId }),
+        )
         .map((selection) => selection.instanceId),
     ),
   ];

@@ -417,7 +417,7 @@ const REFUSED_PROMPT_MESSAGE =
 /**
  * Google answers RESOURCE_EXHAUSTED to some prompts on accounts with quota left (port plan §5.6), so
  * a quota failure stays a usage limit only while `usage --json` shows the model's group spent (or
- * cannot tell). "Individual quota reached" skips the read. A confirmed spend cools only that group.
+ * cannot tell). "Individual quota reached" skips the read. A confirmed spend cools only that model.
  */
 const refusedPromptUnlessSpent = (
   outcome: AntigravityTurnFailure | undefined,
@@ -446,7 +446,7 @@ const refusedPromptUnlessSpent = (
 
 const QUOTA_READ_TIMEOUT = "10 seconds";
 // Google cuts a group off short of 100% used (`gemini-weekly` read 99.58%). A false "spent" only
-// cools that model on the account and moves the turn; a false "quota left" strands the turn.
+// cools the failed model on the account and moves the turn; a false "quota left" strands it.
 const QUOTA_SPENT_PERCENT = 95;
 
 /**
@@ -457,29 +457,30 @@ export const quotaSpentFromUsage = (
   readUsage: Effect.Effect<ServerProviderUsageLimits>,
   model: string | undefined,
 ): Effect.Effect<boolean | undefined> =>
-  readUsage.pipe(
-    Effect.timeoutOption(QUOTA_READ_TIMEOUT),
-    Effect.flatMap((read) => {
-      if (Option.isNone(read)) {
-        return Effect.logWarning("Antigravity quota read timed out; keeping the usage limit.").pipe(
-          Effect.as(undefined),
-        );
-      }
-      const usage = read.value;
-      const groups =
-        model === undefined
-          ? []
-          : usage.windows.filter((window) => antigravityBucketMeters(window.id, model) === true);
-      if (usage.unavailable !== undefined || groups.length === 0) {
-        return Effect.logWarning("Antigravity quota read failed; keeping the usage limit.", {
-          reason:
-            usage.unavailable?.reason ??
-            (model === undefined ? "unknown model" : "no quota group for the model"),
-        }).pipe(Effect.as(undefined));
-      }
-      return Effect.succeed(groups.some((window) => window.usedPercent >= QUOTA_SPENT_PERCENT));
-    }),
-  );
+  model === undefined
+    ? Effect.logWarning(
+        "Antigravity quota read skipped for an unknown model; keeping the usage limit.",
+      ).pipe(Effect.as(undefined))
+    : readUsage.pipe(
+        Effect.timeoutOption(QUOTA_READ_TIMEOUT),
+        Effect.flatMap((read) => {
+          if (Option.isNone(read)) {
+            return Effect.logWarning(
+              "Antigravity quota read timed out; keeping the usage limit.",
+            ).pipe(Effect.as(undefined));
+          }
+          const usage = read.value;
+          const groups = usage.windows.filter(
+            (window) => antigravityBucketMeters(window.id, model) === true,
+          );
+          if (usage.unavailable !== undefined || groups.length === 0) {
+            return Effect.logWarning("Antigravity quota read failed; keeping the usage limit.", {
+              reason: usage.unavailable?.reason ?? "no quota group for the model",
+            }).pipe(Effect.as(undefined));
+          }
+          return Effect.succeed(groups.some((window) => window.usedPercent >= QUOTA_SPENT_PERCENT));
+        }),
+      );
 
 const conversationSegments = ["antigravity-acp", "conversations"];
 

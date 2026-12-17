@@ -478,6 +478,50 @@ describe("fallback steps", () => {
     }),
   );
 
+  it.effect(
+    "keeps out every account the turn failed on, though an alias names another model on each",
+    () =>
+      Effect.gen(function* () {
+        const accountC = ProviderInstanceId.make("account-c");
+        const runs = [
+          run(1, { modelSelection: selection(accountA, "codex-default") }),
+          run(2, {
+            providerInstanceId: accountB,
+            modelSelection: selection(accountB, "codex-default"),
+            fallback: {
+              ofRunId: RunId.make("run:1"),
+              reason: "usage_limit",
+              step: "account",
+              count: 1,
+              to: selection(accountB, "codex-default"),
+            },
+          }),
+        ];
+        // The harness default is a different model on each account.
+        const modelOf = (picked: ModelSelection) =>
+          picked.model !== "codex-default"
+            ? picked.model
+            : picked.instanceId === accountA
+              ? "gpt-5.4"
+              : "gpt-5.4-mini";
+        const { target, excluded } = yield* plan(
+          {
+            "codex/codex-default": {
+              selection: selection(accountC, "codex-default"),
+              soonestOnly: false,
+            },
+          },
+          runs,
+          { modelOf },
+        );
+        expect(excluded).toEqual([`codex/codex-default-${accountB},${accountA}`]);
+        expect(target).toEqual({
+          step: "account",
+          selection: selection(accountC, "codex-default"),
+        });
+      }),
+  );
+
   it.effect("goes back to an account after a run that did work, once it has reset", () =>
     Effect.gen(function* () {
       const runs = [
