@@ -210,6 +210,11 @@ export class NativeTelemetryClient extends Context.Service<
       ReadonlyArray<ResourceMonitorProcessTableEntry>,
       NativeTelemetryClientError
     >;
+    /** `processIdentities` that waits as long as any other table read, for cleanup with no fallback. */
+    readonly processIdentitiesForCleanup?: Effect.Effect<
+      ReadonlyArray<ResourceMonitorProcessTableEntry>,
+      NativeTelemetryClientError
+    >;
     /** This user's processes, with identities, whose `marker.fd` is the marker's file. */
     readonly processesHoldingFile?: (
       marker: ResourceMonitorFdMarker,
@@ -1068,6 +1073,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   const processTable = Effect.fnUntraced(function* (
     identities: boolean,
     fdMarker?: ResourceMonitorFdMarker,
+    patient = false,
   ) {
     const current = yield* Ref.get(state);
     if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
@@ -1086,7 +1092,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
 
     // A busy monitor must leave time for the cleanup tracker's ps fallback.
     const timeout =
-      identities && fdMarker === undefined ? Duration.millis(250) : PROCESS_TABLE_REQUEST_TIMEOUT;
+      identities && fdMarker === undefined && !patient
+        ? Duration.millis(250)
+        : PROCESS_TABLE_REQUEST_TIMEOUT;
     const requestId = yield* random
       .uuidV4()
       .pipe(
@@ -1241,6 +1249,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     sampleNow,
     processTable: processTable(false),
     processIdentities: processTable(true),
+    processIdentitiesForCleanup: processTable(true, undefined, true),
     processesHoldingFile: Effect.fn("NativeTelemetryClient.processesHoldingFile")(function* (
       marker: ResourceMonitorFdMarker,
     ) {

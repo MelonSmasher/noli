@@ -1496,6 +1496,23 @@ fn main() -> io::Result<()> {
                             },
                         )?;
                     }
+                    // A marker lookup never answers with the whole table.
+                    #[cfg(target_os = "macos")]
+                    Command::ProcessTable {
+                        fd_marker: Some(_),
+                        request_id,
+                        ..
+                    } => {
+                        write_event(
+                            &mut writer,
+                            &ProcessTableEvent::<ProcessTableEntry> {
+                                version: PROTOCOL_VERSION,
+                                event_type: "processTable",
+                                request_id: &request_id,
+                                processes: Vec::new(),
+                            },
+                        )?;
+                    }
                     Command::ProcessTable { request_id, .. } => {
                         let event = ProcessTableEvent {
                             version: PROTOCOL_VERSION,

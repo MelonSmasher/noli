@@ -645,6 +645,15 @@ function killClaudeDescendant(row: ClaudeProcessRow) {
 
 const MACOS_APP_BUNDLE_EXECUTABLE = /^\/(?:.+\/)?[^/]+\.app\/Contents\/MacOS\/.+/i;
 
+function parseMarkedMacOsPsPids(psEnvOutput: string, marker: string): ReadonlySet<number> {
+  return new Set(
+    psEnvOutput.split("\n").flatMap((line) => {
+      const [pid, ...words] = line.trim().split(/\s+/);
+      return words.includes(marker) ? [Number(pid)] : [];
+    }),
+  );
+}
+
 function parsePsExecutablePaths(psCommOutput: string): ReadonlyMap<number, string> {
   const executables = new Map<number, string>();
   for (const line of psCommOutput.split("\n")) {
@@ -2010,17 +2019,6 @@ export const layerQueryRunner: Layer.Layer<
         ),
       );
     };
-    /** Which rows still carry `marker` (`NAME=value`) in their launch environment on Linux. */
-    const withMarker = (rows: ReadonlyArray<ClaudeProcessRow>, marker: string) =>
-      Effect.forEach(
-        rows,
-        (row) =>
-          fileSystem.readFileString(`/proc/${row.pid}/environ`).pipe(
-            Effect.map((environ) => (environ.split("\0").includes(marker) ? [row] : [])),
-            Effect.orElseSucceed(() => []),
-          ),
-        { concurrency: 16 },
-      ).pipe(Effect.map((marked) => marked.flat()));
     // `ps -p` exits 1 when any pid has exited but still lists the rest.
     const readExecutables = (pids: ReadonlyArray<number>) =>
       processRunner
@@ -2033,8 +2031,40 @@ export const layerQueryRunner: Layer.Layer<
           Effect.map((comm) => comm.stdout),
           Effect.orElseSucceed(() => ""),
         );
+    /** Which rows still carry `marker` (`NAME=value`) in their launch environment. */
+    const withMarker = (rows: ReadonlyArray<ClaudeProcessRow>, marker: string) => {
+      if (rows.length === 0) return Effect.succeed([]);
+      if (platform === "linux") {
+        return Effect.forEach(
+          rows,
+          (row) =>
+            fileSystem.readFileString(`/proc/${row.pid}/environ`).pipe(
+              Effect.map((environ) => (environ.split("\0").includes(marker) ? [row] : [])),
+              Effect.orElseSucceed(() => []),
+            ),
+          { concurrency: 16 },
+        ).pipe(Effect.map((marked) => marked.flat()));
+      }
+      // macOS 15 and earlier: `ps -E` appends each process's launch environment to its argv.
+      return processRunner
+        .run({
+          command: "ps",
+          args: ["-E", "-ww", "-o", "pid=,command=", "-p", rows.map((row) => row.pid).join(",")],
+          timeout: "5 seconds",
+          maxOutputBytes: 8 * 1024 * 1024,
+        })
+        .pipe(
+          Effect.flatMap((result) => {
+            const marked = parseMarkedMacOsPsPids(result.stdout, marker);
+            const candidates = rows.filter((row) => marked.has(row.pid));
+            return spareMacOsAppBundles(rows, candidates, readExecutables);
+          }),
+          Effect.orElseSucceed(() => []),
+        );
+    };
     const holdingFile = monitor?.processesHoldingFile;
-    const identities = monitor?.processIdentities;
+    // Without microsecond identities nothing is matched, so cleanup waits for a busy monitor.
+    const identities = monitor?.processIdentitiesForCleanup;
     /**
      * Stops what holds `marker` on fd 19 and is still the process found, with what it started.
      * Each is signalled alone; a second pass catches what one forked meanwhile.
@@ -2064,10 +2094,13 @@ export const layerQueryRunner: Layer.Layer<
       });
       return pass.pipe(
         Effect.flatMap((stopped) => (stopped ? pass : Effect.succeed(false))),
-        Effect.ignore,
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.claude-fd-marker-cleanup-failed", { cause }),
+        ),
+        Effect.asVoid,
       );
     };
-    const trackDescendants = (cliPid: number, marker: string | ClaudeFdMarker | undefined) => {
+    const trackDescendants = (cliPid: number, marker: string | ClaudeFdMarker) => {
       const tracker = descendantPoll.track(cliPid);
       const work = () => {
         tracker.work();
@@ -2075,11 +2108,11 @@ export const layerQueryRunner: Layer.Layer<
       };
       work();
       // A detached job (`nohup … &`) can leave the tree before a poll sees it and sit in its dead
-      // shell's group, so it is also found by the CLI's marker.
+      // shell's group, so it is also found by the CLI's marker: the fd marker where its shell was
+      // wrapped, else the environment marker.
       const stop = tracker.leftovers.pipe(
         Effect.flatMap(({ tracked, startedSince }) => {
           for (const row of tracked) killClaudeDescendant(row);
-          if (marker === undefined) return Effect.void;
           if (typeof marker !== "string") return stopFdMarked(marker);
           return withMarker(startedSince, marker).pipe(
             Effect.map((rows) => {
@@ -2115,10 +2148,15 @@ export const layerQueryRunner: Layer.Layer<
               });
             return dir;
           }).pipe(
-            Effect.tapError((cause) =>
-              Effect.logWarning("orchestration-v2.claude-shell-wrappers-unavailable", { cause }),
+            Effect.asSome,
+            // Any failure, even a defect, leaves sessions unwrapped rather than unable to start.
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("orchestration-v2.claude-shell-wrappers-unavailable", {
+                  cause,
+                }).pipe(Effect.as(Option.none<string>())),
             ),
-            Effect.option,
             Effect.forkScoped,
           );
     /** A marker for one CLI whose shell is `shell`, or undefined to run it unwrapped. */
@@ -2266,9 +2304,8 @@ export const layerQueryRunner: Layer.Layer<
             let stderrDone = () => {};
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             const cliId = NodeCrypto.randomUUID();
-            const envMarker = unit === undefined && platform !== "darwin";
             const child = spawnClaudeProcessGroup(
-              envMarker
+              unit === undefined
                 ? { ...spawnOptions, env: { ...spawnOptions.env, [CLAUDE_CLI_MARKER_ENV]: cliId } }
                 : spawnOptions,
               stopScope,
@@ -2278,7 +2315,7 @@ export const layerQueryRunner: Layer.Layer<
               launchChild,
             );
             if (unit === undefined) {
-              const marker = envMarker ? `${CLAUDE_CLI_MARKER_ENV}=${cliId}` : fdMarker;
+              const marker = fdMarker ?? `${CLAUDE_CLI_MARKER_ENV}=${cliId}`;
               const track = (pid: number) => {
                 const tracker = trackDescendants(pid, marker);
                 child.once("exit", () => {

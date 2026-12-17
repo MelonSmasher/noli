@@ -368,9 +368,11 @@ const fdMarkerQueryRunner = layerQueryRunner.pipe(
 );
 const monitorHealthy = Effect.gen(function* () {
   const { latest, changes } = yield* (yield* NativeTelemetry.NativeTelemetryClient).subscribeHealth;
-  if (latest.status === "healthy") return;
+  // A degraded monitor still answers commands.
+  const answers = (status: string) => status === "healthy" || status === "degraded";
+  if (answers(latest.status)) return;
   yield* changes.pipe(
-    Stream.filter((health) => health.status === "healthy"),
+    Stream.filter((health) => answers(health.status)),
     Stream.take(1),
     Stream.runDrain,
   );

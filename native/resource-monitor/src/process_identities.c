@@ -66,7 +66,8 @@ int noli_fd_marker_processes(void *context, identity_visitor visit, int fd, uint
         if (proc_pidfdinfo(pid, fd, PROC_PIDFDVNODEINFO, &file, sizeof(file)) != (int)sizeof(file))
             continue;
         const struct vinfo_stat *stat = &file.pvi.vi_stat;
-        if (!S_ISREG(stat->vst_mode) || (uint64_t)stat->vst_dev != dev ||
+        // dev_t is 32 bits; a caller may hand a negative one over sign-extended.
+        if (!S_ISREG(stat->vst_mode) || (uint32_t)stat->vst_dev != (uint32_t)dev ||
             (uint64_t)stat->vst_ino != ino)
             continue;
         if (!read_identity(pid, &after) || after.pbi_start_tvsec != before.pbi_start_tvsec ||
