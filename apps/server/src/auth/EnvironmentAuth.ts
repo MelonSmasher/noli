@@ -119,6 +119,8 @@ export interface AuthenticatedSession {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
+  /** The paired controller this connection came from through the Mesh ingress. */
+  readonly meshController?: MeshIngress.MeshPeer;
 }
 
 const serverAuthInternalErrorContext = {
@@ -726,7 +728,10 @@ export const make = Effect.gen(function* () {
     (request: HttpServerRequest.HttpServerRequest) =>
     <S extends { readonly subject: string; readonly scopes: ReadonlyArray<AuthEnvironmentScope> }>(
       session: S,
-    ) => {
+    ): Effect.Effect<
+      S & { readonly meshController?: MeshIngress.MeshPeer },
+      ServerAuthInvalidCredentialError
+    > => {
       const peer = meshIngress.peerOf(request);
       if (!MeshIngress.sessionAdmitted(peer, session.subject)) {
         return Effect.fail(
@@ -735,8 +740,10 @@ export const make = Effect.gen(function* () {
           }),
         );
       }
-      const role = Option.getOrUndefined(peer)?.role;
-      if (role === undefined) return Effect.succeed(session);
+      if (Option.isNone(peer)) return Effect.succeed(session);
+      const meshController = peer.value;
+      const role = meshController.role;
+      if (role === undefined) return Effect.succeed({ ...session, meshController });
       const granted = MeshSessions.meshControllerScopes(role);
       // Issued under a narrower role: refused (not as revoked, which reads as "pair again"), so
       // the device opens a new Mesh session with its new access.
@@ -751,6 +758,7 @@ export const make = Effect.gen(function* () {
       return Effect.succeed({
         ...session,
         scopes: session.scopes.filter((scope) => allowed.has(scope)),
+        meshController,
       });
     };
 
@@ -1405,6 +1413,9 @@ export const make = Effect.gen(function* () {
               ? { proofKeyThumbprint: session.proofKeyThumbprint }
               : {}),
             ...(session.expiresAt ? { expiresAt: session.expiresAt } : {}),
+            ...(session.meshController === undefined
+              ? {}
+              : { meshController: session.meshController }),
           };
         }
       }

@@ -189,6 +189,32 @@
   "20f581223726cde5": "Kunde inte länka: den andra miljön nekade",
   "d68415f421614d0b": ["Kunde inte länka: ", ["failure"]],
   "008aed57fa05dfe6": "Begäran avslutades",
+  "f4097e807c7ed585": [
+    "Bara en dator med full kontroll över ",
+    ["environment"],
+    " via Noli Mesh kan länka sig själv till den."
+  ],
+  "1500673704546234": [
+    "Parkoppla först ",
+    ["environment"],
+    " med den här datorn: kör noli mesh discover i en terminal på ",
+    ["environment"],
+    " och sedan noli mesh pair med den här datorns namn. Godkänn det här med full kontroll och bekräfta sedan på ",
+    ["environment"],
+    "."
+  ],
+  "aeccddb4ddd721e7": [
+    "Parkoppla först ",
+    ["environment"],
+    " med den här datorn: kör ",
+    ["command"],
+    " i en terminal på ",
+    ["environment"],
+    ". Godkänn det här med full kontroll och bekräfta sedan på ",
+    ["environment"],
+    "."
+  ],
+  "3c8b509b4a9402ba": ["Noli Mesh svarar inte på ", ["environment"], ". Försök igen."],
   "27fa584b3d179633": "Kunde inte svara på begäran. Försök igen.",
   "19f516bedbfd712b": ["Det gick inte att läsa den här tråden via ", ["via"]],
   "7f700cec3baf64a3": [["via"], " kan behöva uppdateras innan den kan läsa länkade trådar."],
@@ -9642,14 +9668,6 @@
   "eb9eb07b4eb02934": "den datorn",
   "d6ea3e6e3cae3dbb": "Länka en dator",
   "f3dba64bd1f08974": "Länka en dator till den här miljön",
-  "c7b0cf9f77921ad5": [
-    "Svara på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": bara en session på den datorn kan länka den."
-  ],
   "3910d98cf23801d2": [
     "Uppdatera ",
     {
@@ -9658,8 +9676,45 @@
     },
     " för att länka datorer via Noli Mesh."
   ],
+  "a0af229ebfde0073": [
+    "Svara på det här på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eller öppna tråden från datorn du vill länka."
+  ],
+  "c7b0cf9f77921ad5": [
+    "Svara på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": bara en session på den datorn kan länka den."
+  ],
   "a5d211c810f56b07": "Avböj",
   "9ed67520d676709f": "Välj dator…",
+  "a6bce43f0158455d": [
+    "Länka ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a3aea9458494ee4f": [
+    "Agenter på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommer att arbeta på ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". En befintlig länk behåller sin åtkomst."
+  ],
   "02a9a9ff42e37247": "en länkad miljö",
   "4004d4b5a854dac4": ["På ", ["label"], " via ", ["via"], " · Arbetar"],
   "bff148052d4f9ff3": ["På ", ["label"], " via ", ["via"]],

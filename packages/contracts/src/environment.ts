@@ -193,6 +193,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Links to and from paired servers over Noli Mesh with no pairing code: a full-control
       Mesh grant approves the link's sign-in (`{ _tag: "mesh" }` decisions). */
   meshLinks: Schema.optionalKey(Schema.Boolean),
+  /** A link request may be declined by any session that runs threads, and a full-control Mesh
+      controller may answer it by linking its own machine (`link-controller`). */
+  meshControllerLinkAnswers: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */

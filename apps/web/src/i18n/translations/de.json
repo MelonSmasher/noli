@@ -196,6 +196,32 @@
   "20f581223726cde5": "Verknüpfen fehlgeschlagen: Die andere Umgebung hat abgelehnt",
   "d68415f421614d0b": ["Verknüpfen fehlgeschlagen: ", ["failure"]],
   "008aed57fa05dfe6": "Anfrage beendet",
+  "f4097e807c7ed585": [
+    "Nur ein Rechner mit voller Kontrolle über ",
+    ["environment"],
+    " per Noli Mesh kann sich damit verknüpfen."
+  ],
+  "1500673704546234": [
+    "Kopple ",
+    ["environment"],
+    " zuerst mit diesem Rechner: Führe in einem Terminal auf ",
+    ["environment"],
+    " noli mesh discover aus, dann noli mesh pair mit dem Namen dieses Rechners. Genehmige es hier mit voller Kontrolle und bestätige es dann auf ",
+    ["environment"],
+    "."
+  ],
+  "aeccddb4ddd721e7": [
+    "Kopple ",
+    ["environment"],
+    " zuerst mit diesem Rechner: Führe in einem Terminal auf ",
+    ["environment"],
+    " ",
+    ["command"],
+    " aus. Genehmige es hier mit voller Kontrolle und bestätige es dann auf ",
+    ["environment"],
+    "."
+  ],
+  "3c8b509b4a9402ba": ["Noli Mesh antwortet auf ", ["environment"], " nicht. Versuche es erneut."],
   "27fa584b3d179633": "Die Anfrage konnte nicht beantwortet werden. Versuche es erneut.",
   "19f516bedbfd712b": ["Dieser Thread konnte nicht über ", ["via"], " gelesen werden"],
   "7f700cec3baf64a3": [
@@ -9734,14 +9760,6 @@
   "eb9eb07b4eb02934": "diesem Rechner",
   "d6ea3e6e3cae3dbb": "Rechner verknüpfen",
   "f3dba64bd1f08974": "Einen Rechner mit dieser Umgebung verknüpfen",
-  "c7b0cf9f77921ad5": [
-    "Beantworte das auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": Nur eine Sitzung auf diesem Rechner kann ihn verknüpfen."
-  ],
   "3910d98cf23801d2": [
     "Aktualisiere ",
     {
@@ -9750,8 +9768,44 @@
     },
     ", um Rechner über Noli Mesh zu verknüpfen."
   ],
+  "a0af229ebfde0073": [
+    "Beantworte das auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " oder öffne diesen Thread auf dem Rechner, den du verknüpfen möchtest."
+  ],
+  "c7b0cf9f77921ad5": [
+    "Beantworte das auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": Nur eine Sitzung auf diesem Rechner kann ihn verknüpfen."
+  ],
   "a5d211c810f56b07": "Ablehnen",
   "9ed67520d676709f": "Rechner auswählen…",
+  "a6bce43f0158455d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " verknüpfen…"
+  ],
+  "a3aea9458494ee4f": [
+    "Agents auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " arbeiten dann auf ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Eine bestehende Verknüpfung behält ihren Zugriff."
+  ],
   "02a9a9ff42e37247": "einer verknüpften Umgebung",
   "4004d4b5a854dac4": ["Auf ", ["label"], " über ", ["via"], " · Arbeitet"],
   "bff148052d4f9ff3": ["Auf ", ["label"], " über ", ["via"]],

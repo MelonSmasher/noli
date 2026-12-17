@@ -217,6 +217,11 @@ export const PeerLinkRequestAnswerInput = Schema.Struct({
     }),
     /** Answers with a machine this environment is already linked to, as it is. */
     Schema.Struct({ type: Schema.Literal("use-existing"), environmentId: EnvironmentId }),
+    /**
+     * Links the machine whose Mesh controller session answers. It names no machine: the server
+     * takes it from the connection, so a controller can link only itself, never a third machine.
+     */
+    Schema.Struct({ type: Schema.Literal("link-controller"), access: AuthMcpClientAccess }),
     Schema.Struct({ type: Schema.Literal("decline") }),
   ]),
 });
@@ -227,6 +232,11 @@ const PEER_LINK_REQUEST_FAILURE_MESSAGES = {
   not_found: "This link request no longer exists.",
   already_answered: "This link request was already answered.",
   record_failed: "Could not update the link request.",
+  not_a_controller:
+    "Only a machine with full control of this one over Noli Mesh can link itself here.",
+  controller_not_paired:
+    "This environment cannot reach the machine answering over Noli Mesh. Pair it with that machine first, with full control.",
+  mesh_unavailable: "Noli Mesh is not answering on this environment. Try again.",
 } as const;
 
 export const PeerLinkRequestFailureReason = Schema.Literals(
@@ -244,6 +254,8 @@ export class PeerLinkRequestError extends Schema.TaggedError<PeerLinkRequestErro
   "PeerLinkRequestError",
   {
     reason: PeerLinkRequestFailureReason,
+    /** For `controller_not_paired`: the Mesh name `noli mesh pair` takes for the answering machine. */
+    meshName: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {

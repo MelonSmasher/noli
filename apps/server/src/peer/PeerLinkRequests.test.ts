@@ -3,8 +3,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
+  meshPeerLinkUrl,
   NodeId,
   OrchestratorMcpFailure,
   ProjectId,
@@ -38,6 +40,9 @@ import * as ServerConfig from "../config.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
+import * as MeshControlTestkit from "../mesh/MeshControl.testkit.ts";
+import type * as MeshIngress from "../mesh/MeshIngress.ts";
 import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -131,6 +136,10 @@ const scope: McpInvocationContext.McpInvocationScope = {
 /** A real orchestrator and links; the wrapper can hold a link in progress. */
 const makeLaptopWith = (
   wrapLinks?: (links: PeerLinks.PeerLinks["Service"]) => PeerLinks.PeerLinks["Service"],
+  /** The laptop's Mesh helper, which a controller's answer asks what it is paired with. */
+  meshControl: Layer.Layer<MeshControl.MeshControl> = MeshControlTestkit.layer(
+    Effect.fail(new MeshControl.MeshHelperUnavailableError({})),
+  ),
 ) =>
   Effect.gen(function* () {
     const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
@@ -171,6 +180,7 @@ const makeLaptopWith = (
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(PeerLinkRequests.layer),
       Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+      Layer.provide(meshControl),
       Layer.provide(
         Layer.merge(Layer.mock(RemoteDelegation.RemoteDelegation)({}), HandoffTestkit.layerUnused),
       ),
@@ -1087,4 +1097,119 @@ it.live("a link ends older cards that asked for the same machine by hint, id or 
       expect(yield* storedText(a)).not.toContain(credential);
     }),
   ),
+);
+
+// The user watches the laptop's thread from their desk, a machine with full control of the laptop
+// over Mesh, and answers there: the laptop links the desk, never a machine the answer names.
+const DESK = "d".repeat(64);
+const deskStatus = (paired: boolean): MeshControl.HelperStatus => ({
+  enabled: true,
+  state: "online",
+  auth_url: null,
+  error: null,
+  instance_id: "laptop-instance",
+  name: "laptop",
+  peers: [{ peer_id: "peer-desk", instance_id: DESK, name: "desk", online: true, paired }],
+  servers: paired ? [{ instance_id: DESK, peer_id: "peer-desk", name: "desk" }] : [],
+  controllers: [
+    {
+      controller_id: DESK,
+      name: "Desk",
+      created_ms: 0,
+      generation: "f".repeat(64),
+      request_id: "0".repeat(64),
+      role: "control",
+    },
+  ],
+  pairings: [],
+});
+const fromDesk: MeshIngress.MeshPeer = { controllerId: DESK, role: "control", forwarded: true };
+
+/** A laptop whose links record what they were asked to link, and link it at once. */
+const makeLaptopAnsweredFromDesk = (
+  helper: Effect.Effect<MeshControl.HelperStatus, MeshControl.MeshControlError>,
+) =>
+  Effect.gen(function* () {
+    const asked: Array<Parameters<PeerLinks.PeerLinks["Service"]["link"]>[0]> = [];
+    const now = yield* DateTime.now;
+    const a = yield* makeLaptopWith(
+      (links) => ({
+        ...links,
+        link: (input) =>
+          Effect.sync(() => {
+            asked.push(input);
+            return {
+              environmentId: EnvironmentId.make("environment-desk"),
+              label: "Desk",
+              urls: [input.url],
+              access: input.access,
+              linkedAt: now,
+              expiresAt: DateTime.add(now, { days: 30 }),
+              lastReachedAt: now,
+              lastError: null,
+            };
+          }),
+      }),
+      MeshControlTestkit.layer(helper),
+    );
+    return { a, asked };
+  });
+
+it.effect("a controller's answer links only its own machine, through its forward port", () =>
+  Effect.gen(function* () {
+    const { a, asked } = yield* makeLaptopAnsweredFromDesk(Effect.succeed(deskStatus(true)));
+    yield* seedThread(a);
+    yield* a.call({ hint: "my desk" });
+    const card = yield* pendingCard(a);
+    yield* a.requests.answer(
+      { threadId, turnItemId: card.id, answer: { type: "link-controller", access: "auto" } },
+      fromDesk,
+    );
+    expect(asked).toEqual([{ url: meshPeerLinkUrl(DESK), access: "auto" }]);
+    expect(yield* cardOf(a)).toMatchObject({
+      linkStatus: "linked",
+      linkedEnvironmentId: "environment-desk",
+      linkedAccess: "auto",
+    });
+  }),
+);
+
+it.effect("a controller's answer is refused at once, card still open, unless it may link", () =>
+  Effect.gen(function* () {
+    let helper: Effect.Effect<MeshControl.HelperStatus, MeshControl.MeshControlError> =
+      Effect.succeed(deskStatus(false));
+    const { a, asked } = yield* makeLaptopAnsweredFromDesk(Effect.suspend(() => helper));
+    yield* seedThread(a);
+    yield* a.call({});
+    const card = yield* pendingCard(a);
+    const answerFrom = (meshController?: MeshIngress.MeshPeer) =>
+      a.requests
+        .answer(
+          { threadId, turnItemId: card.id, answer: { type: "link-controller", access: "auto" } },
+          meshController,
+        )
+        .pipe(Effect.flip);
+
+    // Not over Mesh, chat only, or a helper too old to name the role.
+    for (const meshController of [
+      undefined,
+      { controllerId: DESK, role: "control_no_ssh" },
+      { controllerId: DESK },
+    ]) {
+      expect(yield* answerFrom(meshController)).toMatchObject({ reason: "not_a_controller" });
+    }
+    // The laptop does not control the desk, so it could not reach it to link.
+    expect(yield* answerFrom(fromDesk)).toMatchObject({
+      reason: "controller_not_paired",
+      meshName: "desk",
+    });
+    helper = Effect.fail(new MeshControl.MeshHelperUnavailableError({}));
+    expect(yield* answerFrom(fromDesk)).toMatchObject({ reason: "mesh_unavailable" });
+
+    expect(asked).toEqual([]);
+    yield* pendingCard(a);
+    // Nothing was claimed: the card still takes an answer.
+    yield* a.requests.answer({ threadId, turnItemId: card.id, answer: { type: "decline" } });
+    expect(yield* cardOf(a)).toMatchObject({ linkStatus: "declined" });
+  }),
 );
