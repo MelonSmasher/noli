@@ -2,8 +2,8 @@ import { threadIssueKeyOf, type IssueSummary } from "@noli/contracts";
 
 /**
  * The `!` menu's rows: an exact read first, then the listing, deduplicated by issue. Rows from a
- * tracker that did not search for the text itself must match it here. Issues linked to the thread
- * lead, then an exact key, then a key that starts with the text, each in the listing's order.
+ * tracker that did not search for the text itself must match it here. The exact key leads, as `#`
+ * does, then issues linked to the thread, then keys that start with the text, in listing order.
  */
 export function composerIssueMatches(input: {
   readonly entries: ReadonlyArray<IssueSummary>;
@@ -16,9 +16,9 @@ export function composerIssueMatches(input: {
   const needle = input.query.trim().toLowerCase().replace(/^#/, "");
   const keyOf = (entry: IssueSummary) => entry.displayKey.toLowerCase().replace(/^#/, "");
   const rank = (entry: IssueSummary) =>
-    input.linkedKeys.has(threadIssueKeyOf(entry))
+    keyOf(entry) === needle
       ? 0
-      : keyOf(entry) === needle
+      : input.linkedKeys.has(threadIssueKeyOf(entry))
         ? 1
         : keyOf(entry).startsWith(needle)
           ? 2

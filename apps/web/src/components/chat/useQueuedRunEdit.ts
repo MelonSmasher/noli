@@ -117,7 +117,7 @@ interface QueuedRunEditContent {
 }
 
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
+  record.kind === "thread" || record.kind === "environment" || record.kind === "issue";
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;

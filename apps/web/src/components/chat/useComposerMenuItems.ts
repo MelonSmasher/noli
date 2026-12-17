@@ -519,6 +519,10 @@ export function useComposerMenuItems({
         linkedKeys,
         limit: COMPOSER_ISSUE_RESULT_LIMIT,
       });
+      // Until a bare number's own issue is read, Enter must not take a text match in its place.
+      if (exactIssueLookup.isPending) return [];
+      // A fork and its upstream share issue numbers; name the scope once the rows span two.
+      const showScope = new Set(matches.map((entry) => entry.scope.toLowerCase())).size > 1;
       return matches.flatMap((entry) => {
         const record = issueContextRecord(entry);
         return record === null
@@ -529,7 +533,7 @@ export function useComposerMenuItems({
                 type: "issue" as const,
                 record,
                 label: record.displayKey,
-                description: record.title,
+                description: showScope ? `${record.scope} · ${record.title}` : record.title,
               },
             ];
       });

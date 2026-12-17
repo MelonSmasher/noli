@@ -14,6 +14,8 @@ import type { MouseEvent } from "react";
 import { useOpenLink } from "../browser/useOpenLink";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentServerConfigsAtom } from "../state/server";
 
 import { readIssueListPreferences } from "../components/issue/issueListPreferences";
 import {
@@ -111,7 +113,6 @@ export function useOpenIssueReference(
   threadRef: ScopedThreadRef | undefined,
   projectId: ProjectId | undefined,
 ) {
-  const serverConfigs = useServerConfigs();
   const openLink = useOpenLink(threadRef);
   return (event: MouseEvent<HTMLElement>, record: IssueContextRecord) => {
     if (event.button > 1) return;
@@ -123,7 +124,9 @@ export function useOpenIssueReference(
       !external &&
       threadRef !== undefined &&
       projectId !== undefined &&
-      serverConfigs.get(threadRef.environmentId)?.environment.capabilities.issues === true
+      // Read at click time: a chip in history must not re-render for every machine's config change.
+      appAtomRegistry.get(environmentServerConfigsAtom).get(threadRef.environmentId)?.environment
+        .capabilities.issues === true
     ) {
       useRightPanelStore.getState().openIssue(rightPanelHostRef(threadRef), {
         projectId,

@@ -22,7 +22,7 @@ const issue = (key: string, title: string, tracker = "github"): IssueSummary => 
 });
 
 describe("composerIssueMatches", () => {
-  it("puts the linked issue, then the exact key, ahead of the tracker's order", () => {
+  it("puts the exact key, then the linked issue, ahead of the tracker's order", () => {
     const linked = issue("7", "Login loops");
     const rows = composerIssueMatches({
       entries: [issue("120", "Retry 12 times"), issue("12", "Checkout fails"), linked],
@@ -32,7 +32,7 @@ describe("composerIssueMatches", () => {
       linkedKeys: new Set([threadIssueKeyOf(linked)]),
       limit: 10,
     });
-    expect(rows.map((row) => row.key)).toEqual(["7", "12", "120"]);
+    expect(rows.map((row) => row.key)).toEqual(["12", "7", "120"]);
   });
 
   it("adds an exact read once and filters rows the tracker did not search", () => {
