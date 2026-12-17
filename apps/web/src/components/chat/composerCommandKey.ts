@@ -59,6 +59,7 @@ export function composerCommandKeyHandler(input: {
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly composerEditorRef: RefObject<ComposerPromptEditorHandle | null>;
   readonly composerMenuItemsRef: RefObject<ComposerCommandItem[]>;
+  readonly composerMenuLoadingRef: RefObject<boolean>;
   readonly activeComposerMenuItemRef: RefObject<ComposerCommandItem | null>;
   readonly setComposerDraftPrompt: (
     target: ChatComposerProps["composerDraftTarget"],
@@ -118,6 +119,7 @@ export function composerCommandKeyHandler(input: {
     promptRef,
     composerEditorRef,
     composerMenuItemsRef,
+    composerMenuLoadingRef,
     activeComposerMenuItemRef,
     setComposerDraftPrompt,
     setComposerDraftThreadContexts,
@@ -294,6 +296,14 @@ export function composerCommandKeyHandler(input: {
       }
       if ((key === "Enter" || key === "Tab") && selectedItem) {
         onSelectComposerItem(selectedItem);
+        return true;
+      }
+      // `!233` sent as text while its issue is still being found would reach the agent bare.
+      if (
+        (key === "Enter" || key === "Tab") &&
+        trigger.kind === "issue" &&
+        composerMenuLoadingRef.current
+      ) {
         return true;
       }
     }
