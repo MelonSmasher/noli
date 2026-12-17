@@ -754,6 +754,17 @@ export function claudeFdMarkedProcesses(
   return [...found.values()];
 }
 
+/** Those of `rows` that `current` still lists with the same pid and start microsecond. */
+export function claudeSameProcesses(
+  rows: ReadonlyArray<ClaudeProcessRow>,
+  current: ReadonlyArray<ClaudeProcessRow>,
+): ReadonlyArray<ClaudeProcessRow> {
+  const byPid = new Map(current.map((row) => [row.pid, row.startTimeMicros] as const));
+  return rows.filter(
+    (row) => row.startTimeMicros !== undefined && byPid.get(row.pid) === row.startTimeMicros,
+  );
+}
+
 /** The shell Claude would run, unless it is one of Noli's wrappers. */
 export function claudeRealShell(env: Readonly<Record<string, string | undefined>>) {
   return [env[CLAUDE_REAL_SHELL_ENV], env.CLAUDE_CODE_SHELL, env.SHELL].find(
@@ -2043,8 +2054,13 @@ export const layerQueryRunner: Layer.Layer<
         if (rows === undefined) return false;
         const found = claudeFdMarkedProcesses(indexClaudeProcessTable(rows), marked);
         const stopping = yield* spareMacOsAppBundles(rows, found, readExecutables);
-        for (const row of stopping) killClaudeProcess(row.pid);
-        return stopping.length > 0;
+        if (stopping.length === 0) return false;
+        // Reading executables can take seconds, so each pid is checked again right before its signal.
+        const current = claudeRowsFromIdentities(yield* identities);
+        if (current === undefined) return false;
+        const still = claudeSameProcesses(stopping, current);
+        for (const row of still) killClaudeProcess(row.pid);
+        return still.length > 0;
       });
       return pass.pipe(
         Effect.flatMap((stopped) => (stopped ? pass : Effect.succeed(false))),
@@ -2074,6 +2090,12 @@ export const layerQueryRunner: Layer.Layer<
       );
       return { refresh: tracker.refresh, work, settle: tracker.settle, stop };
     };
+    // A server shutting down waits, briefly, for cleanups already running after a CLI exited, so
+    // the resource monitor they read is still there.
+    const exitCleanups = new Set<Fiber.Fiber<unknown, unknown>>();
+    yield* Effect.addFinalizer(() =>
+      Fiber.awaitAll([...exitCleanups]).pipe(Effect.timeout("10 seconds"), Effect.ignore),
+    );
     // The wrappers live in the state dir, as macOS deletes temp files unused for three days. They
     // are written once when the server starts; a failure leaves macOS jobs to the poll alone.
     const serverConfig = Option.getOrUndefined(
@@ -2106,7 +2128,8 @@ export const layerQueryRunner: Layer.Layer<
         const dir = Option.getOrUndefined(yield* Fiber.join(shellWrappers));
         if (dir === undefined) return undefined;
         const wrapper = path.join(dir, path.basename(shell));
-        if (!(yield* fileSystem.exists(wrapper))) return undefined;
+        const wrapperInfo = yield* fileSystem.stat(wrapper);
+        if (wrapperInfo.type !== "File" || (wrapperInfo.mode & 0o100) === 0) return undefined;
         const markerPath = path.join(dir, `cli-${NodeCrypto.randomUUID()}`);
         const scope = yield* Scope.make();
         const release = yield* Effect.cached(
@@ -2258,9 +2281,11 @@ export const layerQueryRunner: Layer.Layer<
               const marker = envMarker ? `${CLAUDE_CLI_MARKER_ENV}=${cliId}` : fdMarker;
               const track = (pid: number) => {
                 const tracker = trackDescendants(pid, marker);
-                child.once("exit", () =>
-                  runFork(tracker.stop.pipe(Effect.ensuring(releaseFdMarker))),
-                );
+                child.once("exit", () => {
+                  const cleanup = runFork(tracker.stop.pipe(Effect.ensuring(releaseFdMarker)));
+                  exitCleanups.add(cleanup);
+                  cleanup.addObserver(() => exitCleanups.delete(cleanup));
+                });
                 descendants = tracker;
               };
               if (child.pid !== undefined) track(child.pid);

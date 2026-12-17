@@ -339,8 +339,14 @@ mod mac_process_identities {
             let mut command = Command::new("/bin/sleep");
             command.arg("30").stdin(Stdio::null());
             unsafe {
+                // dup2 onto itself keeps close-on-exec, so an fd that is already 19 clears it.
                 command.pre_exec(move || {
-                    if dup2(fd, 19) == 19 {
+                    let held = if fd == 19 {
+                        fcntl(19, F_SETFD, 0)
+                    } else {
+                        dup2(fd, 19)
+                    };
+                    if held >= 0 {
                         Ok(())
                     } else {
                         Err(std::io::Error::last_os_error())
@@ -371,8 +377,12 @@ mod mac_process_identities {
     }
 
     #[cfg(test)]
+    const F_SETFD: i32 = 2;
+
+    #[cfg(test)]
     unsafe extern "C" {
         fn dup2(from: i32, to: i32) -> i32;
+        fn fcntl(fd: i32, command: i32, ...) -> i32;
     }
     #[test]
     fn reports_the_same_process_group_and_start_second_as_ps() {

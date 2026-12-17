@@ -34,6 +34,7 @@ import {
   type ClaudeAgentSdkQueryOpenInput,
   claudeFdMarkedProcesses,
   claudeRealShell,
+  claudeSameProcesses,
   claudeShellEnvironment,
   layerQueryRunner,
   makeClaudeDescendantPoll,
@@ -468,11 +469,19 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
         [
           'dir=$(dirname "$0")',
           `perl -e 'setpgrp(0, 0); exec @ARGV' "\${CLAUDE_CODE_SHELL:-/bin/sh}" -c 'nohup sleep 600 > "$1/alive" 2>/dev/null & echo $! > "$1/leftover.pid"' sh "$dir"`,
+          // The shell has exited, so the job is already out of the CLI's tree.
+          'echo > "$dir/shell-exited"',
           "cat > /dev/null",
         ].join("\n"),
       );
       const dir = NodePath.dirname(cli);
       NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "alive")]);
+      NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "shell-exited")]);
+      const shellExited = new Promise<void>((resolve) =>
+        NodeFS.createReadStream(NodePath.join(dir, "shell-exited"))
+          .once("end", () => resolve())
+          .resume(),
+      );
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           try {
@@ -489,7 +498,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       const { CLAUDE_CODE_SHELL: _shell, NOLI_CLAUDE_REAL_SHELL: _real, ...env } = process.env;
       const closeOnceTheJobRuns = Effect.gen(function* () {
         const session = yield* openFakeCli(cli, { ...env, SHELL: "/bin/bash" });
-        yield* Effect.promise(() => leftoverStarted);
+        yield* Effect.promise(() => Promise.all([leftoverStarted, shellExited]));
         yield* session.close;
         yield* Effect.promise(() => leftoverStopped);
       });
@@ -705,6 +714,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
       row(201, 200, 5_001_000),
       row(300, 1, 1_000_000),
     ];
+    // A pid can be reused while the executables of launchd roots are read.
+    assert.deepStrictEqual(
+      claudeSameProcesses(
+        [row(100, 1, 5_000_100), row(101, 100, 5_000_200)],
+        [row(100, 1, 5_000_100), row(101, 1, 5_000_999)],
+      ).map((r) => r.pid),
+      [100],
+    );
     const table = {
       byPid: new Map(rows.map((r) => [r.pid, r])),
       children: Map.groupBy(rows, (r) => r.ppid),
