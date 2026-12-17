@@ -2094,8 +2094,10 @@ export const layerQueryRunner: Layer.Layer<
       });
       return pass.pipe(
         Effect.flatMap((held) => (held ? pass : Effect.succeed(false))),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.claude-fd-marker-cleanup-failed", { cause }),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning("orchestration-v2.claude-fd-marker-cleanup-failed", { cause }),
         ),
         Effect.asVoid,
       );
