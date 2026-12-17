@@ -2071,10 +2071,9 @@ body {
   box-shadow: inset 2px 0 0 var(--warning);
 }
 
-/* The composer is a hard-edged slab. Focus lights only its top edge in the focus colour, and its
-   outline keeps its colour: the composer holds focus on most screens, so it must not become the
-   brightest thing there. */
-[data-slot="composer-host"]:focus-within {
+/* Chat banners sit inside the host but above the editor. Other composers use the host itself. */
+[data-slot="composer-host"]:not(:has([data-chat-composer-main-surface])):focus-within,
+[data-chat-composer-main-surface]:focus-within {
   box-shadow: 0 -1px 0 0 var(--instrument-focus);
 }
 
@@ -2300,7 +2299,8 @@ body {
 @media (forced-colors: active) {
   [data-slot="input-control"]:has(:focus-visible),
   [data-slot="textarea-control"]:has(:focus-visible),
-  [data-slot="composer-host"]:focus-within {
+  [data-slot="composer-host"]:not(:has([data-chat-composer-main-surface])):focus-within,
+  [data-chat-composer-main-surface]:focus-within {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
