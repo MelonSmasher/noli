@@ -2067,7 +2067,8 @@ export const layerQueryRunner: Layer.Layer<
     const identities = monitor?.processIdentitiesForCleanup;
     /**
      * Stops what holds `marker` on fd 19 and is still the process found, with what it started.
-     * Each is signalled alone; a second pass catches what one forked meanwhile.
+     * Each is signalled alone. Whenever a pass finds the marker held, one more pass catches what
+     * a job forked meanwhile, even one whose parent exited before its signal.
      */
     const stopFdMarked = (marker: ClaudeFdMarker) => {
       if (holdingFile === undefined || identities === undefined) return Effect.void;
@@ -2081,19 +2082,18 @@ export const layerQueryRunner: Layer.Layer<
         const marked = held.filter((row) => row.pid !== process.pid);
         if (marked.length === 0) return false;
         const rows = claudeRowsFromIdentities(yield* identities);
-        if (rows === undefined) return false;
+        if (rows === undefined) return true;
         const found = claudeFdMarkedProcesses(indexClaudeProcessTable(rows), marked);
         const stopping = yield* spareMacOsAppBundles(rows, found, readExecutables);
-        if (stopping.length === 0) return false;
+        if (stopping.length === 0) return true;
         // Reading executables can take seconds, so each pid is checked again right before its signal.
         const current = claudeRowsFromIdentities(yield* identities);
-        if (current === undefined) return false;
-        const still = claudeSameProcesses(stopping, current);
-        for (const row of still) killClaudeProcess(row.pid);
-        return still.length > 0;
+        if (current === undefined) return true;
+        for (const row of claudeSameProcesses(stopping, current)) killClaudeProcess(row.pid);
+        return true;
       });
       return pass.pipe(
-        Effect.flatMap((stopped) => (stopped ? pass : Effect.succeed(false))),
+        Effect.flatMap((held) => (held ? pass : Effect.succeed(false))),
         Effect.catchCause((cause) =>
           Effect.logWarning("orchestration-v2.claude-fd-marker-cleanup-failed", { cause }),
         ),
@@ -2162,7 +2162,13 @@ export const layerQueryRunner: Layer.Layer<
     /** A marker for one CLI whose shell is `shell`, or undefined to run it unwrapped. */
     const openFdMarker = Effect.fn("ClaudeAgentSdkQueryRunner.openFdMarker")(
       function* (shell: string) {
-        if (shellWrappers === undefined) return undefined;
+        if (shellWrappers === undefined || monitor === undefined) return undefined;
+        // An older monitor cannot find the marker, so its CLIs keep the environment marker alone.
+        const canFind = yield* monitor.capabilities.pipe(
+          Effect.map((capabilities) => capabilities.processFdMarker === true),
+          Effect.orElseSucceed(() => true),
+        );
+        if (!canFind) return undefined;
         const dir = Option.getOrUndefined(yield* Fiber.join(shellWrappers));
         if (dir === undefined) return undefined;
         const wrapper = path.join(dir, path.basename(shell));
