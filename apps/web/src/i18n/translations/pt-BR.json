@@ -187,6 +187,36 @@
   "20f581223726cde5": "Não foi possível vincular: o outro ambiente recusou",
   "d68415f421614d0b": ["Não foi possível vincular: ", ["failure"]],
   "008aed57fa05dfe6": "Solicitação encerrada",
+  "f4097e807c7ed585": [
+    "Somente uma máquina com controle total de ",
+    ["environment"],
+    " pelo Noli Mesh pode se vincular a ela."
+  ],
+  "1500673704546234": [
+    "Primeiro pareie ",
+    ["environment"],
+    " com esta máquina: em um terminal em ",
+    ["environment"],
+    ", execute noli mesh discover e depois noli mesh pair com o nome desta máquina. Aprove aqui com controle total e depois confirme em ",
+    ["environment"],
+    "."
+  ],
+  "aeccddb4ddd721e7": [
+    "Primeiro pareie ",
+    ["environment"],
+    " com esta máquina: em um terminal em ",
+    ["environment"],
+    ", execute ",
+    ["command"],
+    ". Aprove aqui com controle total e depois confirme em ",
+    ["environment"],
+    "."
+  ],
+  "3c8b509b4a9402ba": [
+    "O Noli Mesh não está respondendo em ",
+    ["environment"],
+    ". Tente novamente."
+  ],
   "27fa584b3d179633": "Não foi possível responder à solicitação. Tente novamente.",
   "19f516bedbfd712b": ["Não foi possível ler esta thread por ", ["via"]],
   "7f700cec3baf64a3": [
@@ -9724,14 +9754,6 @@
   "eb9eb07b4eb02934": "essa máquina",
   "d6ea3e6e3cae3dbb": "Vincular uma máquina",
   "f3dba64bd1f08974": "Vincular uma máquina a este ambiente",
-  "c7b0cf9f77921ad5": [
-    "Responda isto em ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": só uma sessão nessa máquina pode vinculá-la."
-  ],
   "3910d98cf23801d2": [
     "Atualize ",
     {
@@ -9740,8 +9762,45 @@
     },
     " para vincular máquinas pelo Noli Mesh."
   ],
+  "a0af229ebfde0073": [
+    "Responda isto em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ou abra este thread na máquina que você quer vincular."
+  ],
+  "c7b0cf9f77921ad5": [
+    "Responda isto em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": só uma sessão nessa máquina pode vinculá-la."
+  ],
   "a5d211c810f56b07": "Recusar",
   "9ed67520d676709f": "Escolher máquina…",
+  "a6bce43f0158455d": [
+    "Vincular ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a3aea9458494ee4f": [
+    "Os agentes em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " trabalharão em ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Um vínculo existente mantém seu acesso."
+  ],
   "02a9a9ff42e37247": "um ambiente vinculado",
   "4004d4b5a854dac4": ["Em ", ["label"], " via ", ["via"], " · Trabalhando"],
   "bff148052d4f9ff3": ["Em ", ["label"], " via ", ["via"]],

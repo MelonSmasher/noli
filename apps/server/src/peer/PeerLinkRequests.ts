@@ -14,6 +14,7 @@ import {
   type OrchestratorMcpEnvironmentLinkInput,
   type OrchestratorMcpEnvironmentLinkResult,
   OrchestratorMcpFailure,
+  meshPeerLinkUrl,
   type PeerLink,
   PeerLinkError,
   PeerLinkRequestError,
@@ -32,6 +33,8 @@ import * as Ref from "effect/Ref";
 import * as KeyedLock from "@noli/shared/KeyedLock";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
+import * as MeshIngress from "../mesh/MeshIngress.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -42,6 +45,13 @@ type LinkRequestAsk = Pick<
   LinkRequestItem,
   "id" | "threadId" | "url" | "reason" | "environmentId" | "hint" | "requestedAccess"
 > & { readonly runId: RunId; readonly nodeId: NodeId };
+
+/** An answer as linking takes it: a controller's answer resolved to the controller's address. */
+type ResolvedAnswer =
+  | Exclude<PeerLinkRequestAnswerInput["answer"], { readonly type: "link-controller" }>
+  | (Extract<PeerLinkRequestAnswerInput["answer"], { readonly type: "link-controller" }> & {
+      readonly url: string;
+    });
 
 /** The notification that tells the agent how its card ended. */
 type LinkRequestWake = {
@@ -74,10 +84,12 @@ export class PeerLinkRequests extends Context.Service<
     /**
      * Answers a pending card and tells the agent. Linking uses the pairing
      * code once; a link the other environment refuses closes the card as
-     * failed, with its reason.
+     * failed, with its reason. `meshController` is the paired controller the
+     * answer came from, the only machine a `link-controller` answer links.
      */
     readonly answer: (
       input: PeerLinkRequestAnswerInput,
+      meshController?: MeshIngress.MeshPeer,
     ) => Effect.Effect<void, PeerLinkRequestError>;
   }
 >()("noli/peer/PeerLinkRequests") {}
@@ -86,6 +98,7 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const peerLinks = yield* PeerLinks.PeerLinks;
   const random = yield* SecureRandom.SecureRandom;
+  const meshControl = yield* MeshControl.MeshControl;
 
   const readCard = (threadId: ThreadId, turnItemId: TurnItemId) =>
     threadManagement
@@ -298,13 +311,45 @@ const make = Effect.gen(function* () {
     Effect.withSpan("PeerLinkRequests.request"),
   );
 
+  /**
+   * Where a `link-controller` answer links: the controller's own machine, which this one must
+   * reach as a paired server (a phone or an unpaired machine never is). Checked before the card
+   * is claimed, so a refusal leaves it open.
+   */
+  const controllerTarget = Effect.fnUntraced(function* (
+    meshController: MeshIngress.MeshPeer | undefined,
+  ) {
+    if (meshController === undefined || !MeshIngress.meshRoleMayLink(meshController.role)) {
+      return yield* new PeerLinkRequestError({ reason: "not_a_controller" });
+    }
+    const { controllerId } = meshController;
+    const status = yield* meshControl.status.pipe(
+      Effect.mapError((cause) => new PeerLinkRequestError({ reason: "mesh_unavailable", cause })),
+    );
+    if (!status.servers.some((server) => server.instance_id === controllerId)) {
+      // `noli mesh pair` finds only a discovered peer, so only its name helps.
+      const meshName = status.peers.find((peer) => peer.instance_id === controllerId)?.name;
+      return yield* new PeerLinkRequestError({
+        reason: "controller_not_paired",
+        ...(meshName === undefined || meshName.trim() === "" ? {} : { meshName }),
+      });
+    }
+    return meshPeerLinkUrl(controllerId);
+  });
+
   /** Links the machine the user picked, or finds the link they chose to keep. */
-  const answerOutcome = (
-    answer: PeerLinkRequestAnswerInput["answer"],
-  ): Effect.Effect<LinkRequestOutcome> => {
+  const answerOutcome = (answer: ResolvedAnswer): Effect.Effect<LinkRequestOutcome> => {
     switch (answer.type) {
       case "decline":
         return Effect.succeed({ linkStatus: "declined" });
+      case "link-controller":
+        // Over Mesh, a live link to the controller is returned as it is, at its own access.
+        return peerLinks.link({ url: answer.url, access: answer.access }).pipe(
+          Effect.map(linkedOutcome),
+          Effect.catch((error) =>
+            Effect.succeed<LinkRequestOutcome>({ linkStatus: "failed", failure: error.message }),
+          ),
+        );
       case "use-existing":
         return usableLink(answer.environmentId).pipe(
           Effect.flatMap(
@@ -348,11 +393,16 @@ const make = Effect.gen(function* () {
   };
 
   const answer: PeerLinkRequests["Service"]["answer"] = Effect.fn("PeerLinkRequests.answer")(
-    function* (input) {
+    function* (input, meshController) {
       yield* Effect.annotateCurrentSpan({
         "orchestration_v2.thread_id": input.threadId,
         "link_request.answer": input.answer.type,
       });
+      // Asks the helper, so outside the lock.
+      const resolved: ResolvedAnswer =
+        input.answer.type === "link-controller"
+          ? { ...input.answer, url: yield* controllerTarget(meshController) }
+          : input.answer;
       const card = yield* lifecycleLocks.withLock(
         input.threadId,
         Effect.gen(function* () {
@@ -376,7 +426,7 @@ const make = Effect.gen(function* () {
       );
       // Only the answer that claimed the card releases it. Once linking starts it runs to its
       // outcome, bounded by the link's own timeout, so a link made there is always recorded.
-      yield* finishAnswer(input, card).pipe(
+      yield* finishAnswer(input.threadId, resolved, card).pipe(
         Effect.uninterruptible,
         Effect.ensuring(
           Ref.update(answering, (ids) => {
@@ -391,7 +441,8 @@ const make = Effect.gen(function* () {
   );
 
   const finishAnswer = Effect.fnUntraced(function* (
-    input: PeerLinkRequestAnswerInput,
+    threadId: ThreadId,
+    answer: ResolvedAnswer,
     card: LinkRequestAsk,
   ) {
     // An id beside an address is what answered there, recorded by an older
@@ -399,17 +450,17 @@ const make = Effect.gen(function* () {
     const outcome: LinkRequestOutcome =
       card.url !== undefined &&
       card.environmentId !== undefined &&
-      input.answer.type === "link" &&
-      input.answer.environmentId !== undefined
+      answer.type === "link" &&
+      answer.environmentId !== undefined
         ? {
             linkStatus: "failed",
             failure: "This request is from before an update. Ask for the link again.",
           }
-        : yield* answerOutcome(input.answer);
+        : yield* answerOutcome(answer);
     // If Stop closed the card while linking, the card keeps that; the link
     // itself stands and Settings lists it.
     yield* lifecycleLocks.withLock(
-      input.threadId,
+      threadId,
       Effect.flatMap(answeringIds, (ids) =>
         record(
           card,

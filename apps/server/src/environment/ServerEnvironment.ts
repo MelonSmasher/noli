@@ -293,6 +293,7 @@ export const make = Effect.gen(function* () {
       runScopedThreadWait: true,
       mcpApprovalCodes: true,
       meshLinks: true,
+      meshControllerLinkAnswers: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,

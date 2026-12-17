@@ -3599,7 +3599,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.peerLinksAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(peerLinkRequests.answer(input)),
+            Effect.andThen(peerLinkRequests.answer(input, currentSession.meshController)),
           ),
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =

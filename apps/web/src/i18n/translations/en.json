@@ -168,6 +168,32 @@
   "20f581223726cde5": "Could not link: the other environment refused",
   "d68415f421614d0b": ["Could not link: ", ["failure"]],
   "008aed57fa05dfe6": "Request ended",
+  "f4097e807c7ed585": [
+    "Only a machine with full control of ",
+    ["environment"],
+    " over Noli Mesh can link itself to it."
+  ],
+  "1500673704546234": [
+    "Pair ",
+    ["environment"],
+    " with this machine first: in a terminal on ",
+    ["environment"],
+    ", run noli mesh discover, then noli mesh pair with this machine's name. Approve it here with full control, then confirm on ",
+    ["environment"],
+    "."
+  ],
+  "aeccddb4ddd721e7": [
+    "Pair ",
+    ["environment"],
+    " with this machine first: in a terminal on ",
+    ["environment"],
+    ", run ",
+    ["command"],
+    ". Approve it here with full control, then confirm on ",
+    ["environment"],
+    "."
+  ],
+  "3c8b509b4a9402ba": ["Noli Mesh is not answering on ", ["environment"], ". Try again."],
   "27fa584b3d179633": "Could not answer the request. Try again.",
   "19f516bedbfd712b": ["Could not read this thread through ", ["via"]],
   "7f700cec3baf64a3": [["via"], " may need an update before it can read linked threads."],
@@ -9545,14 +9571,6 @@
   "eb9eb07b4eb02934": "that machine",
   "d6ea3e6e3cae3dbb": "Link a machine",
   "f3dba64bd1f08974": "Link a machine to this environment",
-  "c7b0cf9f77921ad5": [
-    "Answer this on ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": only a session on that machine can link it."
-  ],
   "3910d98cf23801d2": [
     "Update ",
     {
@@ -9561,8 +9579,45 @@
     },
     " to link a machine over Noli Mesh."
   ],
+  "a0af229ebfde0073": [
+    "Answer this on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", or open this thread from the machine you want to link."
+  ],
+  "c7b0cf9f77921ad5": [
+    "Answer this on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": only a session on that machine can link it."
+  ],
   "a5d211c810f56b07": "Decline",
   "9ed67520d676709f": "Choose machine…",
+  "a6bce43f0158455d": [
+    "Link ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a3aea9458494ee4f": [
+    "Agents on ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " will work on ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". An existing link keeps its access."
+  ],
   "02a9a9ff42e37247": "a linked environment",
   "4004d4b5a854dac4": ["On ", ["label"], " via ", ["via"], " · Working"],
   "bff148052d4f9ff3": ["On ", ["label"], " via ", ["via"]],

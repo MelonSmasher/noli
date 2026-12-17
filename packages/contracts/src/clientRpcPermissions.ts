@@ -150,6 +150,16 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 
+const linkAnswerType = (input: unknown): unknown =>
+  typeof input === "object" &&
+  input !== null &&
+  "answer" in input &&
+  typeof input.answer === "object" &&
+  input.answer !== null &&
+  "type" in input.answer
+    ? input.answer.type
+    : undefined;
+
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
@@ -166,6 +176,13 @@ export function clientRpcRequiredScopes(
       (payload.action === "create_pr" || payload.action === "commit_push_pr")
     )
       return [AuthSourceControlWriteScope, AuthOrchestrationReadScope];
+  }
+  if (method === WS_METHODS.peerLinksAnswerRequest) {
+    const type = linkAnswerType(input);
+    // Declining tells the agent no, as a message or Stop does: the bar of running the thread.
+    if (type === "decline") return [AuthOrchestrationOperateScope];
+    // Full control, which chat only lacks. The server also takes the target from the connection.
+    if (type === "link-controller") return [AuthOrchestrationOperateScope, AuthSettingsWriteScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {

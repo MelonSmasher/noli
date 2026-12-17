@@ -196,6 +196,32 @@
   "20f581223726cde5": "Association impossible : l’autre environnement a refusé",
   "d68415f421614d0b": ["Association impossible : ", ["failure"]],
   "008aed57fa05dfe6": "Demande terminée",
+  "f4097e807c7ed585": [
+    "Seule une machine ayant le contrôle total de ",
+    ["environment"],
+    " via Noli Mesh peut s'y associer."
+  ],
+  "1500673704546234": [
+    "Appairez d'abord ",
+    ["environment"],
+    " avec cette machine : dans un terminal sur ",
+    ["environment"],
+    ", exécutez noli mesh discover, puis noli mesh pair avec le nom de cette machine. Approuvez ici avec le contrôle total, puis confirmez sur ",
+    ["environment"],
+    "."
+  ],
+  "aeccddb4ddd721e7": [
+    "Appairez d'abord ",
+    ["environment"],
+    " avec cette machine : dans un terminal sur ",
+    ["environment"],
+    ", exécutez ",
+    ["command"],
+    ". Approuvez ici avec le contrôle total, puis confirmez sur ",
+    ["environment"],
+    "."
+  ],
+  "3c8b509b4a9402ba": ["Noli Mesh ne répond pas sur ", ["environment"], ". Réessayez."],
   "27fa584b3d179633": "Impossible de répondre à la demande. Réessayez.",
   "19f516bedbfd712b": ["Impossible de lire ce fil via ", ["via"]],
   "7f700cec3baf64a3": [
@@ -9734,14 +9760,6 @@
   "eb9eb07b4eb02934": "cette machine",
   "d6ea3e6e3cae3dbb": "Associer une machine",
   "f3dba64bd1f08974": "Associer une machine à cet environnement",
-  "c7b0cf9f77921ad5": [
-    "Réponds sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " : seule une session sur cette machine peut l'associer."
-  ],
   "3910d98cf23801d2": [
     "Mets à jour ",
     {
@@ -9750,8 +9768,45 @@
     },
     " pour associer des machines via Noli Mesh."
   ],
+  "a0af229ebfde0073": [
+    "Répondez sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ou ouvrez ce fil depuis la machine à associer."
+  ],
+  "c7b0cf9f77921ad5": [
+    "Réponds sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " : seule une session sur cette machine peut l'associer."
+  ],
   "a5d211c810f56b07": "Refuser",
   "9ed67520d676709f": "Choisir une machine…",
+  "a6bce43f0158455d": [
+    "Associer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a3aea9458494ee4f": [
+    "Les agents de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " travailleront sur ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Un lien existant conserve son accès."
+  ],
   "02a9a9ff42e37247": "un environnement associé",
   "4004d4b5a854dac4": ["Sur ", ["label"], " via ", ["via"], " · En cours"],
   "bff148052d4f9ff3": ["Sur ", ["label"], " via ", ["via"]],

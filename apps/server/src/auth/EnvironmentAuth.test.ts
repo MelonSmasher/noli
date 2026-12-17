@@ -488,6 +488,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         );
         // A helper that names no role leaves the session as issued.
         expect((yield* over()).scopes).toEqual(MeshSessions.meshControllerScopes("control"));
+        // The connection's controller stays on the session, through a socket ticket too: a link
+        // request answered from it links that controller's machine.
+        expect((yield* over("control")).meshController).toEqual({ controllerId, role: "control" });
+        const ticket = yield* sessions.issueWebSocketToken(issued.sessionId, { audience: "rpc" });
+        const socket = yield* serverAuth.authenticateWebSocketUpgrade(
+          {
+            url: `/ws?wsTicket=${ticket.token}`,
+            cookies: {},
+            headers: { "x-mesh-controller": controllerId, "x-mesh-controller-role": "control" },
+          } as never,
+          "rpc",
+        );
+        expect(socket.meshController).toEqual({ controllerId, role: "control" });
 
         // Issued under chat only, then raised: refused, so the device opens a new session.
         const chatOnly = yield* sessions.issue({

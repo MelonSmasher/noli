@@ -23,8 +23,9 @@ Mesh change how the client reaches the server; they do not introduce a different
 A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's agents work in another
 by signing in to the target's `/mcp` as an ordinary OAuth client (`noli-peer-link`). The receiving
 side lists and revokes it in Sharing & access like any other session, and owns its expiry/renewal.
-A person on the linking side starts it, from an agent's card or Settings; the target approves it
-by the linking machine's Mesh grant, not by a code (below).
+A person starts it from an agent's card or Settings: someone who manages access on the linking
+side, or, on a card, a full-control controller linking its own machine (below). The target
+approves it by the linking machine's Mesh grant, not by a code (below).
 
 - **Mode ceilings always narrow.** Forwarded calls carry the calling agent's modes in
   `Noli-Mode-Limit`, which the receiving `/mcp` can only intersect downward with the link's approved
@@ -159,10 +160,20 @@ settings, its provider and forge accounts (add, sign in, remove) and its managed
 update, roll back). Accounts are not withheld because its terminal can already run any command
 there. Who may reach that machine is not its to change: Mesh pairing and approval, fleet grants
 and keys, peer links and Mesh status stay behind `access:write`, which no Mesh session holds
-([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)), so a link request on a
-thread there is answered on that machine. The controller's own machine may still link to it,
-approved by the grant (see [peer links](#peer-links)). A chat-only controller gets neither
-accounts nor tools.
+([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)). A chat-only controller
+gets neither accounts nor tools.
+
+An agent's link request on a thread there is the one exception, because a headless machine has
+no one at it to answer. Any session that runs threads may decline it. A full-control controller
+may answer it by linking that machine to the controller's own (`link-controller`): the answer
+names no machine, and the server takes the target from the ingress peer, so a controller can
+never extend that machine's reach to a third one. The consent that matters is the controller
+machine's, and its owner gives it twice: only a session there with `access:write` gets the
+controller's token (`/api/mesh/route`), and the link's sign-in there needs that machine's own
+full-control grant to this one. The server refuses the answer at once, leaving the card open,
+when this machine is not paired to the controller's machine, which also covers phones. The
+controller cannot unlink here (`access:write`); the way out is on its own machine: revoke the
+link's session in Sharing & access, or lower this machine's grant there.
 
 The controller's loopback forward port carries its identity for any program on that machine, so
 the controller's helper marks those streams forwarded and this server grants nothing on identity
@@ -170,10 +181,12 @@ alone over them: no session bootstrap, update, fleet replication, or peer-link a
 (one list in [`layerIngressGate`](../../apps/server/src/mesh/http.ts), checked again in each
 handler). The controller's own server reaches those over direct helper dials. A forwarded
 connection is still that controller's, so it keeps every other controller limit and works only
-with a token it already holds. The mark needs Mesh Core 0.2.0-rc.8 on both machines: an older
-helper on either side leaves the port as it was. It is sent to every paired server, older ones
-included, as a documented exception to capability negotiation: Go's HTTP server ignores an
-unknown header, and the receiving server enforces the refusal either way.
+with a token it already holds. The controller's clients always arrive forwarded, so a
+`link-controller` answer is accepted there: the session token it carries is what proves the
+controller machine's owner, not the identity. The mark needs Mesh Core 0.2.0-rc.8 on both
+machines: an older helper on either side leaves the port as it was. It is sent to every paired
+server, older ones included, as a documented exception to capability negotiation: Go's HTTP server
+ignores an unknown header, and the receiving server enforces the refusal either way.
 
 ## Editors, terminals and SSH reach a paired machine through this one
 

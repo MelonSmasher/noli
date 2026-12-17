@@ -196,6 +196,32 @@
   "20f581223726cde5": "Nie udało się powiązać: drugie środowisko odmówiło",
   "d68415f421614d0b": ["Nie udało się powiązać: ", ["failure"]],
   "008aed57fa05dfe6": "Żądanie zakończone",
+  "f4097e807c7ed585": [
+    "Tylko komputer z pełną kontrolą nad ",
+    ["environment"],
+    " przez Noli Mesh może się z nim powiązać."
+  ],
+  "1500673704546234": [
+    "Najpierw sparuj ",
+    ["environment"],
+    " z tym komputerem: w terminalu na ",
+    ["environment"],
+    " uruchom noli mesh discover, a potem noli mesh pair z nazwą tego komputera. Zatwierdź to tutaj z pełną kontrolą, a następnie potwierdź na ",
+    ["environment"],
+    "."
+  ],
+  "aeccddb4ddd721e7": [
+    "Najpierw sparuj ",
+    ["environment"],
+    " z tym komputerem: w terminalu na ",
+    ["environment"],
+    " uruchom ",
+    ["command"],
+    ". Zatwierdź to tutaj z pełną kontrolą, a następnie potwierdź na ",
+    ["environment"],
+    "."
+  ],
+  "3c8b509b4a9402ba": ["Noli Mesh nie odpowiada na ", ["environment"], ". Spróbuj ponownie."],
   "27fa584b3d179633": "Nie udało się odpowiedzieć na żądanie. Spróbuj ponownie.",
   "19f516bedbfd712b": ["Nie udało się odczytać tego wątku przez ", ["via"]],
   "7f700cec3baf64a3": [["via"], " może wymagać aktualizacji, aby móc odczytywać powiązane wątki."],
@@ -10639,14 +10665,6 @@
   "eb9eb07b4eb02934": "tym komputerze",
   "d6ea3e6e3cae3dbb": "Powiąż komputer",
   "f3dba64bd1f08974": "Powiąż komputer z tym środowiskiem",
-  "c7b0cf9f77921ad5": [
-    "Odpowiedz na komputerze ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": tylko sesja na tym komputerze może go powiązać."
-  ],
   "3910d98cf23801d2": [
     "Zaktualizuj ",
     {
@@ -10655,8 +10673,45 @@
     },
     ", aby powiązywać komputery przez Noli Mesh."
   ],
+  "a0af229ebfde0073": [
+    "Odpowiedz na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " albo otwórz ten wątek z komputera, który chcesz powiązać."
+  ],
+  "c7b0cf9f77921ad5": [
+    "Odpowiedz na komputerze ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": tylko sesja na tym komputerze może go powiązać."
+  ],
   "a5d211c810f56b07": "Odrzuć",
   "9ed67520d676709f": "Wybierz komputer…",
+  "a6bce43f0158455d": [
+    "Powiąż ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "a3aea9458494ee4f": [
+    "Agenci na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " będą pracować na ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Istniejące powiązanie zachowuje swój dostęp."
+  ],
   "02a9a9ff42e37247": "powiązane środowisko",
   "4004d4b5a854dac4": ["Na ", ["label"], " przez ", ["via"], " · Działa"],
   "bff148052d4f9ff3": ["Na ", ["label"], " przez ", ["via"]],
