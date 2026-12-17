@@ -43,10 +43,12 @@ import {
   ContextChipPopover as UserMessageContextPopover,
   FileChip,
   ImageChipButton,
+  IssueChip,
   PULL_REQUEST_CHIP_KINDS,
   PullRequestChip,
   UnresolvedChip,
 } from "../contextChipParts";
+import { useOpenIssueReference } from "~/lib/openIssueLink";
 import {
   isPullRequestSummaryContext,
   previewAnnotationTargetText,
@@ -215,6 +217,24 @@ function UserMessagePullRequestContextChip(props: {
       kind={props.kind}
       copyMarkdown={props.copyMarkdown}
       onOpen={openPullRequest}
+    />
+  );
+}
+
+function UserMessageIssueContextChip(props: {
+  record: Extract<KnownComposerContextRecord, { kind: "issue" }>;
+  copyMarkdown: string;
+}) {
+  const { activeThreadEnvironmentId, threadRef } = use(TimelineRowCtx);
+  const projectId = threadRef ? readThreadShell(threadRef)?.projectId : undefined;
+  const openIssue = useOpenIssueReference(threadRef ?? undefined, projectId);
+  return (
+    <IssueChip
+      record={props.record}
+      environmentId={activeThreadEnvironmentId}
+      projectId={projectId}
+      copyMarkdown={props.copyMarkdown}
+      onOpen={openIssue}
     />
   );
 }
@@ -428,6 +448,16 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       render: (record, context) =>
         record.kind === "environment" ? (
           <EnvironmentContextChip record={record} copyMarkdown={context.copyMarkdown} />
+        ) : (
+          <UnavailableUserMessageContextChip {...context} />
+        ),
+    },
+    {
+      kind: "issue",
+      canRender: (record) => record.kind === "issue",
+      render: (record, context) =>
+        record.kind === "issue" ? (
+          <UserMessageIssueContextChip record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

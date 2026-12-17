@@ -5,6 +5,7 @@ import { formatProviderSkillDisplayName } from "@noli/shared/inlineSkills";
 import { fileDisplayName } from "@noli/shared/path";
 import {
   CircleDashedIcon,
+  CircleDotIcon,
   ImageIcon,
   MessageCircleIcon,
   MessagesSquareIcon,
@@ -22,7 +23,7 @@ import type {
   ComposerDraftContextRecords,
 } from "../composerContextPresentation";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
-import { ContextChipShell } from "../contextChipParts";
+import { ContextChipShell, issueChipKind } from "../contextChipParts";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { SkillChipIcon } from "./SkillInlineText";
 
@@ -40,6 +41,7 @@ const CONTEXT_REFERENCE_ICONS: Record<
   "review-comment": () => <MessageCircleIcon />,
   thread: () => <MessagesSquareIcon />,
   environment: () => <MonitorIcon />,
+  issue: () => <CircleDotIcon />,
 };
 
 // Mirrors the editor's chip: only a draft record of the same kind resolves a reference.
@@ -97,7 +99,7 @@ export function CollapsedComposerPromptPreview(props: {
         return entry ? (
           <ContextChipShell
             key={key}
-            kind={entry.kind}
+            kind={entry.kind === "issue" ? issueChipKind(entry.record.state) : entry.kind}
             icon={CONTEXT_REFERENCE_ICONS[entry.kind](segment.label, props.theme)}
             label={segment.label}
           />

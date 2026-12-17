@@ -6,6 +6,7 @@ import {
   withAssistantCitationComment,
 } from "@noli/shared/assistantCitations";
 import {
+  detectComposerIssueTrigger,
   detectComposerPullRequestTrigger,
   detectComposerPathTrigger,
   detectComposerSkillTrigger,
@@ -22,7 +23,7 @@ import {
   type ShortcutMatchContext,
 } from "./keybindings";
 
-export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
+export type ComposerTriggerKind = "path" | "pull-request" | "issue" | "slash-command" | "skill";
 export type ComposerSlashCommand = "model" | "side" | "btw" | "clear";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
@@ -293,6 +294,8 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
   }
   const pullRequestTrigger = detectComposerPullRequestTrigger(token, cursor);
   if (pullRequestTrigger) return pullRequestTrigger;
+  const issueTrigger = detectComposerIssueTrigger(token, cursor);
+  if (issueTrigger) return issueTrigger;
   const skillTrigger = detectComposerSkillTrigger(token, tokenStart, cursor);
   if (skillTrigger !== undefined) return skillTrigger;
   return detectComposerPathTrigger(token, tokenStart, cursor);

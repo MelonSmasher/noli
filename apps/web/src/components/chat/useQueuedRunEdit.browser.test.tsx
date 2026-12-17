@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   ChatAttachmentId,
   ComposerContextId,
+  IssueTrackerKind,
   MessageId,
   ProviderInstanceId,
   RunId,
@@ -21,7 +22,11 @@ import { toastManager } from "../ui/toast";
 import { act, render } from "../../../test/render";
 import { useComposerDraftStore, useComposerThreadDraft } from "../../composerDraftStore";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
-import { threadContextReference } from "../../lib/composerContextRecords";
+import {
+  issueContextRecord,
+  issueContextReference,
+  threadContextReference,
+} from "../../lib/composerContextRecords";
 import { deriveComposerSendState } from "../ChatView.logic";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
@@ -254,6 +259,7 @@ const savedContent = (prompt: string) => ({
   previewAnnotations: [],
   threadContexts: [],
   environmentContexts: [],
+  issueContexts: [],
 });
 
 const promptOf = (ref: ScopedThreadRef) =>
@@ -494,11 +500,21 @@ describe("useQueuedRunEdit", () => {
     },
   );
 
-  it("saves only the thread mentions and attachments still in the edited message", async () => {
+  it("saves only the mentions and attachments still in the edited message", async () => {
     const { hook } = setup();
     mocks.editQueuedRun.mockResolvedValue({ _tag: "Success" });
     const kept = threadContextRecord(THREAD_B, "Kept");
     const removed = threadContextRecord(THREAD_A, "Removed");
+    const removedIssue = issueContextRecord({
+      tracker: IssueTrackerKind.make("github"),
+      host: "github.com",
+      scope: "acme/app",
+      key: "12",
+      displayKey: "#12",
+      title: "Removed issue",
+      url: "https://github.com/acme/app/issues/12",
+      state: { category: "open", name: "Open" },
+    })!;
     const removedImageId = ChatAttachmentId.make("server-image-removed");
     const keptFileId = ChatAttachmentId.make("server-file-kept");
     const removedImageContextId = ComposerContextId.make("image_local-removed");
@@ -541,6 +557,7 @@ describe("useQueuedRunEdit", () => {
     const text = [
       formatInlineContextReference(threadContextReference(kept)),
       formatInlineContextReference(threadContextReference(removed)),
+      formatInlineContextReference(issueContextReference(removedIssue)),
       formatInlineContextReference({
         kind: "image",
         contextId: removedImageContextId,
@@ -551,7 +568,10 @@ describe("useQueuedRunEdit", () => {
       {
         id: messageId,
         text,
-        context: { version: 1, records: [kept, removed, removedImageRecord, keptFileRecord] },
+        context: {
+          version: 1,
+          records: [kept, removed, removedIssue, removedImageRecord, keptFileRecord],
+        },
       },
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
@@ -566,6 +586,7 @@ describe("useQueuedRunEdit", () => {
     const target = requireHook(hook).draftTarget;
     await act(() => {
       useComposerDraftStore.getState().setThreadContexts(target, [kept]);
+      useComposerDraftStore.getState().setIssueContexts(target, []);
       requireHook(hook).removeEditingAttachment(removedImageId);
     });
 

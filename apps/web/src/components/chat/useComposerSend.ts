@@ -44,6 +44,7 @@ import {
   type PreviewAnnotationPayload,
   type ResponseContextRecord,
   type ScopedThreadRef,
+  type IssueContextRecord,
   type ThreadContextRecord,
   type ThreadId,
   ProviderInteractionMode,
@@ -624,6 +625,7 @@ export function useComposerSend(input: ComposerSendInput) {
           reviewComments: draftAfterHold.reviewComments,
           threadContexts: draftAfterHold.threadContexts,
           environmentContexts: draftAfterHold.environmentContexts,
+          issueContexts: draftAfterHold.issueContexts,
         };
       }
     }
@@ -667,6 +669,28 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return true;
     };
+    // An older server drops issue records, which would leave its agent a chip with no issue behind it.
+    const warnUnsupportedIssueContext = (records: ReadonlyArray<IssueContextRecord>) => {
+      if (records.length === 0) return false;
+      if (
+        readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
+          .issueReferences === true
+      ) {
+        return false;
+      }
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("Issue references need an update")),
+          description: m(
+            msg(
+              "This machine's Noli can't take issue references yet. Remove them, or update it to send.",
+            ),
+          ),
+        }),
+      );
+      return true;
+    };
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
@@ -680,7 +704,8 @@ export function useComposerSend(input: ComposerSendInput) {
           sendCtx.previewAnnotations.length +
           sendCtx.reviewComments.length +
           sendCtx.threadContexts.length +
-          sendCtx.environmentContexts.length,
+          sendCtx.environmentContexts.length +
+          sendCtx.issueContexts.length,
       });
       // An answer's text and attachments live in the question's draft, apart from this one.
       if (
@@ -692,7 +717,8 @@ export function useComposerSend(input: ComposerSendInput) {
           sendCtx.previewAnnotations.length > 0 ||
           sendCtx.reviewComments.length > 0 ||
           sendCtx.threadContexts.length > 0 ||
-          sendCtx.environmentContexts.length > 0)
+          sendCtx.environmentContexts.length > 0 ||
+          sendCtx.issueContexts.length > 0)
       ) {
         toastManager.add(
           stackedThreadToast({
@@ -704,6 +730,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       if (warnStrandedThreadContext(prompt, sendCtx.threadContexts)) return;
+      if (warnUnsupportedIssueContext(sendCtx.issueContexts)) return;
       const snapshot = snapshotComposerSend({
         ...sendCtx,
         prompt,
@@ -878,6 +905,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      issueContexts: composerIssueContexts,
       selectedProvider: ctxSelectedProvider,
       selectedModel: ctxSelectedModel,
       selectedProviderModels: ctxSelectedProviderModels,
@@ -912,6 +940,7 @@ export function useComposerSend(input: ComposerSendInput) {
       singleThread: multipleModelSelections === null,
     });
     if (threadReferences === null) return;
+    if (warnUnsupportedIssueContext(composerIssueContexts)) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {
@@ -943,6 +972,7 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotations: composerPreviewAnnotations,
           threadContexts: referenced.threadContexts,
           environmentContexts: composerEnvironmentContexts,
+          issueContexts: composerIssueContexts,
           replyTo: referenced.replyTo,
         },
         setThreadError,
@@ -963,7 +993,8 @@ export function useComposerSend(input: ComposerSendInput) {
         composerPreviewAnnotations.length +
         composerReviewComments.length +
         composerThreadContexts.length +
-        composerEnvironmentContexts.length,
+        composerEnvironmentContexts.length +
+        composerIssueContexts.length,
     });
     const composerHoldsOnlyText =
       composerImages.length === 0 &&
@@ -973,6 +1004,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
+      composerIssueContexts.length === 0 &&
       replyTo === null;
     if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
       armFreshSession(routeThreadKey);
@@ -1043,6 +1075,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
       environmentContexts: composerEnvironmentContexts,
+      issueContexts: composerIssueContexts,
       replyTo,
     });
     const {
@@ -1053,6 +1086,7 @@ export function useComposerSend(input: ComposerSendInput) {
       reviewComments: composerReviewCommentsSnapshot,
       threadContexts: composerThreadContextsSnapshot,
       environmentContexts: composerEnvironmentContextsSnapshot,
+      issueContexts: composerIssueContextsSnapshot,
       messageText: messageTextForSend,
     } = sendSnapshot;
     // Until Git status loads the folder counts as a repository, which would refuse a plain
@@ -1182,6 +1216,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: references.threadContexts,
         environmentContexts: composerEnvironmentContextsSnapshot,
+        issueContexts: composerIssueContextsSnapshot,
         replyTo: references.replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,

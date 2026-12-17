@@ -260,6 +260,7 @@ describe("citation comment voice persistence across thread switches", () => {
     openFile: () => {},
     openMention: () => {},
     openPullRequest: () => {},
+    openIssue: () => {},
   };
 
   function deferTranscript() {

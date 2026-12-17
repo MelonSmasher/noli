@@ -21,6 +21,7 @@ import {
   defaultInstanceIdForDriver,
   DEFAULT_MODEL_BY_PROVIDER,
   EnvironmentId,
+  IssueTrackerKind,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -83,6 +84,7 @@ import { insertInlineContextReference } from "./lib/composerContextReferences";
 import {
   buildMessageContext,
   environmentContextRecord,
+  issueContextRecord,
   terminalContextReference,
 } from "./lib/composerContextRecords";
 import { threadContextRecord } from "@noli/shared/composerContextReferences";
@@ -678,6 +680,55 @@ describe("composerDraftStore environment contexts", () => {
         environmentId: "environment-vps",
       },
     ]);
+  });
+});
+
+describe("composerDraftStore issue contexts", () => {
+  const threadId = ThreadId.make("thread-with-issue");
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+  const issue = issueContextRecord({
+    tracker: IssueTrackerKind.make("github"),
+    host: "github.com",
+    scope: "acme/app",
+    key: "12",
+    displayKey: "#12",
+    title: "Checkout fails offline",
+    url: "https://github.com/acme/app/issues/12",
+    state: { category: "closed", name: "Closed", closeReason: "not_planned" },
+  })!;
+
+  beforeEach(resetComposerDraftStore);
+
+  it("references an issue once and keeps it through persistence and send", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "Fix");
+    store.addIssueContexts(threadRef, [issue]);
+    store.addIssueContexts(threadRef, [{ ...issue, title: "renamed" }]);
+
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.issueContexts).toEqual([issue]);
+    expect(draft?.prompt).toBe(
+      `Fix [#12 Checkout fails offline](noli-context://v1/issue/${issue.contextId}) `,
+    );
+
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const hydrated = merge(
+      JSON.parse(
+        JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+      ),
+      useComposerDraftStore.getInitialState(),
+    );
+    const restored = hydrated.draftsByThreadKey[scopedThreadKey(threadRef)];
+    expect(restored?.issueContexts).toEqual([issue]);
+    expect(restored?.prompt).toBe(draft?.prompt);
+    expect(
+      buildMessageContext({
+        terminalContexts: [],
+        reviewComments: [],
+        previewAnnotations: [],
+        issueContexts: restored?.issueContexts ?? [],
+      })?.records,
+    ).toEqual([issue]);
   });
 });
 

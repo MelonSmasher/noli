@@ -14,6 +14,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { IssueStateCategory, IssueTrackerKind } from "./issue.ts";
 import { ThreadReferenceId } from "./threadReferences.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
 
@@ -31,6 +32,7 @@ export const COMPOSER_CONTEXT_KINDS = [
   "thread",
   "environment",
   "response",
+  "issue",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -275,6 +277,28 @@ export const ResponseContextRecord = Schema.Struct({
 });
 export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
+/**
+ * An issue or work item the user referenced with `!`. Only its identity travels: the agent reads
+ * the rest with `read_issue`, and clients open it by tracker, host, scope and key.
+ */
+export const IssueContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("issue"),
+  tracker: IssueTrackerKind,
+  host: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  scope: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
+  key: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  displayKey: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  title: ShortString,
+  url: ShortString,
+  state: Schema.Struct({
+    category: IssueStateCategory,
+    name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+    closeReason: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(255))),
+  }),
+});
+export type IssueContextRecord = typeof IssueContextRecord.Type;
+
 const isJson = Schema.is(Schema.Json);
 
 /** Excludes known discriminators so malformed known records fail their own schema. */
@@ -307,6 +331,7 @@ export const KnownComposerContextRecord = Schema.Union([
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
+  IssueContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

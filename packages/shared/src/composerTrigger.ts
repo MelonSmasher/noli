@@ -119,6 +119,22 @@ export function detectComposerPullRequestTrigger(token: string, cursor: number) 
   };
 }
 
+/**
+ * `!12`, `!ENG-12` or `!login` opening a word. Unlike `#`, a lone `!` and one after a bracket stay
+ * prose: `Merci !` and `if(!ready` are common, and Enter would pick the first issue.
+ */
+export function detectComposerIssueTrigger(token: string, cursor: number) {
+  const match = /^!([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)$/u.exec(token);
+  if (!match) return null;
+  const query = match[1]!;
+  return {
+    kind: "issue" as const,
+    query,
+    rangeStart: cursor - query.length - 1,
+    rangeEnd: cursor,
+  };
+}
+
 // Skill chips also start right after full-width punctuation, as in `请用，$review`.
 const SKILL_TRIGGER_PATTERN = new RegExp(
   String.raw`(?:^|(?<=${SCRIPT_PUNCTUATION.source}))\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)*)$`,

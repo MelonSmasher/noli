@@ -358,6 +358,7 @@ export async function rewindToMessage(input: {
     store.addEnvironmentContexts(draftTarget, mentions.environmentContexts, {
       appendReference: false,
     });
+    store.addIssueContexts(draftTarget, mentions.issueContexts, { appendReference: false });
     store.addTerminalContexts(
       draftTarget,
       terminalContexts.filter((context) =>
@@ -431,6 +432,10 @@ export function restoreComposerDraft(
       snapshot.environmentContexts,
       (record) => record.contextId,
     ),
+  );
+  store.setIssueContexts(
+    draftTarget,
+    withRestored(current?.issueContexts, snapshot.issueContexts, (record) => record.contextId),
   );
   return images;
 }

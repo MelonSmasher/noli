@@ -50,10 +50,12 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
       },
     },
     composerMenuItemsRef: { current: [] },
+    composerMenuLoadingRef: { current: false },
     activeComposerMenuItemRef: { current: null },
     setComposerDraftPrompt: vi.fn(),
     setComposerDraftThreadContexts: vi.fn(),
     setComposerDraftEnvironmentContexts: vi.fn(),
+    setComposerDraftIssueContexts: vi.fn(),
     setComposerCursor: vi.fn(),
     setComposerTrigger: vi.fn(),
     setComposerHighlightedItemId: vi.fn(),
@@ -131,6 +133,26 @@ describe.each([false, true])("composer list keys (rich text: %s)", (richText) =>
       expect(submitComposer).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("composer issue menu", () => {
+  it("holds Enter while an issue is still being found, and sends once nothing is", () => {
+    const { input, submitComposer } = setup("Fix !233", true);
+    const composerMenuLoadingRef = { current: true };
+    const onKey = composerCommandKeyHandler({
+      ...input,
+      composerMenuLoadingRef,
+      resolveActiveComposerTrigger: () => ({
+        trigger: { kind: "issue", query: "233", rangeStart: 4, rangeEnd: 8 },
+      }),
+    });
+    expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+    expect(submitComposer).not.toHaveBeenCalled();
+
+    composerMenuLoadingRef.current = false;
+    expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+    expect(submitComposer).toHaveBeenCalledOnce();
+  });
 });
 
 describe("composer menu arrows", () => {
