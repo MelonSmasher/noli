@@ -97,13 +97,15 @@ const STATUS_NOT_FOUND_ERROR = Buffer.concat([
     'NOT_FOUND (code 404): Requested entity was not found.\u001a\u0080\u0001HTTP 404 Not Found\n\n{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}',
   ),
 ]);
+const statusQuotaError = (message: string) =>
+  Buffer.concat([
+    Buffer.from([0x12, 0x6e]),
+    Buffer.from(`RESOURCE_EXHAUSTED (code 429): ${message}`),
+  ]);
 // Antigravity 1.5 states the quota reset only as a Go duration in its message.
-const STATUS_QUOTA_ERROR = Buffer.concat([
-  Buffer.from([0x12, 0x6e]),
-  Buffer.from(
-    "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
-  ),
-]);
+const STATUS_QUOTA_ERROR = statusQuotaError(
+  "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
+);
 // Antigravity 1.5 can attach the quota details only as the HTTP JSON body, pretty-printed or compact.
 const jsonQuotaError = (metadata: Record<string, string>, compact = false) => {
   const response = {
@@ -670,6 +672,7 @@ describe("watchAntigravityPromptOutcome", () => {
         steps: ReadonlyArray<readonly [number, Uint8Array]>,
         spent: boolean | undefined,
         result: EffectAcpSchema.PromptResponse = { stopReason: "end_turn" },
+        options?: { readonly retired?: boolean },
       ) =>
         Effect.gen(function* () {
           const check = yield* watchAntigravityPromptOutcome(
@@ -691,7 +694,7 @@ describe("watchAntigravityPromptOutcome", () => {
           } finally {
             database.close();
           }
-          return failureOf(yield* check(result))?.failure;
+          return failureOf(yield* check(result, options))?.failure;
         });
       const input = Buffer.from("Run the fixture.");
       const limited = [
@@ -740,6 +743,59 @@ describe("watchAntigravityPromptOutcome", () => {
         { reason: "validation" },
       );
       assert.equal(probes, 4);
+
+      // Antigravity's own "Individual quota reached" is a spent group even though `usage --json`
+      // still shows it short of 100% used, so it skips the read and cools only that model.
+      const spentGroup = (error: Uint8Array) =>
+        [
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, error],
+        ] as const;
+      const quotaReached = {
+        class: "usage_limit",
+        reason: "usage_limit",
+        message: "You have reached your Antigravity quota for this period.",
+        code: "RESOURCE_EXHAUSTED",
+        retryable: true,
+        usageLimitWindow: "antigravity_quota_group",
+      } as const;
+      assert.deepInclude(yield* turn(spentGroup(STATUS_QUOTA_ERROR), false), {
+        ...quotaReached,
+        resetAt: "1970-01-01T00:04:42.000Z",
+      });
+      const withRetryHint = errorPayload(
+        "Error 429, Message: Individual quota reached. Resets in 4m42s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s]]",
+      );
+      assert.deepInclude(yield* turn(spentGroup(withRetryHint), false), {
+        ...quotaReached,
+        resetAt: "1970-01-01T00:04:42.000Z",
+      });
+      const weekly = statusQuotaError(
+        "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 55h26m13s.",
+      );
+      assert.deepInclude(yield* turn(spentGroup(weekly), false, { stopReason: "refusal" }), {
+        ...quotaReached,
+        resetAt: "1970-01-03T07:26:13.000Z",
+      });
+      const retired = yield* turn(
+        spentGroup(weekly),
+        false,
+        { stopReason: "end_turn" },
+        { retired: true },
+      );
+      assert.deepInclude(retired, quotaReached);
+      assert.isUndefined(retired?.resetAt);
+      assert.equal(probes, 4);
+      // Without both the phrase and its reset, the usage read still decides.
+      for (const message of [
+        "Individual quota reached. Please upgrade your subscription to increase your limits.",
+        "Resource has been exhausted. Resets in 4m42s.",
+      ]) {
+        assert.deepInclude(yield* turn(spentGroup(statusQuotaError(message)), false), {
+          reason: "refused_prompt",
+        });
+      }
+      assert.equal(probes, 6);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
