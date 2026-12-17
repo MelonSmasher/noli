@@ -257,3 +257,79 @@ it.layer(
     }),
   );
 });
+
+const spent = AccountId.make("00000000-0000-4000-8000-000000000006");
+const other = AccountId.make("00000000-0000-4000-8000-000000000007");
+// The harness's default is an alias of a slug, so a cooldown noted under one applies to the other.
+const aliased = (id: AccountId) =>
+  ({
+    ...snapshot(id),
+    models: [
+      { slug: "gpt-5", name: "GPT-5", aliases: ["codex-default"] },
+      { slug: "gpt-5-mini", name: "GPT-5 mini" },
+    ],
+  }) as unknown as ServerProvider;
+
+it.layer(
+  AccountResolver.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        AccountResolverTestkit.layerAccounts(
+          [account(spent, "ready", 0), account(other, "ready", 1)],
+          [aliased(spent), aliased(other)],
+        ),
+        ServerSettings.layerTest({}),
+        ProviderInstanceRegistry.layerEmpty,
+      ),
+    ),
+  ),
+)("AccountResolver during fallback selection", (it) => {
+  it.effect("refuses a pin that cannot serve the model, and only when asked", () =>
+    Effect.gen(function* () {
+      // A spent quota group under the alias cools that model only.
+      yield* (yield* AccountCooldowns.AccountCooldowns).noteFailure({
+        accountId: spent,
+        model: "codex-default",
+        failure: {
+          class: "usage_limit",
+          reason: "usage_limit",
+          message: "Limit reached.",
+          code: null,
+          retryable: null,
+          resetAt: "2099-01-01T00:00:00.000Z",
+          usageLimitWindow: "antigravity_quota_group",
+        },
+        now: 0,
+      });
+      const resolver = yield* AccountResolver.AccountResolver;
+      const selection = { instanceId: accountInstanceId(spent), model: "gpt-5" };
+      // A user's pin is never refused.
+      expect(yield* resolver.resolve({ selection, projectId: null })).toEqual({ selection });
+      const refused = yield* resolver
+        .resolve({ selection, projectId: null, refuseOutPin: true })
+        .pipe(Effect.flip);
+      expect(refused).toMatchObject({ _tag: "AccountPinUnavailableError", state: "cooling" });
+      // The account's other models still serve.
+      const mini = { ...selection, model: "gpt-5-mini" };
+      expect(
+        yield* resolver.resolve({ selection: mini, projectId: null, refuseOutPin: true }),
+      ).toEqual({ selection: mini });
+      // An excluded account is refused before its cooldown is recorded.
+      const excluded = yield* resolver
+        .resolve({
+          selection: { instanceId: accountInstanceId(other), model: "gpt-5" },
+          projectId: null,
+          excludeAccountIds: [other],
+          refuseOutPin: true,
+        })
+        .pipe(Effect.flip);
+      expect(excluded).toMatchObject({ state: "cooling" });
+      // The router skips the account for the slug as well as the alias.
+      const routed = yield* resolver.resolve({
+        selection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        projectId: null,
+      });
+      expect(routed.selection.instanceId).toBe(accountInstanceId(other));
+    }),
+  );
+});

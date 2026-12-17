@@ -151,6 +151,9 @@ describe("new thread model fallback", () => {
     ["antigravity", ["3p-5h"], "claude-opus-5-5", true, undefined, undefined],
     ["antigravity", ["3p-5h"], "antigravity-default", false, undefined, undefined],
     ["antigravity", ["gemini-5h"], "antigravity-default", true, undefined, undefined],
+    // A window names the slugs it gates; the saved alias resolves to one before the match.
+    ["antigravity", ["gemini-5h"], "antigravity-default", true, ["gemini-4-carbon"], undefined],
+    ["antigravity", ["3p-5h"], "antigravity-default", false, ["claude-opus-5-5"], undefined],
     ["opencode", ["go_weekly"], "opencode/big-pickle", false, undefined, undefined],
     ["opencode", ["go_weekly"], "opencode-go/big-pickle", true, undefined, undefined],
     ["opencode", ["budget_model"], "opencode/other", false, ["opencode/limited"], undefined],

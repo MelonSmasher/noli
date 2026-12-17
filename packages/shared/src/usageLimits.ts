@@ -25,16 +25,34 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+/** The provider's slug for a model it may name by an alias, such as a harness's default. */
+export function modelSlugOf(provider: Pick<ServerProvider, "models"> | undefined, model: string) {
+  return provider?.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+}
+
+/** Every name the provider gives a model: its slug and its aliases. */
+export function sameModelNames(
+  provider: Pick<ServerProvider, "models"> | undefined,
+  model: string,
+): ReadonlyArray<string> {
+  const entry = provider?.models.find(
+    (candidate) => candidate.slug === model || candidate.aliases?.includes(model),
+  );
+  return entry === undefined ? [model] : [entry.slug, ...(entry.aliases ?? [])];
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string,
 ) {
   const windows = provider?.usageLimits?.windows ?? [];
+  // Windows name the slugs they gate, never an alias.
+  const slug = model === undefined ? undefined : modelSlugOf(provider, model);
   const exhausted = windows.filter(
     (window) =>
       (window.usedPercent ?? 0) >= 100 &&
-      (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
+      (slug === undefined || window.modelIds === undefined || window.modelIds.includes(slug)) &&
       (model === undefined ||
         window.providerIds === undefined ||
         window.providerIds.includes(model.split("/")[0] ?? "")) &&
@@ -51,9 +69,7 @@ export function exhaustedUsageWindow(
     }
     case "antigravity": {
       // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+      const family = slug?.match(/^(gemini|claude|gpt)-/)?.[1];
       return exhausted.find((window) => {
         const pool = window.id.match(/^(gemini|3p)-/)?.[1];
         return (

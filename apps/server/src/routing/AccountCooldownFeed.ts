@@ -8,6 +8,7 @@ import {
   accountIdOfInstance,
   type OrchestrationV2DomainEvent,
 } from "@noli/contracts";
+import { sameModelNames } from "@noli/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,6 +17,7 @@ import * as Stream from "effect/Stream";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as AccountCooldowns from "./AccountCooldowns.ts";
 
@@ -28,6 +30,7 @@ export const layer = Layer.effectDiscard(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const cooldowns = yield* AccountCooldowns.AccountCooldowns;
     const accounts = yield* AccountStore.AccountStore;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
     const seen = new Set<string>();
     const generations = new Map<AccountId, number>();
     const followCredentials = Stream.runForEach(accounts.changes, (list) =>
@@ -54,7 +57,15 @@ export const layer = Layer.effectDiscard(
       if (event.type === "run.updated" && event.payload.status === "completed") {
         const accountId = accountIdOfInstance(event.payload.providerInstanceId);
         if (accountId === undefined) return;
-        yield* cooldowns.noteSuccess(accountId, event.payload.modelSelection.model);
+        // A cooldown noted under the model's alias, such as a harness default, ends with it too.
+        const provider = (yield* providers.getProviders).find(
+          (candidate) => candidate.instanceId === event.payload.providerInstanceId,
+        );
+        yield* Effect.forEach(
+          sameModelNames(provider, event.payload.modelSelection.model),
+          (model) => cooldowns.noteSuccess(accountId, model),
+          { discard: true },
+        );
         return;
       }
       if (

@@ -85,12 +85,19 @@ const WINDOWS: Record<
   weekly: { kind: "weekly", label: "Weekly", mins: 7 * 24 * 60 },
 };
 
-/** `gemini-*` buckets gate Gemini models; `3p-*` buckets gate every other model the client serves. */
-function gatedModelIds(bucketId: string, models: ReadonlyArray<string>) {
-  if (models.length === 0) return undefined;
-  if (bucketId.startsWith("gemini-")) return models.filter((model) => /^gemini/i.test(model));
-  if (bucketId.startsWith("3p-")) return models.filter((model) => !/^gemini/i.test(model));
+/**
+ * Whether a quota bucket meters a model: `gemini-*` buckets meter Gemini models and `3p-*` buckets
+ * every other model the client serves. Undefined for a bucket of neither kind.
+ */
+export function antigravityBucketMeters(bucketId: string, model: string): boolean | undefined {
+  if (bucketId.startsWith("gemini-")) return /^gemini/i.test(model);
+  if (bucketId.startsWith("3p-")) return !/^gemini/i.test(model);
   return undefined;
+}
+
+function gatedModelIds(bucketId: string, models: ReadonlyArray<string>) {
+  if (models.length === 0 || antigravityBucketMeters(bucketId, "") === undefined) return undefined;
+  return models.filter((model) => antigravityBucketMeters(bucketId, model) === true);
 }
 
 /** Maps `agy usage --json` output; groups such as Gemini and Claude/GPT are metered apart. */

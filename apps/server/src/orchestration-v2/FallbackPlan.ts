@@ -202,9 +202,6 @@ export interface FallbackPlan {
   readonly soonest?: FallbackTarget & { readonly availableAt: number };
 }
 
-const selectionKey = (selection: ModelSelection) =>
-  `${selection.instanceId}\u0000${selection.model}`;
-
 /** The runs of one user turn's prompt: `run` and each run it moved from, newest first. */
 export const fallbackChain = (
   run: OrchestrationV2Run,
@@ -252,6 +249,13 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   readonly chain: ReadonlyArray<ModelSelection>;
   /** The harness of an enabled instance or of "any account"; undefined skips the entry. */
   readonly driverOf: (instanceId: ProviderInstanceId) => ProviderDriverKind | undefined;
+  /** The slug a selection's model resolves to on its instance, so an alias matches its slug. */
+  readonly modelOf?: (selection: ModelSelection) => string;
+  /**
+   * The failure cools the whole failed account. Its cooldown may not be recorded yet, so every
+   * later entry skips that account too.
+   */
+  readonly failedAccountOut?: boolean;
   /** Step 1 asks the router to skip these accounts, whether or not they are cooling yet. */
   readonly route: (
     selection: ModelSelection,
@@ -261,14 +265,16 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   const { run } = input.source;
   const driver = input.driverOf(run.providerInstanceId);
   if (driver === undefined) return {} satisfies FallbackPlan;
+  const modelOf = input.modelOf ?? ((selection: ModelSelection) => selection.model);
+  const keyOf = (selection: ModelSelection) => `${selection.instanceId}\u0000${modelOf(selection)}`;
   const triedRuns = triedSelections(input.source, input.runs);
-  const tried = new Set(triedRuns.map(selectionKey));
+  const tried = new Set(triedRuns.map(keyOf));
   const onDriver = (selection: ModelSelection) => input.driverOf(selection.instanceId) === driver;
   const accountStep = ANY_ACCOUNT_DRIVERS.includes(driver);
   const triedAccounts = [
     ...new Set(
       triedRuns
-        .filter((selection) => selection.model === run.modelSelection.model)
+        .filter((selection) => modelOf(selection) === modelOf(run.modelSelection))
         .map((selection) => selection.instanceId),
     ),
   ];
@@ -282,7 +288,12 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   let soonest: FallbackPlan["soonest"];
   for (const [index, requested] of requests.entries()) {
     const routed = yield* input.route(requested, {
-      excludeInstanceIds: accountStep && index === 0 ? triedAccounts : [],
+      excludeInstanceIds:
+        accountStep && index === 0
+          ? triedAccounts
+          : input.failedAccountOut === true
+            ? [run.providerInstanceId]
+            : [],
     });
     if (
       accountStep &&
@@ -290,11 +301,11 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
       routed?.soonestOnly === true &&
       routed.availableAt !== undefined &&
       Number.isFinite(routed.availableAt) &&
-      !tried.has(selectionKey(routed.selection))
+      !tried.has(keyOf(routed.selection))
     ) {
       soonest = { step: "account", selection: routed.selection, availableAt: routed.availableAt };
     }
-    if (routed === undefined || routed.soonestOnly || tried.has(selectionKey(routed.selection))) {
+    if (routed === undefined || routed.soonestOnly || tried.has(keyOf(routed.selection))) {
       continue;
     }
     const step: FallbackTarget["step"] = !onDriver(requested)

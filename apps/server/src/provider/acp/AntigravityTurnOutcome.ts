@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
+import { antigravityBucketMeters } from "../antigravityUsageLimits.ts";
 import { antigravityPlannerStepHasToolCalls } from "./AntigravityChildWork.ts";
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
 
@@ -415,8 +416,8 @@ const REFUSED_PROMPT_MESSAGE =
 
 /**
  * Google answers RESOURCE_EXHAUSTED to some prompts on accounts with quota left (port plan §5.6), so
- * a quota failure stays a usage limit only while `usage --json` shows a spent group (or cannot tell).
- * "Individual quota reached" skips the read: Google stops a group short of 100% used.
+ * a quota failure stays a usage limit only while `usage --json` shows the model's group spent (or
+ * cannot tell). "Individual quota reached" skips the read. A confirmed spend cools only that group.
  */
 const refusedPromptUnlessSpent = (
   outcome: AntigravityTurnFailure | undefined,
@@ -426,7 +427,7 @@ const refusedPromptUnlessSpent = (
   outcome.failure.usageLimitWindow === QUOTA_GROUP_WINDOW ||
   quotaSpent === undefined
     ? Effect.succeed(outcome)
-    : Effect.map(quotaSpent, (spent) =>
+    : Effect.map(quotaSpent, (spent): AntigravityTurnFailure =>
         spent === false
           ? {
               failure: makeProviderFailure({
@@ -438,17 +439,23 @@ const refusedPromptUnlessSpent = (
               }),
               threadDisposition: "reusable",
             }
-          : outcome,
+          : spent === true
+            ? { ...outcome, failure: { ...outcome.failure, usageLimitWindow: QUOTA_GROUP_WINDOW } }
+            : outcome,
       );
 
 const QUOTA_READ_TIMEOUT = "10 seconds";
+// Google cuts a group off short of 100% used (`gemini-weekly` read 99.58%). A false "spent" only
+// cools that model on the account and moves the turn; a false "quota left" strands the turn.
+const QUOTA_SPENT_PERCENT = 95;
 
 /**
- * Whether the account's `usage --json` shows a spent quota group, for `watchAntigravityPromptOutcome`.
- * A read that times out, fails or reports no groups answers undefined, which keeps the usage limit.
+ * Whether `usage --json` shows the group that meters `model` spent, for `watchAntigravityPromptOutcome`.
+ * A read that times out or fails, or has no group for the model, answers undefined: the limit stands.
  */
 export const quotaSpentFromUsage = (
   readUsage: Effect.Effect<ServerProviderUsageLimits>,
+  model: string | undefined,
 ): Effect.Effect<boolean | undefined> =>
   readUsage.pipe(
     Effect.timeoutOption(QUOTA_READ_TIMEOUT),
@@ -459,12 +466,18 @@ export const quotaSpentFromUsage = (
         );
       }
       const usage = read.value;
-      if (usage.unavailable !== undefined || usage.windows.length === 0) {
+      const groups =
+        model === undefined
+          ? []
+          : usage.windows.filter((window) => antigravityBucketMeters(window.id, model) === true);
+      if (usage.unavailable !== undefined || groups.length === 0) {
         return Effect.logWarning("Antigravity quota read failed; keeping the usage limit.", {
-          reason: usage.unavailable?.reason ?? "no quota groups",
+          reason:
+            usage.unavailable?.reason ??
+            (model === undefined ? "unknown model" : "no quota group for the model"),
         }).pipe(Effect.as(undefined));
       }
-      return Effect.succeed(usage.windows.some((window) => window.usedPercent >= 100));
+      return Effect.succeed(groups.some((window) => window.usedPercent >= QUOTA_SPENT_PERCENT));
     }),
   );
 
@@ -495,7 +508,7 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
   profileDirectory: string,
   sessionId: string,
   turnStart?: PromptOutcomeCheck,
-  // Whether `usage --json` shows a spent group (`quotaSpentFromUsage`); read only for quota failures.
+  // Whether `usage --json` shows the model's group spent (`quotaSpentFromUsage`); read only for quota failures.
   quotaSpent?: Effect.Effect<boolean | undefined>,
 ) {
   const typedOnly: PromptOutcomeCheck = (result) =>

@@ -325,6 +325,11 @@ describe("fallback steps", () => {
   const plan = (
     routes: Record<string, FallbackRoute | undefined>,
     runs: ReadonlyArray<OrchestrationV2Run> = [run(1)],
+    options: {
+      readonly chain?: ReadonlyArray<ModelSelection>;
+      readonly modelOf?: (selection: ModelSelection) => string;
+      readonly failedAccountOut?: boolean;
+    } = {},
   ) => {
     const source = fallbackSource(projection(runs, "usage_limit"), ALL_ON)!;
     const asked: Array<string> = [];
@@ -332,11 +337,15 @@ describe("fallback steps", () => {
     return planFallback({
       source,
       runs,
-      chain: [
+      chain: options.chain ?? [
         selection(ProviderInstanceId.make("codex"), "gpt-5.4-mini"),
         selection(ProviderInstanceId.make("claudeAgent"), "claude-sonnet-4-6"),
       ],
       driverOf,
+      ...(options.modelOf === undefined ? {} : { modelOf: options.modelOf }),
+      ...(options.failedAccountOut === undefined
+        ? {}
+        : { failedAccountOut: options.failedAccountOut }),
       route: (requested, { excludeInstanceIds }) =>
         Effect.sync(() => {
           const key = `${requested.instanceId}/${requested.model}`;
@@ -435,6 +444,37 @@ describe("fallback steps", () => {
       expect(target).toBe(undefined);
       // Every account this attempt failed on stays out of step 1, not only the last one.
       expect(excluded).toEqual([`codex/gpt-5.4-${accountA},${accountB}`]);
+    }),
+  );
+
+  it.effect("skips a chain entry pinned to the account and model the turn just failed on", () =>
+    Effect.gen(function* () {
+      // The turn failed under the harness default, an alias of the slug the chain pins.
+      const runs = [run(1, { modelSelection: selection(accountA, "codex-default") })];
+      const chain = [selection(accountA), selection(accountB, "gpt-5.4-mini")];
+      const routes = {
+        [`${accountA}/gpt-5.4`]: { selection: selection(accountA), soonestOnly: false },
+        [`${accountB}/gpt-5.4-mini`]: {
+          selection: selection(accountB, "gpt-5.4-mini"),
+          soonestOnly: false,
+        },
+      };
+      const modelOf = (picked: ModelSelection) =>
+        picked.model === "codex-default" ? "gpt-5.4" : picked.model;
+      const modelScoped = yield* plan(routes, runs, { chain, modelOf });
+      expect(modelScoped.target).toEqual({
+        step: "model",
+        selection: selection(accountB, "gpt-5.4-mini"),
+      });
+      // A model cooldown leaves the failed account's other models in the chain.
+      expect(modelScoped.excluded).toEqual([`codex/codex-default-${accountA}`]);
+      // An account-wide failure keeps the account out of every entry, before its cooldown is noted.
+      const accountWide = yield* plan(routes, runs, { chain, modelOf, failedAccountOut: true });
+      expect(accountWide.excluded).toEqual([
+        `codex/codex-default-${accountA}`,
+        `${accountA}/gpt-5.4-${accountA}`,
+        `${accountB}/gpt-5.4-mini-${accountA}`,
+      ]);
     }),
   );
 
