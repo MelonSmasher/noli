@@ -197,7 +197,10 @@ export const layer = Layer.effectDiscard(
           Effect.orElseSucceed(() => false),
         );
         if (!removed) continue;
-        const rows = yield* resources.projectRows(projectId);
+        // Removals already scheduled (by the removal itself, or a thread's deletion) stand.
+        const rows = (yield* resources.projectRows(projectId)).filter(
+          (row) => row.removeAfterMs === null,
+        );
         yield* resources.apply(planDockerProjectRemoval(projectId, rows, false, nowMs));
       }
     }).pipe(
