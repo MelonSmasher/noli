@@ -15,6 +15,13 @@ import * as NodeBuffer from "node:buffer";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { gitForWindowsBash, SpawnExecutableResolution } from "@noli/shared/shell";
 
+// The variables a thread's Docker socket sets (DockerProxy's dockerAgentEnvironment).
+const THREAD_DOCKER_ENVIRONMENT = new Set([
+  "DOCKER_HOST",
+  "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE",
+  "TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED",
+  "TESTCONTAINERS_RYUK_DISABLED",
+]);
 const MAX_LIVE_TERMINALS = 16;
 const MAX_UNRELEASED_TERMINALS = 64;
 const MAX_RETAINED_TERMINALS = 32;
@@ -246,15 +253,18 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
               `ACP terminal/create exceeded the limit of ${MAX_LIVE_TERMINALS} concurrent terminals.`,
             );
           }
-          // Thread credentials and identity must come from the requesting session.
+          // Thread credentials and identity must come from the requesting session, and so must
+          // all of Docker's variables when it gives the thread's socket.
+          const sessionEnvironment = options.environmentForSession?.(request.sessionId);
+          const ownDocker = sessionEnvironment?.DOCKER_HOST !== undefined;
           const inheritedEnvironment = Object.fromEntries(
             Object.entries(options.environment ?? (yield* HostProcess.Environment)).filter(
               ([name]) =>
                 !name.toUpperCase().startsWith("NOLI_ACP_MCP_") &&
-                name.toUpperCase() !== "NOLI_THREAD_ID",
+                name.toUpperCase() !== "NOLI_THREAD_ID" &&
+                !(ownDocker && THREAD_DOCKER_ENVIRONMENT.has(name.toUpperCase())),
             ),
           );
-          const sessionEnvironment = options.environmentForSession?.(request.sessionId);
           const environment = mergeEnvironments(isWindows, [
             Object.entries(inheritedEnvironment),
             Object.entries(sessionEnvironment ?? {}),

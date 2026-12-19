@@ -13,6 +13,17 @@ import * as Stream from "effect/Stream";
 import * as CodexClient from "./client.ts";
 import * as CodexError from "./errors.ts";
 
+// Per thread and per machine: the thread's id and its Docker socket (DockerProxy's variables).
+const THREAD_SHELL_ENVIRONMENT = new Set(
+  [
+    "NOLI_THREAD_ID",
+    "DOCKER_HOST",
+    "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE",
+    "TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED",
+    "TESTCONTAINERS_RYUK_DISABLED",
+  ].map((name) => `shell_environment_policy.set.${name}`),
+);
+
 export const CodexAppServerReplayEntry = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("expect_outbound"),
@@ -286,7 +297,7 @@ function normalizeThreadRequest(frame: unknown, ignoredConfigKeys: ReadonlySet<s
       ([key]) =>
         key !== "mcp_servers" &&
         !key.startsWith("mcp_servers.") &&
-        key !== "shell_environment_policy.set.NOLI_THREAD_ID",
+        !THREAD_SHELL_ENVIRONMENT.has(key),
     ),
   );
   for (const key of ignoredConfigKeys) delete owned[key];

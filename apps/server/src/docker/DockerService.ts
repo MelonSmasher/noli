@@ -164,8 +164,11 @@ const make = Effect.gen(function* () {
   return DockerService.of({ summary, list, refreshDiskUse, subscribeResources, answerApproval });
 });
 
-/** The service with the inventory and engine it reads, which the proxy will share. */
-export const layer = Layer.effect(DockerService, make).pipe(
+/** The service with the inventory and engine it reads, the proxy, and each thread's environment. */
+export const layer = Layer.merge(
+  Layer.effect(DockerService, make),
+  DockerProxy.layerAgentThreadEnvironment,
+).pipe(
   Layer.provideMerge(DockerProxy.layer),
   Layer.provideMerge(DockerApprovals.layer),
   Layer.provideMerge(DockerInventory.layer),

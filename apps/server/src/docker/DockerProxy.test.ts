@@ -1,6 +1,30 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { DockerEngineId, EnvironmentId, ProjectId, ThreadId } from "@noli/contracts";
+import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
+import * as HostProcess from "@noli/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
-import { dockerAgentEnvironment, normalizeImageReference } from "./DockerProxy.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as DockerApprovals from "./DockerApprovals.ts";
+import * as DockerEngine from "./DockerEngine.ts";
+import * as DockerInventory from "./DockerInventory.ts";
+import {
+  DockerProxy,
+  dockerAgentEnvironment,
+  layer as layerDockerProxy,
+  layerAgentThreadEnvironment,
+  normalizeImageReference,
+} from "./DockerProxy.ts";
+import * as DockerResources from "./DockerResources.ts";
 
 describe("normalizeImageReference", () => {
   it.each([
@@ -31,4 +55,130 @@ describe("dockerAgentEnvironment", () => {
       TESTCONTAINERS_RYUK_DISABLED: "true",
     });
   });
+});
+
+/** An engine with nothing on it, which never emits an event. */
+const emptyEngine = (() => {
+  const endpoint = { socketPath: "/var/run/docker.sock", source: "known" as const };
+  return DockerEngine.DockerEngine.of({
+    discover: () => Effect.succeed({ candidates: [endpoint], selected: endpoint }),
+    connect: () =>
+      Effect.succeed({
+        endpoint,
+        info: {
+          id: DockerEngineId.make("engine-1"),
+          name: "host",
+          product: "linux",
+          operatingSystem: "Ubuntu",
+          architecture: "x86_64",
+          serverVersion: "29.10.2",
+          apiVersion: "1.47",
+        },
+        get: (_operation, path) =>
+          Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
+        send: () => Effect.die("unused"),
+        openEvents: () => Effect.succeed(Stream.never),
+      }),
+  });
+})();
+
+const projectId = ProjectId.make("project-1");
+const knownThread = ThreadId.make("thread-1");
+
+/** Only the reads binding makes: the thread's project and its roots. */
+const threadStores = Layer.mergeAll(
+  Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+    getThreadShell: (threadId: ThreadId) =>
+      Effect.succeed(threadId === knownThread ? { projectId, worktreePath: null } : null),
+  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+  Layer.succeed(ProjectStore.ProjectStoreV2, {
+    get: () => Effect.succeedNone,
+  } as unknown as ProjectStore.ProjectStoreV2["Service"]),
+);
+
+const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>) =>
+  Layer.build(
+    layerAgentThreadEnvironment.pipe(
+      Layer.provideMerge(layerDockerProxy),
+      Layer.provide(
+        Layer.succeed(
+          DockerApprovals.DockerApprovals,
+          DockerApprovals.DockerApprovals.of({
+            ask: () => Effect.die("unused"),
+            askCodex: () => Effect.die("unused"),
+            answer: () => Effect.die("unused"),
+            closeThread: (threadId) => Effect.sync(() => void closedThreads.push(threadId)),
+            notice: () => Effect.void,
+          }),
+        ),
+      ),
+      Layer.provideMerge(DockerInventory.layer),
+      Layer.provideMerge(DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+      Layer.provide(Layer.succeed(DockerEngine.DockerEngine, emptyEngine)),
+      Layer.provide(threadStores),
+      Layer.provide(
+        Layer.succeed(
+          ServerEnvironment.ServerEnvironment,
+          ServerEnvironment.ServerEnvironment.of({
+            getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
+            getDescriptor: Effect.die("unused"),
+          }),
+        ),
+      ),
+      Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+    ),
+  ).pipe(Effect.provideService(HostProcess.Environment, { XDG_RUNTIME_DIR: runtimeDir }));
+
+it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
+  it.effect("a thread's socket stays bound until its last session or terminal lets go", () =>
+    Effect.gen(function* () {
+      const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "noli-docker-proxy-",
+      });
+      const closedThreads: Array<ThreadId> = [];
+      const context = yield* buildProxy(runtimeDir, closedThreads);
+      const proxy = Context.get(context, DockerProxy);
+      const environment = Context.get(context, AgentThreadEnvironment.AgentThreadEnvironment);
+      const path = proxy.socketPath(knownThread);
+
+      // Composed for every agent and terminal: the thread's id beside its socket.
+      expect(yield* environment.hold(knownThread, "session:a")).toEqual({
+        NOLI_THREAD_ID: knownThread,
+        ...dockerAgentEnvironment("linux", path),
+      });
+      expect(yield* proxy.hold(knownThread, "terminal:1")).toEqual({
+        socketPath: path,
+        environment: dockerAgentEnvironment("linux", path),
+      });
+      // Holding again for the same holder counts once.
+      yield* proxy.hold(knownThread, "session:a");
+
+      yield* proxy.release(knownThread, "session:a");
+      expect(proxy.boundSocket(knownThread)).toBe(path);
+      expect(closedThreads).toEqual([]);
+
+      yield* proxy.release(knownThread, "terminal:1");
+      expect(proxy.boundSocket(knownThread)).toBeNull();
+      // Unbinding cancels what the thread's requests were waiting on.
+      expect(closedThreads).toEqual([knownThread]);
+
+      // Archive and delete unbind whatever still holds the socket; a late release is a no-op.
+      yield* proxy.hold(knownThread, "session:b");
+      yield* proxy.unbind(knownThread);
+      expect(proxy.boundSocket(knownThread)).toBeNull();
+      yield* proxy.release(knownThread, "session:b");
+      expect(closedThreads).toEqual([knownThread, knownThread]);
+
+      // A terminal that belongs to no thread gets no socket, and neither does anyone once
+      // "Give agents a Docker socket" is off.
+      expect(yield* proxy.hold(ThreadId.make("sign-in"), "terminal:2")).toBeNull();
+      yield* Context.get(context, ServerSettings.ServerSettingsService).updateDockerPolicy(
+        (policy) => ({ ...policy, agentSockets: false }),
+      );
+      expect(yield* environment.hold(knownThread, "session:c")).toEqual({
+        NOLI_THREAD_ID: knownThread,
+      });
+      expect(proxy.boundSocket(knownThread)).toBeNull();
+    }).pipe(Effect.scoped),
+  );
 });

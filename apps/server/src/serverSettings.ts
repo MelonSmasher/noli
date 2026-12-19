@@ -12,6 +12,7 @@ import {
   type AccountRecord,
   type AccountScope,
   DEFAULT_SERVER_SETTINGS,
+  type DockerPolicy,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -455,6 +456,11 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** `dockerPolicy` changed from the latest settings, under the write lock, so no write is lost. */
+    readonly updateDockerPolicy: (
+      update: (policy: DockerPolicy) => DockerPolicy,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
@@ -650,6 +656,10 @@ export const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     updateProjectMcpServer: (projectId, name, server) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
+      ),
+    updateDockerPolicy: (update) =>
+      updateTestSettings((currentSettings) =>
+        Effect.succeed({ ...currentSettings, dockerPolicy: update(currentSettings.dockerPolicy) }),
       ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
@@ -2150,6 +2160,10 @@ const make = Effect.gen(function* () {
     updateProjectMcpServer: (projectId, name, server) =>
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
+      ),
+    updateDockerPolicy: (update) =>
+      updateAndPersistSettings({}, (current) =>
+        Effect.succeed({ ...current, dockerPolicy: update(current.dockerPolicy) }),
       ),
     withSettingsSnapshot,
     get streamChanges() {

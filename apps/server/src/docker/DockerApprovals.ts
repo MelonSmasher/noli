@@ -2,7 +2,6 @@
 import {
   CommandId,
   DockerApprovalUnavailable,
-  DockerPolicy as DockerPolicySchema,
   NodeId,
   RuntimeRequestId,
   TurnItemId,
@@ -28,8 +27,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "node:crypto";
 
@@ -119,8 +116,6 @@ interface Held {
   expiresAtMs: number | null;
 }
 
-const DEFAULT_DOCKER_POLICY = Schema.decodeSync(DockerPolicySchema)({});
-
 const DECISIONS: Record<DockerApprovalAnswer, ProviderApprovalDecision> = {
   allowOnce: "accept",
   allowProject: "acceptAlways",
@@ -176,7 +171,6 @@ const make = Effect.gen(function* () {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const held = new Map<RuntimeRequestId, Held>();
   const recentNotices = new Map<string, number>();
-  const policyWrites = yield* Semaphore.make(1);
   let timer: Fiber.Fiber<void> | null = null;
 
   const write = (
@@ -415,17 +409,7 @@ const make = Effect.gen(function* () {
     );
 
   const writePolicy = (projectId: ProjectId, allowance: DockerProjectAllowance) =>
-    policyWrites.withPermit(
-      Effect.gen(function* () {
-        const current = yield* settings.getSettings.pipe(
-          Effect.map((value) => value.dockerPolicy),
-          Effect.orElseSucceed(() => DEFAULT_DOCKER_POLICY),
-        );
-        yield* settings.updateSettings({
-          dockerPolicy: withProjectAllowance(current, projectId, allowance),
-        });
-      }),
-    );
+    settings.updateDockerPolicy((current) => withProjectAllowance(current, projectId, allowance));
 
   /** One timer, for the earliest open row or late Allow once; none while nothing waits. */
   const rearm: Effect.Effect<void> = Effect.gen(function* () {

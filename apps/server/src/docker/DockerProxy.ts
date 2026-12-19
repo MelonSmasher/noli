@@ -11,6 +11,7 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@noli/contracts";
+import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -34,6 +35,7 @@ import * as NodePath from "node:path";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DockerApprovals from "./DockerApprovals.ts";
 import { DOCKER_APPROVAL_WAITING } from "./DockerApprovals.ts";
@@ -90,13 +92,18 @@ export class DockerProxy extends Context.Service<
   DockerProxy,
   {
     /**
-     * Opens the thread's socket, or returns the one already open. Null when "Give agents a Docker
-     * socket" is off. While any socket is bound the engine is watched.
+     * Opens the thread's socket for `holder` (a provider session or a terminal), or returns the one
+     * already open; idempotent per holder. Null when "Give agents a Docker socket" is off, no
+     * engine is found, the thread is unknown or the socket can't be opened. While any socket is
+     * bound the engine is watched.
      */
-    readonly bind: (
-      threadId: ThreadId,
-    ) => Effect.Effect<DockerProxyBinding | null, DockerProxyBindError>;
-    /** Closes the socket and every connection on it. */
+    readonly hold: (threadId: ThreadId, holder: string) => Effect.Effect<DockerProxyBinding | null>;
+    /** Drops `holder`; the socket is unbound once the thread has no holder left. */
+    readonly release: (threadId: ThreadId, holder: string) => Effect.Effect<void>;
+    /**
+     * Closes the socket and every connection on it whatever holds it (archive, delete), and
+     * cancels the thread's held requests.
+     */
     readonly unbind: (threadId: ThreadId) => Effect.Effect<void>;
     readonly socketPath: (threadId: ThreadId) => string;
     /** The thread's socket while it is bound (and so its processes' `DOCKER_HOST`), else null. */
@@ -236,6 +243,8 @@ interface BoundThread {
   readonly socketPath: string;
   readonly server: NodeNet.Server;
   readonly scope: Scope.Closeable;
+  /** Provider sessions and terminals of the thread using the socket. */
+  readonly holders: Set<string>;
   readonly fibers: Set<Fiber.Fiber<void>>;
   /** Exec IDs made through this socket and the container each runs in. */
   readonly execs: Map<string, string>;
@@ -1933,45 +1942,81 @@ const make = Effect.gen(function* () {
       catch: (cause) => new DockerProxyBindError({ threadId: thread.threadId, cause }),
     });
 
-  const bind = Effect.fn("DockerProxy.bind")(
-    function* (threadId: ThreadId) {
-      const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
-      if (current !== null && !current.dockerPolicy.agentSockets) return null;
-      // Its product decides Ryuk's variables; an engine that never answers counts as unknown.
-      const productNow = inventory.ready.pipe(
-        Effect.timeoutOption(BIND_ENGINE_WAIT),
-        Effect.flatMap((ready) =>
-          Option.isSome(ready) ? Effect.succeed(ready.value) : inventory.view,
-        ),
-        Effect.map((view) =>
-          view.state.engine?.status === "connected" ? view.state.engine.engine.product : "unknown",
-        ),
+  /** The engine as soon as it is listed, or as it stands after a short wait. */
+  const engineNow = Effect.scoped(
+    inventory.acquire.pipe(
+      Effect.andThen(inventory.ready.pipe(Effect.timeoutOption(BIND_ENGINE_WAIT))),
+      Effect.flatMap((ready) =>
+        Option.isSome(ready) ? Effect.succeed(ready.value) : inventory.view,
+      ),
+      Effect.map((view) => view.state.engine),
+    ),
+  );
+
+  const open = Effect.fnUntraced(function* (threadId: ThreadId, projectId: ProjectId) {
+    const path = socketPath(threadId);
+    const scope = yield* Scope.make();
+    // The engine is watched while any socket is bound.
+    yield* inventory.acquire.pipe(Scope.provide(scope));
+    return yield* listen(path, {
+      threadId,
+      projectId,
+      socketPath: path,
+      scope,
+      holders: new Set(),
+      fibers: new Set(),
+      execs: new Map(),
+    }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
+  });
+
+  const hold = Effect.fn("DockerProxy.hold")(function* (threadId: ThreadId, holder: string) {
+    const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+    if (current !== null && !current.dockerPolicy.agentSockets) return null;
+    // Waited for outside the lock, so one slow engine doesn't hold up other threads' sessions.
+    const engineStatus = yield* engineNow;
+    if (engineStatus?.status !== "connected") return null;
+    const thread = yield* threadRoots(threadId);
+    // Terminals that belong to no thread (sign-in terminals) get no socket.
+    if (thread === null) return null;
+    const path = yield* binding
+      .withPermit(
+        Effect.gen(function* () {
+          const opened = bound.get(threadId) ?? (yield* open(threadId, thread.projectId));
+          bound.set(threadId, opened);
+          opened.holders.add(holder);
+          return opened.socketPath;
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          DockerProxyBindError: (error) =>
+            Effect.logWarning("Could not open a thread's Docker socket.", error).pipe(
+              Effect.as(null),
+            ),
+        }),
       );
-      const existing = bound.get(threadId);
-      if (existing !== undefined) {
-        return {
-          socketPath: existing.socketPath,
-          environment: dockerAgentEnvironment(yield* productNow, existing.socketPath),
-        };
+    if (path === null) return null;
+    return {
+      socketPath: path,
+      environment: dockerAgentEnvironment(engineStatus.engine.product, path),
+    } satisfies DockerProxyBinding;
+  });
+
+  /** With the lock held: the socket goes, then the thread's held requests are cancelled. */
+  const closeBound = Effect.fnUntraced(function* (thread: BoundThread) {
+    bound.delete(thread.threadId);
+    thread.holders.clear();
+    yield* close(thread);
+    yield* approvals.closeThread(thread.threadId);
+  });
+
+  const releaseHolder = Effect.fn("DockerProxy.release")(
+    function* (threadId: ThreadId, holder: string) {
+      const thread = bound.get(threadId);
+      if (thread === undefined || !thread.holders.delete(holder) || thread.holders.size > 0) {
+        return;
       }
-      const thread = yield* threadRoots(threadId);
-      if (thread === null) {
-        return yield* new DockerProxyBindError({ threadId, cause: new Error("unknown thread") });
-      }
-      const path = socketPath(threadId);
-      const scope = yield* Scope.make();
-      // The engine is watched while any socket is bound.
-      yield* inventory.acquire.pipe(Scope.provide(scope));
-      const opened = yield* listen(path, {
-        threadId,
-        projectId: thread.projectId,
-        socketPath: path,
-        scope,
-        fibers: new Set(),
-        execs: new Map(),
-      }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
-      bound.set(threadId, opened);
-      return { socketPath: path, environment: dockerAgentEnvironment(yield* productNow, path) };
+      yield* closeBound(thread);
     },
     (effect) => binding.withPermit(effect),
   );
@@ -1979,10 +2024,7 @@ const make = Effect.gen(function* () {
   const unbind = Effect.fn("DockerProxy.unbind")(
     function* (threadId: ThreadId) {
       const thread = bound.get(threadId);
-      if (thread === undefined) return;
-      bound.delete(threadId);
-      yield* close(thread);
-      yield* approvals.closeThread(threadId);
+      if (thread !== undefined) yield* closeBound(thread);
     },
     (effect) => binding.withPermit(effect),
   );
@@ -2067,7 +2109,8 @@ const make = Effect.gen(function* () {
   void checking;
 
   return DockerProxy.of({
-    bind,
+    hold,
+    release: releaseHolder,
     unbind,
     socketPath,
     boundSocket: (threadId) => bound.get(threadId)?.socketPath ?? null,
@@ -2076,3 +2119,18 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(DockerProxy, make);
+
+/** Every agent and terminal of a thread gets its id, and its socket while Docker is on. */
+export const layerAgentThreadEnvironment = Layer.effect(
+  AgentThreadEnvironment.AgentThreadEnvironment,
+  Effect.gen(function* () {
+    const proxy = yield* DockerProxy;
+    return AgentThreadEnvironment.AgentThreadEnvironment.of({
+      hold: Effect.fn("AgentThreadEnvironment.hold")(function* (threadId, holder) {
+        const binding = yield* proxy.hold(threadId, holder);
+        return { [PortScanner.AGENT_THREAD_ENV]: threadId, ...binding?.environment };
+      }),
+      release: proxy.release,
+    });
+  }),
+);

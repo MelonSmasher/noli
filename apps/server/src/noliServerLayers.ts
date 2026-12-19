@@ -3,7 +3,6 @@ import * as Layer from "effect/Layer";
 import * as AccountRefresher from "./accounts/AccountRefresher.ts";
 import * as AccountSignIn from "./accounts/AccountSignIn.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
-import * as DockerService from "./docker/DockerService.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as FleetAccounts from "./fleet/FleetAccounts.ts";
 import * as FleetDatabase from "./fleet/FleetDatabase.ts";
@@ -133,7 +132,6 @@ export const layerServices = Layer.mergeAll(
   UsageLedger.layerWorker.pipe(Layer.provide(UsageLedger.layer), Layer.provide(Prices.layer)),
   ThreadStats.layer.pipe(Layer.provide(layerUsageSettlement), Layer.provide(Prices.layer)),
   LedgerUsage.layer,
-  DockerService.layer,
 );
 
 // Between the server environment and auth.
