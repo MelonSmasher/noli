@@ -96,7 +96,8 @@ export class BearerConnectionRegistration extends Schema.TaggedClass<BearerConne
     credential: ConnectionCredential,
     /**
      * The platform's own verdict that this server cannot be used yet, as when a paired server
-     * refused a Mesh session for a protocol mismatch. The entry starts paused with it.
+     * refused a Mesh session for a protocol mismatch. The entry stays paused until a later
+     * registration without it or `setCompatibility(null)`; the user's switch does not lift it.
      */
     unsupported: Schema.optionalKey(
       Schema.Struct({
