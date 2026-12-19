@@ -149,6 +149,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dockerRefreshDiskUse]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDockerResources]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDockerLogs]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeDockerStats]: AuthOrchestrationReadScope,
   // Like answering a secret request: a held Docker call runs as a terminal could.
   [WS_METHODS.dockerAnswerApproval]: AuthTerminalOperateScope,
   // Moving, pinning and revoking decide what agents may do with a root-equivalent socket.

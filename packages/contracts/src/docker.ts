@@ -702,6 +702,32 @@ export type DockerToolKeepInput = typeof DockerToolKeepInput.Type;
 export const DockerToolActionResult = Schema.Struct({ result: Schema.String });
 export type DockerToolActionResult = typeof DockerToolActionResult.Type;
 
+export const DockerToolStatsInput = DockerToolListInput;
+export type DockerToolStatsInput = typeof DockerToolStatsInput.Type;
+
+export const DockerToolContainerStats = Schema.Struct({
+  /** Short ID. */
+  id: Schema.String,
+  name: Schema.String,
+  /** 100 per core. */
+  cpuPercent: Schema.Number,
+  memoryBytes: NonNegativeInt,
+  /** Null when no limit below the machine's is set. */
+  memoryLimitBytes: Schema.NullOr(NonNegativeInt),
+  networkReceivedBytesPerSecond: NonNegativeInt,
+  networkSentBytesPerSecond: NonNegativeInt,
+});
+export type DockerToolContainerStats = typeof DockerToolContainerStats.Type;
+
+export const DockerToolStatsResult = Schema.Struct({
+  containers: Schema.Array(DockerToolContainerStats),
+  /** Running containers in scope with no sample this time. */
+  notSampled: NonNegativeInt,
+  /** The machine's CPUs and memory, as Docker reports them. */
+  machine: Schema.Struct({ cpus: NonNegativeInt, memoryBytes: NonNegativeInt }),
+});
+export type DockerToolStatsResult = typeof DockerToolStatsResult.Type;
+
 /** A user's stop, start or restart of one container (by ID or name). */
 export const DockerContainerActionInput = Schema.Struct({ container: TrimmedNonEmptyString });
 export type DockerContainerActionInput = typeof DockerContainerActionInput.Type;
@@ -743,6 +769,54 @@ export const DockerLogsChunk = Schema.Struct({
   truncated: Schema.Boolean,
 });
 export type DockerLogsChunk = typeof DockerLogsChunk.Type;
+
+/** Engine stats streams a machine keeps open at once, for every client and agent together. */
+export const DOCKER_STATS_STREAMS_MAX = 24;
+/** One sample per container per this window, and one message per subscriber. */
+export const DOCKER_STATS_INTERVAL_MS = 2_000;
+/** A sample older than this is dropped, not shown. */
+export const DOCKER_STATS_STALE_MS = 6_000;
+/** A subscriber's messages per window stay under this, framing included. */
+export const DOCKER_STATS_BUDGET_BYTES = 2_048;
+/** Lanes a subscription may name: the ones a client has on screen. */
+export const DOCKER_STATS_LANES_MAX = 64;
+/** Samples name a container by this many characters of its ID. */
+export const DOCKER_STATS_ID_LENGTH = 12;
+
+export const DockerStatsSubscribeInput = Schema.Struct({
+  scope: DockerResourceScope,
+  /** The lanes on screen; only their running Thread and Project containers are sampled. */
+  lanes: Schema.Array(DockerLaneId).check(Schema.isMaxLength(DOCKER_STATS_LANES_MAX)),
+});
+export type DockerStatsSubscribeInput = typeof DockerStatsSubscribeInput.Type;
+
+/**
+ * One container's latest sample, as a tuple to stay within the wire budget: the index of its lane
+ * in the subscription's `lanes`, its short ID, CPU % (100 per core), memory used and its limit in
+ * KiB (0 when no limit below the machine's is set), and network KiB per second received and sent
+ * (any traffic at all is at least 1).
+ */
+export const DockerStatsSample = Schema.Tuple([
+  NonNegativeInt,
+  Schema.String,
+  Schema.Number,
+  NonNegativeInt,
+  NonNegativeInt,
+  NonNegativeInt,
+  NonNegativeInt,
+]);
+export type DockerStatsSample = typeof DockerStatsSample.Type;
+
+/** Every window while something changed: the latest fresh sample of each container sampled. */
+export const DockerStatsEvent = Schema.Struct({
+  /** The engine's CPUs and memory, for the page's totals. */
+  cpus: NonNegativeInt,
+  memoryBytes: NonNegativeInt,
+  /** Running Thread and Project containers in the scope, sampled or not. */
+  running: NonNegativeInt,
+  samples: Schema.Array(DockerStatsSample),
+});
+export type DockerStatsEvent = typeof DockerStatsEvent.Type;
 
 /** Items a preview lists past this many are counted instead. */
 export const DOCKER_DELETION_PREVIEW_MAX = 100;

@@ -159,6 +159,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.dockerApplyCleanup]: ({ planToken }) => docker.applyCleanup(planToken),
     [WS_METHODS.subscribeDockerResources]: (input) => docker.subscribeResources(input),
     [WS_METHODS.subscribeDockerLogs]: (input) => docker.subscribeLogs(input),
+    [WS_METHODS.subscribeDockerStats]: (input) => docker.subscribeStats(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>
       MeshPresence.snapshots(meshPresence, mesh.statusChanges),

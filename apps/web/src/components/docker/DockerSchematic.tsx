@@ -191,13 +191,18 @@ export function DockerCartridge({
   );
 }
 
-/** A container on its rail: name, state beside its light, image, ports as jacks, volumes beneath. */
+/**
+ * A container on its rail: name, state beside its light, image, ports as jacks, live meters when
+ * it runs and stats are on, volumes beneath.
+ */
 export function DockerModuleCard({
   module,
   layout,
+  meters = null,
 }: {
   readonly module: DockerSchematicModule;
   readonly layout: "map" | "panel";
+  readonly meters?: ReactNode;
 }) {
   const gt = useGT();
   const { container } = module;
@@ -238,6 +243,7 @@ export function DockerModuleCard({
             ))}
           </div>
         ) : null}
+        {live ? meters : null}
       </div>
       {module.volumes.length > 0 ? (
         <>

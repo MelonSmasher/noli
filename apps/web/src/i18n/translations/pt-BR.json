@@ -12255,6 +12255,8 @@
   "65a1d6eb0c79f9eb": "O mapa volta quando a engine responder.",
   "135eb1da2336e604": [["count"], " faixas a mais do que uma visão comporta"],
   "4d76c55c33a91e34": ["mais ", ["count"]],
+  "d746bd4a6bfba293": [["sampled"], " de ", ["running"], " medidos"],
+  "7bc43c90eacc0916": ["cpu ", ["percent"]],
   "ace3070cbeb32e31": "Mostrar menos",
   "39803c8dc8ede626": [
     "Encontrado em uma worktree de ",
@@ -12263,7 +12265,7 @@
       "v": "v"
     }
   ],
-  "4fd0f67afc775264": [
+  "93dd081b6577f3cc": [
     "A stack do Compose ",
     {
       "t": "span",
@@ -12289,6 +12291,28 @@
   "99a3c22086ba1974": "ociosa",
   "30e1b038fe560a7b": "volume",
   "2a730ba0e65685ea": "Mapa de stacks",
+  "1d1c1917c99d3ce9": "cpu",
+  "13287cdf7cb157be": "mem",
+  "4df703c3094a6105": "rede",
+  "f6f0277e722cf8cf": "ociosa",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
+  "25c4920378885d31": "Nenhum contêiner de agente em execução",
+  "679e633b89b19741": "cpu dos agentes",
+  "3f01dd869788a5b5": [
+    ["percent"],
+    " de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " núcleo"],
+        "other": [["count"], " núcleos"]
+      }
+    ]
+  ],
+  "941485feaba6e4c8": "memória",
+  "37b3e3c4a9b6f2c8": [["used"], " de ", ["total"]],
+  "ec2930325d79956d": ["medidos: ", ["sampled"], " de ", ["running"], " em execução"],
   "cf50136a8e879a33": "reconstruído",
   "9bfb06fb47f757bb": ["e mais ", ["count"]],
   "2c113312f00d1880": "este thread",

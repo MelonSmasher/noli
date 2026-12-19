@@ -36,6 +36,8 @@ export interface DockerEvent {
 export interface DockerConnection {
   readonly endpoint: DockerEndpoint;
   readonly info: DockerEngineInfo;
+  /** The engine machine's CPUs and memory from `/info` (the VM's under Docker Desktop and the like). */
+  readonly machine: { readonly cpus: number; readonly memoryBytes: number };
   /** A JSON read; a status of 300 or more fails with `DockerRequestError`. */
   readonly get: (
     operation: string,
@@ -436,9 +438,12 @@ const make = Effect.gen(function* () {
       serverVersion: text(info.ServerVersion) || text(version.Version),
       apiVersion,
     };
+    const count = (value: unknown) =>
+      typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
     const connection: DockerConnection = {
       endpoint,
       info: engine,
+      machine: { cpus: count(info.NCPU), memoryBytes: count(info.MemTotal) },
       get: (operation, path) => request(socketPath, operation, `${prefix}${path}`),
       send: (operation, method, path, body) =>
         exchange(socketPath, method, `${prefix}${path}`, body).pipe(

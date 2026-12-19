@@ -13274,6 +13274,8 @@
   "65a1d6eb0c79f9eb": "Mapa wróci, gdy silnik odpowie.",
   "135eb1da2336e604": ["o ", ["count"], " torów więcej, niż mieści jeden widok"],
   "4d76c55c33a91e34": ["jeszcze ", ["count"]],
+  "d746bd4a6bfba293": [["sampled"], " z ", ["running"], " zmierzonych"],
+  "7bc43c90eacc0916": ["cpu ", ["percent"]],
   "ace3070cbeb32e31": "Pokaż mniej",
   "39803c8dc8ede626": [
     "Znaleziono w worktree wątku ",
@@ -13282,7 +13284,7 @@
       "v": "v"
     }
   ],
-  "4fd0f67afc775264": [
+  "93dd081b6577f3cc": [
     "Stos Compose ",
     {
       "t": "span",
@@ -13308,6 +13310,30 @@
   "99a3c22086ba1974": "bezczynna",
   "30e1b038fe560a7b": "wolumen",
   "2a730ba0e65685ea": "Mapa stosów",
+  "1d1c1917c99d3ce9": "cpu",
+  "13287cdf7cb157be": "pam",
+  "4df703c3094a6105": "sieć",
+  "f6f0277e722cf8cf": "bezczynna",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
+  "25c4920378885d31": "Brak uruchomionych kontenerów agentów",
+  "679e633b89b19741": "cpu agentów",
+  "3f01dd869788a5b5": [
+    ["percent"],
+    " z ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " rdzeni"],
+        "many": [["count"], " rdzeni"],
+        "one": [["count"], " rdzenia"],
+        "other": [["count"], " rdzenia"]
+      }
+    ]
+  ],
+  "941485feaba6e4c8": "pamięć",
+  "37b3e3c4a9b6f2c8": [["used"], " z ", ["total"]],
+  "ec2930325d79956d": ["zmierzono: ", ["sampled"], " z ", ["running"], " uruchomionych"],
   "cf50136a8e879a33": "odbudowany",
   "9bfb06fb47f757bb": ["i jeszcze ", ["count"]],
   "2c113312f00d1880": "ten wątek",

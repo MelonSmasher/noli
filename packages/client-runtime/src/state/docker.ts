@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { dockerStatsView } from "../docker/stats.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -169,6 +170,17 @@ export function createDockerEnvironmentAtoms<R, E>(
             },
           ),
         ),
+    }),
+    /**
+     * Live stats of the lanes on screen, summed per lane; subscribed only while they show. Name
+     * `lanes` in a stable order: each list is its own subscription.
+     */
+    stats: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:docker:stats",
+      tag: WS_METHODS.subscribeDockerStats,
+      idleTtlMs: 0,
+      transform: (events, input) =>
+        events.pipe(Stream.map((event) => dockerStatsView(event, input.lanes))),
     }),
     list: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:list",

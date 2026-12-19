@@ -1,4 +1,8 @@
-import { dockerLaneSchematic } from "@noli/client-runtime/docker/stack-map";
+import {
+  dockerLaneSchematic,
+  type DockerSchematicModule,
+} from "@noli/client-runtime/docker/stack-map";
+import { dockerContainerStats } from "@noli/client-runtime/docker/stats";
 import type { ThreadStructureVisibleTurnItem } from "@noli/client-runtime/state/models";
 import {
   dockerLaneId,
@@ -16,6 +20,7 @@ import {
   NetworkIcon,
   ShieldAlertIcon,
 } from "lucide-react";
+import { use } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { dockerEnvironment } from "../../state/docker";
@@ -26,6 +31,7 @@ import {
 } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { Button } from "../ui/button";
+import { HiddenThreadContext } from "../chat/backgroundThread";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { DockerLaneActions } from "./DockerActions";
 import { RevokeButton } from "./DockerOwnership";
@@ -39,6 +45,13 @@ import {
   RailHeading,
 } from "./DockerSchematic";
 import { useOpenDockerMap } from "./dockerNavigation";
+import {
+  DockerModuleStats,
+  DockerStatsContext,
+  dockerLaneStatsParts,
+  useDockerLaneStats,
+  useVisibleDockerLanes,
+} from "./DockerStats";
 import {
   DockerSurfaceContext,
   useDocumentVisible,
@@ -170,6 +183,48 @@ function AccessList({
   );
 }
 
+/** The lane's sampled totals and what they cover, while stats are on. */
+function ThreadLaneTotals({
+  laneId,
+  running,
+}: {
+  readonly laneId: string;
+  readonly running: number;
+}) {
+  const gt = useGT();
+  const stats = useDockerLaneStats(laneId);
+  if (!stats.active) return null;
+  return (
+    <Mono className="min-w-0 truncate text-muted-foreground">
+      {dockerLaneStatsParts(stats.stats, running, gt).join(" · ")}
+    </Mono>
+  );
+}
+
+function ThreadModule({
+  module,
+  laneId,
+}: {
+  readonly module: DockerSchematicModule;
+  readonly laneId: string;
+}) {
+  const stats = useDockerLaneStats(laneId);
+  return (
+    <DockerModuleCard
+      module={module}
+      layout="panel"
+      meters={
+        stats.active ? (
+          <DockerModuleStats
+            stats={dockerContainerStats(stats.stats, module.container.id)}
+            layout="panel"
+          />
+        ) : null
+      }
+    />
+  );
+}
+
 function DockerThreadBlockBody({
   environmentId,
   threadId,
@@ -181,13 +236,18 @@ function DockerThreadBlockBody({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const visible = useDocumentVisible();
+  // A thread kept mounted under Settings or Usage is out of sight, like a hidden window.
+  const hiddenThread = use(HiddenThreadContext);
+  const visible = useDocumentVisible() && !hiddenThread;
   const scope: DockerResourceScope = { kind: "thread", threadId };
   const surface = useDockerSurfaceValue(environmentId, scope);
   const resources = useEnvironmentQuery(
     visible ? dockerEnvironment.resources({ environmentId, input: { scope } }) : null,
     m,
   );
+  const servesStats =
+    useServerConfigs().get(environmentId)?.environment.capabilities.dockerStats === true;
+  const onScreen = useVisibleDockerLanes();
   const access = useEnvironmentQuery(
     dockerEnvironment.access({ environmentId, input: { threadId } }),
     m,
@@ -198,6 +258,17 @@ function DockerThreadBlockBody({
   const openMap = useOpenDockerMap();
   const laneId = dockerLaneId({ kind: "thread", threadId, projectId });
   const lane = resources.data?.lanes.find((each) => each.id === laneId) ?? null;
+  const stats = {
+    atom:
+      visible &&
+      servesStats &&
+      lane !== null &&
+      lane.counts.running > 0 &&
+      onScreen.lanes.length > 0
+        ? dockerEnvironment.stats({ environmentId, input: { scope, lanes: [laneId] } })
+        : null,
+    observe: onScreen.observe,
+  };
   const entries = access.data?.entries ?? [];
   // A refusal belongs to the work under way; older ones stay in the thread's history.
   const latestRunId = shell?.latestRun?.runId ?? null;
@@ -209,106 +280,114 @@ function DockerThreadBlockBody({
   const name = shell?.title ?? gt`this thread`;
   return (
     <DockerSurfaceContext value={surface}>
-      <ThreadDetailsSection
-        headingId="thread-details-docker-heading"
-        title={gt({ context: "thread details section" })`Docker`}
-        actions={
-          lane === null ? null : (
-            <DockerLaneActions
-              owner={{ kind: "thread", threadId }}
-              name={name}
-              running={lane.counts.running}
-              stopped={lane.counts.containers - lane.counts.running}
-              cleanupScope={scope}
-            />
-          )
-        }
-      >
-        <div className="flex flex-col gap-2 px-2.5">
-          {schematic?.rails.map((rail) => (
-            <div key={rail.id} className="flex min-w-0 flex-col">
-              <div className="flex min-w-0 items-center gap-2">
-                <RailHeading name={rail.name} shared={rail.shared} lit={rail.lit} />
+      <DockerStatsContext value={stats}>
+        <ThreadDetailsSection
+          headingId="thread-details-docker-heading"
+          title={gt({ context: "thread details section" })`Docker`}
+          actions={
+            lane === null ? null : (
+              <DockerLaneActions
+                owner={{ kind: "thread", threadId }}
+                name={name}
+                running={lane.counts.running}
+                stopped={lane.counts.containers - lane.counts.running}
+                cleanupScope={scope}
+              />
+            )
+          }
+        >
+          <div
+            ref={lane !== null && lane.counts.running > 0 ? onScreen.observe(laneId) : undefined}
+            className="flex flex-col gap-2 px-2.5"
+          >
+            {lane !== null && lane.counts.running > 0 ? (
+              <ThreadLaneTotals laneId={laneId} running={lane.counts.running} />
+            ) : null}
+            {schematic?.rails.map((rail) => (
+              <div key={rail.id} className="flex min-w-0 flex-col">
+                <div className="flex min-w-0 items-center gap-2">
+                  <RailHeading name={rail.name} shared={rail.shared} lit={rail.lit} />
+                </div>
+                <div className="relative ms-1.5 flex flex-col gap-1.5 ps-4 pt-1.5">
+                  <DottedRule lit={rail.lit} axis="y" className="absolute inset-y-0 start-0" />
+                  {rail.modules.map((module) => (
+                    <div key={module.container.id} className="relative">
+                      <DottedRule
+                        lit={module.container.state === "running"}
+                        className="absolute top-3 -start-3.5 w-3"
+                      />
+                      <ThreadModule module={module} laneId={laneId} />
+                    </div>
+                  ))}
+                </div>
               </div>
-              <div className="relative ms-1.5 flex flex-col gap-1.5 ps-4 pt-1.5">
-                <DottedRule lit={rail.lit} axis="y" className="absolute inset-y-0 start-0" />
-                {rail.modules.map((module) => (
-                  <div key={module.container.id} className="relative">
-                    <DottedRule
-                      lit={module.container.state === "running"}
-                      className="absolute top-3 -start-3.5 w-3"
-                    />
-                    <DockerModuleCard module={module} layout="panel" />
-                  </div>
+            ))}
+            {schematic !== null && schematic.looseVolumes.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                {schematic.looseVolumes.map((volume) => (
+                  <DockerCartridge key={volume.id} name={volume.name} resource={volume} />
                 ))}
               </div>
+            ) : null}
+            {lane !== null ? (
+              <div className="flex min-w-0 items-center gap-2">
+                <DockerMoreCount
+                  count={schematic?.hiddenContainers ?? 0}
+                  busy={false}
+                  onExpand={() => openMap(environmentId, projectId)}
+                />
+                {lane.counts.images > 0 || lane.bytes !== null ? (
+                  <Mono className="min-w-0 truncate text-muted-foreground">
+                    {[
+                      lane.counts.images > 0
+                        ? gt`${plural({ count: lane.counts.images }, { one: part`${{ count: lane.counts.images }} image`, other: part`${{ count: lane.counts.images }} images` })}`
+                        : null,
+                      lane.bytes === null ? null : formatBytes(lane.bytes),
+                    ]
+                      .filter((part) => part !== null)
+                      .join(", ")}
+                  </Mono>
+                ) : null}
+              </div>
+            ) : null}
+            {signals.waiting > 0 ? (
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
+                <T>A Docker request waits for your answer in the thread.</T>
+              </p>
+            ) : null}
+            {refusals.map((notice) => (
+              <div
+                key={notice.id}
+                className="flex items-start gap-2 rounded-sm border border-warning/45 bg-warning/8 px-2 py-1.5"
+              >
+                <ShieldAlertIcon
+                  aria-hidden
+                  className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
+                />
+                <span className="min-w-0 text-2xs leading-4 text-muted-foreground">
+                  <span className="font-chrome text-foreground">
+                    <T>Refused</T>
+                  </span>{" "}
+                  {notice.message}
+                </span>
+              </div>
+            ))}
+            <AccessList
+              environmentId={environmentId}
+              threadId={threadId}
+              entries={entries}
+              more={access.data?.more ?? 0}
+              onRevoked={access.refresh}
+            />
+            <div className="flex justify-end">
+              <Button size="xs" variant="ghost" onClick={() => openMap(environmentId, projectId)}>
+                <T>Open map</T>
+              </Button>
             </div>
-          ))}
-          {schematic !== null && schematic.looseVolumes.length > 0 ? (
-            <div className="flex flex-col gap-1">
-              {schematic.looseVolumes.map((volume) => (
-                <DockerCartridge key={volume.id} name={volume.name} resource={volume} />
-              ))}
-            </div>
-          ) : null}
-          {lane !== null ? (
-            <div className="flex min-w-0 items-center gap-2">
-              <DockerMoreCount
-                count={schematic?.hiddenContainers ?? 0}
-                busy={false}
-                onExpand={() => openMap(environmentId, projectId)}
-              />
-              {lane.counts.images > 0 || lane.bytes !== null ? (
-                <Mono className="min-w-0 truncate text-muted-foreground">
-                  {[
-                    lane.counts.images > 0
-                      ? gt`${plural({ count: lane.counts.images }, { one: part`${{ count: lane.counts.images }} image`, other: part`${{ count: lane.counts.images }} images` })}`
-                      : null,
-                    lane.bytes === null ? null : formatBytes(lane.bytes),
-                  ]
-                    .filter((part) => part !== null)
-                    .join(", ")}
-                </Mono>
-              ) : null}
-            </div>
-          ) : null}
-          {signals.waiting > 0 ? (
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
-              <T>A Docker request waits for your answer in the thread.</T>
-            </p>
-          ) : null}
-          {refusals.map((notice) => (
-            <div
-              key={notice.id}
-              className="flex items-start gap-2 rounded-sm border border-warning/45 bg-warning/8 px-2 py-1.5"
-            >
-              <ShieldAlertIcon
-                aria-hidden
-                className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
-              />
-              <span className="min-w-0 text-2xs leading-4 text-muted-foreground">
-                <span className="font-chrome text-foreground">
-                  <T>Refused</T>
-                </span>{" "}
-                {notice.message}
-              </span>
-            </div>
-          ))}
-          <AccessList
-            environmentId={environmentId}
-            threadId={threadId}
-            entries={entries}
-            more={access.data?.more ?? 0}
-            onRevoked={access.refresh}
-          />
-          <div className="flex justify-end">
-            <Button size="xs" variant="ghost" onClick={() => openMap(environmentId, projectId)}>
-              <T>Open map</T>
-            </Button>
           </div>
-        </div>
-      </ThreadDetailsSection>
+        </ThreadDetailsSection>
+      </DockerStatsContext>
     </DockerSurfaceContext>
   );
 }

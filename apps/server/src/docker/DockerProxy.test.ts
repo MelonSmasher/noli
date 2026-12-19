@@ -134,6 +134,7 @@ const emptyEngine = (() => {
           serverVersion: "29.10.2",
           apiVersion: "1.47",
         },
+        machine: { cpus: 8, memoryBytes: 16 * 1024 ** 3 },
         get: (_operation, path) =>
           Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
         send: () => Effect.die("unused"),

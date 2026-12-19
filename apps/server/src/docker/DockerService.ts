@@ -5,6 +5,7 @@ import {
   DOCKER_CLEANUP_PLAN_TTL_MS,
   DOCKER_CLEANUP_YOURS_MAX,
   DOCKER_LIST_PAGE_MAX,
+  DOCKER_STATS_ID_LENGTH,
   DOCKER_TOOL_LIST_MAX,
   DOCKER_UPDATE_COALESCE_MS,
   DockerActionRefused,
@@ -16,6 +17,9 @@ import {
   type DockerCleanupResult,
   type DockerToolCleanupInput,
   type DockerToolCleanupResult,
+  type DockerStatsEvent,
+  type DockerStatsSubscribeInput,
+  type DockerToolStatsResult,
   type DockerAccessList,
   type DockerAdoptInput,
   type DockerAdoptPreview,
@@ -71,7 +75,9 @@ import * as DockerInventory from "./DockerInventory.ts";
 import * as DockerMaintenance from "./DockerMaintenance.ts";
 import * as DockerProxy from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
+import * as DockerStats from "./DockerStats.ts";
 import {
+  compareDockerEntries,
   countDockerEntries,
   inDockerScope,
   listDockerLane,
@@ -80,6 +86,8 @@ import {
   type DockerResourcesSent,
 } from "./DockerLanes.ts";
 
+/** `docker_stats` answers within this, with what it has. */
+const DOCKER_TOOL_STATS_WITHIN_MS = 2_800;
 /** A summary waits at most this long for the engine to be listed, then answers what it has. */
 const SUMMARY_WAIT = Duration.seconds(10);
 
@@ -216,6 +224,16 @@ export class DockerService extends Context.Service<
     readonly subscribeLogs: (
       input: DockerLogsInput,
     ) => Stream.Stream<DockerLogsChunk, DockerOwnershipError>;
+    /** Live CPU, memory and network of the running containers in the lanes a client shows. */
+    readonly subscribeStats: (input: DockerStatsSubscribeInput) => Stream.Stream<DockerStatsEvent>;
+    /**
+     * `docker_stats`: the thread's running containers (and the project's when granted), each
+     * with its latest sample or one read now on a free slot, answered within 3 seconds.
+     */
+    readonly agentStats: (
+      actor: DockerProxy.AgentActor,
+      scope: "thread" | "project",
+    ) => Effect.Effect<DockerToolStatsResult, DockerOwnershipError>;
     /** A bounded snapshot, then coalesced updates; the engine is watched while it is open. */
     readonly subscribeResources: (
       input: DockerResourcesSubscribeInput,
@@ -253,6 +271,7 @@ const make = Effect.gen(function* () {
   const proxy = yield* DockerProxy.DockerProxy;
   const resources = yield* DockerResources.DockerResources;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const stats = yield* DockerStats.DockerStats;
   const user: DockerProxy.DockerActor = { kind: "user" };
 
   const summaryOf = Effect.fnUntraced(function* (view: DockerInventory.DockerInventoryView) {
@@ -447,6 +466,66 @@ const make = Effect.gen(function* () {
   const agentActor = Effect.fn("DockerService.agentActor")(function* (threadId: ThreadId) {
     return yield* proxy.agentActor(threadId);
   });
+  const agentStats = Effect.fn("DockerService.agentStats")(function* (
+    actor: DockerProxy.AgentActor,
+    scope: "thread" | "project",
+  ) {
+    const startedAt = yield* Clock.currentTimeMillis;
+    if (scope === "project" && !actor.projectScope) {
+      return yield* new DockerActionRefused({
+        reason:
+          "Noli: agents may act on this project's Docker resources only when the user allows it in Settings › Agents › Docker. Scope thread reads this thread's.",
+      });
+    }
+    yield* inventory.acquire;
+    const view = yield* inventory.ready.pipe(
+      Effect.timeoutOption(Duration.seconds(1)),
+      Effect.flatMap((ready) =>
+        ready._tag === "Some" ? Effect.succeed(ready.value) : inventory.view,
+      ),
+    );
+    if (view.state.engine?.status !== "connected") return yield* unavailable(view);
+    const running = [...view.entries.values()]
+      .filter(
+        ({ kind, state, owner }) =>
+          kind === "container" &&
+          state === "running" &&
+          ((owner.kind === "thread" && owner.threadId === actor.threadId) ||
+            (owner.kind === "project" &&
+              scope === "project" &&
+              owner.projectId === actor.projectId)),
+      )
+      .toSorted(compareDockerEntries)
+      .slice(0, DOCKER_TOOL_LIST_MAX);
+    const elapsed = (yield* Clock.currentTimeMillis) - startedAt;
+    const read = yield* stats.read(
+      running.map(({ id }) => id),
+      DOCKER_TOOL_STATS_WITHIN_MS - elapsed,
+    );
+    const containers = running.flatMap((entry) => {
+      const value = read.values.get(entry.id);
+      if (value === undefined) return [];
+      const limit = value.memoryLimitBytes;
+      return [
+        {
+          id: entry.id.slice(0, DOCKER_STATS_ID_LENGTH),
+          name: entry.name,
+          cpuPercent: Math.round(value.cpuPercent * 10) / 10,
+          memoryBytes: Math.round(value.memoryBytes),
+          memoryLimitBytes:
+            limit > 0 && limit < read.machine.memoryBytes ? Math.round(limit) : null,
+          networkReceivedBytesPerSecond: value.receivedPerSecond,
+          networkSentBytesPerSecond: value.sentPerSecond,
+        },
+      ];
+    });
+    return {
+      containers,
+      notSampled: running.length - containers.length,
+      machine: read.machine,
+    } satisfies DockerToolStatsResult;
+  }, Effect.scoped);
+
   const agentList = Effect.fn("DockerService.agentList")(function* (
     actor: DockerProxy.AgentActor,
     scope: "thread" | "project",
@@ -891,6 +970,8 @@ const make = Effect.gen(function* () {
     refreshDiskUse,
     subscribeResources,
     subscribeLogs: proxy.logStream,
+    subscribeStats: stats.subscribe,
+    agentStats,
     laneAction,
     answerApproval,
     previewAdopt,
@@ -911,6 +992,7 @@ export const layer = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(DockerProxy.layer),
   Layer.provideMerge(DockerApprovals.layer),
+  Layer.provideMerge(DockerStats.layer),
   Layer.provideMerge(DockerInventory.layer),
   Layer.provideMerge(DockerResources.layer),
   Layer.provideMerge(DockerEngine.layer),

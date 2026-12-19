@@ -325,6 +325,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.dockerApplyCleanup]: "docker",
   [WS_METHODS.subscribeDockerResources]: "docker",
   [WS_METHODS.subscribeDockerLogs]: "docker",
+  [WS_METHODS.subscribeDockerStats]: "docker",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",

@@ -169,6 +169,7 @@ function makeFakeDaemon(events: Queue.Queue<DockerEngine.DockerEvent>) {
           serverVersion: "29.10.2",
           apiVersion: "1.47",
         },
+        machine: { cpus: 8, memoryBytes: 16 * 1024 ** 3 },
         get,
         send: () => Effect.die("unused"),
         read: () => Effect.die("unused"),

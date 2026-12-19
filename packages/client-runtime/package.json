@@ -105,6 +105,10 @@
       "types": "./src/docker/stackMap.ts",
       "default": "./src/docker/stackMap.ts"
     },
+    "./docker/stats": {
+      "types": "./src/docker/stats.ts",
+      "default": "./src/docker/stats.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"

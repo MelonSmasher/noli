@@ -13,6 +13,8 @@ import {
   DockerToolListResult,
   DockerToolLogsInput,
   DockerToolLogsResult,
+  DockerToolStatsInput,
+  DockerToolStatsResult,
   DockerToolTarget,
   OrchestratorMcpFailure,
 } from "@noli/contracts";
@@ -78,6 +80,21 @@ const DockerLogsTool = Tool.make("docker_logs", {
   dependencies,
 })
   .annotate(Tool.Title, "Read container logs")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const DockerStatsTool = Tool.make("docker_stats", {
+  description:
+    "CPU (100% per core), memory and network rates of this thread's running containers, sampled over the last second or two. Answers within 3 seconds; `notSampled` counts running containers it had no sample for.",
+  parameters: DockerToolStatsInput,
+  success: DockerToolStatsResult,
+  failure: DockerToolFailure,
+  dependencies,
+})
+  .annotate(Tool.Title, "Docker container stats")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
@@ -157,6 +174,7 @@ export const DockerToolkit = Toolkit.make(
   DockerListTool,
   DockerInspectTool,
   DockerLogsTool,
+  DockerStatsTool,
   DockerStopTool,
   DockerStartTool,
   DockerRestartTool,

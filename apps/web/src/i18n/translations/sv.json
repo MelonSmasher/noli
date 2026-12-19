@@ -12165,6 +12165,8 @@
   "65a1d6eb0c79f9eb": "Kartan kommer tillbaka när motorn svarar.",
   "135eb1da2336e604": [["count"], " banor fler än en vy rymmer"],
   "4d76c55c33a91e34": [["count"], " till"],
+  "d746bd4a6bfba293": [["sampled"], " av ", ["running"], " mätta"],
+  "7bc43c90eacc0916": ["cpu ", ["percent"]],
   "ace3070cbeb32e31": "Visa färre",
   "39803c8dc8ede626": [
     "Hittad i ett worktree för ",
@@ -12173,7 +12175,7 @@
       "v": "v"
     }
   ],
-  "4fd0f67afc775264": [
+  "93dd081b6577f3cc": [
     "Compose-stacken ",
     {
       "t": "span",
@@ -12199,6 +12201,28 @@
   "99a3c22086ba1974": "inaktiv",
   "30e1b038fe560a7b": "volym",
   "2a730ba0e65685ea": "Stackkarta",
+  "1d1c1917c99d3ce9": "cpu",
+  "13287cdf7cb157be": "minne",
+  "4df703c3094a6105": "nät",
+  "f6f0277e722cf8cf": "vilande",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
+  "25c4920378885d31": "Inga agentcontainrar körs",
+  "679e633b89b19741": "agenternas cpu",
+  "3f01dd869788a5b5": [
+    ["percent"],
+    " av ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kärna"],
+        "other": [["count"], " kärnor"]
+      }
+    ]
+  ],
+  "941485feaba6e4c8": "minne",
+  "37b3e3c4a9b6f2c8": [["used"], " av ", ["total"]],
+  "ec2930325d79956d": ["mätta: ", ["sampled"], " av ", ["running"], " igång"],
   "cf50136a8e879a33": "återskapad",
   "9bfb06fb47f757bb": ["och ", ["count"], " till"],
   "2c113312f00d1880": "den här tråden",

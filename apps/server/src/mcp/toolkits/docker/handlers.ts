@@ -35,6 +35,12 @@ const handlers = {
       return yield* docker.logs(input, actor);
     }),
   ),
+  docker_stats: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { docker, actor } = yield* agent;
+      return yield* docker.agentStats(actor, input.scope ?? "thread");
+    }),
+  ),
   docker_stop: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { docker, actor } = yield* agent;

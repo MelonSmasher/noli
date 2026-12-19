@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
+  DOCKER_STATS_LANES_MAX,
   type DockerDiskUse,
   type DockerEngineStatus,
   type DockerResourceScope,
@@ -23,6 +24,7 @@ import { BrailleColumns } from "../motion/BrailleMeter";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { DOCKER_ALL_LANES, DockerStackMap } from "../docker/DockerStackMap";
+import { DockerLiveLine, DockerStatsContext, useVisibleDockerLanes } from "../docker/DockerStats";
 import {
   DockerSurfaceContext,
   useDocumentVisible,
@@ -249,6 +251,7 @@ function DockerReadout({
         </p>
       ) : null}
       {diskUse !== null ? <DiskBar diskUse={diskUse} /> : null}
+      {engine?.status === "connected" ? <DockerLiveLine /> : null}
       <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
         {refreshError !== null || summaryError !== null ? (
           <span className="me-auto text-xs text-destructive-foreground">
@@ -299,32 +302,56 @@ function DockerMachine({
   const [refreshed, setRefreshed] = useState<DockerSummary | null>(null);
   const summary = refreshed ?? summaryQuery.data;
   const surface = useDockerSurfaceValue(environmentId, scope);
+  // Stats follow the lanes with something running that are on screen, while the page shows.
+  const servesStats =
+    useServerConfigs().get(environmentId)?.environment.capabilities.dockerStats === true;
+  const visibleLanes = useVisibleDockerLanes();
+  const liveLanes = new Set(
+    (resources.data?.lanes ?? [])
+      .filter((lane) => lane.counts.running > 0 && lane.owner.kind !== "user")
+      .map((lane) => lane.id),
+  );
+  const statsAtom =
+    visible && servesStats && resources.data?.engine.status === "connected"
+      ? dockerEnvironment.stats({
+          environmentId,
+          input: {
+            scope,
+            lanes: visibleLanes.lanes
+              .filter((laneId) => liveLanes.has(laneId))
+              .slice(0, DOCKER_STATS_LANES_MAX),
+          },
+        })
+      : null;
+  const stats = { atom: statsAtom, observe: visibleLanes.observe };
   return (
     <DockerSurfaceContext value={surface}>
-      <DockerReadout
-        environmentId={environmentId}
-        engine={resources.data?.engine ?? summary?.engine ?? null}
-        summary={summary}
-        summaryError={summaryQuery.error}
-        onSummary={setRefreshed}
-        onEngineChanged={() => {
-          setRefreshed(null);
-          summaryQuery.refresh();
-        }}
-      />
-      <DockerStackMap
-        scope={scope}
-        state={resources.data}
-        error={resources.error}
-        resources={resourcesAtom}
-        allLanes={allLanes}
-        onShowAllLanes={() => setAllLanes(true)}
-      />
-      <DockerCleanupSettings />
-      <DockerAccessSettings
-        environmentId={environmentId}
-        projectId={scope.kind === "project" ? scope.projectId : null}
-      />
+      <DockerStatsContext value={stats}>
+        <DockerReadout
+          environmentId={environmentId}
+          engine={resources.data?.engine ?? summary?.engine ?? null}
+          summary={summary}
+          summaryError={summaryQuery.error}
+          onSummary={setRefreshed}
+          onEngineChanged={() => {
+            setRefreshed(null);
+            summaryQuery.refresh();
+          }}
+        />
+        <DockerStackMap
+          scope={scope}
+          state={resources.data}
+          error={resources.error}
+          resources={resourcesAtom}
+          allLanes={allLanes}
+          onShowAllLanes={() => setAllLanes(true)}
+        />
+        <DockerCleanupSettings />
+        <DockerAccessSettings
+          environmentId={environmentId}
+          projectId={scope.kind === "project" ? scope.projectId : null}
+        />
+      </DockerStatsContext>
     </DockerSurfaceContext>
   );
 }

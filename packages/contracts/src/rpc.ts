@@ -557,6 +557,8 @@ import {
   DockerRefreshDiskUseInput,
   DockerResourcesEvent,
   DockerResourcesSubscribeInput,
+  DockerStatsEvent,
+  DockerStatsSubscribeInput,
   DockerSummary,
   DockerSummaryInput,
 } from "./docker.ts";
@@ -893,6 +895,7 @@ export const WS_METHODS = {
   subscribeDeviceState: "subscribeDeviceState",
   subscribeDockerResources: "subscribeDockerResources",
   subscribeDockerLogs: "subscribeDockerLogs",
+  subscribeDockerStats: "subscribeDockerStats",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2730,6 +2733,14 @@ const WsSubscribeDockerLogsRpc = Rpc.make(WS_METHODS.subscribeDockerLogs, {
   stream: true,
 });
 
+/** CPU, memory and network of the running containers in the lanes on screen, every window. */
+const WsSubscribeDockerStatsRpc = Rpc.make(WS_METHODS.subscribeDockerStats, {
+  payload: DockerStatsSubscribeInput,
+  success: DockerStatsEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -3410,6 +3421,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsDockerApplyCleanupRpc,
   WsSubscribeDockerResourcesRpc,
   WsSubscribeDockerLogsRpc,
+  WsSubscribeDockerStatsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

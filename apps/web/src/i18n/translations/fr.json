@@ -12295,6 +12295,8 @@
   "65a1d6eb0c79f9eb": "La carte revient quand le moteur répond.",
   "135eb1da2336e604": [["count"], " couloirs de plus qu’une vue ne peut en contenir"],
   "4d76c55c33a91e34": [["count"], " de plus"],
+  "d746bd4a6bfba293": [["sampled"], " sur ", ["running"], " mesurés"],
+  "7bc43c90eacc0916": ["cpu ", ["percent"]],
   "ace3070cbeb32e31": "Afficher moins",
   "39803c8dc8ede626": [
     "Trouvé dans un worktree de ",
@@ -12303,7 +12305,7 @@
       "v": "v"
     }
   ],
-  "4fd0f67afc775264": [
+  "93dd081b6577f3cc": [
     "La pile Compose ",
     {
       "t": "span",
@@ -12329,6 +12331,28 @@
   "99a3c22086ba1974": "inactif",
   "30e1b038fe560a7b": "volume",
   "2a730ba0e65685ea": "Carte des piles",
+  "1d1c1917c99d3ce9": "cpu",
+  "13287cdf7cb157be": "mém",
+  "4df703c3094a6105": "rés",
+  "f6f0277e722cf8cf": "inactif",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
+  "25c4920378885d31": "Aucun conteneur d’agent en cours d’exécution",
+  "679e633b89b19741": "cpu des agents",
+  "3f01dd869788a5b5": [
+    ["percent"],
+    " de ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " cœur"],
+        "other": [["count"], " cœurs"]
+      }
+    ]
+  ],
+  "941485feaba6e4c8": "mémoire",
+  "37b3e3c4a9b6f2c8": [["used"], " sur ", ["total"]],
+  "ec2930325d79956d": ["mesurés : ", ["sampled"], " sur ", ["running"], " en cours"],
   "cf50136a8e879a33": "reconstruit",
   "9bfb06fb47f757bb": ["et ", ["count"], " de plus"],
   "2c113312f00d1880": "ce fil",

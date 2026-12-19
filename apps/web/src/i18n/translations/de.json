@@ -12314,6 +12314,8 @@
   "65a1d6eb0c79f9eb": "Die Karte kehrt zurück, sobald die Engine antwortet.",
   "135eb1da2336e604": [["count"], " Bahnen mehr, als eine Ansicht fassen kann"],
   "4d76c55c33a91e34": [["count"], " weitere"],
+  "d746bd4a6bfba293": [["sampled"], " von ", ["running"], " erfasst"],
+  "7bc43c90eacc0916": ["CPU ", ["percent"]],
   "ace3070cbeb32e31": "Weniger anzeigen",
   "39803c8dc8ede626": [
     "Gefunden in einem Worktree von ",
@@ -12322,7 +12324,7 @@
       "v": "v"
     }
   ],
-  "4fd0f67afc775264": [
+  "93dd081b6577f3cc": [
     "Der Compose-Stack ",
     {
       "t": "span",
@@ -12348,6 +12350,28 @@
   "99a3c22086ba1974": "inaktiv",
   "30e1b038fe560a7b": "Volume",
   "2a730ba0e65685ea": "Stack-Karte",
+  "1d1c1917c99d3ce9": "cpu",
+  "13287cdf7cb157be": "ram",
+  "4df703c3094a6105": "netz",
+  "f6f0277e722cf8cf": "ruhig",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
+  "25c4920378885d31": "Keine Agent-Container laufen",
+  "679e633b89b19741": "cpu der Agenten",
+  "3f01dd869788a5b5": [
+    ["percent"],
+    " von ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kern"],
+        "other": [["count"], " Kernen"]
+      }
+    ]
+  ],
+  "941485feaba6e4c8": "Speicher",
+  "37b3e3c4a9b6f2c8": [["used"], " von ", ["total"]],
+  "ec2930325d79956d": ["erfasst: ", ["sampled"], " von ", ["running"], " laufenden"],
   "cf50136a8e879a33": "neu gebaut",
   "9bfb06fb47f757bb": ["und ", ["count"], " weitere"],
   "2c113312f00d1880": "diesen Thread",

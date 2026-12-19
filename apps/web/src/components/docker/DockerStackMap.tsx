@@ -5,6 +5,7 @@ import {
   dockerResourceName,
   type DockerSchematic,
 } from "@noli/client-runtime/docker/stack-map";
+import { dockerContainerStats, type DockerLaneStats } from "@noli/client-runtime/docker/stats";
 import { dockerResourceKey, type DockerResourcesState } from "@noli/client-runtime/state/docker";
 import {
   DOCKER_LIST_PAGE_MAX,
@@ -17,7 +18,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ContainerIcon, HardDriveIcon, LockIcon, NetworkIcon } from "lucide-react";
-import { Fragment, memo, useState } from "react";
+import { Fragment, memo, use, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
@@ -40,6 +41,12 @@ import {
   Mono,
   RailHeading,
 } from "./DockerSchematic";
+import {
+  DockerModuleStats,
+  DockerStatsContext,
+  dockerLaneStatsParts,
+  useDockerLaneStats,
+} from "./DockerStats";
 import { useDockerSurface } from "./dockerSurface";
 
 type Gt = ReturnType<typeof useGT>;
@@ -165,8 +172,15 @@ function ExtraBeads({ extras }: { readonly extras: ReturnType<typeof useLaneExtr
   );
 }
 
-/** A lane with something running: rails of modules, volumes beneath. */
-function FullRails({ schematic }: { readonly schematic: DockerSchematic }) {
+/** A lane with something running: rails of modules, volumes beneath, meters while stats are on. */
+function FullRails({
+  schematic,
+  stats,
+}: {
+  readonly schematic: DockerSchematic;
+  /** Undefined while stats are off for the map. */
+  readonly stats: DockerLaneStats | null | undefined;
+}) {
   return (
     <div className="flex flex-wrap gap-x-6 gap-y-4">
       {schematic.rails.map((rail) => (
@@ -179,7 +193,19 @@ function FullRails({ schematic }: { readonly schematic: DockerSchematic }) {
           </div>
           <div className="flex flex-wrap gap-3 ps-2">
             {rail.modules.map((module) => (
-              <DockerModuleCard key={module.container.id} module={module} layout="map" />
+              <DockerModuleCard
+                key={module.container.id}
+                module={module}
+                layout="map"
+                meters={
+                  stats === undefined ? null : (
+                    <DockerModuleStats
+                      stats={dockerContainerStats(stats, module.container.id)}
+                      layout="map"
+                    />
+                  )
+                }
+              />
             ))}
           </div>
         </div>
@@ -237,6 +263,8 @@ function OwnedLane({
     lane.owner.kind === "user" ? null : scopeProjectRef(environmentId, lane.owner.projectId),
   )?.title;
   const extras = useLaneExtras(lane, resources);
+  const { observe } = use(DockerStatsContext);
+  const stats = useDockerLaneStats(lane.id);
   const schematic = dockerLaneSchematic(lane);
   const live = lane.counts.running > 0;
   const deleted = lane.group === "deleted";
@@ -257,12 +285,14 @@ function OwnedLane({
             : lane.counts.containers > 0
               ? gt`stopped`
               : dockerCountsText(lane.counts, gt),
+    ...(live && stats.active ? dockerLaneStatsParts(stats.stats, lane.counts.running, gt) : []),
     lane.bytes === null ? null : gt`disk ${{ bytes: formatBytes(lane.bytes) }}`,
   ]
     .filter((part) => part !== null)
     .join(" · ");
   return (
     <section
+      ref={live ? observe?.(lane.id) : undefined}
       id={`docker-lane-${lane.id}`}
       aria-labelledby={headingId}
       className={cn(
@@ -308,7 +338,11 @@ function OwnedLane({
           />
         )}
       </div>
-      {live ? <FullRails schematic={schematic} /> : <BeadRails schematic={schematic} />}
+      {live ? (
+        <FullRails schematic={schematic} stats={stats.active ? stats.stats : undefined} />
+      ) : (
+        <BeadRails schematic={schematic} />
+      )}
       <LooseVolumes volumes={schematic.looseVolumes} />
       {schematic.hiddenContainers > 0 || extras.expanded ? <ExtraBeads extras={extras} /> : null}
     </section>
