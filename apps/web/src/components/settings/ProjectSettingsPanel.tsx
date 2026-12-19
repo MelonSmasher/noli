@@ -6,6 +6,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   type DockerProjectRemovalPreview,
+  type DockerProjectVolumesRemoval,
 } from "@noli/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { dockerProjectRemovalPrompt } from "../../dockerDeletionPrompt";
@@ -416,7 +417,8 @@ function ProjectDetail({
     );
     if (confirmed._tag === "Failure" || !confirmed.value) return;
     if (checkProjectAccess(members, gt`Failed to remove project`)) return;
-    const removeDockerVolumes = new Set<SidebarProjectGroupMember>();
+    // Only the volumes the preview listed, on the engine it read: never one made or reached later.
+    const removeDockerVolumes = new Map<SidebarProjectGroupMember, DockerProjectVolumesRemoval>();
     for (const [member, { volumes }] of dockerPrompts) {
       if (
         volumes === null ||
@@ -431,7 +433,13 @@ function ProjectDetail({
           cancelLabel: volumes.cancelLabel,
         }),
       );
-      if (answer._tag === "Success" && answer.value) removeDockerVolumes.add(member);
+      const preview = dockerPreviews.get(member);
+      if (answer._tag === "Success" && answer.value && preview !== undefined) {
+        removeDockerVolumes.set(member, {
+          engineId: preview.engineId,
+          volumes: preview.volumes.map(({ name, createdAtMs }) => ({ name, createdAtMs })),
+        });
+      }
     }
 
     const draftStore = useComposerDraftStore.getState();
@@ -444,6 +452,7 @@ function ProjectDetail({
     );
     for (const member of members) {
       if (checkProjectAccess([member], gt`Failed to remove project`)) return;
+      const dockerVolumes = removeDockerVolumes.get(member);
       const memberThreads = projectThreads.filter(
         (thread) => thread.environmentId === member.environmentId && thread.projectId === member.id,
       );
@@ -453,7 +462,7 @@ function ProjectDetail({
           input: {
             projectId: member.id,
             force: true,
-            ...(removeDockerVolumes.has(member) ? { dockerVolumes: true } : {}),
+            ...(dockerVolumes === undefined ? {} : { dockerVolumes }),
           },
         }),
         () => undefined,

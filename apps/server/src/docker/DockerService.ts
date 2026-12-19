@@ -52,6 +52,7 @@ import {
   type DockerVolumeRef,
   type DockerCleanupRules,
   type DockerProjectRemovalPreview,
+  type DockerProjectVolumesRemoval,
   type DockerResourceKey,
   type DockerThreadDeletionPreview,
   type ProjectId,
@@ -197,8 +198,11 @@ export class DockerService extends Context.Service<
     readonly suspendForArchive: (threadId: ThreadId) => Effect.Effect<void>;
     /** The unarchive effect: starts what archive stopped, if it is still unarchived. */
     readonly resumeForUnarchive: (threadId: ThreadId) => Effect.Effect<void>;
-    /** Project removal: everything of it and its threads goes, volumes only when asked. */
-    readonly removeForProject: (projectId: ProjectId, volumes: boolean) => Effect.Effect<void>;
+    /** Project removal: everything of it and its threads goes, volumes only those agreed to. */
+    readonly removeForProject: (
+      projectId: ProjectId,
+      volumes: DockerProjectVolumesRemoval | null,
+    ) => Effect.Effect<void>;
     /**
      * Prune or Clean up: the plan and a token for its ticked items. An agent's scope is its own
      * thread, or its project's resources too when granted, never everything.
@@ -686,7 +690,7 @@ const make = Effect.gen(function* () {
 
   const removeForProject = Effect.fn("DockerService.removeForProject")(function* (
     projectId: ProjectId,
-    volumes: boolean,
+    volumes: DockerProjectVolumesRemoval | null,
   ) {
     const nowMs = yield* Clock.currentTimeMillis;
     const rows = yield* resources.projectRows(projectId);

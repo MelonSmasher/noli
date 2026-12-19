@@ -851,21 +851,41 @@ export type DockerScheduleRemovalInput = typeof DockerScheduleRemovalInput.Type;
 export const DockerProjectRemovalInput = Schema.Struct({ projectId: ProjectId });
 export type DockerProjectRemovalInput = typeof DockerProjectRemovalInput.Type;
 
+/** Volumes a project removal lists, and so can remove, past which they are only counted. */
+export const DOCKER_PROJECT_REMOVAL_VOLUMES_MAX = 500;
+
+/** A volume as a preview saw it: Docker's `CreatedAt` tells it from one made again by name. */
+const DockerVolumeIdentity = Schema.Struct({ name: Schema.String, createdAtMs: Schema.Number });
+
 /**
  * Removing a project removes its threads' and its own containers, networks and images; its
- * volumes only when asked. Kept items, and volumes left, become yours.
+ * volumes only when asked. Kept items, and volumes left, become yours. All of it on `engineId`,
+ * the engine connected when previewed.
  */
 export const DockerProjectRemovalPreview = Schema.Struct({
+  engineId: Schema.String,
   containers: NonNegativeInt,
   networks: NonNegativeInt,
   images: NonNegativeInt,
   kept: NonNegativeInt,
   volumes: Schema.Array(
-    Schema.Struct({ name: Schema.String, sizeBytes: Schema.optional(NonNegativeInt) }),
-  ),
+    Schema.Struct({ ...DockerVolumeIdentity.fields, sizeBytes: Schema.optional(NonNegativeInt) }),
+  ).check(Schema.isMaxLength(DOCKER_PROJECT_REMOVAL_VOLUMES_MAX)),
   moreVolumes: NonNegativeInt,
 });
 export type DockerProjectRemovalPreview = typeof DockerProjectRemovalPreview.Type;
+
+/**
+ * The volumes a user agreed to remove with a project: those its preview listed, on that engine.
+ * Its other volumes, and any on other engines, become yours.
+ */
+export const DockerProjectVolumesRemoval = Schema.Struct({
+  engineId: Schema.String,
+  volumes: Schema.Array(DockerVolumeIdentity).check(
+    Schema.isMaxLength(DOCKER_PROJECT_REMOVAL_VOLUMES_MAX),
+  ),
+});
+export type DockerProjectVolumesRemoval = typeof DockerProjectVolumesRemoval.Type;
 
 /**
  * What Prune removes, by kind, and what each Clean up item is. They don't overlap: dangling images

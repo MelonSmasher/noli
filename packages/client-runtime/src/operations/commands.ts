@@ -10,6 +10,7 @@ import {
   OrchestrationV2CheckpointUnavailableError,
   WS_METHODS,
   type ChatAttachment,
+  type DockerProjectVolumesRemoval,
   MessageId,
   type ModelSelection,
   type NodeId,
@@ -93,8 +94,8 @@ export interface UpdateProjectInput extends CommandMetadata {
 export interface DeleteProjectInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly force?: boolean;
-  /** Also remove the project's Docker volumes; otherwise they become the user's. */
-  readonly dockerVolumes?: boolean;
+  /** Also remove these of the project's Docker volumes; the rest become the user's. */
+  readonly dockerVolumes?: DockerProjectVolumesRemoval;
 }
 
 export interface CreateThreadInput extends CommandMetadata {

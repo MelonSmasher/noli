@@ -124,6 +124,9 @@ export function dockerKeptNotice(input: {
   );
 }
 
+/** Volume names the project removal question shows; the rest are counted. */
+const PROJECT_REMOVAL_VOLUMES_SHOWN = 20;
+
 /**
  * Project removal: what goes with the project, for its confirmation, and the volumes question,
  * since volumes go only when asked and otherwise become yours.
@@ -140,14 +143,15 @@ export function dockerProjectRemovalPrompt(input: {
   ].join(", ");
   const count = preview.volumes.length + preview.moreVolumes;
   const kept = preview.kept;
-  const names = preview.volumes
+  const shown = preview.volumes.slice(0, PROJECT_REMOVAL_VOLUMES_SHOWN);
+  const names = shown
     .map((volume) =>
       volume.sizeBytes === undefined
         ? volume.name
         : `${volume.name} (${formatBytes(volume.sizeBytes)})`,
     )
     .join(", ");
-  const more = preview.moreVolumes;
+  const more = count - shown.length;
   return {
     note:
       counts === "" && kept === 0

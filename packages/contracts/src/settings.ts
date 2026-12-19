@@ -2598,7 +2598,7 @@ export function requiredScopesForProjectMutation(
 ): ReadonlyArray<AuthEnvironmentScope> {
   // Removing the project's Docker volumes is a removal, which takes the terminal scope.
   if (mutation.type === "project.delete") {
-    return mutation.dockerVolumes === true
+    return mutation.dockerVolumes !== undefined
       ? [AuthOrchestrationOperateScope, AuthTerminalOperateScope]
       : [AuthOrchestrationOperateScope];
   }

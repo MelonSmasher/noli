@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
+import { DockerProjectVolumesRemoval } from "./docker.ts";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
@@ -260,8 +261,8 @@ export const ProjectMutation = Schema.Union([
     commandId: CommandId,
     projectId: ProjectId,
     force: Schema.optional(Schema.Boolean),
-    /** Also removes the project's and its threads' Docker volumes; without it they become yours. */
-    dockerVolumes: Schema.optional(Schema.Boolean),
+    /** Also removes these of the project's and its threads' Docker volumes; the rest become yours. */
+    dockerVolumes: Schema.optional(DockerProjectVolumesRemoval),
   }),
 ]);
 export type ProjectMutation = typeof ProjectMutation.Type;

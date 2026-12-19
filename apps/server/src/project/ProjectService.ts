@@ -1,5 +1,6 @@
 import {
   CommandId,
+  type DockerProjectVolumesRemoval,
   type OrchestrationProjectShell,
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectId,
@@ -76,7 +77,7 @@ export interface ProjectDeleteInput {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly force?: boolean;
-  readonly dockerVolumes?: boolean;
+  readonly dockerVolumes?: DockerProjectVolumesRemoval;
 }
 
 export class ProjectNotFoundError extends Schema.TaggedError<ProjectNotFoundError>()(
@@ -951,7 +952,7 @@ export const make = Effect.gen(function* () {
         // Its child deletions skipped their own Docker cleanup; this one covers them all.
         const docker = yield* Effect.serviceOption(DockerService.DockerService);
         if (Option.isSome(docker)) {
-          yield* docker.value.removeForProject(projectId, input.dockerVolumes === true);
+          yield* docker.value.removeForProject(projectId, input.dockerVolumes ?? null);
         }
       }
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);

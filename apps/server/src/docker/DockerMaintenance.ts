@@ -1,4 +1,9 @@
-import type { DockerCleanupRules, ProjectId, ThreadId } from "@noli/contracts";
+import type {
+  DockerCleanupRules,
+  DockerProjectVolumesRemoval,
+  ProjectId,
+  ThreadId,
+} from "@noli/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -77,14 +82,18 @@ export function planDockerThreadCleanup(
 
 /**
  * A removed project's rows, its threads' included: everything goes now except what was kept or
- * shared, and volumes unless asked for; those rows are dropped, so what stays is yours.
+ * shared, and volumes but those the user agreed to remove (as its preview listed them, on that
+ * engine); those rows are dropped, so what stays is yours.
  */
 export function planDockerProjectRemoval(
   projectId: ProjectId,
   rows: ReadonlyArray<DockerResources.DockerResourceRow>,
-  volumes: boolean,
+  volumes: DockerProjectVolumesRemoval | null,
   nowMs: number,
 ): DockerRowChanges {
+  const agreed = new Set(
+    volumes?.volumes.map((volume) => `${volume.name}\u0000${volume.createdAtMs}`) ?? [],
+  );
   const write: Array<DockerResources.DockerResourceRow> = [];
   const remove: Array<DockerResources.DockerRowChange> = [];
   for (const row of rows) {
@@ -93,7 +102,9 @@ export function planDockerProjectRemoval(
       row.kind === "tag" ||
       row.keep !== null ||
       (row.kind === "image" && row.shared) ||
-      (row.kind === "volume" && !volumes);
+      (row.kind === "volume" &&
+        (row.engineId !== volumes?.engineId ||
+          !agreed.has(`${row.dockerId}\u0000${row.createdAtMs}`)));
     if (stays) remove.push(keyOf(row));
     else write.push({ ...row, removeAfterMs: nowMs, updatedAtMs: nowMs });
   }
@@ -231,7 +242,7 @@ export const layer = Layer.effectDiscard(
         const rows = (yield* resources.projectRows(projectId)).filter(
           (row) => row.removeAfterMs === null,
         );
-        yield* resources.apply(planDockerProjectRemoval(projectId, rows, false, nowMs));
+        yield* resources.apply(planDockerProjectRemoval(projectId, rows, null, nowMs));
       }
     }).pipe(
       Effect.catchCause((cause) =>

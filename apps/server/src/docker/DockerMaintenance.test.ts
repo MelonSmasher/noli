@@ -99,14 +99,40 @@ describe("planDockerProjectRemoval", () => {
       row("volume", "v", { owner: { kind: "project", projectId: project } }),
       row("image", "kept", { keep: "agent" }),
     ];
-    const kept = planDockerProjectRemoval(project, rows, false, NOW);
+    const kept = planDockerProjectRemoval(project, rows, null, NOW);
     expect(kept.write.map((written) => [written.dockerId, written.removeAfterMs])).toEqual([
       ["c", NOW],
     ]);
     expect(kept.remove.map((key) => key.dockerId)).toEqual(["v", "kept"]);
+    const agreed = { engineId: "engine", volumes: [{ name: "v", createdAtMs: 1 }] };
     expect(
-      planDockerProjectRemoval(project, rows, true, NOW).write.map((written) => written.dockerId),
+      planDockerProjectRemoval(project, rows, agreed, NOW).write.map((written) => written.dockerId),
     ).toEqual(["c", "v"]);
+  });
+
+  it("removes only the volumes the preview listed, on the engine it read", () => {
+    const rows = [
+      row("volume", "listed"),
+      row("volume", "remade", { createdAtMs: 2 }),
+      row("volume", "listed", { engineId: "other" }),
+      row("container", "c", { engineId: "other" }),
+    ];
+    const agreed = {
+      engineId: "engine",
+      volumes: [
+        { name: "listed", createdAtMs: 1 },
+        { name: "remade", createdAtMs: 1 },
+      ],
+    };
+    const changes = planDockerProjectRemoval(project, rows, agreed, NOW);
+    expect(changes.write.map((written) => [written.engineId, written.dockerId])).toEqual([
+      ["engine", "listed"],
+      ["other", "c"],
+    ]);
+    expect(changes.remove.map((key) => [key.engineId, key.dockerId])).toEqual([
+      ["engine", "remade"],
+      ["other", "listed"],
+    ]);
   });
 });
 

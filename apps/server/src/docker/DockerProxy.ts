@@ -2,6 +2,7 @@
 import {
   DOCKER_ACCESS_LIST_MAX,
   DOCKER_DELETION_PREVIEW_MAX,
+  DOCKER_PROJECT_REMOVAL_VOLUMES_MAX,
   DOCKER_TOOL_LIST_MAX,
   DOCKER_TOOL_LOG_LINES_MAX,
   DOCKER_TOOL_OUTPUT_MAX_BYTES,
@@ -444,7 +445,6 @@ const JSON_BODY_MAX_BYTES = 1024 * 1024;
 const ENGINE_WAIT = Duration.seconds(10);
 /** Docker's stop waits up to 10 s per container; archive stops a few at once. */
 const SUSPEND_CONCURRENCY = 4;
-const PROJECT_REMOVAL_VOLUMES_MAX = 20;
 /** Binding waits at most this long to learn the engine's product. */
 const BIND_ENGINE_WAIT = Duration.seconds(3);
 const BUILT_IN_NETWORKS = new Set(["bridge", "none"]);
@@ -4666,19 +4666,24 @@ const make = Effect.gen(function* () {
       (row) => row.engineId === state.engineId && entryOf(state, row) !== undefined,
     );
     const counts = { containers: 0, networks: 0, images: 0, kept: 0 };
-    const volumes: Array<{ readonly name: string; readonly sizeBytes?: number }> = [];
+    const volumes: Array<DockerProjectRemovalPreview["volumes"][number]> = [];
     for (const row of rows) {
       if (row.kind === "tag") continue;
       if (row.keep !== null || (row.kind === "image" && row.shared)) counts.kept += 1;
       else if (row.kind === "volume") {
         const size = sizeOf(state, row);
-        volumes.push({ name: row.dockerId, ...(size === undefined ? {} : { sizeBytes: size }) });
+        volumes.push({
+          name: row.dockerId,
+          createdAtMs: row.createdAtMs,
+          ...(size === undefined ? {} : { sizeBytes: size }),
+        });
       } else counts[`${row.kind}s`] += 1;
     }
     return {
+      engineId: state.engineId,
       ...counts,
-      volumes: volumes.slice(0, PROJECT_REMOVAL_VOLUMES_MAX),
-      moreVolumes: Math.max(0, volumes.length - PROJECT_REMOVAL_VOLUMES_MAX),
+      volumes: volumes.slice(0, DOCKER_PROJECT_REMOVAL_VOLUMES_MAX),
+      moreVolumes: Math.max(0, volumes.length - DOCKER_PROJECT_REMOVAL_VOLUMES_MAX),
     } satisfies DockerProjectRemovalPreview;
   }, Effect.scoped);
 
