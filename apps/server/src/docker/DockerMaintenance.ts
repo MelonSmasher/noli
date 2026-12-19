@@ -5,14 +5,18 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as DockerInventory from "./DockerInventory.ts";
 import * as DockerProxy from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Removals taken per pass; the rest follow in the next. */
 const PASS_LIMIT = 100;
+/** A pass waits at most this long for the engine to be listed. */
+const ENGINE_WAIT = Duration.seconds(10);
 /** While the engine a due removal is on doesn't answer, retry on this backoff. */
 const RETRY_MIN = Duration.seconds(30);
 const RETRY_MAX = Duration.minutes(30);
@@ -114,6 +118,7 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const resources = yield* DockerResources.DockerResources;
     const proxy = yield* DockerProxy.DockerProxy;
+    const inventory = yield* DockerInventory.DockerInventory;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const changes = yield* resources.subscribeChanges;
     // Every row change may schedule or cancel a removal; a burst wakes the loop once.
@@ -150,11 +155,17 @@ export const layer = Layer.effectDiscard(
     });
 
     /**
-     * Answers whether any due item is still due after it: its engine isn't answering, or it
-     * failed. The loop then backs off instead of taking it again at once.
+     * Takes the connected engine's due items; rows of another engine wait for it to connect.
+     * Answers that engine (null when none answers) and whether any item is still due after it:
+     * its engine isn't answering, or it failed. The loop then backs off instead of retrying.
      */
     const pass = Effect.fn("DockerMaintenance.pass")(function* (nowMs: number) {
-      const due = yield* resources.dueRows(nowMs, PASS_LIMIT);
+      yield* inventory.acquire;
+      const ready = yield* inventory.ready.pipe(Effect.timeoutOption(ENGINE_WAIT));
+      const status = Option.isSome(ready) ? ready.value.state.engine : null;
+      if (status?.status !== "connected") return { engineId: null, stuck: true };
+      const engineId: string = status.engine.id;
+      const due = yield* resources.dueRows(engineId, nowMs, PASS_LIMIT);
       let stuck = false;
       for (const group of orderDockerRemovals(due)) {
         yield* Effect.forEach(
@@ -184,8 +195,20 @@ export const layer = Layer.effectDiscard(
           { concurrency: group[0]?.kind === "container" ? 4 : 1, discard: true },
         );
       }
-      return stuck;
-    });
+      return { engineId, stuck };
+    }, Effect.scoped);
+
+    /** Answers when an engine other than `engineId` connects: its due rows can go now. */
+    const engineChanged = (engineId: string | null) =>
+      engineId === null
+        ? Effect.never
+        : inventory.changes.pipe(
+            Stream.filter(
+              (state) =>
+                state.engine?.status === "connected" && state.engine.engine.id !== engineId,
+            ),
+            Stream.runHead,
+          );
 
     // A project removed while this server couldn't clean up after it (the CLI with no server
     // running, a crash right after the removal) still owns rows: they go as its removal would.
@@ -212,19 +235,36 @@ export const layer = Layer.effectDiscard(
     yield* Effect.gen(function* () {
       yield* removedProjects;
       let retry = RETRY_MIN;
+      // The engine the last pass reached: only its removals arm the timer.
+      let engineId: string | null = null;
       for (;;) {
-        const next = yield* resources.nextRemovalAt.pipe(Effect.orElseSucceed(() => null));
+        const next = yield* resources
+          .nextRemovalAt(engineId)
+          .pipe(Effect.orElseSucceed(() => null));
         const nowMs = yield* Clock.currentTimeMillis;
+        const woken = Effect.raceFirst(
+          changed,
+          engineChanged(engineId).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                engineId = null;
+              }),
+            ),
+          ),
+        );
         if (next === null) {
-          yield* changed;
+          yield* woken;
           continue;
         }
         if (next > nowMs) {
-          yield* Effect.raceFirst(Effect.sleep(Duration.millis(next - nowMs)), changed);
+          yield* Effect.raceFirst(Effect.sleep(Duration.millis(next - nowMs)), woken);
           continue;
         }
-        const stuck = yield* pass(nowMs).pipe(Effect.orElseSucceed(() => true));
-        if (!stuck) {
+        const result = yield* pass(nowMs).pipe(
+          Effect.orElseSucceed(() => ({ engineId, stuck: true })),
+        );
+        engineId = result.engineId;
+        if (!result.stuck) {
           retry = RETRY_MIN;
           continue;
         }

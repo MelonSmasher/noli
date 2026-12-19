@@ -257,10 +257,13 @@ export class DockerResources extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<DockerResourceRow>, PersistenceSqlError>;
     /** Every project that owns a row, itself or through a thread, on any engine. */
     readonly projectIds: Effect.Effect<ReadonlyArray<ProjectId>, PersistenceSqlError>;
-    /** The earliest pending removal on any engine, or null when nothing waits. */
-    readonly nextRemovalAt: Effect.Effect<number | null, PersistenceSqlError>;
-    /** Rows whose removal is due, oldest first, at most `limit`. */
+    /** The earliest pending removal on that engine (null: any), or null when nothing waits. */
+    readonly nextRemovalAt: (
+      engineId: string | null,
+    ) => Effect.Effect<number | null, PersistenceSqlError>;
+    /** The engine's rows whose removal is due, oldest first, at most `limit`. */
     readonly dueRows: (
+      engineId: string,
       nowMs: number,
       limit: number,
     ) => Effect.Effect<ReadonlyArray<DockerResourceRow>, PersistenceSqlError>;
@@ -746,19 +749,26 @@ const make = Effect.gen(function* () {
     Effect.withSpan("DockerResources.projectIds"),
   );
 
-  const nextRemovalAt = sql<{ readonly at: number | null }>`
-    SELECT MIN(remove_after) AS at FROM docker_resources WHERE remove_after IS NOT NULL
-  `.pipe(
-    NodeSqliteClient.readOnly,
-    Effect.map((found) => (found[0]?.at == null ? null : Number(found[0].at))),
-    Effect.mapError(sqlError("findNextDockerRemoval")),
-    Effect.withSpan("DockerResources.nextRemovalAt"),
-  );
+  const nextRemovalAt = (engineId: string | null) =>
+    sql<{ readonly at: number | null }>`
+      SELECT MIN(remove_after) AS at FROM docker_resources
+      WHERE remove_after IS NOT NULL
+        AND ${engineId === null ? sql`1 = 1` : sql`engine_id = ${engineId}`}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((found) => (found[0]?.at == null ? null : Number(found[0].at))),
+      Effect.mapError(sqlError("findNextDockerRemoval")),
+      Effect.withSpan("DockerResources.nextRemovalAt"),
+    );
 
-  const dueRows = Effect.fn("DockerResources.dueRows")(function* (nowMs: number, limit: number) {
+  const dueRows = Effect.fn("DockerResources.dueRows")(function* (
+    engineId: string,
+    nowMs: number,
+    limit: number,
+  ) {
     const found = yield* sql<DbRow>`
       SELECT * FROM docker_resources
-      WHERE remove_after IS NOT NULL AND remove_after <= ${nowMs}
+      WHERE remove_after IS NOT NULL AND remove_after <= ${nowMs} AND engine_id = ${engineId}
       ORDER BY remove_after
       LIMIT ${limit}
     `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readDueDockerRemovals")));
