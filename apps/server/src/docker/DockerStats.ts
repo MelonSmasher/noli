@@ -412,6 +412,8 @@ const make = Effect.gen(function* () {
             known.laneId = candidate.laneId;
             continue;
           }
+          // A one-shot read may have taken a slot since `slots` was counted.
+          if (followed.size + oneShots >= DOCKER_STATS_STREAMS_MAX) continue;
           const entry: Followed = { laneId: candidate.laneId, value: null, atMs: 0 };
           followed.set(candidate.id, entry);
           yield* FiberMap.run(fibers, candidate.id, follow(docker.value, candidate.id, entry));
@@ -496,34 +498,40 @@ const make = Effect.gen(function* () {
         rest.push(id);
       }
     }
-    // Only free slots: a visible lane's stream is never closed for this.
-    const free = Math.min(
-      DOCKER_STATS_STREAMS_MAX - followed.size - oneShots,
-      ONE_SHOT_MAX - oneShots,
-    );
-    const reading = rest.slice(0, Math.max(0, free));
     const view = yield* inventory.view;
     const status = view.state.engine;
     if (status?.status !== "connected") return { values, machine };
     const docker = yield* connectionFor(status).pipe(Effect.option);
-    if (Option.isNone(docker) || reading.length === 0 || budgetMs <= 0) {
+    if (Option.isNone(docker) || rest.length === 0 || budgetMs <= 0) {
       return { values, machine };
     }
-    oneShots += reading.length;
-    const read = yield* Effect.forEach(
-      reading,
-      (id) =>
-        readOnce(docker.value, id).pipe(
-          Effect.timeoutOption(Duration.millis(budgetMs)),
-          Effect.map((value) => [id, Option.getOrNull(value)] as const),
+    const read = yield* Effect.acquireUseRelease(
+      // Counted and reserved in one step, so concurrent reads can't both take the last slots.
+      // Only free slots: a visible lane's stream is never closed for this.
+      Effect.sync(() => {
+        const free = Math.min(
+          DOCKER_STATS_STREAMS_MAX - followed.size - oneShots,
+          ONE_SHOT_MAX - oneShots,
+        );
+        const reading = rest.slice(0, Math.max(0, free));
+        oneShots += reading.length;
+        return reading;
+      }),
+      (reading) =>
+        Effect.forEach(
+          reading,
+          (id) =>
+            readOnce(docker.value, id).pipe(
+              Effect.timeoutOption(Duration.millis(budgetMs)),
+              Effect.map((value) => [id, Option.getOrNull(value)] as const),
+            ),
+          { concurrency: "unbounded" },
         ),
-      { concurrency: "unbounded" },
-    ).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
+      (reading) =>
+        Effect.suspend(() => {
           oneShots -= reading.length;
-        }).pipe(Effect.andThen(subscribers.size > 0 ? kick : Effect.void)),
-      ),
+          return reading.length > 0 && subscribers.size > 0 ? kick : Effect.void;
+        }),
     );
     for (const [id, value] of read) if (value !== null) values.set(id, value);
     return { values, machine };
