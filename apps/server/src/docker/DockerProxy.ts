@@ -4611,17 +4611,27 @@ const make = Effect.gen(function* () {
         (left.includes(row) ||
           entryOf(state, row)?.mounts?.some((name) => volumes.has(name)) === true),
     );
-    // A `--rm` container's anonymous volumes, by container.
+    // A `--rm` container's anonymous volumes, by container; Docker keeps its named ones.
     const removedWith = new Map<string, ReadonlyArray<string>>();
     yield* Effect.forEach(
       containers,
       Effect.fnUntraced(function* (row) {
         const found = yield* resolve(state, "container", row.dockerId);
         if (found === null || record(found.json.HostConfig).AutoRemove !== true) return;
-        const anonymous = (Array.isArray(found.json.Mounts) ? found.json.Mounts : [])
+        const mounted = (Array.isArray(found.json.Mounts) ? found.json.Mounts : [])
           .map(record)
           .filter((mount) => mount.Type === "volume" && volumes.has(text(mount.Name)))
           .map((mount) => text(mount.Name));
+        const anonymous: Array<string> = [];
+        for (const name of mounted) {
+          const volume = yield* resolve(state, "volume", name);
+          if (
+            volume !== null &&
+            record(volume.json.Labels)["com.docker.volume.anonymous"] !== undefined
+          ) {
+            anonymous.push(name);
+          }
+        }
         removedWith.set(row.dockerId, anonymous);
       }),
       { concurrency: SUSPEND_CONCURRENCY, discard: true },
