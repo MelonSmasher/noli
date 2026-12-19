@@ -39,11 +39,17 @@ import type { ResolvedSettingsScope } from "./settingsScope";
 /** Dot columns in the disk bar. */
 const DISK_BAR_COLUMNS = 96;
 
-/** The page follows one named machine; at project scope it shows that project's resources. */
+/**
+ * The page follows one machine: a named one, or the only one the scope covers. At project scope
+ * it shows that project's resources.
+ */
 function dockerTarget(
   scope: ResolvedSettingsScope,
 ): { readonly environmentId: EnvironmentId; readonly scope: DockerResourceScope } | null {
+  const only = scope.environmentIds.length === 1 ? scope.environmentIds[0]! : null;
   switch (scope.kind) {
+    case "all":
+      return only === null ? null : { environmentId: only, scope: { kind: "all" } };
     case "environment":
       return { environmentId: scope.environmentId, scope: { kind: "all" } };
     case "checkout":
@@ -52,10 +58,11 @@ function dockerTarget(
         scope: { kind: "project", projectId: scope.checkout.id },
       };
     case "project": {
-      const member = scope.members.find((entry) => entry.environmentId === scope.environmentId);
-      return scope.environmentId === null || member === undefined
+      const environmentId = scope.environmentId ?? only;
+      const member = scope.members.find((entry) => entry.environmentId === environmentId);
+      return environmentId === null || member === undefined
         ? null
-        : { environmentId: scope.environmentId, scope: { kind: "project", projectId: member.id } };
+        : { environmentId, scope: { kind: "project", projectId: member.id } };
     }
     default:
       return null;
