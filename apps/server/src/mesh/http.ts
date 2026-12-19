@@ -29,6 +29,7 @@ import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshEditorLaunch from "./MeshEditorLaunch.ts";
+import * as MeshHelper from "./MeshHelper.ts";
 import * as MeshIngress from "./MeshIngress.ts";
 import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshSessions from "./MeshSessions.ts";
@@ -146,17 +147,21 @@ export const layerSessionRoute = HttpRouter.add(
       }
     }
     const kind = Option.isSome(asked) ? asked.value.clientKind : undefined;
-    return yield* sessions.tokenFor(peer.value, kind).pipe(
-      Effect.map((bearerToken) =>
+    const helper = yield* MeshHelper.MeshHelper;
+    return yield* Effect.zipWith(
+      sessions.tokenFor(peer.value, kind),
+      helper.honoursForwardedMark,
+      (bearerToken, forwardedGuard) =>
         HttpServerResponse.jsonUnsafe(
           {
             bearerToken,
             protocolVersions,
             serverVersion: packageJson.version,
+            ...(forwardedGuard ? { forwardedGuard: true } : {}),
           } satisfies MeshSessionGrant,
           { headers: NO_STORE },
         ),
-      ),
+    ).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Refused a Mesh controller session", { reason: error.reason }).pipe(
           Effect.as(HttpServerResponse.empty({ status: 403 })),

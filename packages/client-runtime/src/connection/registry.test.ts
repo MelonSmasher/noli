@@ -32,6 +32,7 @@ import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
 import type { RouteCheck } from "./driver.ts";
+import { meshConnectionId } from "./mesh.ts";
 import { connectionRouteId } from "./routes.ts";
 import {
   ConnectionTransientError,
@@ -52,6 +53,7 @@ import {
 import * as RpcSession from "../rpc/session.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
+import { enabledEnvironmentIds } from "../state/connections.ts";
 import { v2ShellSnapshot } from "../state/orchestrationV2TestFixtures.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -924,6 +926,114 @@ describe("EnvironmentRegistry", () => {
     }),
   );
 
+  it.effect("suspending a platform environment disconnects it and keeps its data", () =>
+    Effect.gen(function* () {
+      const environmentId = BEARER_TARGET.environmentId;
+      const harness = yield* makeHarness([]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.reconcilePlatform([
+          new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: BEARER_CREDENTIAL,
+          }),
+        ]);
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+
+        yield* registry.setPlatformSuspended(environmentId, true);
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => !state.desired && state.phase === "available",
+        );
+        expect(yield* Ref.get(harness.releasedSessions)).toBe(1);
+        const entries = yield* SubscriptionRef.get(registry.entries);
+        expect(entries.get(environmentId)).toMatchObject({ enabled: true, suspended: true });
+        // Its cached projects and threads stay on screen, as an offline machine's do.
+        expect([...enabledEnvironmentIds({ isReady: true, entries })]).toContain(environmentId);
+
+        // The user's switch is a separate choice: turning it back on does not resume.
+        yield* registry.setEnabled(environmentId, false);
+        yield* registry.setEnabled(environmentId, true);
+        yield* Effect.yieldNow;
+        expect((yield* registry.state(environmentId)).desired).toBe(false);
+        expect(yield* Ref.get(harness.connectedRoutes)).toHaveLength(1);
+
+        yield* registry.setPlatformSuspended(environmentId, false);
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).get(environmentId)?.suspended,
+        ).toBeUndefined();
+        expect(yield* Ref.get(harness.cacheClears)).toEqual([]);
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
+        expect((yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId)).toEqual(
+          BEARER_CREDENTIAL,
+        );
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("a platform environment seeded suspended stays suspended through re-registration", () =>
+    Effect.gen(function* () {
+      const environmentId = BEARER_TARGET.environmentId;
+      const harness = yield* makeHarness([]);
+      const registration = (port: number, suspended?: true) =>
+        new BearerConnectionRegistration({
+          target: BEARER_TARGET,
+          profile: new BearerConnectionProfile({
+            ...BEARER_PROFILE,
+            httpBaseUrl: `http://127.0.0.1:${port}`,
+            wsBaseUrl: `ws://127.0.0.1:${port}`,
+          }),
+          credential: BEARER_CREDENTIAL,
+          ...(suspended === undefined ? {} : { suspended }),
+        });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        // Installed suspended in one step: its supervisor never wants a connection.
+        yield* registry.reconcilePlatform([registration(4010, true)]);
+        const seeded = yield* registry.state(environmentId);
+        expect(seeded.desired).toBe(false);
+        expect(seeded.phase).toBe("available");
+
+        // A listener rebound on another port registers again without the flag.
+        yield* registry.reconcilePlatform([registration(4011)]);
+        const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+        expect(entry?.suspended).toBe(true);
+        expect(Option.getOrUndefined(entry?.profile ?? Option.none())?.httpBaseUrl).toBe(
+          "http://127.0.0.1:4011",
+        );
+        expect((yield* registry.state(environmentId)).desired).toBe(false);
+        expect(yield* Ref.get(harness.connectedRoutes)).toEqual([]);
+
+        yield* registry.setPlatformSuspended(environmentId, false);
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+        expect(yield* Ref.get(harness.connectedRoutes)).toHaveLength(1);
+
+        // The flag only seeds a new entry: a later registration that still carries it does not
+        // suspend the machine again.
+        yield* registry.reconcilePlatform([registration(4012, true)]);
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).get(environmentId)?.suspended,
+        ).toBeUndefined();
+        expect((yield* registry.state(environmentId)).desired).toBe(true);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
   it.effect("gives platform registrations precedence over persisted registrations", () =>
     Effect.gen(function* () {
       for (const registration of [
@@ -1088,6 +1198,52 @@ describe("EnvironmentRegistry", () => {
 
         yield* registry.reconcilePlatform([registration]);
         expect(yield* permissions.get(entry)).toBe("off");
+      }).pipe(
+        Effect.provide(harness.layer),
+        Effect.provideService(PullRequestRoutingPermissions, permissions),
+        Effect.scoped,
+      );
+    }),
+  );
+
+  it.effect("a Mesh environment keeps its pull request routing permission on a new port", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([]);
+      const permissions = yield* makePullRequestRoutingPermissions({
+        read: Effect.succeed([]),
+        write: () => Effect.void,
+      });
+      const target = new BearerConnectionTarget({
+        ...BEARER_TARGET,
+        connectionId: meshConnectionId("paired-machine"),
+      });
+      // The loopback forward is bound again, on a new port, whenever this machine restarts.
+      const registration = (port: number) =>
+        new BearerConnectionRegistration({
+          target,
+          profile: new BearerConnectionProfile({
+            ...BEARER_PROFILE,
+            connectionId: target.connectionId,
+            httpBaseUrl: `http://127.0.0.1:${port}`,
+            wsBaseUrl: `ws://127.0.0.1:${port}`,
+          }),
+          credential: BEARER_CREDENTIAL,
+        });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const current = () =>
+          Effect.map(SubscriptionRef.get(registry.entries), (entries) => {
+            const value = entries.get(target.environmentId);
+            if (value === undefined) throw new Error("the Mesh environment is not registered");
+            return value;
+          });
+        yield* registry.reconcilePlatform([registration(4010)]);
+        yield* permissions.set(yield* current(), "read-write");
+
+        yield* registry.reconcilePlatform([registration(4011)]);
+        const moved = yield* current();
+        expect(Option.getOrUndefined(moved.profile)?.httpBaseUrl).toBe("http://127.0.0.1:4011");
+        expect(yield* permissions.get(moved)).toBe("read-write");
       }).pipe(
         Effect.provide(harness.layer),
         Effect.provideService(PullRequestRoutingPermissions, permissions),

@@ -14,7 +14,7 @@ import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../c
 import {
   connectionCatalogDisplayUrl,
   presentConnectionState,
-  presentUnsupportedEntry,
+  presentPausedEntry,
   type EnvironmentConnectionPhase,
   type EnvironmentConnectionPresentation,
   type EnvironmentPresentation,
@@ -129,7 +129,7 @@ export function createEnvironmentPresentationAtoms<E>(input: {
       const previous = Option.getOrNull(get.self<EnvironmentPresentation | null>());
       // The supervisor never publishes this placeholder; an enabled one starts out connecting.
       const connection: EnvironmentConnectionPresentation =
-        presentUnsupportedEntry(entry) ??
+        presentPausedEntry(entry) ??
         (state === AVAILABLE_CONNECTION_STATE && entry.enabled
           ? { phase: "connecting", error: null, traceId: null }
           : presentConnectionState(state));

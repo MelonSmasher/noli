@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { ConnectionCatalogEntry } from "./catalog.ts";
+import { isMeshConnectionTarget } from "./mesh.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
 
 export const PullRequestRoutingPermission = Schema.Literals(["off", "read", "read-write"]);
@@ -40,6 +41,11 @@ function routeConnectionKey(
   target: ConnectionCatalogEntry["target"],
   routeProfile: ConnectionCatalogEntry["profile"],
 ): string | null {
+  // A Mesh route's endpoint is the paired machine, which its helper authenticates, not the
+  // loopback port, which changes whenever the forward is bound again.
+  if (target._tag === "BearerConnectionTarget" && isMeshConnectionTarget(target)) {
+    return JSON.stringify([target._tag, target.environmentId, target.connectionId]);
+  }
   const entry = { profile: routeProfile };
   const profile = Option.getOrNull(entry.profile);
   const baseUrls =

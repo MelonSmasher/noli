@@ -148,7 +148,7 @@ const renameTag = (tag: string): string => {
   say(`renaming ${tag} in ${UPSTREAM_TREE}`);
   NodeChildProcess.execFileSync(
     process.execPath,
-    [NodePath.join(TOOLS_ROOT, "scripts/rebrand.ts"), UPSTREAM_TREE],
+    [NodePath.join(TOOLS_ROOT, "scripts/rebrand.ts"), UPSTREAM_TREE, "--tools-root", TOOLS_ROOT],
     { cwd: TOOLS_ROOT, stdio: "inherit" },
   );
   git(["add", "-A"], UPSTREAM_TREE);

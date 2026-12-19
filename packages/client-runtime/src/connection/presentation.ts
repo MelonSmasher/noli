@@ -57,17 +57,24 @@ function failureError(
   };
 }
 
-/** The presentation of an entry the registry has paused as incompatible, or null when it has not. */
-export function presentUnsupportedEntry(
+/**
+ * The presentation of an entry the registry has paused, or null when it has not. Paused as
+ * incompatible outranks suspended by its platform, which reads as offline unless switched off.
+ */
+export function presentPausedEntry(
   entry: ConnectionCatalogEntry,
 ): EnvironmentConnectionPresentation | null {
-  if (entry.unsupportedReason === undefined) return null;
-  return {
-    phase: "unsupported",
-    error: entry.unsupportedReason,
-    traceId: null,
-    ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
-  };
+  if (entry.unsupportedReason !== undefined) {
+    return {
+      phase: "unsupported",
+      error: entry.unsupportedReason,
+      traceId: null,
+      ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
+    };
+  }
+  return entry.enabled && entry.suspended === true
+    ? { phase: "offline", error: null, traceId: null }
+    : null;
 }
 
 /** Names the machine that runs the older Noli. */

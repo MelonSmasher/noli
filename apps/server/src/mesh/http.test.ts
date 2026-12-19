@@ -21,6 +21,7 @@ import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as MeshHttp from "./http.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshControlTestkit from "./MeshControl.testkit.ts";
+import * as MeshHelper from "./MeshHelper.ts";
 import * as MeshIngressTestkit from "./MeshIngress.testkit.ts";
 import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshPresenceTestkit from "./MeshPresence.testkit.ts";
@@ -77,10 +78,18 @@ const unreached = (name: string) => Effect.die(`${name} is not reached by these 
 // What the session route told presence, and the kind each session was issued for.
 const observed: Array<{ readonly controllerId: string } & MeshPresence.MeshClientInfo> = [];
 const issuedKinds: Array<string | undefined> = [];
+// What the running helper's `--version` said about the forwarded mark.
+let helperHonoursForwardedMark = true;
 
 const layerServices = Layer.mergeAll(
   MeshIngressTestkit.layerHeader(PEER_HEADER),
   MeshControlTestkit.layer(Effect.succeed(helperStatus)),
+  Layer.succeed(
+    MeshHelper.MeshHelper,
+    MeshHelper.MeshHelper.of({
+      honoursForwardedMark: Effect.sync(() => helperHonoursForwardedMark),
+    }),
+  ),
   Layer.succeed(
     MeshSessions.MeshSessions,
     MeshSessions.MeshSessions.of({
@@ -191,6 +200,21 @@ describe("/api/mesh/session", () => {
       });
       // An older controller names no versions; the descriptor check is left to decide.
       expect((await handler(sessionRequest())).status).toBe(200);
+    }),
+  );
+
+  it.live("marks the grant safe to forward only while the helper honours the forwarded mark", () =>
+    withHandler(async (handler) => {
+      helperHonoursForwardedMark = true;
+      const guarded = await handler(sessionRequest({ min: served, max: served }));
+      expect(await guarded.json()).toMatchObject({ forwardedGuard: true });
+
+      // An older or source-built helper, or none running.
+      helperHonoursForwardedMark = false;
+      const unguarded = await handler(sessionRequest({ min: served, max: served }));
+      expect(unguarded.status).toBe(200);
+      expect(await unguarded.json()).not.toHaveProperty("forwardedGuard");
+      helperHonoursForwardedMark = true;
     }),
   );
 

@@ -589,3 +589,30 @@ export const I18N_APPS: ReadonlyArray<{ readonly dir: string; readonly catalogs:
   { dir: "apps/web", catalogs: "apps/web/src/i18n/translations" },
   { dir: "apps/desktop", catalogs: "apps/desktop/src/i18n/translations" },
 ];
+
+/** What `scripts/check-identity.ts --built` scans: the built server, web and desktop bundles. */
+export const BUILT_ROOTS: ReadonlyArray<string> = [
+  "apps/server/dist",
+  "apps/desktop/dist-electron",
+];
+export const BUILT_EXTENSIONS = /\.(?:mjs|cjs|js|html|json|webmanifest|css|svg|xml|desktop)$/;
+
+/**
+ * What a table module for `scripts/rebrand.ts --table` and `scripts/check-identity.ts --table`
+ * exports; this module is the default. Another tree (the phone app) brings its own paths,
+ * catalogs and built artifacts, and reuses the text rules above so every name stays the same.
+ */
+export interface RebrandTable {
+  readonly REMOVED_PATHS: ReadonlyArray<string>;
+  readonly KEPT_PATHS: ReadonlyArray<RegExp>;
+  /**
+   * Kept files that still follow their renamed directory, as a module's licence follows the
+   * module: the file's name and text stay upstream's.
+   */
+  readonly KEPT_PATHS_FOLLOWING_DIRECTORY?: ReadonlyArray<RegExp>;
+  readonly I18N_APPS: ReadonlyArray<{ readonly dir: string; readonly catalogs: string }>;
+  /** Applied ahead of `CONTENT_RULES`, so they see upstream's text first. */
+  readonly EXTRA_RULES?: ReadonlyArray<ContentRule>;
+  readonly BUILT_ROOTS: ReadonlyArray<string>;
+  readonly BUILT_EXTENSIONS: RegExp;
+}
