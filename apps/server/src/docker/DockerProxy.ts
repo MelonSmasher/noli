@@ -100,6 +100,18 @@ class DockerProxyConnectionError extends Schema.TaggedError<DockerProxyConnectio
   }
 }
 
+/** Docker answered a check's lookup with neither the resource nor a 404: nothing was checked. */
+class DockerLookupFailed extends Schema.TaggedError<DockerLookupFailed>()("DockerLookupFailed", {
+  kind: Schema.String,
+  ref: Schema.String,
+  status: Schema.Number,
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return `Noli: Docker couldn't look up ${this.kind} ${this.ref} (HTTP ${this.status}${this.detail === "" ? "" : `: ${this.detail}`}), so the call wasn't passed on; try again.`;
+  }
+}
+
 export class DockerProxyBindError extends Schema.TaggedError<DockerProxyBindError>()(
   "DockerProxyBindError",
   { threadId: Schema.String, cause: Schema.Defect() },
@@ -695,6 +707,27 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * `resolve` for a check before a call is forwarded: only Docker's 404 means missing; any other
+   * answer fails with DockerLookupFailed (a 502 to the client) rather than skipping the check.
+   */
+  const lookup = Effect.fnUntraced(function* (
+    session: Pick<Standpoint, "docker">,
+    kind: "container" | "image" | "volume" | "network",
+    ref: string,
+  ) {
+    const answer = yield* session.docker.send(`inspect ${kind}`, "GET", INSPECT_PATHS[kind](ref));
+    if (answer.status === 404) return null;
+    const found = inspected(kind, answer);
+    if (found !== null) return found;
+    return yield* new DockerLookupFailed({
+      kind,
+      ref,
+      status: answer.status,
+      detail: text(record(answer.body).message),
+    });
+  });
+
   const notOwned = (resource: string, owner: DockerOwner | null) =>
     new DockerNotOwned({ resource, owner: describeOwner(owner) }).message;
 
@@ -783,7 +816,7 @@ const make = Effect.gen(function* () {
   ) {
     const { threadId } = session.bound;
     const verdict = yield* evaluate;
-    if (verdict.kind === "allow") return { verdict } as const;
+    if (verdict.kind === "allow") return { verdict, approved: [] } as const;
     const breaks = verdict.findings.map((finding) => finding.detail);
     if (verdict.kind === "refuse") {
       const [first] = verdict.findings;
@@ -816,27 +849,42 @@ const make = Effect.gen(function* () {
       request.conn,
     );
     if ("refusal" in held) return { refusal: held.refusal } as const;
+    const again = yield* recheckPolicy(session, evaluate, breaks, request.operation);
+    if ("refusal" in again) return { refusal: again.refusal } as const;
+    return { verdict: again.verdict, approved: breaks } as const;
+  });
+
+  /**
+   * The rules applied again after a wait: they may ask only for what was approved (`approved`,
+   * the findings' details). The verdict to go on with, or the refusal (noticed when refused).
+   */
+  const recheckPolicy = Effect.fnUntraced(function* (
+    session: Standpoint,
+    evaluate: Effect.Effect<DockerPolicy.DockerPolicyVerdict>,
+    approved: ReadonlyArray<string>,
+    operation: string,
+  ) {
     const again = yield* evaluate;
+    const details = (findings: ReadonlyArray<{ readonly detail: string }>) =>
+      findings.map((finding) => finding.detail).join("; ");
     if (again.kind === "refuse") {
-      const message = `Noli: ${request.operation} was refused by the Docker rules after the answer: it would ${again.findings.map((finding) => finding.detail).join("; ")}.`;
-      yield* approvals.notice(threadId, message);
+      const message = `Noli: ${operation} was refused by the Docker rules after the answer: it would ${details(again.findings)}.`;
+      yield* approvals.notice(session.bound.threadId, message);
       return { refusal: message } as const;
     }
-    if (again.kind === "ask") {
-      const beyond = again.findings.filter((finding) => !breaks.includes(finding.detail));
-      if (beyond.length > 0) {
-        return {
-          refusal: `Noli: ${request.operation} now needs more than was approved (it would ${beyond.map((finding) => finding.detail).join("; ")}); run it again to ask.`,
-        } as const;
-      }
+    if (again.kind === "allow") return { verdict: again } as const;
+    const beyond = again.findings.filter((finding) => !approved.includes(finding.detail));
+    if (beyond.length > 0) {
       return {
-        verdict: {
-          kind: "allow",
-          bindRoots: again.bindRoots,
-        } satisfies DockerPolicy.DockerPolicyVerdict,
+        refusal: `Noli: ${operation} now needs more than was approved (it would ${details(beyond)}); run it again to ask.`,
       } as const;
     }
-    return { verdict: again } as const;
+    return {
+      verdict: {
+        kind: "allow",
+        bindRoots: again.bindRoots,
+      } satisfies DockerPolicy.DockerPolicyVerdict,
+    } as const;
   });
 
   /** Everything of yours in a compose stack an access question covers: containers, networks, named volumes. */
@@ -1053,7 +1101,7 @@ const make = Effect.gen(function* () {
     if ("refusal" in decided) {
       return { refused: yield* refuse(conn, request, decided.refusal) } as const;
     }
-    return { verdict: decided.verdict } as const;
+    return { verdict: decided.verdict, approved: decided.approved } as const;
   });
 
   const forward = (
@@ -1085,9 +1133,30 @@ const make = Effect.gen(function* () {
     result.finished ? "done" : "next";
   const pass = (conn: ProxyConnection, request: Request, mode?: ResponseMode) =>
     forward(conn, request, mode === undefined ? {} : { mode }).pipe(Effect.map(outcomeOf));
+  /** The call's path with the checked resource's ID for the name or prefix the client sent. */
+  const pathTo = (request: Request, kind: "containers" | "networks", id: string) =>
+    request.path.replace(new RegExp(`^/${kind}/[^/]+`), `/${kind}/${encodeURIComponent(id)}`);
+  /** Passes a call to the resource as checked, by ID: its name could name another by now. */
+  const passTo = (conn: ProxyConnection, request: Request, path: string, mode?: ResponseMode) =>
+    forward(conn, request, mode === undefined ? { path } : { path, mode }).pipe(
+      Effect.map(outcomeOf),
+    );
+  /** Docker's own 404, answered here: the name passed on could name something new by then. */
+  const noSuch = (conn: ProxyConnection, request: Request, message: string) =>
+    respond(conn, request, 404, message);
+  const noSuchContainer = (conn: ProxyConnection, request: Request, ref: string) =>
+    noSuch(conn, request, `No such container: ${ref}`);
 
-  /** The request's JSON body, or the 413 / 400 already sent. */
-  const readJson = Effect.fnUntraced(function* (conn: ProxyConnection, request: Request) {
+  /**
+   * The request's JSON body, or the 413 / 400 already sent. `keys` are the fields the proxy reads:
+   * one spelled in another case is refused rather than rewritten, since Docker would apply it
+   * unchecked and every client sends Docker's own spelling.
+   */
+  const readJson = Effect.fnUntraced(function* (
+    conn: ProxyConnection,
+    request: Request,
+    keys: DockerPolicy.DockerKeyShape,
+  ) {
     const raw = yield* Effect.promise(() => conn.readBody(request.framing, JSON_BODY_MAX_BYTES));
     if (raw === null) {
       return {
@@ -1100,6 +1169,17 @@ const make = Effect.gen(function* () {
     if (parsed === null || typeof parsed !== "object") {
       return {
         refused: yield* respond(conn, request, 400, "Noli: the request body isn't JSON."),
+      } as const;
+    }
+    const miscased = DockerPolicy.dockerMiscasedKey(parsed, keys);
+    if (miscased !== null) {
+      return {
+        refused: yield* respond(
+          conn,
+          request,
+          400,
+          `Noli: the request body's ${miscased} differs only in case from a field Docker reads; spell it as Docker's API does.`,
+        ),
       } as const;
     }
     return { body: parsed as Json } as const;
@@ -1559,12 +1639,13 @@ const make = Effect.gen(function* () {
     });
     const json = record(answer.body);
     // Docker silently returns an existing volume of that name; only one it made carries the nonce.
-    if (answer.status === 201 && record(json.Labels)["codes.noli.nonce"] === nonce) {
+    const existing = answer.status === 201 && record(json.Labels)["codes.noli.nonce"] !== nonce;
+    if (answer.status === 201 && !existing) {
       yield* writeRow(
         newRow(session, "volume", text(json.Name), { createdAtMs: timeMs(json.CreatedAt) }),
       );
     }
-    return answer;
+    return { answer, existing };
   });
 
   /**
@@ -1629,7 +1710,7 @@ const make = Effect.gen(function* () {
     conn: ProxyConnection,
     request: Request,
   ) {
-    const read = yield* readJson(conn, request);
+    const read = yield* readJson(conn, request, DockerPolicy.DOCKER_BODY_KEYS.containerCreate);
     if ("refused" in read) return read.refused;
     const body = read.body;
     const facts = DockerPolicy.dockerCreateFacts(body);
@@ -1652,59 +1733,72 @@ const make = Effect.gen(function* () {
       toJsonText(body),
     );
     if ("refused" in settled) return settled.refused;
-    const verdict = settled.verdict;
+    let verdict = settled.verdict;
     const replacing = yield* replacementFor(session, name);
 
     // What it names must be in scope; yours it may use once you give access, and a rebuilt
     // service may use what its original used.
-    const asked: Array<AccessTarget> = [];
-    const check = Effect.fnUntraced(function* (
-      kind: "container" | "network" | "volume",
-      found: Resolved,
-    ) {
-      if (replacing?.uses.has(`${kind}:${found.id}`) === true) return null;
-      const standing = standingOf(session, kind, found);
-      if (standing.kind === "other") {
-        return yield* refuse(conn, request, notOwned(`${kind} ${found.name}`, standing.owner));
+    const named = Effect.fnUntraced(function* () {
+      const asked: Array<AccessTarget> = [];
+      const missing: Array<string> = [];
+      const check = (kind: "container" | "network" | "volume", found: Resolved) => {
+        if (replacing?.uses.has(`${kind}:${found.id}`) === true) return null;
+        const standing = standingOf(session, kind, found);
+        if (standing.kind === "other") return notOwned(`${kind} ${found.name}`, standing.owner);
+        if (standing.kind === "yours") asked.push(targetOf(kind, found));
+        return null;
+      };
+      for (const ref of facts.containers) {
+        const found = yield* lookup(session, "container", ref);
+        const refusal = found === null ? null : check("container", found);
+        if (refusal !== null) return { refusal } as const;
       }
-      if (standing.kind === "yours") asked.push(targetOf(kind, found));
-      return null;
+      for (const ref of facts.networks) {
+        const found = yield* lookup(session, "network", ref);
+        if (found === null || BUILT_IN_NETWORKS.has(found.name)) continue;
+        const refusal = check("network", found);
+        if (refusal !== null) return { refusal } as const;
+      }
+      for (const volume of facts.volumes) {
+        const found = yield* lookup(session, "volume", volume);
+        const refusal = found === null ? (missing.push(volume), null) : check("volume", found);
+        if (refusal !== null) return { refusal } as const;
+      }
+      return { asked, missing } as const;
     });
-    for (const ref of facts.containers) {
-      const found = yield* resolve(session, "container", ref);
-      if (found === null) continue;
-      const refused = yield* check("container", found);
-      if (refused !== null) return refused;
-    }
-    for (const ref of facts.networks) {
-      const found = yield* resolve(session, "network", ref);
-      if (found === null || BUILT_IN_NETWORKS.has(found.name)) continue;
-      const refused = yield* check("network", found);
-      if (refused !== null) return refused;
-    }
-    const missing: Array<string> = [];
-    for (const volume of facts.volumes) {
-      const found = yield* resolve(session, "volume", volume);
-      if (found === null) {
-        missing.push(volume);
-        continue;
-      }
-      const refused = yield* check("volume", found);
-      if (refused !== null) return refused;
-    }
-    if (asked.length > 0) {
+    let checked = yield* named();
+    if ("refusal" in checked) return yield* refuse(conn, request, checked.refusal);
+    if (checked.asked.length > 0) {
       const access = yield* askAccess(
         session,
         conn,
         request,
-        asked,
+        checked.asked,
         `creating ${label}`,
         toJsonText(body),
       );
       if ("refused" in access) return access.refused;
+      // While the question waited, names could move, access go and the rules change.
+      checked = yield* named();
+      if ("refusal" in checked) return yield* refuse(conn, request, checked.refusal);
+      if (checked.asked.length > 0) {
+        return yield* refuse(conn, request, accessChanged(checked.asked));
+      }
+      const again = yield* recheckPolicy(session, evaluate, settled.approved, `creating ${label}`);
+      if ("refusal" in again) return yield* refuse(conn, request, again.refusal);
+      verdict = again.verdict;
     }
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
-    for (const volume of missing) yield* createVolumeWithNonce(session, { Name: volume });
+    for (const volume of checked.missing) {
+      const made = yield* createVolumeWithNonce(session, { Name: volume });
+      if (made.existing) {
+        return yield* refuse(
+          conn,
+          request,
+          `Noli: volume ${volume} appeared while ${label} was being checked; run it again.`,
+        );
+      }
+    }
 
     const rewritten = record(DockerPolicy.bindPortsToLoopback(body, ipv6Loopback));
     // A rebuilt service stays yours, so it carries no Noli labels.
@@ -1769,10 +1863,10 @@ const make = Effect.gen(function* () {
     }
     // Its anonymous volumes are the thread's too: made by this create, so new and unrecorded.
     // They are recorded first, so they don't count as yours when its start check is decided.
-    const named = new Set(facts.volumes);
+    const namedVolumes = new Set(facts.volumes);
     for (const mount of Array.isArray(json.Mounts) ? json.Mounts.map(record) : []) {
       const volume = text(mount.Name);
-      if (mount.Type !== "volume" || volume === "" || named.has(volume)) continue;
+      if (mount.Type !== "volume" || volume === "" || namedVolumes.has(volume)) continue;
       if (rowOf(session, "volume", volume) !== undefined) continue;
       const found = yield* resolve(session, "volume", volume);
       if (
@@ -1799,7 +1893,7 @@ const make = Effect.gen(function* () {
     conn: ProxyConnection,
     request: Request,
   ) {
-    const read = yield* readJson(conn, request);
+    const read = yield* readJson(conn, request, DockerPolicy.DOCKER_BODY_KEYS.volumeCreate);
     if ("refused" in read) return read.refused;
     const name = text(read.body.Name);
     const settled = yield* settle(
@@ -1814,7 +1908,22 @@ const make = Effect.gen(function* () {
       toJsonText(read.body),
     );
     if ("refused" in settled) return settled.refused;
-    const answer = yield* createVolumeWithNonce(session, read.body);
+    const { answer, existing } = yield* createVolumeWithNonce(session, read.body);
+    if (existing) {
+      // Docker answers with the volume that already has the name: only one in scope is shown.
+      const json = record(answer.body);
+      const standing = standingOf(session, "volume", {
+        id: text(json.Name),
+        createdAtMs: timeMs(json.CreatedAt),
+      });
+      if (standing.kind !== "own" && standing.kind !== "access") {
+        return yield* refuse(
+          conn,
+          request,
+          notOwned(`volume ${name}`, standing.kind === "other" ? standing.owner : null),
+        );
+      }
+    }
     const body = Buffer.from(toJsonText(answer.body ?? {}));
     yield* Effect.promise(() =>
       conn.respond(
@@ -1834,7 +1943,7 @@ const make = Effect.gen(function* () {
     conn: ProxyConnection,
     request: Request,
   ) {
-    const read = yield* readJson(conn, request);
+    const read = yield* readJson(conn, request, DockerPolicy.DOCKER_BODY_KEYS.networkCreate);
     if ("refused" in read) return read.refused;
     const outgoing = { ...read.body, Labels: stampLabels(session, read.body.Labels) };
     const result = yield* forward(conn, request, {
@@ -1852,7 +1961,16 @@ const make = Effect.gen(function* () {
    * an image in its scope, or is one of its tag-only names. Null when allowed, else the owner.
    */
   const tagClaim = Effect.fnUntraced(function* (session: Session, name: string) {
-    const current = yield* resolve(session, "image", name);
+    const looked = yield* lookup(session, "image", name).pipe(
+      Effect.map((found) => ({ found }) as const),
+      Effect.catchTags({
+        DockerLookupFailed: (error) => Effect.succeed({ failed: error.message } as const),
+      }),
+    );
+    if ("failed" in looked) {
+      return { allowed: false, currentId: null, refusal: looked.failed } as const;
+    }
+    const current = looked.found;
     if (current === null) return { allowed: true, currentId: null } as const;
     if (ownImageNamed(session, name)) return { allowed: true, currentId: current.id } as const;
     const tagOnly = rowOf(session, "tag", DockerResources.dockerTagRowId(current.id, name));
@@ -1897,7 +2015,9 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const claim = yield* tagClaim(session, name);
         if (claim.currentId === imageId) return null;
-        if (!claim.allowed) return notOwned(`the tag ${name}`, claim.owner ?? null);
+        if (!claim.allowed) {
+          return "refusal" in claim ? claim.refusal : notOwned(`the tag ${name}`, claim.owner);
+        }
         const colon = name.lastIndexOf(":");
         const query = new URLSearchParams({
           repo: name.slice(0, colon),
@@ -2042,6 +2162,32 @@ const make = Effect.gen(function* () {
       "build",
     );
     if ("refused" in settled) return settled.refused;
+    const query = new URLSearchParams(request.query);
+    // Build steps join that network or container: in scope, or yours once you give access.
+    const joins = DockerPolicy.dockerNetworkModeTarget(request.query.get("networkmode") ?? "");
+    const joined = joins === null ? null : yield* lookup(session, joins.kind, joins.ref);
+    if (joins !== null && joined !== null && !BUILT_IN_NETWORKS.has(joined.name)) {
+      const standing = standingOf(session, joins.kind, joined);
+      if (standing.kind === "other") {
+        return yield* refuse(
+          conn,
+          request,
+          notOwned(`${joins.kind} ${joined.name}`, standing.owner),
+        );
+      }
+      if (standing.kind === "yours") {
+        const asked = yield* askAccess(
+          session,
+          conn,
+          request,
+          [targetOf(joins.kind, joined)],
+          `building on your ${joins.kind} ${joined.name}`,
+        );
+        if ("refused" in asked) return asked.refused;
+      }
+      // By ID: the name checked could name another by now.
+      query.set("networkmode", joins.kind === "container" ? `container:${joined.id}` : joined.id);
+    }
     const tags: Array<string> = [];
     for (const tag of request.query.getAll("t")) {
       const name = tagName(tag);
@@ -2050,7 +2196,6 @@ const make = Effect.gen(function* () {
       }
       tags.push(name);
     }
-    const query = new URLSearchParams(request.query);
     query.delete("t");
     // A quiet build streams only the image ID, with no steps and no `aux`: it is run verbose and
     // its stream cut back to that ID, so the image is still recorded and tagged.
@@ -2111,8 +2256,8 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
-    const source = yield* resolve(session, "image", ref);
-    if (source === null) return yield* pass(conn, request);
+    const source = yield* lookup(session, "image", ref);
+    if (source === null) return yield* noSuch(conn, request, `No such image: ${ref}`);
     const row = ownerOf(session, "image", source);
     if (!inScope(session, row?.owner)) {
       return yield* refuse(conn, request, notOwned(`image ${ref}`, row?.owner ?? null));
@@ -2140,8 +2285,8 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
-    const image = yield* resolve(session, "image", ref);
-    if (image === null) return yield* pass(conn, request);
+    const image = yield* lookup(session, "image", ref);
+    if (image === null) return yield* noSuch(conn, request, `No such image: ${ref}`);
     const removed = yield* removeImage(session, session, image, ref, (id, query) =>
       forward(conn, request, id === null ? { query } : { path: `/images/${id}`, query }).pipe(
         Effect.map(outcomeOf),
@@ -2162,18 +2307,36 @@ const make = Effect.gen(function* () {
     ref: string,
     remove: (id: string | null, query: URLSearchParams) => Effect.Effect<A, never, R>,
   ) {
-    const row = who === null ? null : ownerOf(who, "image", image);
-    if (who !== null && (row === null || !inScope(who, row.owner))) {
-      return { refusal: notOwned(`image ${ref}`, row?.owner ?? null) } as const;
-    }
-    if (row !== null && row.keep !== null) {
-      return { refusal: `Noli: image ${ref} is kept; ask the user.` } as const;
-    }
+    const tagsOf = (found: Resolved) =>
+      (Array.isArray(found.json.RepoTags) ? found.json.RepoTags : [])
+        .map(text)
+        .filter((tag) => tag !== "" && tag !== "<none>:<none>");
+    /** The row and the refusal for a thread's removal of the image as it is now. */
+    const checked = (found: Resolved, byId: boolean) => {
+      const row = who === null ? null : ownerOf(who, "image", found);
+      if (who !== null && (row === null || !inScope(who, row.owner))) {
+        return { row, refusal: notOwned(`image ${ref}`, row?.owner ?? null) } as const;
+      }
+      if (row !== null && row.keep !== null) {
+        return { row, refusal: `Noli: image ${ref} is kept; ask the user.` } as const;
+      }
+      const foreign =
+        !byId || row === null ? [] : tagsOf(found).filter((tag) => !row.tags.includes(tag));
+      if (foreign.length > 0) {
+        return {
+          row,
+          refusal: `Noli: image ${ref} has other tags (${foreign.join(", ")}), so it can't be removed.`,
+        } as const;
+      }
+      return { row, refusal: null } as const;
+    };
+    const byId = image.id.replace(/^sha256:/, "").startsWith(ref.replace(/^sha256:/, ""));
+    const first = checked(image, byId);
+    if (first.refusal !== null) return { refusal: first.refusal } as const;
+    const { row } = first;
     const { docker, engineId } = engine;
     const query = new URLSearchParams({ noprune: "true", force: "false" });
-    const repoTags = (Array.isArray(image.json.RepoTags) ? image.json.RepoTags : [])
-      .map(text)
-      .filter((tag) => tag !== "" && tag !== "<none>:<none>");
+    const repoTags = tagsOf(image);
     const intermediates =
       (yield* resources.rows(engineId)).get(DockerResources.dockerRowKey("image", image.id))
         ?.intermediates ?? [];
@@ -2181,7 +2344,6 @@ const make = Effect.gen(function* () {
       intermediates.length === 0
         ? Effect.succeed(removed)
         : removeIntermediates(engine, image.id, intermediates).pipe(Effect.as(removed));
-    const byId = image.id.replace(/^sha256:/, "").startsWith(ref.replace(/^sha256:/, ""));
     if (!byId) {
       const name = tagName(ref) ?? ref;
       if (row !== null && !row.tags.includes(name)) {
@@ -2197,22 +2359,30 @@ const make = Effect.gen(function* () {
             const now = yield* resolve({ docker }, "image", name);
             if (now?.id !== image.id)
               return { refusal: `Noli: ${name} moved; try again.` } as const;
+            const again = checked(now, false);
+            if (again.refusal !== null) return { refusal: again.refusal } as const;
             return { done: yield* remove(null, query) } as const;
           }),
         )
         .pipe(Effect.flatMap(thenIntermediates));
     }
-    const foreign = row === null ? [] : repoTags.filter((tag) => !row.tags.includes(tag));
-    if (foreign.length > 0) {
-      return {
-        refusal: `Noli: image ${ref} has other tags (${foreign.join(", ")}), so it can't be removed.`,
-      } as const;
-    }
+    // Sorted, so two removals that read an image's tags at different moments can't deadlock.
+    const turns = [`image:${image.id}`, ...repoTags.map((tag) => `name:${tag}`)].toSorted();
     return yield* resources
       .withTurns(
         engineId,
-        [`image:${image.id}`, ...repoTags.map((tag) => `name:${tag}`)],
+        turns,
         Effect.gen(function* () {
+          // Checked again under the turns: tags or ownership may have changed while waiting.
+          const now = yield* resolve({ docker }, "image", image.id);
+          if (
+            now === null ||
+            tagsOf(now).toSorted().join("\n") !== repoTags.toSorted().join("\n")
+          ) {
+            return { refusal: `Noli: image ${ref} changed; try again.` } as const;
+          }
+          const again = checked(now, true);
+          if (again.refusal !== null) return { refusal: again.refusal } as const;
           for (const tag of repoTags.slice(1)) {
             const now = yield* resolve({ docker }, "image", tag);
             if (now?.id !== image.id) continue;
@@ -2270,7 +2440,7 @@ const make = Effect.gen(function* () {
     ref: string,
     operation: string,
   ) {
-    const found = yield* resolve(session, "container", ref);
+    const found = yield* lookup(session, "container", ref);
     if (found === null) return { missing: true } as const;
     const standing = standingOf(session, "container", found);
     if (standing.kind === "other") {
@@ -2293,6 +2463,11 @@ const make = Effect.gen(function* () {
     return { found, standing } as const;
   });
 
+  const usedWithoutAccess = (session: Session, container: Resolved) =>
+    yoursUsed(session.rows, session.view, container.json).filter(
+      (target) => accessOf(session, target.kind, target) === undefined,
+    );
+
   /**
    * The thread's own container uses resources of yours (a volume, a network, a container's
    * volumes or namespaces): exec, attach, archive, start and restart on it need that access too.
@@ -2304,9 +2479,7 @@ const make = Effect.gen(function* () {
     container: Resolved,
     operation: string,
   ) {
-    const missing = yoursUsed(session.rows, session.view, container.json).filter(
-      (target) => accessOf(session, target.kind, target) === undefined,
-    );
+    const missing = usedWithoutAccess(session, container);
     if (missing.length === 0) return null;
     const asked = yield* askAccess(
       session,
@@ -2347,7 +2520,7 @@ const make = Effect.gen(function* () {
     operation: string,
   ) {
     const own = yield* ownContainer(session, conn, request, ref, operation);
-    if ("missing" in own) return yield* pass(conn, request);
+    if ("missing" in own) return yield* noSuchContainer(conn, request, ref);
     if ("refused" in own) return own.refused;
     if (own.standing.kind === "own") {
       const refused = yield* touchesCheck(session, conn, request, own.found, operation);
@@ -2365,7 +2538,7 @@ const make = Effect.gen(function* () {
         `Noli: ${own.found.name} mounts ${outside.join(", ")}, which now leads outside what it may mount, so it wasn't started.`,
       );
     }
-    return yield* pass(conn, request);
+    return yield* passTo(conn, request, pathTo(request, "containers", own.found.id));
   });
 
   const containerRemove = Effect.fnUntraced(function* (
@@ -2375,7 +2548,7 @@ const make = Effect.gen(function* () {
     ref: string,
   ) {
     const own = yield* ownContainer(session, conn, request, ref, "removing");
-    if ("missing" in own) return yield* pass(conn, request);
+    if ("missing" in own) return yield* noSuchContainer(conn, request, ref);
     if ("refused" in own) return own.refused;
     if (own.standing.kind === "own" && own.standing.row.keep !== null) {
       return yield* refuse(
@@ -2387,7 +2560,10 @@ const make = Effect.gen(function* () {
     const wantsVolumes = /^(1|true)$/i.test(request.query.get("v") ?? "");
     const query = new URLSearchParams(request.query);
     query.set("v", "false");
-    const result = yield* forward(conn, request, { query });
+    const result = yield* forward(conn, request, {
+      path: pathTo(request, "containers", own.found.id),
+      query,
+    });
     if (result.status !== 204) return outcomeOf(result);
     if (own.standing.kind === "access") openSlot(session, own.found, own.standing.grant, null);
     if (!wantsVolumes) return outcomeOf(result);
@@ -2421,9 +2597,11 @@ const make = Effect.gen(function* () {
     ref: string,
   ) {
     const own = yield* ownContainer(session, conn, request, ref, "renaming");
-    if ("missing" in own) return yield* pass(conn, request);
+    if ("missing" in own) return yield* noSuchContainer(conn, request, ref);
     if ("refused" in own) return own.refused;
-    const result = yield* forward(conn, request);
+    const result = yield* forward(conn, request, {
+      path: pathTo(request, "containers", own.found.id),
+    });
     if (result.status === 204 && own.standing.kind === "access") {
       openSlot(session, own.found, own.standing.grant, request.query.get("name") ?? "");
     }
@@ -2465,9 +2643,11 @@ const make = Effect.gen(function* () {
     ref: string,
   ) {
     const own = yield* ownContainer(session, conn, request, ref, "updating");
-    if ("missing" in own) return yield* pass(conn, request);
+    if ("missing" in own) return yield* noSuchContainer(conn, request, ref);
     if ("refused" in own) return own.refused;
-    const result = yield* forward(conn, request);
+    const result = yield* forward(conn, request, {
+      path: pathTo(request, "containers", own.found.id),
+    });
     // A new restart policy changes whether Docker may start it on its own.
     if (result.status === 200) yield* recheckStartChecked(session, own.found.id);
     return outcomeOf(result);
@@ -2481,38 +2661,51 @@ const make = Effect.gen(function* () {
   ) {
     const own = yield* ownContainer(session, conn, request, ref, "running a command in");
     if ("refused" in own) return own.refused;
-    const read = yield* readJson(conn, request);
+    if ("missing" in own) return yield* noSuchContainer(conn, request, ref);
+    const read = yield* readJson(conn, request, DockerPolicy.DOCKER_BODY_KEYS.execCreate);
     if ("refused" in read) return read.refused;
-    if (!("missing" in own)) {
-      if (own.standing.kind === "own") {
-        const refused = yield* touchesCheck(
-          session,
-          conn,
-          request,
-          own.found,
-          "running a command in",
-        );
-        if (refused !== null) return refused;
-      }
-      const settled = yield* settle(
+    if (own.standing.kind === "own") {
+      const refused = yield* touchesCheck(
         session,
         conn,
         request,
-        policyFor(session.bound.projectId).pipe(
-          Effect.map(({ rules }) => DockerPolicy.evaluateExecCreate(read.body, rules)),
-        ),
-        `running a command in ${own.found.name}`,
-        `container ${own.found.name}`,
-        `${own.found.id}\u0000${toJsonText(read.body)}`,
+        own.found,
+        "running a command in",
       );
-      if ("refused" in settled) return settled.refused;
+      if (refused !== null) return refused;
     }
+    const settled = yield* settle(
+      session,
+      conn,
+      request,
+      policyFor(session.bound.projectId).pipe(
+        Effect.map(({ rules }) => DockerPolicy.evaluateExecCreate(read.body, rules)),
+      ),
+      `running a command in ${own.found.name}`,
+      `container ${own.found.name}`,
+      `${own.found.id}\u0000${toJsonText(read.body)}`,
+    );
+    if ("refused" in settled) return settled.refused;
+    // Questions may have waited: the container must still be the thread's to use, with what it uses.
+    const now = standingOf(session, "container", own.found);
+    if (now.kind === "other" || now.kind === "yours") {
+      return yield* refuse(
+        conn,
+        request,
+        now.kind === "other"
+          ? notOwned(`container ${own.found.name}`, now.owner)
+          : accessChanged([targetOf("container", own.found)]),
+      );
+    }
+    const lost = now.kind === "own" ? usedWithoutAccess(session, own.found) : [];
+    if (lost.length > 0) return yield* refuse(conn, request, accessChanged(lost));
     const result = yield* forward(conn, request, {
+      path: pathTo(request, "containers", own.found.id),
       body: Buffer.from(toJsonText(read.body)),
       mode: { kind: "capture" },
     });
     const id = text(record(parseJson(result.body)).Id);
-    if (id !== "" && !("missing" in own)) session.bound.execs.set(id, own.found.id);
+    if (id !== "") session.bound.execs.set(id, own.found.id);
     yield* release(conn);
     return outcomeOf(result);
   });
@@ -2532,7 +2725,17 @@ const make = Effect.gen(function* () {
         "GET",
         `/exec/${encodeURIComponent(execId)}/json`,
       );
-      if (answer.status !== 200) return yield* pass(conn, request, mode);
+      if (answer.status === 404) {
+        return yield* noSuch(conn, request, `No such exec instance: ${execId}`);
+      }
+      if (answer.status !== 200) {
+        return yield* new DockerLookupFailed({
+          kind: "exec",
+          ref: execId,
+          status: answer.status,
+          detail: text(record(answer.body).message),
+        });
+      }
       containerId = text(record(answer.body).ContainerID);
     }
     const own = yield* ownContainer(session, conn, request, containerId, "running a command in");
@@ -2550,8 +2753,19 @@ const make = Effect.gen(function* () {
     ref: string,
     write: boolean,
   ) {
-    const found = yield* resolve(session, kind, ref);
-    if (found === null) return yield* pass(conn, request);
+    const found = yield* lookup(session, kind, ref);
+    if (found === null) {
+      return yield* noSuch(
+        conn,
+        request,
+        kind === "network" ? `network ${ref} not found` : `get ${ref}: no such volume`,
+      );
+    }
+    // A volume's name is its ID; a network's name or prefix could name another by now.
+    const passOn = () =>
+      kind === "network"
+        ? passTo(conn, request, pathTo(request, "networks", found.id))
+        : pass(conn, request);
     if (kind === "network" && BUILT_IN_NETWORKS.has(found.name)) {
       return write
         ? yield* refuse(conn, request, notOwned(`network ${found.name}`, null))
@@ -2569,7 +2783,7 @@ const make = Effect.gen(function* () {
       const asked = yield* askRemoveVolume(session, conn, request, found);
       if ("refused" in asked) return asked.refused;
       yield* volumeFiles.removeHelpers(session.docker, found.name);
-      return yield* pass(conn, request);
+      return yield* passOn();
     }
     if (removing && kind === "volume") yield* volumeFiles.removeHelpers(session.docker, found.name);
     if (standing.kind === "yours") {
@@ -2582,7 +2796,7 @@ const make = Effect.gen(function* () {
       );
       if ("refused" in asked) return asked.refused;
     }
-    return yield* pass(conn, request);
+    return yield* passOn();
   });
 
   const networkConnect = Effect.fnUntraced(function* (
@@ -2591,11 +2805,12 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
-    const read = yield* readJson(conn, request);
+    const read = yield* readJson(conn, request, DockerPolicy.DOCKER_BODY_KEYS.networkConnect);
     if ("refused" in read) return read.refused;
     const connecting = request.path.endsWith("/connect");
-    const network = yield* resolve(session, "network", ref);
-    if (network !== null && !BUILT_IN_NETWORKS.has(network.name)) {
+    const network = yield* lookup(session, "network", ref);
+    if (network === null) return yield* noSuch(conn, request, `network ${ref} not found`);
+    if (!BUILT_IN_NETWORKS.has(network.name)) {
       const standing = standingOf(session, "network", network);
       if (standing.kind === "other") {
         return yield* refuse(conn, request, notOwned(`network ${network.name}`, standing.owner));
@@ -2625,7 +2840,13 @@ const make = Effect.gen(function* () {
       if ("refused" in own) return own.refused;
       if (!("missing" in own)) containerId = own.found.id;
     }
-    const result = yield* forward(conn, request, { body: Buffer.from(toJsonText(read.body)) });
+    // By ID: the names checked could name others by now. A force disconnect may name a gone one.
+    const result = yield* forward(conn, request, {
+      path: pathTo(request, "networks", network.id),
+      body: Buffer.from(
+        toJsonText(containerId === null ? read.body : { ...read.body, Container: containerId }),
+      ),
+    });
     // Joining or leaving a network of yours changes whether its starts are checked.
     if (result.status === 200 && containerId !== null) {
       yield* recheckStartChecked(session, containerId);
@@ -2898,7 +3119,7 @@ const make = Effect.gen(function* () {
       if (operation !== undefined) {
         const own = yield* ownContainer(session, conn, request, container, operation);
         if ("refused" in own) return own.refused;
-        if ("missing" in own) return yield* pass(conn, request);
+        if ("missing" in own) return yield* noSuchContainer(conn, request, container);
         // Attach and archive on the thread's own container reach what it uses of yours.
         if (own.standing.kind === "own" && (action === "attach" || action === "archive")) {
           const refused = yield* touchesCheck(session, conn, request, own.found, operation);
@@ -2907,7 +3128,12 @@ const make = Effect.gen(function* () {
         const following =
           action === "attach" ||
           (action === "logs" && /^(1|true)$/i.test(request.query.get("follow") ?? ""));
-        const passing = pass(conn, request, action === "attach" ? { kind: "hijack" } : undefined);
+        const passing = passTo(
+          conn,
+          request,
+          pathTo(request, "containers", own.found.id),
+          action === "attach" ? { kind: "hijack" } : undefined,
+        );
         return yield* following ? streaming(session, conn, own.found.id, passing) : passing;
       }
     }
@@ -3023,7 +3249,11 @@ const make = Effect.gen(function* () {
     if (session === null) {
       return yield* respond(conn, request, 502, "Noli: the Docker engine isn't answering.");
     }
-    return yield* route(session, conn, request);
+    return yield* route(session, conn, request).pipe(
+      Effect.catchTags({
+        DockerLookupFailed: (error) => respond(conn, request, 502, error.message),
+      }),
+    );
   });
 
   /** One client connection: requests in order until it ends or is hijacked. */

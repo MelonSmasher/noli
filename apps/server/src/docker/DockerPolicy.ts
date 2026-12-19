@@ -122,7 +122,96 @@ export const isWithin = (root: string, path: string) => {
   return path === base || path.startsWith(`${base}/`);
 };
 
-const BUILT_IN_MODES = new Set(["", "default", "bridge", "none", "host", "private", "shareable"]);
+/** `NetworkMode` values that name no network; `EndpointsConfig` keys name networks, so fewer. */
+const BUILT_IN_NETWORK_MODES = new Set(["", "default", "bridge", "none", "host"]);
+const BUILT_IN_ENDPOINTS = new Set(["bridge", "none", "host"]);
+
+/**
+ * Where a body names fields the proxy reads, by Docker's spelling: a nested shape is a struct,
+ * `"*"` a map whose values all have that shape, null a value read whole.
+ */
+export interface DockerKeyShape {
+  readonly [key: string]: DockerKeyShape | null;
+}
+
+const MOUNT_KEYS: DockerKeyShape = {
+  Type: null,
+  Source: null,
+  VolumeOptions: { DriverConfig: { Name: null, Options: null } },
+};
+
+export const DOCKER_BODY_KEYS = {
+  containerCreate: {
+    Image: null,
+    Labels: null,
+    HostConfig: {
+      Privileged: null,
+      CapAdd: null,
+      SecurityOpt: null,
+      MaskedPaths: null,
+      ReadonlyPaths: null,
+      Devices: null,
+      DeviceCgroupRules: null,
+      DeviceRequests: null,
+      Sysctls: null,
+      NetworkMode: null,
+      PidMode: null,
+      IpcMode: null,
+      UsernsMode: null,
+      UTSMode: null,
+      CgroupnsMode: null,
+      Binds: null,
+      Mounts: MOUNT_KEYS,
+      VolumesFrom: null,
+      Links: null,
+      RestartPolicy: { Name: null },
+      VolumeDriver: null,
+      PublishAllPorts: null,
+      PortBindings: { "*": { HostIp: null, HostPort: null } },
+    },
+    NetworkingConfig: { EndpointsConfig: null },
+  },
+  execCreate: { Privileged: null },
+  networkCreate: { Labels: null },
+  networkConnect: { Container: null },
+  volumeCreate: { Name: null, Driver: null, DriverOpts: null, Labels: null },
+} satisfies Record<string, DockerKeyShape>;
+
+/** Go's case folding as `encoding/json` matches field names: ASCII case, plus ſ for s and K for k. */
+const foldKey = (key: string) => key.toLowerCase().replaceAll("\u017f", "s");
+
+/**
+ * A key the proxy reads, spelled in another case: Docker's decoder matches field names without
+ * case, so `hostconfig` would pass the checks unseen and still be applied. Its path, or null.
+ */
+export function dockerMiscasedKey(body: unknown, shape: DockerKeyShape, at = ""): string | null {
+  if (Array.isArray(body)) {
+    for (const item of body) {
+      const found = dockerMiscasedKey(item, shape, at);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  if (typeof body !== "object" || body === null) return null;
+  const values = shape["*"];
+  if (values !== undefined) {
+    for (const [key, value] of Object.entries(body)) {
+      const found = values === null ? null : dockerMiscasedKey(value, values, `${at}${key}.`);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  const known = new Map(Object.keys(shape).map((key) => [foldKey(key), key] as const));
+  for (const [key, value] of Object.entries(body)) {
+    const canonical = known.get(foldKey(key));
+    if (canonical === undefined) continue;
+    if (key !== canonical) return `${at}${key}`;
+    const inner = shape[canonical];
+    const found = inner == null ? null : dockerMiscasedKey(value, inner, `${at}${key}.`);
+    if (found !== null) return found;
+  }
+  return null;
+}
 
 /** What a container create names, read from its JSON body (never from a query copy of it). */
 interface DockerCreateFacts {
@@ -132,7 +221,7 @@ interface DockerCreateFacts {
   readonly volumes: ReadonlyArray<string>;
   /** Networks it joins by name or ID, besides the built-in modes. */
   readonly networks: ReadonlyArray<string>;
-  /** Containers whose namespaces or volumes it shares (`container:<ref>`, `VolumesFrom`). */
+  /** Containers whose namespaces, volumes or environment it shares (`container:<ref>`, `VolumesFrom`, `Links`). */
   readonly containers: ReadonlyArray<string>;
   /** Docker restarts it on its own (a restart policy other than `no`). */
   readonly restarts: boolean;
@@ -146,6 +235,15 @@ const NAMESPACE_FIELDS = [
   "UTSMode",
   "CgroupnsMode",
 ] as const;
+
+/** What a `NetworkMode` (a create's, or a classic build's `networkmode`) joins: null for a built-in mode. */
+export function dockerNetworkModeTarget(
+  mode: string,
+): { readonly kind: "container" | "network"; readonly ref: string } | null {
+  if (mode.startsWith("container:"))
+    return { kind: "container", ref: mode.slice("container:".length) };
+  return BUILT_IN_NETWORK_MODES.has(mode) ? null : { kind: "network", ref: mode };
+}
 
 export function dockerCreateFacts(body: unknown): DockerCreateFacts {
   const json = record(body);
@@ -164,10 +262,10 @@ export function dockerCreateFacts(body: unknown): DockerCreateFacts {
     if (mount.Type === "volume" && source !== "") volumes.push(source);
   }
   const networks = new Set<string>();
-  const mode = text(host.NetworkMode);
-  if (!BUILT_IN_MODES.has(mode) && !mode.startsWith("container:")) networks.add(mode);
+  const mode = dockerNetworkModeTarget(text(host.NetworkMode));
+  if (mode?.kind === "network") networks.add(mode.ref);
   for (const name of Object.keys(record(record(json.NetworkingConfig).EndpointsConfig))) {
-    if (!BUILT_IN_MODES.has(name)) networks.add(name);
+    if (!BUILT_IN_ENDPOINTS.has(name)) networks.add(name);
   }
   const containers = new Set<string>();
   for (const field of NAMESPACE_FIELDS) {
@@ -176,6 +274,11 @@ export function dockerCreateFacts(body: unknown): DockerCreateFacts {
   }
   for (const from of strings(host.VolumesFrom)) {
     const ref = from.split(":")[0] ?? "";
+    if (ref !== "") containers.add(ref);
+  }
+  // `<name>[:<alias>]`; a linked container's environment is copied into this one.
+  for (const link of strings(host.Links)) {
+    const ref = (link.split(":")[0] ?? "").replace(/^\//, "");
     if (ref !== "") containers.add(ref);
   }
   const restart = text(record(host.RestartPolicy).Name);
@@ -188,7 +291,35 @@ export function dockerCreateFacts(body: unknown): DockerCreateFacts {
   };
 }
 
-const UNCONFINED = /^(?:(?:seccomp|apparmor|systempaths)[=:]unconfined|label[=:]disable)$/;
+/**
+ * Security options that keep the default confinement or add to it; any other loosens it: a
+ * custom seccomp or AppArmor profile, `label=type:spc_t`, `label=disable` (or a bare `disable`).
+ * Docker splits an option at its first `=`, or at its first `:` when it has no `=`.
+ */
+function loosensConfinement(option: string): boolean {
+  if (option === "no-new-privileges") return false;
+  const at = option.includes("=") ? option.indexOf("=") : option.indexOf(":");
+  if (at < 0) return true;
+  const key = option.slice(0, at);
+  const value = option.slice(at + 1);
+  switch (key) {
+    case "no-new-privileges":
+      return false;
+    case "seccomp":
+      return value !== "builtin";
+    case "apparmor":
+      return value !== "docker-default";
+    case "label":
+      return !/^(?:user|role|level):/.test(value);
+    default:
+      return true;
+  }
+}
+
+/** A custom seccomp profile arrives as its whole JSON; the question names it shortly. */
+const securityOptionText = (option: string) =>
+  /^seccomp[=:]\s*\{/.test(option) ? "a custom seccomp profile" : option;
+
 const isLoopback = (address: string) =>
   address === "::1" || address === "localhost" || /^127\./.test(address);
 
@@ -273,7 +404,19 @@ export function dockerContainerBreaks(
   inspect: unknown,
   context: DockerPolicyContext,
 ): ReadonlyArray<string> {
-  return containerFindings({ HostConfig: record(record(inspect).HostConfig) }, context)
+  const host = record(record(inspect).HostConfig);
+  // Docker fills in its default masked paths at create; only emptied lists are unconfined.
+  const emptied = (paths: unknown) => (Array.isArray(paths) && paths.length === 0 ? [] : null);
+  return containerFindings(
+    {
+      HostConfig: {
+        ...host,
+        MaskedPaths: emptied(host.MaskedPaths),
+        ReadonlyPaths: emptied(host.ReadonlyPaths),
+      },
+    },
+    context,
+  )
     .findings.filter((item) => item.mode !== "allow")
     .map((item) => item.detail);
 }
@@ -300,7 +443,11 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
       finding(rules, "capabilities", `add the capabilities ${capabilities.join(", ")}`),
     );
   }
-  const unconfined = strings(host.SecurityOpt).filter((option) => UNCONFINED.test(option));
+  const unconfined = strings(host.SecurityOpt).filter(loosensConfinement).map(securityOptionText);
+  // The CLI sends `systempaths=unconfined` as empty lists; any list replaces Docker's masking.
+  if (Array.isArray(host.MaskedPaths) || Array.isArray(host.ReadonlyPaths)) {
+    unconfined.push("systempaths=unconfined");
+  }
   if (unconfined.length > 0) {
     findings.push(finding(rules, "securityOptions", `run it with ${unconfined.join(", ")}`));
   }

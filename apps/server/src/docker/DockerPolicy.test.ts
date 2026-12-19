@@ -45,6 +45,16 @@ describe("DockerPolicy.evaluateContainerCreate", () => {
     ["a port on every address", { PortBindings: { "80/tcp": [{ HostIp: "0.0.0.0" }] } }, "ask"],
     ["a port with no address", { PortBindings: { "80/tcp": [{ HostIp: "" }] } }, "allow"],
     ["every port published", { PublishAllPorts: true }, "ask"],
+    // The CLI sends `--security-opt systempaths=unconfined` as emptied lists, and null without it.
+    ["system paths unmasked", { MaskedPaths: [], ReadonlyPaths: [] }, "ask"],
+    ["the default masked paths", { MaskedPaths: null, ReadonlyPaths: null }, "allow"],
+    ["a custom seccomp profile", { SecurityOpt: ['seccomp={"defaultAction":"x"}'] }, "ask"],
+    ["the default confinement", { SecurityOpt: ["seccomp=builtin", "no-new-privileges"] }, "allow"],
+    ["another AppArmor profile", { SecurityOpt: ["apparmor=my-profile"] }, "ask"],
+    ["Docker's AppArmor profile", { SecurityOpt: ["apparmor=docker-default"] }, "allow"],
+    ["an SELinux type", { SecurityOpt: ["label=type:spc_t"] }, "ask"],
+    ["an SELinux level", { SecurityOpt: ["label=level:s0:c100,c200"] }, "allow"],
+    ["SELinux labels off", { SecurityOpt: ["disable"] }, "ask"],
   ] as const)("%s: %s", (_name, host, expected) => {
     expect(DockerPolicy.evaluateContainerCreate(create(host), context()).kind).toBe(expected);
   });
@@ -153,5 +163,68 @@ describe("DockerPolicy.dockerContainerBreaks", () => {
       "run it privileged",
       "mount the Docker engine's socket /var/run/docker.sock",
     ]);
+  });
+
+  it("counts masked paths only when emptied, since Docker fills in its defaults", () => {
+    const masked = (paths: ReadonlyArray<string>) =>
+      DockerPolicy.dockerContainerBreaks(
+        { HostConfig: { MaskedPaths: paths, ReadonlyPaths: paths } },
+        context(),
+      );
+    expect(masked(["/proc/kcore"])).toEqual([]);
+    expect(masked([])).toEqual(["run it with systempaths=unconfined"]);
+  });
+});
+
+describe("DockerPolicy.dockerCreateFacts", () => {
+  it("names linked containers, and networks by every name but a built-in one", () => {
+    const facts = DockerPolicy.dockerCreateFacts({
+      HostConfig: { NetworkMode: "private", Links: ["/db:/app/db", "cache:c"] },
+      NetworkingConfig: {
+        EndpointsConfig: { default: {}, shareable: {}, bridge: {}, host: {}, none: {} },
+      },
+    });
+    expect(facts.containers).toEqual(["db", "cache"]);
+    expect(facts.networks).toEqual(["private", "default", "shareable"]);
+  });
+
+  it.each([
+    ["", null],
+    ["default", null],
+    ["host", null],
+    ["private", { kind: "network", ref: "private" }],
+    ["container:db", { kind: "container", ref: "db" }],
+  ] as const)("network mode %j joins %j", (mode, expected) => {
+    expect(DockerPolicy.dockerNetworkModeTarget(mode)).toEqual(expected);
+  });
+});
+
+describe("DockerPolicy.dockerMiscasedKey", () => {
+  const keys = DockerPolicy.DOCKER_BODY_KEYS.containerCreate;
+
+  it.each([
+    [{ hostconfig: { Privileged: true } }, "hostconfig"],
+    [{ HostConfig: { privileged: true } }, "HostConfig.privileged"],
+    [{ HostConfig: { Privileged: false, PRIVILEGED: true } }, "HostConfig.PRIVILEGED"],
+    // Go folds ſ to s and the Kelvin sign to k.
+    [{ HostConfig: { "Bind\u017f": ["/etc:/x"] } }, "HostConfig.Bind\u017f"],
+    [{ HostConfig: { "Lin\u212As": ["db"] } }, "HostConfig.Lin\u212As"],
+    [{ HostConfig: { Mounts: [{ Type: "bind", source: "/etc" }] } }, "HostConfig.Mounts.source"],
+    [
+      { HostConfig: { PortBindings: { "80/tcp": [{ hostIp: "0.0.0.0" }] } } },
+      "HostConfig.PortBindings.80/tcp.hostIp",
+    ],
+  ])("refuses %j at %s", (body, path) => {
+    expect(DockerPolicy.dockerMiscasedKey(body, keys)).toBe(path);
+  });
+
+  it("leaves Docker's spelling, fields it doesn't read and map keys alone", () => {
+    const body = {
+      Image: "alpine",
+      env: ["A=1"],
+      Labels: { image: "x", hostconfig: "y" },
+      HostConfig: { Privileged: false, Sysctls: { privileged: "1" }, Mounts: [{ Type: "bind" }] },
+    };
+    expect(DockerPolicy.dockerMiscasedKey(body, keys)).toBeNull();
   });
 });
