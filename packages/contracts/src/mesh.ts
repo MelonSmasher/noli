@@ -176,6 +176,12 @@ export const MeshSessionGrant = Schema.Struct({
   bearerToken: Schema.String,
   protocolVersions: Schema.optionalKey(Schema.Array(Schema.Number)),
   serverVersion: Schema.optionalKey(Schema.String),
+  /**
+   * Present while this server's Mesh helper passes the forwarded mark through and so refuses
+   * identity-only paths to forwarded streams. A client that forwards a loopback port for any app
+   * on its device (the phone) forwards only when it is present.
+   */
+  forwardedGuard: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MeshSessionGrant = typeof MeshSessionGrant.Type;
 

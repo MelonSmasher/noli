@@ -3,9 +3,12 @@ import * as NodePath from "node:path";
 
 import { managedCapabilityDenial } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
+import { compareSemverVersions } from "@noli/shared/semver";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -17,6 +20,42 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 const RESTART_DELAY = "5 seconds";
 const STDERR_TAIL_BYTES = 2_000;
+const VERSION_TIMEOUT = "5 seconds";
+
+/**
+ * Mesh Core 0.2.0-rc.8 is the first helper that carries a dial's forwarded mark to the host; an
+ * older one drops it without saying so, and the host would then treat a stream from a phone's
+ * loopback port as the phone itself.
+ */
+const FORWARDED_MARK_SINCE = "0.2.0-rc.8";
+
+const PRERELEASE_IDENTIFIER = String.raw`(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)`;
+// SemVer 2.0.0 exactly: the shared parser would also accept `0.2` or `0.2.0-` as a release.
+const HELPER_VERSION = new RegExp(
+  String.raw`^noli-mesh ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)` +
+    String.raw`(?:-${PRERELEASE_IDENTIFIER}(?:\.${PRERELEASE_IDENTIFIER})*)?` +
+    String.raw`(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$`,
+);
+
+/**
+ * Whether `<helper> --version` output (`noli-mesh <version>`) names a helper that honours the
+ * forwarded mark. A source build reports `0.1.0` and does not.
+ */
+export const reportsForwardedMark = (versionOutput: string): boolean => {
+  const version = HELPER_VERSION.exec(versionOutput.trim())?.[1];
+  return version !== undefined && compareSemverVersions(version, FORWARDED_MARK_SINCE) >= 0;
+};
+
+export class MeshHelper extends Context.Service<
+  MeshHelper,
+  {
+    /**
+     * True while the running helper honours the forwarded mark, as its own `--version` reported
+     * when it was started; false while none runs.
+     */
+    readonly honoursForwardedMark: Effect.Effect<boolean>;
+  }
+>()("noli/mesh/MeshHelper") {}
 
 // Enrolment is interactive. The helper must never pick up provisioning keys, a control URL or
 // force-login switches that belong to an unrelated system Tailscale setup.
@@ -65,7 +104,7 @@ const resolveHelperBinary = Effect.fn("MeshHelper.resolveHelperBinary")(function
  * restarts it when it exits. It starts disabled unless the user enabled this identity before.
  * The helper watches its stdin, so it cannot outlive the server.
  */
-const supervise = Effect.gen(function* () {
+const supervise = Effect.fnUntraced(function* (forwardedMark: Ref.Ref<boolean>) {
   const paths = yield* MeshPaths.MeshPaths;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const binary = yield* resolveHelperBinary();
@@ -90,7 +129,32 @@ const supervise = Effect.gen(function* () {
   // Other devices see this environment under the name it already goes by in this app.
   const name = (yield* (yield* ServerEnvironment.ServerEnvironment).getDescriptor).label;
 
+  // The binary that is about to run, which `NOLI_MESH_BINARY` may have replaced. Anything but a
+  // clean exit with a qualifying version gives no guard.
+  const honoursForwardedMark = Effect.gen(function* () {
+    const probe = yield* spawner.spawn(
+      ChildProcess.make(binary, ["--version"], {
+        detached: false,
+        shell: false,
+        env: environment,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "ignore",
+      }),
+    );
+    const [output, exitCode] = yield* Effect.all(
+      [probe.stdout.pipe(Stream.decodeText(), Stream.mkString), probe.exitCode],
+      { concurrency: "unbounded" },
+    );
+    return Number(exitCode) === 0 && reportsForwardedMark(output);
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOrElse({ duration: VERSION_TIMEOUT, orElse: () => Effect.succeed(false) }),
+    Effect.orElseSucceed(() => false),
+  );
+
   const runOnce = Effect.gen(function* () {
+    const marks = yield* honoursForwardedMark;
     const child = yield* spawner.spawn(
       ChildProcess.make(
         binary,
@@ -116,7 +180,11 @@ const supervise = Effect.gen(function* () {
         },
       ),
     );
-    yield* Effect.logInfo("Noli Mesh helper started", { pid: Number(child.pid) });
+    yield* Ref.set(forwardedMark, marks);
+    yield* Effect.logInfo("Noli Mesh helper started", {
+      pid: Number(child.pid),
+      honoursForwardedMark: marks,
+    });
     const stderr = yield* child.stderr.pipe(Stream.decodeText(), Stream.mkString);
     const exitCode = yield* child.exitCode;
     yield* Effect.logWarning("Noli Mesh helper exited; restarting", {
@@ -124,6 +192,7 @@ const supervise = Effect.gen(function* () {
       stderr: stderr.slice(-STDERR_TAIL_BYTES).trim(),
     });
   }).pipe(
+    Effect.ensuring(Ref.set(forwardedMark, false)),
     Effect.scoped,
     Effect.catch((cause) => Effect.logWarning("Could not start the Noli Mesh helper", { cause })),
   );
@@ -131,4 +200,11 @@ const supervise = Effect.gen(function* () {
   return yield* runOnce.pipe(Effect.andThen(Effect.sleep(RESTART_DELAY)), Effect.forever);
 });
 
-export const layer = Layer.effectDiscard(Effect.forkScoped(supervise));
+export const layer = Layer.effect(
+  MeshHelper,
+  Effect.gen(function* () {
+    const forwardedMark = yield* Ref.make(false);
+    yield* Effect.forkScoped(supervise(forwardedMark));
+    return MeshHelper.of({ honoursForwardedMark: Ref.get(forwardedMark) });
+  }),
+);

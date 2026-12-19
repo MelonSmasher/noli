@@ -184,7 +184,10 @@ connection is still that controller's, so it keeps every other controller limit 
 with a token it already holds. The controller's clients always arrive forwarded, so a
 `link-controller` answer is accepted there: the session token it carries is what proves the
 controller machine's owner, not the identity. The mark needs Mesh Core 0.2.0-rc.8 on both
-machines: an older helper on either side leaves the port as it was. It is sent to every paired
+machines: an older helper on either side leaves the port as it was. So a server whose helper
+reported at least that version when it started puts `forwardedGuard` in its session grant, and a
+client whose port any app on its device can open (the phone) forwards only on such a grant, since
+an older helper loses the mark silently. It is sent to every paired
 server, older ones included, as a documented exception to capability negotiation: Go's HTTP server
 ignores an unknown header, and the receiving server enforces the refusal either way.
 
