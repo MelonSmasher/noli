@@ -39,7 +39,8 @@ export function MeshPairingHintRow({
       if (document.visibilityState !== "visible") return;
       const left = shown.expiresMs - Date.now();
       if (left <= 0) setExpired(true);
-      else timer = setTimeout(follow, left);
+      // Clamped to setTimeout's limit, which a far-backward clock would overflow.
+      else timer = setTimeout(follow, Math.min(left, 2 ** 31 - 1));
     };
     follow();
     document.addEventListener("visibilitychange", follow);
@@ -86,7 +87,7 @@ export function MeshPairingHintRow({
       }
     >
       {visible ? (
-        <div className="flex flex-col items-start gap-2 pb-2">
+        <div className="mt-3 flex flex-col items-start gap-2 pb-2">
           <QRCodeSvg
             value={shown.payload}
             size={192}

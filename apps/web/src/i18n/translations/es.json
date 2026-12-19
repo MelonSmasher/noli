@@ -8568,7 +8568,7 @@
   "e6b2087a0f2e6be7": "Ese código caducó. Muestra uno nuevo para emparejar un teléfono.",
   "0af63aeefc05cf61": "Muestra un código para que Noli Mobile lo escanee al emparejar una máquina. Solo identifica esta máquina: compara los emoji en ambas pantallas antes de aprobar el teléfono aquí.",
   "cf1e695d1a670795": "Código de emparejamiento para Noli Mobile",
-  "ab28cdb8ef12ba90": ["Válido hasta las ", ["time"], "."],
+  "ab28cdb8ef12ba90": ["Válido hasta ", ["time"], "."],
   "bd7761f073eb5cc6": "Ocultar código",
   "133a69bd076bbf44": "Mostrar un código nuevo",
   "580a00d569ae02ce": "Mostrar código",

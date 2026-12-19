@@ -72,5 +72,6 @@ describe("the QR pairing hint", () => {
       ok: false,
       problem: "future",
     });
+    expect(decodeMeshPairingHint(hint({}), Number.NaN)).toEqual({ ok: false, problem: "expired" });
   });
 });

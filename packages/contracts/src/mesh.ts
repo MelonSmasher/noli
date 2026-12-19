@@ -298,8 +298,8 @@ export const meshUpdateRunning = (status: MeshUpdateStatus) =>
  * at pairing, so no fingerprint or name is carried. Version 1 was Noli 0.1's, with a name.
  */
 export const MESH_PAIRING_HINT_VERSION = 2;
-/** The largest payload a scanner accepts. A valid hint is 131 characters, all ASCII. */
-export const MESH_PAIRING_HINT_MAX_BYTES = 512;
+/** The longest payload a scanner reads, in characters. A valid hint is 131, all ASCII. */
+export const MESH_PAIRING_HINT_MAX_LENGTH = 512;
 export const MESH_PAIRING_HINT_LIFETIME_MS = 10 * 60 * 1000;
 /** How far the scanning device's clock may run behind the machine's. */
 export const MESH_PAIRING_HINT_CLOCK_SKEW_MS = 5 * 60 * 1000;
@@ -360,7 +360,7 @@ export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshP
     problem,
   });
   // A hint is ASCII, so its length bounds the parse; anything else fails the exact-text check.
-  if (text.length > MESH_PAIRING_HINT_MAX_BYTES) return refuse("oversized");
+  if (text.length > MESH_PAIRING_HINT_MAX_LENGTH) return refuse("oversized");
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -399,7 +399,8 @@ export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshP
   ) {
     return refuse("malformed");
   }
-  if (expiresMs <= nowMs) return refuse("expired");
+  // A clock that isn't a time fails closed rather than passing every comparison below.
+  if (!Number.isSafeInteger(nowMs) || expiresMs <= nowMs) return refuse("expired");
   if (expiresMs > nowMs + MESH_PAIRING_HINT_LIFETIME_MS + MESH_PAIRING_HINT_CLOCK_SKEW_MS) {
     return refuse("future");
   }
