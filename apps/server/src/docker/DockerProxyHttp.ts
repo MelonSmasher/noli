@@ -104,14 +104,39 @@ const serializeResponseHead = (head: ResponseHead) =>
 const isChunked = (headers: ReadonlyArray<Header>) =>
   /chunked/i.test(headerValue(headers, "transfer-encoding") ?? "");
 
-export function requestFraming(head: RequestHead): BodyFraming {
-  if (isChunked(head.headers)) return { kind: "chunked" };
-  const length = Number(headerValue(head.headers, "content-length") ?? "0");
-  if (!Number.isSafeInteger(length) || length < 0) {
-    throw protocolError("bad content-length");
+/** Every value of a header, across repeated lines and comma lists. */
+const headerValues = (headers: ReadonlyArray<Header>, name: string) =>
+  headers
+    .filter(([key]) => key.toLowerCase() === name)
+    .flatMap(([, value]) => value.split(","))
+    .map((value) => value.trim());
+
+/**
+ * The request body's framing, or null when its framing headers disagree. A request framed two
+ * ways (both headers, repeated lengths, another coding) could be read one way here and another
+ * by the daemon on the same connection, so it is refused rather than guessed.
+ */
+export function requestFraming(head: RequestHead): BodyFraming | null {
+  const codings = headerValues(head.headers, "transfer-encoding");
+  const lengths = headerValues(head.headers, "content-length");
+  if (codings.length > 0) {
+    return lengths.length === 0 && codings.length === 1 && codings[0]!.toLowerCase() === "chunked"
+      ? { kind: "chunked" }
+      : null;
   }
+  if (lengths.length === 0) return { kind: "none" };
+  if (lengths.length > 1 || !/^\d{1,15}$/.test(lengths[0]!)) return null;
+  const length = Number(lengths[0]);
   return length === 0 ? { kind: "none" } : { kind: "length", length };
 }
+
+/** The framing header the proxy itself parsed: the only one the daemon sees. */
+const framingHeaders = (framing: BodyFraming): ReadonlyArray<Header> =>
+  framing.kind === "chunked"
+    ? [["Transfer-Encoding", "chunked"]]
+    : framing.kind === "length"
+      ? [["Content-Length", String(framing.length)]]
+      : [];
 
 function responseFraming(method: string, head: ResponseHead): BodyFraming {
   if (method === "HEAD" || head.status === 204 || head.status === 304 || head.status < 200) {
@@ -131,9 +156,13 @@ export const encodeChunk = (data: Buffer) =>
 export function errorResponse(status: number, message: string, close: boolean): Buffer {
   const body = Buffer.from(JSON.stringify({ message }));
   const reason =
-    { 400: "Bad Request", 403: "Forbidden", 413: "Payload Too Large", 502: "Bad Gateway" }[
-      status
-    ] ?? "Error";
+    {
+      400: "Bad Request",
+      403: "Forbidden",
+      404: "Not Found",
+      413: "Payload Too Large",
+      502: "Bad Gateway",
+    }[status] ?? "Error";
   return Buffer.concat([
     Buffer.from(
       `HTTP/1.1 ${status} ${reason}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n${close ? "Connection: close\r\n" : ""}\r\n`,
@@ -469,15 +498,14 @@ export class ProxyConnection {
 
   async forward(head: RequestHead, body: RequestBody, mode: ResponseMode): Promise<ForwardResult> {
     const engine = await this.engine();
-    const headers =
-      body.kind === "stream"
-        ? head.headers
-        : [
-            ...withoutHeaders(head.headers, ["content-length", "transfer-encoding"]),
-            ...(body.kind === "buffer"
-              ? ([["Content-Length", String(body.data.length)]] as const)
-              : []),
-          ];
+    const headers = [
+      ...withoutHeaders(head.headers, ["content-length", "transfer-encoding"]),
+      ...(body.kind === "buffer"
+        ? ([["Content-Length", String(body.data.length)]] as const)
+        : body.kind === "stream"
+          ? framingHeaders(body.framing)
+          : []),
+    ];
     await writeTo(engine.socket, serializeRequestHead({ ...head, headers }));
     const sending = (async () => {
       if (body.kind === "buffer") {

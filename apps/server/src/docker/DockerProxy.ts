@@ -2988,12 +2988,28 @@ const make = Effect.gen(function* () {
   ) {
     const url = new URL(head.target, "http://docker");
     const prefix = /^\/v\d+(?:\.\d+)?(?=\/)/.exec(url.pathname)?.[0] ?? "";
+    const framing = requestFraming(head);
+    if (framing === null) {
+      yield* Effect.promise(() =>
+        conn
+          .respond(
+            errorResponse(
+              400,
+              "Noli: the request's Content-Length and Transfer-Encoding headers disagree.",
+              true,
+            ),
+          )
+          .catch(() => undefined),
+      );
+      conn.clientSocket.end();
+      return "done" as const;
+    }
     const request: Request = {
       head: { ...head, headers: withoutHeaders(head.headers, []) },
       prefix,
       path: url.pathname.slice(prefix.length) || "/",
       query: url.searchParams,
-      framing: requestFraming(head),
+      framing,
       bodyRead: false,
     };
     const method = head.method;
