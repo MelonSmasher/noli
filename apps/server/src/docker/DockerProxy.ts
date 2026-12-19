@@ -1,12 +1,27 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the proxy listens on Unix sockets, hashes names for their paths, resolves bind sources through symlinks and reads the machine's interfaces.
 import {
+  DOCKER_ACCESS_LIST_MAX,
+  DockerActionRefused,
+  DockerEngineUnavailable,
   DockerNotOwned,
   DockerPolicy as DockerPolicySchema,
   DockerPolicyRefusal,
   DockerPolicyRule as DockerPolicyRuleSchema,
   type DockerPolicyRule,
+  type DockerAccessList,
+  type DockerAdoptInput,
+  type DockerAdoptPreview,
+  type DockerAdoptTarget,
+  type DockerApprovalAnswer,
   type DockerEngineProduct,
+  type DockerListAccessInput,
   type DockerOwner,
+  type DockerOwnershipError,
+  type DockerPolicyBreaks,
+  type DockerResourceKind,
+  type DockerRevokeAccessInput,
+  type DockerRevokePreview,
+  type DockerSetKeepInput,
   type EnvironmentId,
   type ProjectId,
   type ThreadId,
@@ -15,6 +30,7 @@ import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadE
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -37,6 +53,11 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  COMPOSE_PROJECT_LABEL,
+  dockerContainerUses,
+  dockerReplacementName,
+} from "./DockerAccess.ts";
 import * as DockerApprovals from "./DockerApprovals.ts";
 import { DOCKER_APPROVAL_WAITING } from "./DockerApprovals.ts";
 import * as DockerBuildKit from "./DockerBuildKit.ts";
@@ -78,15 +99,34 @@ export interface DockerProxyBinding {
   readonly environment: Readonly<Record<string, string>>;
 }
 
+/** Who asks for an ownership change: you through a client, or a thread's agent (MCP). */
+export type DockerActor =
+  | { readonly kind: "user" }
+  | {
+      readonly kind: "agent";
+      readonly threadId: ThreadId;
+      readonly projectId: ProjectId;
+      readonly projectScope: boolean;
+    };
+
 /** Something the proxy or the watcher did on its own that the thread should hear about. */
-export type DockerProxyNotice = {
-  readonly kind: "stoppedForBind";
-  readonly owner: DockerOwner;
-  readonly containerId: string;
-  readonly containerName: string;
-  /** Bind sources as written that now lead outside what the container may mount. */
-  readonly sources: ReadonlyArray<string>;
-};
+export type DockerProxyNotice =
+  | {
+      readonly kind: "stoppedForBind";
+      readonly owner: DockerOwner;
+      readonly containerId: string;
+      readonly containerName: string;
+      /** Bind sources as written that now lead outside what the container may mount. */
+      readonly sources: ReadonlyArray<string>;
+    }
+  | {
+      readonly kind: "stoppedForAccess";
+      readonly owner: DockerOwner;
+      readonly containerId: string;
+      readonly containerName: string;
+      /** Resources of yours it uses that its thread no longer has access to. */
+      readonly resources: ReadonlyArray<string>;
+    };
 
 export class DockerProxy extends Context.Service<
   DockerProxy,
@@ -110,6 +150,35 @@ export class DockerProxy extends Context.Service<
     readonly boundSocket: (threadId: ThreadId) => string | null;
     /** Containers stopped because a bind source now leads outside: a seam for the thread notice. */
     readonly notices: Stream.Stream<DockerProxyNotice>;
+    /** What Adopt would move, and what each item's config breaks under policy. */
+    readonly previewAdopt: (
+      input: DockerAdoptInput,
+    ) => Effect.Effect<DockerAdoptPreview, DockerOwnershipError>;
+    /** Moves resources of yours (one, or a compose stack's) to a thread or project. */
+    readonly adopt: (input: DockerAdoptInput) => Effect.Effect<void, DockerOwnershipError>;
+    /** Returns adopted resources to Yours. */
+    readonly releaseAdopted: (
+      target: DockerAdoptTarget,
+    ) => Effect.Effect<void, DockerOwnershipError>;
+    /** Pins or unpins a thread's or project's resource; an agent releases only its own pin. */
+    readonly setKeep: (
+      input: DockerSetKeepInput,
+      actor: DockerActor,
+    ) => Effect.Effect<void, DockerOwnershipError>;
+    readonly listAccess: (
+      input: DockerListAccessInput,
+    ) => Effect.Effect<DockerAccessList, DockerEngineUnavailable>;
+    /** The thread's own running containers Revoke would stop. */
+    readonly previewRevoke: (
+      input: DockerRevokeAccessInput,
+    ) => Effect.Effect<DockerRevokePreview, DockerOwnershipError>;
+    /**
+     * Ends the access at once: closes the thread's open exec, attach and log streams on those
+     * resources and stops its own containers that use them. Answers what it stopped.
+     */
+    readonly revokeAccess: (
+      input: DockerRevokeAccessInput,
+    ) => Effect.Effect<DockerRevokePreview, DockerOwnershipError>;
   }
 >()("noli/docker/DockerProxy") {}
 
@@ -248,6 +317,19 @@ interface BoundThread {
   readonly fibers: Set<Fiber.Fiber<void>>;
   /** Exec IDs made through this socket and the container each runs in. */
   readonly execs: Map<string, string>;
+  /**
+   * One-shot slots, by name: a container of yours the thread renamed or removed with no
+   * replacement yet, which the next create of that name replaces.
+   */
+  readonly slots: Map<string, ReplacementSlot>;
+  /** Open log, attach and exec streams, by the container each reads. */
+  readonly streams: Map<ProxyConnection, string>;
+}
+
+interface ReplacementSlot {
+  readonly originalId: string;
+  /** What the original used (`volume:<name>`, `network:<id>`, `container:<id>`): the replacement may too. */
+  readonly uses: ReadonlySet<string>;
 }
 
 interface Request {
@@ -268,6 +350,7 @@ interface Session {
   readonly product: DockerEngineProduct;
   readonly engineSocket: string;
   readonly rows: ReadonlyMap<string, DockerResources.DockerResourceRow>;
+  readonly access: DockerResources.DockerAccessRows;
   readonly view: DockerInventory.DockerInventoryView;
   readonly bound: BoundThread;
   readonly projectScope: boolean;
@@ -445,6 +528,40 @@ const make = Effect.gen(function* () {
   const POLICY_RULES = new Set<string>(DockerPolicyRuleSchema.literals);
 
   /**
+   * Holds a request while the thread asks; races the ask with the client's socket ending. The
+   * answer, or the refusal message (already noticed in the thread when it is news).
+   */
+  const holdFor = Effect.fnUntraced(function* (
+    session: Session,
+    input: Omit<DockerApprovals.DockerAskInput, "threadId" | "projectId">,
+    conn: ProxyConnection | undefined,
+  ) {
+    const { threadId } = session.bound;
+    const asking = approvals.ask({ threadId, projectId: session.bound.projectId, ...input });
+    const answer =
+      conn === undefined
+        ? yield* asking
+        : yield* Effect.raceFirst(
+            asking,
+            clientGone(conn).pipe(
+              Effect.as({ kind: "refused", message: DOCKER_APPROVAL_WAITING } as const),
+            ),
+          );
+    if (answer.kind === "refused") {
+      if (answer.message !== DOCKER_APPROVAL_WAITING && !answer.message.includes("socket closed")) {
+        yield* approvals.notice(threadId, answer.message);
+      }
+      return { refusal: answer.message } as const;
+    }
+    if (bound.get(threadId) !== session.bound) {
+      return {
+        refusal: `Noli: the thread's Docker socket closed before ${input.detail.operation}.`,
+      } as const;
+    }
+    return { answer: answer.answer } as const;
+  });
+
+  /**
    * Decides a policy verdict, holding the request on Ask while the thread asks. `evaluate` runs
    * again once allowed, outside any lock: an answer passes only while the socket is still bound
    * and the rules ask for nothing beyond what was approved. The final verdict, or the refusal.
@@ -474,45 +591,28 @@ const make = Effect.gen(function* () {
       yield* approvals.notice(threadId, message);
       return { refusal: message } as const;
     }
-    const asking = approvals.ask({
-      threadId,
-      projectId: session.bound.projectId,
-      detail: {
-        operation: request.operation,
-        resource: request.resource,
-        ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
-        breaks,
+    const held = yield* holdFor(
+      session,
+      {
+        detail: {
+          operation: request.operation,
+          resource: request.resource,
+          ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
+          breaks,
+        },
+        key: `${threadId}\u0000${request.key}`,
+        needs: breaks,
+        allowance: {
+          kind: "rules",
+          rules: verdict.findings
+            .map((finding) => finding.rule)
+            .filter((rule): rule is DockerPolicyRule => POLICY_RULES.has(rule)),
+          bindRoots: verdict.askedBinds,
+        },
       },
-      key: `${threadId}\u0000${request.key}`,
-      needs: breaks,
-      allowance: {
-        kind: "rules",
-        rules: verdict.findings
-          .map((finding) => finding.rule)
-          .filter((rule): rule is DockerPolicyRule => POLICY_RULES.has(rule)),
-        bindRoots: verdict.askedBinds,
-      },
-    });
-    const answer =
-      request.conn === undefined
-        ? yield* asking
-        : yield* Effect.raceFirst(
-            asking,
-            clientGone(request.conn).pipe(
-              Effect.as({ kind: "refused", message: DOCKER_APPROVAL_WAITING } as const),
-            ),
-          );
-    if (answer.kind === "refused") {
-      if (answer.message !== DOCKER_APPROVAL_WAITING && !answer.message.includes("socket closed")) {
-        yield* approvals.notice(threadId, answer.message);
-      }
-      return { refusal: answer.message } as const;
-    }
-    if (bound.get(threadId) !== session.bound) {
-      return {
-        refusal: `Noli: the thread's Docker socket closed before ${request.operation}.`,
-      } as const;
-    }
+      request.conn,
+    );
+    if ("refusal" in held) return { refusal: held.refusal } as const;
     const again = yield* evaluate;
     if (again.kind === "refuse") {
       const message = `Noli: ${request.operation} was refused by the Docker rules after the answer: it would ${again.findings.map((finding) => finding.detail).join("; ")}.`;
@@ -534,6 +634,184 @@ const make = Effect.gen(function* () {
       } as const;
     }
     return { verdict: again } as const;
+  });
+
+  /** Everything of yours in a compose stack an access question covers: containers, networks, named volumes. */
+  const stackOf = (view: DockerInventory.DockerInventoryView, project: string) => {
+    const members: Array<DockerInventory.DockerEntry> = [];
+    for (const entry of view.entries.values()) {
+      if (
+        entry.kind !== "image" &&
+        entry.owner.kind === "user" &&
+        entry.composeProject === project
+      ) {
+        members.push(entry);
+      }
+    }
+    return members;
+  };
+
+  /**
+   * Allow for this thread, run when you answer: the targets as asked (a volume only while it is
+   * still the one asked about) and each stack's resources that are yours at that moment.
+   */
+  const grantFor = Effect.fn("DockerProxy.grantAccess")(
+    function* (
+      engineId: string,
+      threadId: ThreadId,
+      targets: ReadonlyArray<AccessTarget>,
+      stacks: ReadonlyArray<string>,
+    ) {
+      const view = yield* inventory.view;
+      const status = view.state.engine;
+      if (status?.status !== "connected" || status.engine.id !== engineId) return;
+      const access = yield* resources.access(engineId);
+      const now = yield* Clock.currentTimeMillis;
+      const items = new Map<string, DockerInventory.DockerEntry>();
+      for (const target of targets) {
+        const entry = view.entries.get(DockerInventory.dockerEntryKey(target.kind, target.id));
+        if (entry === undefined || entry.owner.kind !== "user") continue;
+        if (target.kind === "volume" && entry.createdAtMs !== target.createdAtMs) continue;
+        items.set(DockerInventory.dockerEntryKey(entry.kind, entry.id), entry);
+      }
+      for (const project of stacks) {
+        for (const entry of stackOf(view, project)) {
+          items.set(DockerInventory.dockerEntryKey(entry.kind, entry.id), entry);
+        }
+      }
+      const grants = [...items.values()]
+        .filter(
+          (entry) => !access.get(DockerResources.dockerRowKey(entry.kind, entry.id))?.has(threadId),
+        )
+        .map((entry): DockerResources.DockerAccessRow => ({
+          engineId,
+          threadId,
+          kind: entry.kind as DockerResources.DockerAccessKind,
+          dockerId: entry.id,
+          createdAtMs: entry.createdAtMs,
+          grantedAtMs: now,
+          startChecked: false,
+          bindRoots: [],
+          replacementOf: null,
+        }));
+      yield* resources.grantAccess(grants);
+    },
+    Effect.catch((cause) => Effect.logWarning("Could not record Docker access.", cause)),
+  );
+
+  const listText = (items: ReadonlyArray<string>) =>
+    items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+  /**
+   * Holds a call that names resources of yours and asks for access to them, and to the stacks
+   * they belong to: Allow for this thread or Decline. The question lists what each of them
+   * breaks under policy, since an agent that can exec into a privileged container is root.
+   */
+  const askAccess = Effect.fnUntraced(function* (
+    session: Session,
+    conn: ProxyConnection,
+    request: Request,
+    targets: ReadonlyArray<AccessTarget>,
+    operation: string,
+    body = "",
+  ) {
+    const { threadId } = session.bound;
+    const stacks = [...new Set(targets.flatMap((target) => target.compose ?? []))];
+    const listed = new Map<string, AccessTarget>();
+    for (const target of targets) listed.set(`${target.kind}:${target.id}`, target);
+    for (const project of stacks) {
+      for (const entry of stackOf(session.view, project)) {
+        listed.set(`${entry.kind}:${entry.id}`, entryTarget(entry));
+      }
+    }
+    const described = yield* describeBreaks(
+      { threadId, projectId: session.bound.projectId },
+      session.docker,
+      session.engineSocket,
+      [...listed.values()],
+    );
+    const breaks = described
+      .filter((item) => item.breaks.length > 0)
+      .map((item) => `${item.name} would ${item.breaks.join(", ")}`);
+    const named = listText(targets.map((target) => `your ${target.kind} ${target.name}`));
+    const stackText =
+      stacks.length === 0
+        ? ""
+        : ` and ${targets.length === 1 ? "its" : "their"} compose ${stacks.length === 1 ? "stack" : "stacks"} ${listText(stacks)}`;
+    const held = yield* holdFor(
+      session,
+      {
+        detail: {
+          operation,
+          resource: listText(targets.map((target) => `${target.kind} ${target.name}`)),
+          rule: "access",
+          breaks,
+        },
+        key: `${threadId}\u0000${requestKey(request, body)}`,
+        needs: [],
+        allowance: {
+          kind: "access",
+          grant: grantFor(session.engineId, threadId, targets, stacks),
+        },
+        answers: ["allowThread", "decline"],
+        prompt: `Give this thread access to ${named}${stackText}?${breaks.length > 0 ? ` Under the Docker rules, ${breaks.join("; ")}.` : ""}`,
+        declined: `Noli: you declined giving this thread access to ${named}${stackText}.`,
+      },
+      conn,
+    );
+    if ("refusal" in held) return { refused: yield* refuse(conn, request, held.refusal) } as const;
+    const missing = targets.filter(
+      (target) => accessOf(session, target.kind, target) === undefined,
+    );
+    if (missing.length > 0) {
+      return {
+        refused: yield* refuse(
+          conn,
+          request,
+          `Noli: ${listText(missing.map((target) => `${target.kind} ${target.name}`))} changed before access was recorded; run it again to ask.`,
+        ),
+      } as const;
+    }
+    return { allowed: true } as const;
+  });
+
+  /** Removing a volume of yours asks every time, access or not: its data goes with it. */
+  const askRemoveVolume = Effect.fnUntraced(function* (
+    session: Session,
+    conn: ProxyConnection,
+    request: Request,
+    volume: Resolved,
+  ) {
+    const held = yield* holdFor(
+      session,
+      {
+        detail: {
+          operation: `removing your volume ${volume.name}`,
+          resource: `volume ${volume.name}`,
+          rule: "removeVolume",
+          breaks: [],
+        },
+        key: `${session.bound.threadId}\u0000${requestKey(request, `${volume.createdAtMs}`)}`,
+        needs: [],
+        allowance: { kind: "none" },
+        answers: ["allowOnce", "decline"] satisfies ReadonlyArray<DockerApprovalAnswer>,
+        prompt: `Remove your volume ${volume.name}? Its data goes with it.`,
+        declined: `Noli: you declined removing your volume ${volume.name}.`,
+      },
+      conn,
+    );
+    if ("refusal" in held) return { refused: yield* refuse(conn, request, held.refusal) } as const;
+    const now = yield* resolve(session, "volume", volume.name);
+    if (now === null || now.createdAtMs !== volume.createdAtMs) {
+      return {
+        refused: yield* refuse(
+          conn,
+          request,
+          `Noli: volume ${volume.name} changed while waiting for the answer, so it wasn't removed.`,
+        ),
+      } as const;
+    }
+    return { allowed: true } as const;
   });
 
   /** What makes a later request the same: its method, path, query and body. */
@@ -663,23 +941,46 @@ const make = Effect.gen(function* () {
     ...extra,
   });
 
-  const policyContext = Effect.fnUntraced(function* (
-    session: Session,
+  /** The directories an owner's binds may come from (unresolved), with its project's rules. */
+  const ownerRoots = Effect.fnUntraced(function* (owner: {
+    readonly threadId: ThreadId | null;
+    readonly projectId: ProjectId | null;
+  }) {
+    const thread = owner.threadId === null ? null : yield* threadRoots(owner.threadId);
+    const projectId = owner.projectId ?? thread?.projectId ?? null;
+    const project =
+      projectId === null
+        ? Option.none()
+        : yield* projects.get(projectId).pipe(Effect.orElseSucceed(() => Option.none()));
+    const resolved = projectId === null ? null : yield* policyFor(projectId);
+    return {
+      rules: resolved?.rules ?? DEFAULT_DOCKER_POLICY.rules,
+      roots: [
+        ...(thread?.roots ?? []),
+        ...(Option.isSome(project) ? [project.value.workspaceRoot] : []),
+        ...(resolved?.allowedBindRoots ?? []),
+      ],
+    };
+  });
+
+  /** The policy context for an owner's containers, with each source and root resolved. */
+  const contextFor = Effect.fnUntraced(function* (
+    owner: { readonly threadId: ThreadId | null; readonly projectId: ProjectId | null },
+    engineSocket: string,
     sources: ReadonlyArray<string>,
     extraRoots: ReadonlyArray<string> = [],
   ) {
-    const thread = yield* threadRoots(session.bound.threadId);
-    const resolved = yield* policyFor(session.bound.projectId);
-    const roots = [...(thread?.roots ?? []), ...resolved.allowedBindRoots, ...extraRoots];
+    const { rules, roots: ownerRootList } = yield* ownerRoots(owner);
+    const roots = [...ownerRootList, ...extraRoots];
     const paths = yield* Effect.promise(() => resolveAll([...sources, ...roots]));
-    const sockets = yield* Effect.promise(() => engineSocketSet(session.engineSocket));
+    const sockets = yield* Effect.promise(() => engineSocketSet(engineSocket));
     const addresses = machineAddresses();
     return {
-      rules: resolved.rules,
+      rules,
       context: {
-        rules: resolved.rules,
+        rules,
         allowedRoots: [...new Set(roots.map((root) => paths.get(root) ?? root))],
-        ownSocketPath: session.bound.socketPath,
+        ownSocketPath: owner.threadId === null ? "" : socketPath(owner.threadId),
         engineSockets: sockets,
         resolvedPaths: paths,
         reachable: addresses.reachable,
@@ -688,38 +989,231 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const policyContext = (session: Session, sources: ReadonlyArray<string>) =>
+    contextFor(
+      { threadId: session.bound.threadId, projectId: session.bound.projectId },
+      session.engineSocket,
+      sources,
+    );
+
   /**
    * Bind sources a container's config names that now lead outside what it may mount: the
-   * roots recorded at its create, the thread's worktree and project root, the project's
-   * allowed roots, and the thread's own socket; never an engine socket.
+   * roots recorded at its create, the owner's worktree and project root, the project's allowed
+   * roots, and the thread's own socket; never an engine socket. A check-only row (no owner) has
+   * only its recorded roots.
    */
   const bindViolations = Effect.fnUntraced(function* (
     containerJson: Json,
-    row: DockerResources.DockerResourceRow,
+    check: {
+      readonly threadId: ThreadId | null;
+      readonly projectId: ProjectId | null;
+      readonly bindRoots: ReadonlyArray<string>;
+    },
     engineSocket: string,
   ) {
     const sources = DockerPolicy.dockerContainerBindSources(containerJson);
     if (sources.length === 0) return [];
-    const thread = row.owner.kind === "thread" ? yield* threadRoots(row.owner.threadId) : null;
-    const project = yield* projects
-      .get(row.owner.projectId)
-      .pipe(Effect.orElseSucceed(() => Option.none()));
-    const resolved = yield* policyFor(row.owner.projectId);
-    const roots = [
-      ...row.bindRoots,
-      ...(thread?.roots ?? []),
-      ...(Option.isSome(project) ? [project.value.workspaceRoot] : []),
-      ...resolved.allowedBindRoots,
-    ];
-    const paths = yield* Effect.promise(() => resolveAll([...sources, ...roots]));
-    const sockets = yield* Effect.promise(() => engineSocketSet(engineSocket));
-    return DockerPolicy.recheckBinds(sources, {
-      allowedRoots: roots.map((root) => paths.get(root) ?? root),
-      ownSocketPath: row.owner.kind === "thread" ? socketPath(row.owner.threadId) : "",
-      engineSockets: sockets,
-      resolvedPaths: paths,
-    });
+    const { context } = yield* contextFor(check, engineSocket, sources, check.bindRoots);
+    return DockerPolicy.recheckBinds(sources, context);
   });
+
+  const rowCheck = (row: DockerResources.DockerResourceRow) => ({
+    threadId: row.owner.kind === "thread" ? row.owner.threadId : null,
+    projectId: row.owner.projectId,
+    bindRoots: row.bindRoots,
+  });
+  const accessCheck = (grant: DockerResources.DockerAccessRow) => ({
+    threadId: grant.threadId,
+    projectId: null,
+    bindRoots: grant.bindRoots,
+  });
+
+  /** A thread's access row for a resource of yours while it still names it. */
+  const accessIn = (
+    access: DockerResources.DockerAccessRows,
+    threadId: ThreadId,
+    kind: DockerResources.DockerAccessKind,
+    resolved: Pick<Resolved, "id" | "createdAtMs">,
+  ) => {
+    const grant = access.get(DockerResources.dockerRowKey(kind, resolved.id))?.get(threadId);
+    if (grant === undefined) return undefined;
+    if (kind === "volume" && grant.createdAtMs !== resolved.createdAtMs) return undefined;
+    return grant;
+  };
+  const accessOf = (
+    session: Session,
+    kind: DockerResources.DockerAccessKind,
+    resolved: Pick<Resolved, "id" | "createdAtMs">,
+  ) => accessIn(session.access, session.bound.threadId, kind, resolved);
+
+  type Standing =
+    | { readonly kind: "own"; readonly row: DockerResources.DockerResourceRow }
+    | { readonly kind: "access"; readonly grant: DockerResources.DockerAccessRow }
+    | { readonly kind: "yours" }
+    | { readonly kind: "other"; readonly owner: DockerResources.DockerRowOwner };
+
+  /** What the thread may do with a resource: its own, yours it has access to, yours, another's. */
+  const standingOf = (
+    session: Session,
+    kind: "container" | "volume" | "network",
+    resolved: Pick<Resolved, "id" | "createdAtMs">,
+  ): Standing => {
+    const row = ownerOf(session, kind, resolved);
+    if (row !== null) {
+      return inScope(session, row.owner)
+        ? { kind: "own", row }
+        : { kind: "other", owner: row.owner };
+    }
+    const grant = accessOf(session, kind, resolved);
+    return grant === undefined ? { kind: "yours" } : { kind: "access", grant };
+  };
+
+  interface AccessTarget {
+    readonly kind: DockerResources.DockerAccessKind;
+    readonly id: string;
+    readonly name: string;
+    readonly createdAtMs: number;
+    readonly compose?: string;
+  }
+
+  const composeLabel = (json: Json) =>
+    text(record(json.Labels ?? record(json.Config).Labels)[COMPOSE_PROJECT_LABEL]);
+  const targetOf = (kind: DockerResources.DockerAccessKind, resolved: Resolved): AccessTarget => {
+    const compose = composeLabel(resolved.json);
+    return {
+      kind,
+      id: resolved.id,
+      name: resolved.name,
+      createdAtMs: resolved.createdAtMs,
+      ...(compose === "" ? {} : { compose }),
+    };
+  };
+  const entryTarget = (entry: DockerInventory.DockerEntry): AccessTarget => ({
+    kind: entry.kind as DockerResources.DockerAccessKind,
+    id: entry.id,
+    name: entry.name,
+    createdAtMs: entry.createdAtMs,
+    ...(entry.composeProject === undefined ? {} : { compose: entry.composeProject }),
+  });
+
+  /** A container in the inventory by ID, ID prefix or name. */
+  const containerEntry = (view: DockerInventory.DockerInventoryView, ref: string) => {
+    const exact = view.entries.get(DockerInventory.dockerEntryKey("container", ref));
+    if (exact !== undefined) return exact;
+    const name = ref.replace(/^\//, "");
+    for (const entry of view.entries.values()) {
+      if (entry.kind === "container" && (entry.name === name || entry.id.startsWith(ref))) {
+        return entry;
+      }
+    }
+    return undefined;
+  };
+
+  /**
+   * The resources of yours (no ownership row) a container uses: volumes it mounts, networks it
+   * is on, containers whose volumes or namespaces it shares.
+   */
+  const yoursUsed = (
+    rows: ReadonlyMap<string, DockerResources.DockerResourceRow>,
+    view: DockerInventory.DockerInventoryView,
+    json: Json,
+  ): ReadonlyArray<AccessTarget> => {
+    const uses = dockerContainerUses(json);
+    const found: Array<AccessTarget> = [];
+    for (const name of uses.volumes) {
+      const entry = view.entries.get(DockerInventory.dockerEntryKey("volume", name));
+      if (entry === undefined) continue;
+      const row = rows.get(DockerResources.dockerRowKey("volume", name));
+      if (row !== undefined && row.createdAtMs === entry.createdAtMs) continue;
+      found.push(entryTarget(entry));
+    }
+    for (const network of uses.networks) {
+      if (rows.has(DockerResources.dockerRowKey("network", network.id))) continue;
+      const entry = view.entries.get(DockerInventory.dockerEntryKey("network", network.id));
+      found.push(
+        entry === undefined
+          ? { kind: "network", id: network.id, name: network.name, createdAtMs: 0 }
+          : entryTarget(entry),
+      );
+    }
+    for (const ref of uses.containers) {
+      const entry = containerEntry(view, ref);
+      if (entry === undefined || rows.has(DockerResources.dockerRowKey("container", entry.id))) {
+        continue;
+      }
+      found.push(entryTarget(entry));
+    }
+    return found;
+  };
+
+  /** What a container uses, as `kind:id` keys (a volume by name), for a replacement to reuse. */
+  const usesOf = (view: DockerInventory.DockerInventoryView, json: Json): ReadonlySet<string> => {
+    const uses = dockerContainerUses(json);
+    return new Set([
+      ...uses.volumes.map((name) => `volume:${name}`),
+      ...uses.networks.map((network) => `network:${network.id}`),
+      ...uses.containers.flatMap((ref) => {
+        const entry = containerEntry(view, ref);
+        return entry === undefined ? [] : [`container:${entry.id}`];
+      }),
+    ]);
+  };
+
+  /** Docker may start it on its own and something in it must be checked on every start. */
+  const ownStartChecked = (
+    rows: ReadonlyMap<string, DockerResources.DockerResourceRow>,
+    view: DockerInventory.DockerInventoryView,
+    json: Json,
+  ) => {
+    const facts = DockerPolicy.dockerCreateFacts({ HostConfig: record(json.HostConfig) });
+    return (
+      facts.restarts &&
+      (DockerPolicy.dockerContainerBindSources(json).length > 0 ||
+        yoursUsed(rows, view, json).length > 0)
+    );
+  };
+  /** A rebuilt service is yours: only its bind mounts are checked, as on a check-only row. */
+  const replacementStartChecked = (json: Json) =>
+    DockerPolicy.dockerCreateFacts({ HostConfig: record(json.HostConfig) }).restarts &&
+    DockerPolicy.dockerContainerBindSources(json).length > 0;
+
+  /** What each item's config breaks under the owner's policy, read from Docker now. */
+  const describeBreaks = Effect.fnUntraced(function* (
+    owner: { readonly threadId: ThreadId | null; readonly projectId: ProjectId | null },
+    docker: DockerEngine.DockerConnection,
+    engineSocket: string,
+    items: ReadonlyArray<{
+      readonly kind: DockerResourceKind;
+      readonly id: string;
+      readonly name: string;
+    }>,
+  ) {
+    const described: Array<DockerPolicyBreaks> = [];
+    for (const item of items) {
+      let breaks: ReadonlyArray<string> = [];
+      if (item.kind === "container" || item.kind === "volume") {
+        const answer = yield* docker.send(
+          `inspect ${item.kind}`,
+          "GET",
+          INSPECT_PATHS[item.kind](item.id),
+        );
+        const json = record(answer.body);
+        if (answer.status === 200 && item.kind === "container") {
+          const sources = DockerPolicy.dockerContainerBindSources(json);
+          const { context } = yield* contextFor(owner, engineSocket, sources);
+          breaks = DockerPolicy.dockerContainerBreaks(json, context);
+        } else if (answer.status === 200) {
+          breaks = DockerPolicy.dockerVolumeBreaks(json, (yield* ownerRoots(owner)).rules);
+        }
+      }
+      described.push({ kind: item.kind, id: item.id, name: item.name, breaks });
+    }
+    return described;
+  });
+
+  /** The thread's access row on a resource, by ID alone (lists and events carry no identity). */
+  const accessRowOf = (session: Session, kind: DockerResources.DockerAccessKind, id: string) =>
+    session.access.get(DockerResources.dockerRowKey(kind, id))?.get(session.bound.threadId);
 
   const reduceList = (session: Session, kind: "container" | "volume" | "network", body: Buffer) => {
     const parsed = parseJson(body);
@@ -727,6 +1221,7 @@ const make = Effect.gen(function* () {
       const json = record(item);
       if (kind === "container") {
         if (inScope(session, rowOf(session, "container", text(json.Id))?.owner)) return item;
+        if (accessRowOf(session, "container", text(json.Id)) !== undefined) return item;
         return {
           Names: json.Names,
           Image: json.Image,
@@ -737,14 +1232,17 @@ const make = Effect.gen(function* () {
       }
       if (kind === "network") {
         if (BUILT_IN_NETWORKS.has(text(json.Name)) || json.Name === "host") return item;
-        return inScope(session, rowOf(session, "network", text(json.Id))?.owner)
+        return inScope(session, rowOf(session, "network", text(json.Id))?.owner) ||
+          accessRowOf(session, "network", text(json.Id)) !== undefined
           ? item
           : { Name: json.Name };
       }
-      const row = rowOf(session, "volume", text(json.Name));
-      return row !== undefined &&
-        row.createdAtMs === timeMs(json.CreatedAt) &&
-        inScope(session, row.owner)
+      const identity = { id: text(json.Name), createdAtMs: timeMs(json.CreatedAt) };
+      const row = rowOf(session, "volume", identity.id);
+      return (row !== undefined &&
+        row.createdAtMs === identity.createdAtMs &&
+        inScope(session, row.owner)) ||
+        (row === undefined && accessOf(session, "volume", identity) !== undefined)
         ? item
         : { Name: json.Name };
     };
@@ -776,7 +1274,8 @@ const make = Effect.gen(function* () {
     const id = text(actor.ID);
     const attributes = record(actor.Attributes);
     const containerInScope = (containerId: string) =>
-      inScope(session, rowOf(session, "container", containerId)?.owner);
+      inScope(session, rowOf(session, "container", containerId)?.owner) ||
+      accessRowOf(session, "container", containerId) !== undefined;
     switch (text(event.Type)) {
       case "container":
         return (
@@ -787,12 +1286,14 @@ const make = Effect.gen(function* () {
       case "network":
         return (
           inScope(session, rowOf(session, "network", id)?.owner) ||
+          accessRowOf(session, "network", id) !== undefined ||
           (BUILT_IN_NETWORKS.has(text(attributes.name)) &&
             containerInScope(text(attributes.container)))
         );
       case "volume":
         return (
           inScope(session, rowOf(session, "volume", id)?.owner) ||
+          accessRowOf(session, "volume", id) !== undefined ||
           containerInScope(text(attributes.container))
         );
       case "image":
@@ -821,6 +1322,63 @@ const make = Effect.gen(function* () {
     }
     return answer;
   });
+
+  /**
+   * A create that rebuilds a container of yours the thread has access to, one for one: compose's
+   * recreate (`<12 hex digits of the original's ID>_<name>` while the original runs), or the next
+   * create of a name the thread renamed or removed. Null for any other create.
+   */
+  const replacementFor = Effect.fnUntraced(function* (session: Session, name: string) {
+    if (name === "") return null;
+    const slot = session.bound.slots.get(name);
+    if (slot !== undefined) {
+      // One-shot: this create uses it up, whatever comes of it.
+      session.bound.slots.delete(name);
+      return slot;
+    }
+    const parsed = dockerReplacementName(name);
+    if (parsed === null) return null;
+    const original = yield* resolve(session, "container", parsed.original);
+    if (original === null || !original.id.startsWith(parsed.idPrefix)) return null;
+    if (accessOf(session, "container", original) === undefined) return null;
+    if (hasReplacement(session, original.id)) return null;
+    return { originalId: original.id, uses: usesOf(session.view, original.json) } as const;
+  });
+
+  /** The thread already rebuilt this container: an original has one replacement at a time. */
+  const hasReplacement = (session: Session, originalId: string) => {
+    for (const grants of session.access.values()) {
+      if (grants.get(session.bound.threadId)?.replacementOf === originalId) return true;
+    }
+    for (const slot of session.bound.slots.values()) {
+      if (slot.originalId === originalId) return true;
+    }
+    return false;
+  };
+
+  /**
+   * The thread renamed or removed a container of yours it has access to: the next create of that
+   * name rebuilds it, unless it already has a replacement or this is compose's final rename.
+   */
+  const openSlot = (
+    session: Session,
+    container: Resolved,
+    grant: DockerResources.DockerAccessRow,
+    renamedTo: string | null,
+  ) => {
+    if (
+      renamedTo !== null &&
+      grant.replacementOf !== null &&
+      dockerReplacementName(container.name)?.original === renamedTo
+    ) {
+      return;
+    }
+    if (hasReplacement(session, container.id)) return;
+    session.bound.slots.set(container.name, {
+      originalId: container.id,
+      uses: usesOf(session.view, container.json),
+    });
+  };
 
   const containerCreate = Effect.fnUntraced(function* (
     session: Session,
@@ -851,32 +1409,34 @@ const make = Effect.gen(function* () {
     );
     if ("refused" in settled) return settled.refused;
     const verdict = settled.verdict;
+    const replacing = yield* replacementFor(session, name);
 
+    // What it names must be in scope; yours it may use once you give access, and a rebuilt
+    // service may use what its original used.
+    const asked: Array<AccessTarget> = [];
+    const check = Effect.fnUntraced(function* (
+      kind: "container" | "network" | "volume",
+      found: Resolved,
+    ) {
+      if (replacing?.uses.has(`${kind}:${found.id}`) === true) return null;
+      const standing = standingOf(session, kind, found);
+      if (standing.kind === "other") {
+        return yield* refuse(conn, request, notOwned(`${kind} ${found.name}`, standing.owner));
+      }
+      if (standing.kind === "yours") asked.push(targetOf(kind, found));
+      return null;
+    });
     for (const ref of facts.containers) {
       const found = yield* resolve(session, "container", ref);
-      if (found !== null) {
-        const row = ownerOf(session, "container", found);
-        if (!inScope(session, row?.owner)) {
-          return yield* refuse(
-            conn,
-            request,
-            notOwned(`container ${found.name}`, row?.owner ?? null),
-          );
-        }
-      }
+      if (found === null) continue;
+      const refused = yield* check("container", found);
+      if (refused !== null) return refused;
     }
     for (const ref of facts.networks) {
       const found = yield* resolve(session, "network", ref);
-      if (found !== null && !BUILT_IN_NETWORKS.has(found.name)) {
-        const row = ownerOf(session, "network", found);
-        if (!inScope(session, row?.owner)) {
-          return yield* refuse(
-            conn,
-            request,
-            notOwned(`network ${found.name}`, row?.owner ?? null),
-          );
-        }
-      }
+      if (found === null || BUILT_IN_NETWORKS.has(found.name)) continue;
+      const refused = yield* check("network", found);
+      if (refused !== null) return refused;
     }
     const missing: Array<string> = [];
     for (const volume of facts.volumes) {
@@ -885,16 +1445,34 @@ const make = Effect.gen(function* () {
         missing.push(volume);
         continue;
       }
-      const row = ownerOf(session, "volume", found);
-      if (!inScope(session, row?.owner)) {
-        return yield* refuse(conn, request, notOwned(`volume ${volume}`, row?.owner ?? null));
-      }
+      const refused = yield* check("volume", found);
+      if (refused !== null) return refused;
+    }
+    if (asked.length > 0) {
+      const access = yield* askAccess(
+        session,
+        conn,
+        request,
+        asked,
+        `creating ${label}`,
+        toJsonText(body),
+      );
+      if ("refused" in access) return access.refused;
     }
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
     for (const volume of missing) yield* createVolumeWithNonce(session, { Name: volume });
 
     const rewritten = record(DockerPolicy.bindPortsToLoopback(body, ipv6Loopback));
-    const outgoing = { ...rewritten, Labels: stampLabels(session, rewritten.Labels) };
+    // A rebuilt service stays yours, so it carries no Noli labels.
+    const outgoing =
+      replacing === null
+        ? { ...rewritten, Labels: stampLabels(session, rewritten.Labels) }
+        : {
+            ...rewritten,
+            Labels: Object.fromEntries(
+              Object.entries(record(rewritten.Labels)).filter(([key]) => !NOLI_LABEL.test(key)),
+            ),
+          };
     // Docker reads only `name` and `platform` from the query; dockerode repeats the body there.
     const query = new URLSearchParams();
     for (const key of ["name", "platform"]) {
@@ -919,14 +1497,34 @@ const make = Effect.gen(function* () {
       INSPECT_PATHS.container(id),
     );
     const json = record(inspect.body);
-    yield* writeRow(
-      newRow(session, "container", id, {
-        createdAtMs: timeMs(json.Created) || startedMs,
-        startChecked: facts.restarts && facts.binds.length > 0,
-        bindRoots: verdict.kind === "allow" ? verdict.bindRoots : [],
-      }),
-    );
+    const createdAtMs = timeMs(json.Created) || startedMs;
+    const bindRoots = verdict.kind === "allow" ? verdict.bindRoots : [];
+    if (replacing !== null) {
+      // Access of its own, never ownership: deleting the thread never removes the service.
+      yield* resources
+        .grantAccess([
+          {
+            engineId: session.engineId,
+            threadId: session.bound.threadId,
+            kind: "container",
+            dockerId: id,
+            createdAtMs,
+            grantedAtMs: yield* Clock.currentTimeMillis,
+            startChecked: replacementStartChecked(json),
+            bindRoots,
+            replacementOf: replacing.originalId,
+          },
+        ])
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not record access to a rebuilt Docker service.", cause),
+          ),
+        );
+      yield* release(conn);
+      return outcomeOf(result);
+    }
     // Its anonymous volumes are the thread's too: made by this create, so new and unrecorded.
+    // They are recorded first, so they don't count as yours when its start check is decided.
     const named = new Set(facts.volumes);
     for (const mount of Array.isArray(json.Mounts) ? json.Mounts.map(record) : []) {
       const volume = text(mount.Name);
@@ -941,6 +1539,13 @@ const make = Effect.gen(function* () {
         yield* writeRow(newRow(session, "volume", volume, { createdAtMs: found.createdAtMs }));
       }
     }
+    yield* writeRow(
+      newRow(session, "container", id, {
+        createdAtMs,
+        startChecked: ownStartChecked(session.rows, session.view, json),
+        bindRoots,
+      }),
+    );
     yield* release(conn);
     return outcomeOf(result);
   });
@@ -1316,40 +1921,105 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** The container a path names, when it is in the thread's scope; else the refusal sent. */
+  /**
+   * The container a path names, when the thread may act on it: its own, the project's when
+   * granted, or one of yours it has access to, asking for access first. Else the refusal sent.
+   */
   const ownContainer = Effect.fnUntraced(function* (
     session: Session,
     conn: ProxyConnection,
     request: Request,
     ref: string,
+    operation: string,
   ) {
     const found = yield* resolve(session, "container", ref);
     if (found === null) return { missing: true } as const;
-    const row = ownerOf(session, "container", found);
-    if (!inScope(session, row?.owner) || row === null) {
+    const standing = standingOf(session, "container", found);
+    if (standing.kind === "other") {
       return {
-        refused: yield* refuse(
-          conn,
-          request,
-          notOwned(`container ${found.name}`, row?.owner ?? null),
-        ),
+        refused: yield* refuse(conn, request, notOwned(`container ${found.name}`, standing.owner)),
       } as const;
     }
-    return { found, row } as const;
+    if (standing.kind === "yours") {
+      const asked = yield* askAccess(
+        session,
+        conn,
+        request,
+        [targetOf("container", found)],
+        `${operation} your container ${found.name}`,
+      );
+      if ("refused" in asked) return { refused: asked.refused } as const;
+      const grant = accessOf(session, "container", found)!;
+      return { found, standing: { kind: "access", grant } satisfies Standing } as const;
+    }
+    return { found, standing } as const;
   });
+
+  /**
+   * The thread's own container uses resources of yours (a volume, a network, a container's
+   * volumes or namespaces): exec, attach, archive, start and restart on it need that access too.
+   */
+  const touchesCheck = Effect.fnUntraced(function* (
+    session: Session,
+    conn: ProxyConnection,
+    request: Request,
+    container: Resolved,
+    operation: string,
+  ) {
+    const missing = yoursUsed(session.rows, session.view, container.json).filter(
+      (target) => accessOf(session, target.kind, target) === undefined,
+    );
+    if (missing.length === 0) return null;
+    const asked = yield* askAccess(
+      session,
+      conn,
+      request,
+      missing,
+      `${operation} ${container.name}, which uses ${listText(missing.map((target) => `your ${target.kind} ${target.name}`))}`,
+    );
+    return "refused" in asked ? asked.refused : null;
+  });
+
+  /** Holds the connection in the thread's open streams on a container while it runs, for Revoke. */
+  const streaming = <A, E, R>(
+    session: Session,
+    conn: ProxyConnection,
+    containerId: string,
+    effect: Effect.Effect<A, E, R>,
+  ) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => session.bound.streams.set(conn, containerId)),
+      () => effect,
+      () => Effect.sync(() => session.bound.streams.delete(conn)),
+    );
+
+  /** The roots a rebuilt service's or own container's starts are checked against, if any. */
+  const startCheckOf = (session: Session, standing: Standing) =>
+    standing.kind === "own"
+      ? rowCheck(standing.row)
+      : standing.kind === "access" && standing.grant.replacementOf !== null
+        ? { ...accessCheck(standing.grant), projectId: session.bound.projectId }
+        : null;
 
   const containerStart = Effect.fnUntraced(function* (
     session: Session,
     conn: ProxyConnection,
     request: Request,
     ref: string,
+    operation: string,
   ) {
-    const own = yield* ownContainer(session, conn, request, ref);
+    const own = yield* ownContainer(session, conn, request, ref, operation);
     if ("missing" in own) return yield* pass(conn, request);
     if ("refused" in own) return own.refused;
+    if (own.standing.kind === "own") {
+      const refused = yield* touchesCheck(session, conn, request, own.found, operation);
+      if (refused !== null) return refused;
+    }
     // Docker resolves bind sources again on every start: one swapped for a symlink since create
     // could now lead outside.
-    const outside = yield* bindViolations(own.found.json, own.row, session.engineSocket);
+    const check = startCheckOf(session, own.standing);
+    const outside =
+      check === null ? [] : yield* bindViolations(own.found.json, check, session.engineSocket);
     if (outside.length > 0) {
       return yield* refuse(
         conn,
@@ -1366,10 +2036,10 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
-    const own = yield* ownContainer(session, conn, request, ref);
+    const own = yield* ownContainer(session, conn, request, ref, "removing");
     if ("missing" in own) return yield* pass(conn, request);
     if ("refused" in own) return own.refused;
-    if (own.row.keep !== null) {
+    if (own.standing.kind === "own" && own.standing.row.keep !== null) {
       return yield* refuse(
         conn,
         request,
@@ -1380,7 +2050,9 @@ const make = Effect.gen(function* () {
     const query = new URLSearchParams(request.query);
     query.set("v", "false");
     const result = yield* forward(conn, request, { query });
-    if (!wantsVolumes || result.status !== 204) return outcomeOf(result);
+    if (result.status !== 204) return outcomeOf(result);
+    if (own.standing.kind === "access") openSlot(session, own.found, own.standing.grant, null);
+    if (!wantsVolumes) return outcomeOf(result);
     // Only its anonymous volumes the thread owns and nobody kept; one still in use stays.
     for (const mount of Array.isArray(own.found.json.Mounts)
       ? own.found.json.Mounts.map(record)
@@ -1403,32 +2075,62 @@ const make = Effect.gen(function* () {
     return outcomeOf(result);
   });
 
+  const containerRename = Effect.fnUntraced(function* (
+    session: Session,
+    conn: ProxyConnection,
+    request: Request,
+    ref: string,
+  ) {
+    const own = yield* ownContainer(session, conn, request, ref, "renaming");
+    if ("missing" in own) return yield* pass(conn, request);
+    if ("refused" in own) return own.refused;
+    const result = yield* forward(conn, request);
+    if (result.status === 204 && own.standing.kind === "access") {
+      openSlot(session, own.found, own.standing.grant, request.query.get("name") ?? "");
+    }
+    return outcomeOf(result);
+  });
+
+  /** A container's start check, decided again from its config now (`update`, network changes). */
+  const recheckStartChecked = Effect.fnUntraced(function* (session: Session, containerId: string) {
+    const inspect = yield* session.docker.send(
+      "inspect container",
+      "GET",
+      INSPECT_PATHS.container(containerId),
+    );
+    if (inspect.status !== 200) return;
+    const json = record(inspect.body);
+    const row = rowOf(session, "container", containerId);
+    if (row !== undefined && !row.adopted) {
+      yield* resources
+        .update(session.engineId, "container", containerId, {
+          startChecked: ownStartChecked(session.rows, session.view, json),
+        })
+        .pipe(Effect.ignore);
+      return;
+    }
+    const grant = accessRowOf(session, "container", containerId);
+    if (grant?.replacementOf != null) {
+      yield* resources
+        .updateAccess(session.engineId, "container", containerId, session.bound.threadId, {
+          startChecked: replacementStartChecked(json),
+        })
+        .pipe(Effect.ignore);
+    }
+  });
+
   const containerUpdate = Effect.fnUntraced(function* (
     session: Session,
     conn: ProxyConnection,
     request: Request,
     ref: string,
   ) {
-    const own = yield* ownContainer(session, conn, request, ref);
+    const own = yield* ownContainer(session, conn, request, ref, "updating");
     if ("missing" in own) return yield* pass(conn, request);
     if ("refused" in own) return own.refused;
     const result = yield* forward(conn, request);
-    if (result.status === 200) {
-      // A new restart policy changes whether Docker may start it on its own.
-      const inspect = yield* session.docker.send(
-        "inspect container",
-        "GET",
-        INSPECT_PATHS.container(own.found.id),
-      );
-      const facts = DockerPolicy.dockerCreateFacts({
-        HostConfig: record(record(inspect.body).HostConfig),
-      });
-      yield* resources
-        .update(session.engineId, "container", own.found.id, {
-          startChecked: facts.restarts && facts.binds.length > 0,
-        })
-        .pipe(Effect.ignore);
-    }
+    // A new restart policy changes whether Docker may start it on its own.
+    if (result.status === 200) yield* recheckStartChecked(session, own.found.id);
     return outcomeOf(result);
   });
 
@@ -1438,11 +2140,21 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
-    const own = yield* ownContainer(session, conn, request, ref);
+    const own = yield* ownContainer(session, conn, request, ref, "running a command in");
     if ("refused" in own) return own.refused;
     const read = yield* readJson(conn, request);
     if ("refused" in read) return read.refused;
     if (!("missing" in own)) {
+      if (own.standing.kind === "own") {
+        const refused = yield* touchesCheck(
+          session,
+          conn,
+          request,
+          own.found,
+          "running a command in",
+        );
+        if (refused !== null) return refused;
+      }
       const settled = yield* settle(
         session,
         conn,
@@ -1484,9 +2196,10 @@ const make = Effect.gen(function* () {
       if (answer.status !== 200) return yield* pass(conn, request, mode);
       containerId = text(record(answer.body).ContainerID);
     }
-    const own = yield* ownContainer(session, conn, request, containerId);
+    const own = yield* ownContainer(session, conn, request, containerId, "running a command in");
     if ("refused" in own) return own.refused;
-    return yield* pass(conn, request, mode);
+    if (mode.kind !== "hijack" || "missing" in own) return yield* pass(conn, request, mode);
+    return yield* streaming(session, conn, own.found.id, pass(conn, request, mode));
   });
 
   /** Inspect a network or volume: Docker's own 404 lets compose create it; another's is named. */
@@ -1500,15 +2213,33 @@ const make = Effect.gen(function* () {
   ) {
     const found = yield* resolve(session, kind, ref);
     if (found === null) return yield* pass(conn, request);
-    if (kind === "network" && BUILT_IN_NETWORKS.has(found.name) && !write) {
+    if (kind === "network" && BUILT_IN_NETWORKS.has(found.name)) {
+      return write
+        ? yield* refuse(conn, request, notOwned(`network ${found.name}`, null))
+        : yield* pass(conn, request);
+    }
+    const standing = standingOf(session, kind, found);
+    if (standing.kind === "other") {
+      return yield* refuse(conn, request, notOwned(`${kind} ${found.name}`, standing.owner));
+    }
+    const removing = write && request.head.method === "DELETE";
+    if (removing && standing.kind === "own" && standing.row.keep !== null) {
+      return yield* refuse(conn, request, `Noli: ${kind} ${found.name} is kept; ask the user.`);
+    }
+    if (removing && kind === "volume" && standing.kind !== "own") {
+      const asked = yield* askRemoveVolume(session, conn, request, found);
+      if ("refused" in asked) return asked.refused;
       return yield* pass(conn, request);
     }
-    const row = ownerOf(session, kind, found);
-    if (!inScope(session, row?.owner) || row === null) {
-      return yield* refuse(conn, request, notOwned(`${kind} ${found.name}`, row?.owner ?? null));
-    }
-    if (write && request.head.method === "DELETE" && row.keep !== null) {
-      return yield* refuse(conn, request, `Noli: ${kind} ${found.name} is kept; ask the user.`);
+    if (standing.kind === "yours") {
+      const asked = yield* askAccess(
+        session,
+        conn,
+        request,
+        [targetOf(kind, found)],
+        `${removing ? "removing" : "inspecting"} your ${kind} ${found.name}`,
+      );
+      if ("refused" in asked) return asked.refused;
     }
     return yield* pass(conn, request);
   });
@@ -1521,23 +2252,44 @@ const make = Effect.gen(function* () {
   ) {
     const read = yield* readJson(conn, request);
     if ("refused" in read) return read.refused;
+    const connecting = request.path.endsWith("/connect");
     const network = yield* resolve(session, "network", ref);
     if (network !== null && !BUILT_IN_NETWORKS.has(network.name)) {
-      const row = ownerOf(session, "network", network);
-      if (!inScope(session, row?.owner)) {
-        return yield* refuse(
+      const standing = standingOf(session, "network", network);
+      if (standing.kind === "other") {
+        return yield* refuse(conn, request, notOwned(`network ${network.name}`, standing.owner));
+      }
+      if (standing.kind === "yours") {
+        const asked = yield* askAccess(
+          session,
           conn,
           request,
-          notOwned(`network ${network.name}`, row?.owner ?? null),
+          [targetOf("network", network)],
+          `${connecting ? "connecting a container to" : "disconnecting a container from"} your network ${network.name}`,
+          toJsonText(read.body),
         );
+        if ("refused" in asked) return asked.refused;
       }
     }
     const container = text(read.body.Container);
+    let containerId: string | null = null;
     if (container !== "") {
-      const own = yield* ownContainer(session, conn, request, container);
+      const own = yield* ownContainer(
+        session,
+        conn,
+        request,
+        container,
+        connecting ? "connecting a network to" : "disconnecting a network from",
+      );
       if ("refused" in own) return own.refused;
+      if (!("missing" in own)) containerId = own.found.id;
     }
-    return outcomeOf(yield* forward(conn, request, { body: Buffer.from(toJsonText(read.body)) }));
+    const result = yield* forward(conn, request, { body: Buffer.from(toJsonText(read.body)) });
+    // Joining or leaving a network of yours changes whether its starts are checked.
+    if (result.status === 200 && containerId !== null) {
+      yield* recheckStartChecked(session, containerId);
+    }
+    return outcomeOf(result);
   });
 
   /** Once a passed `Solve` is built: its image's row, then its names by the tag rule. */
@@ -1670,6 +2422,24 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const CONTAINER_READS: Readonly<Record<string, string>> = {
+    json: "inspecting",
+    logs: "reading the logs of",
+    top: "listing the processes of",
+    stats: "reading the stats of",
+    export: "exporting",
+    archive: "copying files from",
+  };
+  const CONTAINER_WRITES: Readonly<Record<string, string>> = {
+    wait: "waiting on",
+    resize: "resizing",
+    attach: "attaching to",
+    stop: "stopping",
+    kill: "killing",
+    pause: "pausing",
+    unpause: "unpausing",
+  };
+
   const PRUNE =
     "Noli: prune isn't available through this socket; the docker_cleanup tool removes what this thread made.";
 
@@ -1750,26 +2520,41 @@ const make = Effect.gen(function* () {
         return yield* containerRemove(session, conn, request, container);
       }
       if (method === "POST" && (action === "start" || action === "restart")) {
-        return yield* containerStart(session, conn, request, container);
+        return yield* containerStart(session, conn, request, container, `${action}ing`);
       }
       if (method === "POST" && action === "update") {
         return yield* containerUpdate(session, conn, request, container);
       }
+      if (method === "POST" && action === "rename") {
+        return yield* containerRename(session, conn, request, container);
+      }
       if (method === "POST" && action === "exec") {
         return yield* execCreate(session, conn, request, container);
       }
-      const reads = new Set(["json", "logs", "top", "stats", "export"]);
-      const allowed =
-        (method === "GET" && reads.has(action)) ||
-        (["GET", "HEAD", "PUT"].includes(method) && action === "archive") ||
-        (method === "POST" &&
-          ["wait", "resize", "attach", "stop", "kill", "pause", "unpause", "rename"].includes(
-            action,
-          ));
-      if (allowed) {
-        const own = yield* ownContainer(session, conn, request, container);
+      const operation =
+        method === "GET"
+          ? CONTAINER_READS[action]
+          : method === "HEAD" && action === "archive"
+            ? CONTAINER_READS.archive
+            : method === "PUT" && action === "archive"
+              ? "copying files into"
+              : method === "POST"
+                ? CONTAINER_WRITES[action]
+                : undefined;
+      if (operation !== undefined) {
+        const own = yield* ownContainer(session, conn, request, container, operation);
         if ("refused" in own) return own.refused;
-        return yield* pass(conn, request, action === "attach" ? { kind: "hijack" } : undefined);
+        if ("missing" in own) return yield* pass(conn, request);
+        // Attach and archive on the thread's own container reach what it uses of yours.
+        if (own.standing.kind === "own" && (action === "attach" || action === "archive")) {
+          const refused = yield* touchesCheck(session, conn, request, own.found, operation);
+          if (refused !== null) return refused;
+        }
+        const following =
+          action === "attach" ||
+          (action === "logs" && /^(1|true)$/i.test(request.query.get("follow") ?? ""));
+        const passing = pass(conn, request, action === "attach" ? { kind: "hijack" } : undefined);
+        return yield* following ? streaming(session, conn, own.found.id, passing) : passing;
       }
     }
 
@@ -1834,6 +2619,7 @@ const make = Effect.gen(function* () {
       engineSocket: status.endpoint.socketPath,
       rows,
       view,
+      access: yield* resources.access(status.engine.id),
       bound: thread,
       projectScope: agentProjectScope,
       nowMs: yield* Clock.currentTimeMillis,
@@ -1966,6 +2752,8 @@ const make = Effect.gen(function* () {
       holders: new Set(),
       fibers: new Set(),
       execs: new Map(),
+      slots: new Map(),
+      streams: new Map(),
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
   });
 
@@ -2021,7 +2809,7 @@ const make = Effect.gen(function* () {
     (effect) => binding.withPermit(effect),
   );
 
-  const unbind = Effect.fn("DockerProxy.unbind")(
+  const unbindLocked = Effect.fn("DockerProxy.unbind")(
     function* (threadId: ThreadId) {
       const thread = bound.get(threadId);
       if (thread !== undefined) yield* closeBound(thread);
@@ -2029,13 +2817,30 @@ const make = Effect.gen(function* () {
     (effect) => binding.withPermit(effect),
   );
 
+  /** Archive and delete unbind; a deleted thread's access ends too (rebuilt services stay checked). */
+  const unbind = Effect.fnUntraced(function* (threadId: ThreadId) {
+    yield* unbindLocked(threadId);
+    if ((yield* threadRoots(threadId)) !== null) return;
+    yield* resources
+      .endAccess(threadId)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not end a deleted thread's Docker access.", cause),
+        ),
+      );
+  });
+
   yield* Effect.addFinalizer(() =>
     Effect.forEach([...bound.values()], close, { discard: true }).pipe(
       Effect.andThen(Effect.sync(() => bound.clear())),
     ),
   );
 
-  /** The watcher saw a container with `start_checked` start: its binds are checked again. */
+  /**
+   * The watcher saw a container with `start_checked` start. Its bind sources are checked again,
+   * and a thread's own container that uses something of yours needs that access still; one that
+   * fails is stopped and reported.
+   */
   const recheckStart = Effect.fnUntraced(function* (start: {
     readonly engineId: string;
     readonly id: string;
@@ -2043,10 +2848,13 @@ const make = Effect.gen(function* () {
     const view = yield* inventory.view;
     const status = view.state.engine;
     if (status?.status !== "connected" || status.engine.id !== start.engineId) return;
-    const row = (yield* resources.rows(start.engineId)).get(
-      DockerResources.dockerRowKey("container", start.id),
-    );
-    if (row === undefined || !row.startChecked) return;
+    const rows = yield* resources.rows(start.engineId);
+    const access = yield* resources.access(start.engineId);
+    const row = rows.get(DockerResources.dockerRowKey("container", start.id));
+    const grants = [
+      ...(access.get(DockerResources.dockerRowKey("container", start.id))?.values() ?? []),
+    ].filter((grant) => grant.startChecked);
+    if (row?.startChecked !== true && grants.length === 0) return;
     const docker = yield* connectionFor(status);
     const inspect = yield* docker.send(
       "inspect container",
@@ -2055,28 +2863,508 @@ const make = Effect.gen(function* () {
     );
     if (inspect.status !== 200) return;
     const json = record(inspect.body);
-    const outside = yield* bindViolations(json, row, status.endpoint.socketPath);
-    if (outside.length === 0) return;
+    const engineSocket = status.endpoint.socketPath;
+    const containerName = text(json.Name).replace(/^\//, "");
+    let reason: string | null = null;
+    let notify: ThreadId | null = null;
+    let notice: DockerProxyNotice | null = null;
+    if (row?.startChecked === true) {
+      notify = row.owner.kind === "thread" ? row.owner.threadId : null;
+      const outside = yield* bindViolations(json, rowCheck(row), engineSocket);
+      if (outside.length > 0) {
+        reason = `it mounts ${outside.join(", ")}, which now leads outside what it may mount`;
+        notice = {
+          kind: "stoppedForBind",
+          owner: row.owner,
+          containerId: start.id,
+          containerName,
+          sources: outside,
+        };
+      } else if (row.owner.kind === "thread") {
+        const threadId = row.owner.threadId;
+        const missing = yoursUsed(rows, view, json).filter(
+          (target) => accessIn(access, threadId, target.kind, target) === undefined,
+        );
+        if (missing.length > 0) {
+          reason = `it uses ${listText(missing.map((target) => `your ${target.kind} ${target.name}`))}, which this thread no longer has access to`;
+          notice = {
+            kind: "stoppedForAccess",
+            owner: row.owner,
+            containerId: start.id,
+            containerName,
+            resources: missing.map((target) => `${target.kind} ${target.name}`),
+          };
+        }
+      }
+    } else {
+      for (const grant of grants) {
+        const outside = yield* bindViolations(json, accessCheck(grant), engineSocket);
+        if (outside.length === 0) continue;
+        notify = grant.threadId;
+        reason = `it mounts ${outside.join(", ")}, which now leads outside what it may mount`;
+        notice = {
+          kind: "stoppedForBind",
+          owner: { kind: "user" },
+          containerId: start.id,
+          containerName,
+          sources: outside,
+        };
+        break;
+      }
+    }
+    if (reason === null || notice === null) return;
     yield* docker.send("stop container", "POST", `/containers/${start.id}/stop`);
-    const notice: DockerProxyNotice = {
-      kind: "stoppedForBind",
-      owner: row.owner,
+    yield* Effect.logWarning("Stopped a Docker container that started outside its checks.", {
       containerId: start.id,
-      containerName: text(json.Name).replace(/^\//, ""),
-      sources: outside,
-    };
-    yield* Effect.logWarning("Stopped a Docker container whose bind mount now leads outside.", {
-      containerId: start.id,
-      sources: outside.length,
+      kind: notice.kind,
     });
     yield* PubSub.publish(notices, notice);
-    if (row.owner.kind === "thread") {
-      yield* approvals.notice(
-        row.owner.threadId,
-        `Stopped container ${notice.containerName}: it mounts ${outside.join(", ")}, which now leads outside what it may mount.`,
-      );
+    if (notify !== null) {
+      yield* approvals.notice(notify, `Stopped container ${containerName}: ${reason}.`);
     }
   });
+
+  /** After a full listing, each start check kept in a row is decided again from Docker. */
+  const recomputeStartChecks = Effect.fnUntraced(function* (engineId: string) {
+    const view = yield* inventory.view;
+    const status = view.state.engine;
+    if (status?.status !== "connected" || status.engine.id !== engineId) return;
+    const docker = yield* connectionFor(status);
+    const rows = yield* resources.rows(engineId);
+    const access = yield* resources.access(engineId);
+    const owned = [...rows.values()].filter((row) => row.kind === "container" && !row.adopted);
+    const rebuilt = [...access.values()].flatMap((grants) =>
+      [...grants.values()].filter(
+        (grant) => grant.kind === "container" && grant.replacementOf !== null,
+      ),
+    );
+    const inspectOf = (id: string) =>
+      docker
+        .send("inspect container", "GET", INSPECT_PATHS.container(id))
+        .pipe(Effect.map((answer) => (answer.status === 200 ? record(answer.body) : null)));
+    yield* Effect.forEach(
+      owned,
+      (row) =>
+        inspectOf(row.dockerId).pipe(
+          Effect.flatMap((json) => {
+            if (json === null) return Effect.void;
+            const startChecked = ownStartChecked(rows, view, json);
+            return startChecked === row.startChecked
+              ? Effect.void
+              : resources.update(engineId, "container", row.dockerId, { startChecked });
+          }),
+        ),
+      { concurrency: 4, discard: true },
+    );
+    yield* Effect.forEach(
+      rebuilt,
+      (grant) =>
+        inspectOf(grant.dockerId).pipe(
+          Effect.flatMap((json) => {
+            if (json === null) return Effect.void;
+            const startChecked = replacementStartChecked(json);
+            return startChecked === grant.startChecked
+              ? Effect.void
+              : resources.updateAccess(engineId, "container", grant.dockerId, grant.threadId, {
+                  startChecked,
+                });
+          }),
+        ),
+      { concurrency: 4, discard: true },
+    );
+  });
+
+  yield* inventory.reconciled.pipe(
+    Stream.runForEach((engineId) =>
+      recomputeStartChecks(engineId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not recheck Docker start checks after a listing.", cause),
+        ),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+  /** The connected engine and its rows; the inventory must be held by the caller's scope. */
+  const engineState = Effect.fn("DockerProxy.engineState")(function* () {
+    yield* inventory.acquire;
+    const view = yield* inventory.ready.pipe(
+      Effect.timeoutOption(ENGINE_WAIT),
+      Effect.flatMap((ready) =>
+        Option.isSome(ready) ? Effect.succeed(ready.value) : inventory.view,
+      ),
+    );
+    const status = view.state.engine;
+    if (status?.status !== "connected") {
+      return yield* new DockerEngineUnavailable({
+        endpoint: status?.status === "unavailable" ? status.endpoint.socketPath : null,
+      });
+    }
+    const docker = yield* connectionFor(status).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not connect to the Docker engine.", cause).pipe(
+          Effect.andThen(
+            Effect.fail(new DockerEngineUnavailable({ endpoint: status.endpoint.socketPath })),
+          ),
+        ),
+      ),
+    );
+    return {
+      view,
+      docker,
+      engineId: status.engine.id,
+      engineSocket: status.endpoint.socketPath,
+      rows: yield* resources.rows(status.engine.id),
+      access: yield* resources.access(status.engine.id),
+    };
+  });
+  type EngineState = Effect.Success<ReturnType<typeof engineState>>;
+
+  const unrecorded = (cause: unknown) =>
+    Effect.logWarning("Could not record a Docker ownership change.", cause).pipe(
+      Effect.andThen(
+        Effect.fail(new DockerActionRefused({ reason: "Noli could not record that change." })),
+      ),
+    );
+
+  /** What a target names now: one resource, or a compose project's (not images). */
+  const targetEntries = (state: EngineState, target: DockerAdoptTarget) => {
+    if (target.type === "resource") {
+      const entry = state.view.entries.get(DockerInventory.dockerEntryKey(target.kind, target.id));
+      return entry === undefined ? [] : [entry];
+    }
+    const found: Array<DockerInventory.DockerEntry> = [];
+    for (const entry of state.view.entries.values()) {
+      if (entry.kind !== "image" && entry.composeProject === target.project) found.push(entry);
+    }
+    return found;
+  };
+
+  /** The resources of yours an adopt moves; a single one that isn't yours is refused. */
+  const adoptable = Effect.fnUntraced(function* (state: EngineState, target: DockerAdoptTarget) {
+    const entries = targetEntries(state, target);
+    if (
+      target.type === "resource" &&
+      entries[0] !== undefined &&
+      entries[0].owner.kind !== "user"
+    ) {
+      return yield* new DockerNotOwned({
+        resource: `${entries[0].kind} ${entries[0].name}`,
+        owner: entries[0].owner,
+      });
+    }
+    const mine = entries.filter((entry) => entry.owner.kind === "user");
+    if (mine.length === 0) {
+      return yield* new DockerActionRefused({ reason: "Nothing of yours is there to adopt." });
+    }
+    return mine;
+  });
+
+  const adoptOwner = Effect.fnUntraced(function* (to: DockerAdoptInput["to"]) {
+    if (to.kind === "thread") {
+      const thread = yield* threadRoots(to.threadId);
+      if (thread === null) {
+        return yield* new DockerActionRefused({ reason: "That thread isn't on this machine." });
+      }
+      return {
+        kind: "thread",
+        threadId: to.threadId,
+        projectId: thread.projectId,
+      } satisfies DockerResources.DockerRowOwner;
+    }
+    const project = yield* projects
+      .get(to.projectId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isNone(project)) {
+      return yield* new DockerActionRefused({ reason: "That project isn't on this machine." });
+    }
+    return { kind: "project", projectId: to.projectId } satisfies DockerResources.DockerRowOwner;
+  });
+
+  const previewAdopt = Effect.fn("DockerProxy.previewAdopt")(function* (input: DockerAdoptInput) {
+    const state = yield* engineState();
+    const items = yield* adoptable(state, input.target);
+    const owner = yield* adoptOwner(input.to);
+    return {
+      items: yield* describeBreaks(
+        {
+          threadId: owner.kind === "thread" ? owner.threadId : null,
+          projectId: owner.projectId,
+        },
+        state.docker,
+        state.engineSocket,
+        items,
+      ),
+    } satisfies DockerAdoptPreview;
+  }, Effect.scoped);
+
+  const adopt = Effect.fn("DockerProxy.adopt")(function* (input: DockerAdoptInput) {
+    const state = yield* engineState();
+    const items = yield* adoptable(state, input.target);
+    const owner = yield* adoptOwner(input.to);
+    const now = yield* Clock.currentTimeMillis;
+    for (const entry of items) {
+      // Adopted containers never passed the proxy's policy, so their starts aren't checked.
+      yield* resources
+        .record({
+          engineId: state.engineId,
+          kind: entry.kind,
+          dockerId: entry.id,
+          createdAtMs: entry.createdAtMs,
+          owner,
+          origin: "agent",
+          adopted: true,
+          shared: false,
+          keep: null,
+          stoppedBy: null,
+          removeAfterMs: null,
+          tags: entry.kind === "image" ? (entry.tags ?? []) : [],
+          startChecked: false,
+          bindRoots: [],
+          updatedAtMs: now,
+        })
+        .pipe(Effect.catch(unrecorded));
+    }
+    // Owned now, so no longer anyone's access to yours.
+    yield* resources
+      .removeAccess(
+        state.engineId,
+        items.flatMap((entry) =>
+          entry.kind === "image" ? [] : [{ kind: entry.kind, dockerId: entry.id }],
+        ),
+      )
+      .pipe(Effect.catch(unrecorded));
+  }, Effect.scoped);
+
+  const releaseAdopted = Effect.fn("DockerProxy.releaseAdopted")(function* (
+    target: DockerAdoptTarget,
+  ) {
+    const state = yield* engineState();
+    const adopted = targetEntries(state, target).flatMap((entry) => {
+      const row = state.rows.get(DockerResources.dockerRowKey(entry.kind, entry.id));
+      return row?.adopted === true ? [row] : [];
+    });
+    if (adopted.length === 0) {
+      return yield* new DockerActionRefused({
+        reason: "Only adopted resources go back to Yours.",
+      });
+    }
+    yield* resources
+      .remove(
+        state.engineId,
+        adopted.map((row) => ({ kind: row.kind, dockerId: row.dockerId })),
+      )
+      .pipe(Effect.catch(unrecorded));
+  }, Effect.scoped);
+
+  /** `docker run --rm` and its anonymous volumes remove themselves, so they can't be kept. */
+  const removesItself = Effect.fnUntraced(function* (
+    state: EngineState,
+    kind: DockerResourceKind,
+    id: string,
+  ) {
+    const autoRemove = (containerId: string) =>
+      state.docker
+        .send("inspect container", "GET", INSPECT_PATHS.container(containerId))
+        .pipe(
+          Effect.map(
+            (answer) =>
+              answer.status === 200 && record(record(answer.body).HostConfig).AutoRemove === true,
+          ),
+        );
+    if (kind === "container") return yield* autoRemove(id);
+    if (kind !== "volume") return false;
+    const volume = yield* state.docker.send("inspect volume", "GET", INSPECT_PATHS.volume(id));
+    if (record(record(volume.body).Labels)["com.docker.volume.anonymous"] === undefined) {
+      return false;
+    }
+    const users = [...state.view.entries.values()].filter(
+      (entry) => entry.kind === "container" && entry.mounts?.includes(id) === true,
+    );
+    for (const user of users) if (yield* autoRemove(user.id)) return true;
+    return false;
+  });
+
+  const setKeep = Effect.fn("DockerProxy.setKeep")(function* (
+    input: DockerSetKeepInput,
+    actor: DockerActor,
+  ) {
+    const state = yield* engineState();
+    const entry = state.view.entries.get(DockerInventory.dockerEntryKey(input.kind, input.id));
+    const row = state.rows.get(DockerResources.dockerRowKey(input.kind, input.id));
+    if (
+      row === undefined ||
+      entry === undefined ||
+      (input.kind === "volume" && row.createdAtMs !== entry.createdAtMs)
+    ) {
+      return yield* new DockerActionRefused({
+        reason: "Keep applies only to what a thread or project owns.",
+      });
+    }
+    if (
+      actor.kind === "agent" &&
+      !(
+        (row.owner.kind === "thread" && row.owner.threadId === actor.threadId) ||
+        (row.owner.kind === "project" &&
+          actor.projectScope &&
+          row.owner.projectId === actor.projectId)
+      )
+    ) {
+      return yield* new DockerNotOwned({
+        resource: `${input.kind} ${entry.name}`,
+        owner: row.owner,
+      });
+    }
+    if (!input.keep) {
+      if (row.keep === null) return;
+      if (actor.kind === "agent" && row.keep !== "agent") {
+        return yield* new DockerActionRefused({
+          reason: `Noli: ${input.kind} ${entry.name} was kept by the user; ask the user.`,
+        });
+      }
+      yield* resources
+        .update(state.engineId, input.kind, input.id, { keep: null })
+        .pipe(Effect.catch(unrecorded));
+      return;
+    }
+    const pin = actor.kind === "user" ? "user" : "agent";
+    if (row.keep === pin || row.keep === "user") return;
+    if (yield* removesItself(state, input.kind, input.id)) {
+      return yield* new DockerActionRefused({
+        reason: `${entry.name} removes itself when it stops, so it can't be kept.`,
+      });
+    }
+    yield* resources
+      .update(state.engineId, input.kind, input.id, { keep: pin })
+      .pipe(Effect.catch(unrecorded));
+  }, Effect.scoped);
+
+  const listAccess = Effect.fn("DockerProxy.listAccess")(function* (input: DockerListAccessInput) {
+    const state = yield* engineState();
+    const all: Array<DockerAccessList["entries"][number]> = [];
+    for (const grants of state.access.values()) {
+      for (const grant of grants.values()) {
+        if (grant.threadId === null) continue;
+        if (input.threadId !== undefined && grant.threadId !== input.threadId) continue;
+        const entry = state.view.entries.get(
+          DockerInventory.dockerEntryKey(grant.kind, grant.dockerId),
+        );
+        all.push({
+          threadId: grant.threadId,
+          kind: grant.kind,
+          id: grant.dockerId,
+          name: entry?.name ?? grant.dockerId,
+          ...(entry?.state === undefined ? {} : { state: entry.state }),
+          grantedAt: DateTime.makeUnsafe(grant.grantedAtMs),
+          replacement: grant.replacementOf !== null,
+        });
+      }
+    }
+    all.sort(
+      (left, right) =>
+        DateTime.toEpochMillis(right.grantedAt) - DateTime.toEpochMillis(left.grantedAt) ||
+        left.id.localeCompare(right.id),
+    );
+    return {
+      entries: all.slice(0, DOCKER_ACCESS_LIST_MAX),
+      more: Math.max(0, all.length - DOCKER_ACCESS_LIST_MAX),
+    } satisfies DockerAccessList;
+  }, Effect.scoped);
+
+  /** The thread's access rows a Revoke names: the resources given, or all of them. */
+  const revokedRows = (state: EngineState, input: DockerRevokeAccessInput) => {
+    const named =
+      input.resources === undefined
+        ? null
+        : new Set(input.resources.map((key) => `${key.kind}:${key.id}`));
+    const found: Array<DockerResources.DockerAccessRow> = [];
+    for (const [key, grants] of state.access) {
+      const grant = grants.get(input.threadId);
+      if (grant !== undefined && (named === null || named.has(key))) found.push(grant);
+    }
+    return found;
+  };
+
+  /** The thread's own running containers that use any of these resources of yours. */
+  const accessUsers = Effect.fnUntraced(function* (
+    state: EngineState,
+    threadId: ThreadId,
+    revoked: ReadonlyArray<DockerResources.DockerAccessRow>,
+  ) {
+    const keys = new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
+    const candidates = [...state.view.entries.values()].filter(
+      (entry) =>
+        entry.kind === "container" &&
+        entry.state === "running" &&
+        entry.owner.kind === "thread" &&
+        entry.owner.threadId === threadId,
+    );
+    const users: Array<{ readonly id: string; readonly name: string }> = [];
+    for (const entry of candidates) {
+      const inspect = yield* state.docker.send(
+        "inspect container",
+        "GET",
+        INSPECT_PATHS.container(entry.id),
+      );
+      if (inspect.status !== 200) continue;
+      const used = yoursUsed(state.rows, state.view, record(inspect.body));
+      if (used.some((target) => keys.has(`${target.kind}:${target.id}`))) {
+        users.push({ id: entry.id, name: entry.name });
+      }
+    }
+    return users;
+  });
+
+  const previewRevoke = Effect.fn("DockerProxy.previewRevoke")(function* (
+    input: DockerRevokeAccessInput,
+  ) {
+    const state = yield* engineState();
+    return { stops: yield* accessUsers(state, input.threadId, revokedRows(state, input)) };
+  }, Effect.scoped);
+
+  const revokeAccess = Effect.fn("DockerProxy.revokeAccess")(function* (
+    input: DockerRevokeAccessInput,
+  ) {
+    const state = yield* engineState();
+    const revoked = revokedRows(state, input);
+    if (revoked.length === 0) return { stops: [] } satisfies DockerRevokePreview;
+    // Ended first, so nothing the thread sends from here on finds the access.
+    yield* resources
+      .endAccess(
+        input.threadId,
+        revoked.map((grant) => ({
+          engineId: state.engineId,
+          kind: grant.kind,
+          dockerId: grant.dockerId,
+        })),
+      )
+      .pipe(Effect.catch(unrecorded));
+    const stops = yield* accessUsers(state, input.threadId, revoked);
+    const closing = new Set([
+      ...revoked.filter((grant) => grant.kind === "container").map((grant) => grant.dockerId),
+      ...stops.map((stop) => stop.id),
+    ]);
+    const thread = bound.get(input.threadId);
+    if (thread !== undefined) {
+      thread.slots.clear();
+      for (const [conn, containerId] of thread.streams) {
+        if (closing.has(containerId)) conn.destroy();
+      }
+    }
+    // The answer doesn't wait for Docker's stop timeouts; the access already ended above.
+    runFork(
+      Effect.forEach(
+        stops,
+        (stop) => state.docker.send("stop container", "POST", `/containers/${stop.id}/stop`),
+        { concurrency: 4, discard: true },
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not stop a container after revoking Docker access.", cause),
+        ),
+      ),
+    );
+    return { stops } satisfies DockerRevokePreview;
+  }, Effect.scoped);
 
   yield* inventory.startsToCheck.pipe(
     Stream.runForEach((start) =>
@@ -2115,6 +3403,13 @@ const make = Effect.gen(function* () {
     socketPath,
     boundSocket: (threadId) => bound.get(threadId)?.socketPath ?? null,
     notices: Stream.fromPubSub(notices),
+    previewAdopt,
+    adopt,
+    releaseAdopted,
+    setKeep,
+    listAccess,
+    previewRevoke,
+    revokeAccess,
   });
 });
 

@@ -210,9 +210,15 @@ export type DockerPolicy = typeof DockerPolicy.Type;
 /**
  * An answer to a Docker approval. `allowProject` is a policy write: the rules it broke set to Allow
  * on the project (a bind mount's directory added to `allowedBindRoots`), or, for Codex, its Docker
- * commands answered by Noli in Auto-accept edits.
+ * commands answered by Noli in Auto-accept edits. `allowThread` gives the thread access to
+ * resources of yours the question lists.
  */
-export const DockerApprovalAnswer = Schema.Literals(["allowOnce", "allowProject", "decline"]);
+export const DockerApprovalAnswer = Schema.Literals([
+  "allowOnce",
+  "allowProject",
+  "allowThread",
+  "decline",
+]);
 export type DockerApprovalAnswer = typeof DockerApprovalAnswer.Type;
 
 /** The `docker` field of a thread's `approval_request` item. */
@@ -260,6 +266,16 @@ export class DockerNotOwned extends Schema.TaggedError<DockerNotOwned>()("Docker
   }
 }
 
+/** A Docker action Noli won't take on that resource, with the reason in plain words. */
+export class DockerActionRefused extends Schema.TaggedError<DockerActionRefused>()(
+  "DockerActionRefused",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
 export class DockerPolicyRefusal extends Schema.TaggedError<DockerPolicyRefusal>()(
   "DockerPolicyRefusal",
   { rule: Schema.String, detail: Schema.String },
@@ -293,6 +309,15 @@ export class DockerRequestError extends Schema.TaggedError<DockerRequestError>()
 
 export const DockerError = Schema.Union([DockerEngineUnavailable, DockerRequestError]);
 export type DockerError = typeof DockerError.Type;
+
+/** What adopt, release, Keep and Revoke can fail with. */
+export const DockerOwnershipError = Schema.Union([
+  DockerEngineUnavailable,
+  DockerRequestError,
+  DockerNotOwned,
+  DockerActionRefused,
+]);
+export type DockerOwnershipError = typeof DockerOwnershipError.Type;
 
 export const DockerResourceCounts = Schema.Struct({
   containers: NonNegativeInt,
@@ -433,3 +458,82 @@ export const DockerListResult = Schema.Struct({
   total: NonNegativeInt,
 });
 export type DockerListResult = typeof DockerListResult.Type;
+
+/** One resource, or every resource of yours carrying a compose project's label. */
+export const DockerAdoptTarget = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("resource"), kind: DockerResourceKind, id: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("compose"), project: TrimmedNonEmptyString }),
+]);
+export type DockerAdoptTarget = typeof DockerAdoptTarget.Type;
+
+export const DockerAdoptOwner = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId }),
+  Schema.Struct({ kind: Schema.Literal("project"), projectId: ProjectId }),
+]);
+export type DockerAdoptOwner = typeof DockerAdoptOwner.Type;
+
+export const DockerAdoptInput = Schema.Struct({ target: DockerAdoptTarget, to: DockerAdoptOwner });
+export type DockerAdoptInput = typeof DockerAdoptInput.Type;
+
+/** A resource an adopt or access question covers, and what its config breaks under policy. */
+export const DockerPolicyBreaks = Schema.Struct({
+  kind: DockerResourceKind,
+  id: Schema.String,
+  name: Schema.String,
+  breaks: Schema.Array(Schema.String),
+});
+export type DockerPolicyBreaks = typeof DockerPolicyBreaks.Type;
+
+/** What Adopt would move: never checked by the proxy's policy, so its breaks are listed first. */
+export const DockerAdoptPreview = Schema.Struct({ items: Schema.Array(DockerPolicyBreaks) });
+export type DockerAdoptPreview = typeof DockerAdoptPreview.Type;
+
+/** Returns adopted resources to Yours. */
+export const DockerReleaseInput = Schema.Struct({ target: DockerAdoptTarget });
+export type DockerReleaseInput = typeof DockerReleaseInput.Type;
+
+export const DockerSetKeepInput = Schema.Struct({
+  kind: DockerResourceKind,
+  id: Schema.String,
+  keep: Schema.Boolean,
+});
+export type DockerSetKeepInput = typeof DockerSetKeepInput.Type;
+
+/** Access to yours held by one thread, or by every thread. */
+export const DockerListAccessInput = Schema.Struct({ threadId: Schema.optional(ThreadId) });
+export type DockerListAccessInput = typeof DockerListAccessInput.Type;
+
+/** A resource of yours a thread has access to (§1 Access to yours). */
+export const DockerAccessEntry = Schema.Struct({
+  threadId: ThreadId,
+  kind: Schema.Literals(["container", "volume", "network"]),
+  id: Schema.String,
+  name: Schema.String,
+  state: Schema.optional(DockerContainerState),
+  grantedAt: Schema.DateTimeUtc,
+  /** A service the thread rebuilt (compose's recreate): yours, with access of its own. */
+  replacement: Schema.Boolean,
+});
+export type DockerAccessEntry = typeof DockerAccessEntry.Type;
+
+/** Entries listed past this many are counted instead. */
+export const DOCKER_ACCESS_LIST_MAX = 200;
+
+export const DockerAccessList = Schema.Struct({
+  entries: Schema.Array(DockerAccessEntry),
+  more: NonNegativeInt,
+});
+export type DockerAccessList = typeof DockerAccessList.Type;
+
+/** Ends a thread's access: to the resources named, or to everything of yours it holds. */
+export const DockerRevokeAccessInput = Schema.Struct({
+  threadId: ThreadId,
+  resources: Schema.optional(Schema.Array(DockerResourceKey)),
+});
+export type DockerRevokeAccessInput = typeof DockerRevokeAccessInput.Type;
+
+/** The thread's own running containers that use what is revoked: Revoke stops them. */
+export const DockerRevokePreview = Schema.Struct({
+  stops: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+});
+export type DockerRevokePreview = typeof DockerRevokePreview.Type;

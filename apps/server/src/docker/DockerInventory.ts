@@ -10,6 +10,7 @@ import {
   type DockerResourceKey,
   type DockerResourceKind,
   type EnvironmentId,
+  type ThreadId,
 } from "@noli/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -18,6 +19,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as RcRef from "effect/RcRef";
@@ -27,7 +29,14 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  COMPOSE_PROJECT_LABEL,
+  dockerContainerEvidence,
+  inferDockerThread,
+  type DockerWorktree,
+} from "./DockerAccess.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerResources from "./DockerResources.ts";
 
@@ -40,7 +49,15 @@ export interface DockerEntry {
   /** From the resource's `docker_resources` row; Yours without one. */
   readonly owner: DockerOwner;
   readonly attribution: DockerAttribution;
+  /** Yours, with no Noli labels: the one thread its evidence points at (display only). */
+  readonly inferredThreadId?: ThreadId;
   readonly keep: boolean;
+  /** Yours: the threads given access to it. */
+  readonly access?: ReadonlyArray<ThreadId>;
+  /** Containers with no Noli labels: paths that may lie in a thread's worktree. */
+  readonly evidence?: ReadonlyArray<string>;
+  /** Its compose project, when it has no Noli labels: a stack is inferred as one. */
+  readonly composeProject?: string;
   /** Another Noli environment's label, kept so a resource that loses its row names it again. */
   readonly foreignEnvironment?: string;
   readonly state?: DockerContainerState;
@@ -55,7 +72,10 @@ export interface DockerEntry {
 }
 type DockerEntryInput = Omit<DockerEntry, "rev">;
 /** What the engine says; ownership is added from the rows. */
-type DockerEntryListed = Omit<DockerEntryInput, "owner" | "attribution" | "keep">;
+type DockerEntryListed = Omit<
+  DockerEntryInput,
+  "owner" | "attribution" | "keep" | "access" | "inferredThreadId"
+>;
 
 export const dockerEntryKey = (kind: DockerResourceKind, id: string) => `${kind}:${id}`;
 
@@ -96,6 +116,8 @@ export class DockerInventory extends Context.Service<
      * their bind sources to be checked on every start.
      */
     readonly startsToCheck: Stream.Stream<{ readonly engineId: string; readonly id: string }>;
+    /** An engine's ID each time it has been listed in full, so checks kept in rows are redone. */
+    readonly reconciled: Stream.Stream<string>;
     /** Counts disk use with `/system/df`: on Refresh only, never on a timer or page open. */
     readonly refreshDiskUse: Effect.Effect<
       DockerDiskUse,
@@ -179,20 +201,33 @@ type Classify = ReturnType<typeof foreignEnvironmentOf>;
 /**
  * The row decides: a resource is a thread's or a project's only when this environment recorded
  * it, and a volume only while its `CreatedAt` still matches the one recorded. Everything else is
- * yours.
+ * yours, with the threads given access to it and, when its evidence points at one thread, that
+ * thread for display; inference never moves anything.
  */
-function classifyDockerEntry(
+export function classifyDockerEntry(
   entry: DockerEntryListed,
   row: DockerResources.DockerResourceRow | undefined,
+  access: ReadonlyMap<string, DockerResources.DockerAccessRow> | undefined,
+  inferred: ThreadId | undefined,
 ): DockerEntryInput {
   if (row === undefined || (entry.kind === "volume" && row.createdAtMs !== entry.createdAtMs)) {
     const { foreignEnvironment } = entry;
+    const threads = [...(access?.values() ?? [])]
+      .filter(
+        (grant) =>
+          grant.threadId !== null &&
+          (entry.kind !== "volume" || grant.createdAtMs === entry.createdAtMs),
+      )
+      .map((grant) => grant.threadId!)
+      .toSorted();
     return {
       ...entry,
       owner:
         foreignEnvironment === undefined ? { kind: "user" } : { kind: "user", foreignEnvironment },
-      attribution: "none",
+      attribution: inferred === undefined ? "none" : "inferred",
+      ...(inferred === undefined ? {} : { inferredThreadId: inferred }),
       keep: false,
+      ...(threads.length === 0 ? {} : { access: threads }),
     };
   }
   return {
@@ -202,6 +237,16 @@ function classifyDockerEntry(
     keep: row.keep !== null,
   };
 }
+
+const NOLI_LABEL = /^codes\.noli\./;
+const hasNoliLabels = (labels: Readonly<Record<string, string>>) =>
+  Object.keys(labels).some((key) => NOLI_LABEL.test(key));
+/** Inference reads only resources no Noli ever labelled. */
+const inferenceOf = (labels: Readonly<Record<string, string>>) => {
+  if (hasNoliLabels(labels)) return {};
+  const project = labels[COMPOSE_PROJECT_LABEL];
+  return project === undefined ? {} : { composeProject: clip(project) };
+};
 
 const composeOf = (labels: Readonly<Record<string, string>>) => {
   const project = labels["com.docker.compose.project"];
@@ -244,6 +289,8 @@ function containerEntry(value: unknown, classify: Classify): DockerEntryListed |
     ),
     ports: items(Array.isArray(json.Ports) ? json.Ports.map(publishedPort) : []),
     ...composeOf(labels),
+    ...inferenceOf(labels),
+    ...(hasNoliLabels(labels) ? {} : { evidence: references(dockerContainerEvidence(json)) }),
   };
 }
 
@@ -280,6 +327,7 @@ function volumeEntry(value: unknown, classify: Classify): DockerEntryListed | nu
     createdAtMs: timeMs(json.CreatedAt),
     ...classify(labels),
     ...composeOf(labels),
+    ...inferenceOf(labels),
   };
 }
 
@@ -295,8 +343,12 @@ function networkEntry(value: unknown, classify: Classify): DockerEntryListed | n
     createdAtMs: timeMs(json.Created),
     ...classify(labels),
     ...composeOf(labels),
+    ...inferenceOf(labels),
   };
 }
+
+const sameWorktrees = (left: ReadonlyArray<DockerWorktree>, right: ReadonlyArray<DockerWorktree>) =>
+  JSON.stringify(left) === JSON.stringify(right);
 
 const sameEntry = (left: DockerEntry, right: DockerEntryInput) =>
   JSON.stringify({ ...left, rev: 0 }) === JSON.stringify({ ...right, rev: 0 });
@@ -322,17 +374,45 @@ const make = Effect.gen(function* () {
   const classify = foreignEnvironmentOf(
     yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId,
   );
+  // Optional only so tests can build the inventory without threads; the server provides it.
+  const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const starts = yield* PubSub.unbounded<{ readonly engineId: string; readonly id: string }>();
+  const reconciles = yield* PubSub.unbounded<string>();
 
   // The watched engine's ownership rows, live; empty while no engine is listed.
   let engineId: string | null = null;
   let rows: ReadonlyMap<string, DockerResources.DockerResourceRow> = new Map();
+  let access: DockerResources.DockerAccessRows = new Map();
   const rowOf = (kind: DockerResourceKind, id: string) =>
     rows.get(DockerResources.dockerRowKey(kind, id));
+  // Inference: each thread's worktree, read on reconcile and when a container made around Noli
+  // appears; compose projects take the one thread their containers point at.
+  let worktrees: ReadonlyArray<DockerWorktree> = [];
+  const stackThreads = new Map<string, ThreadId>();
+  let touchedStacks = new Set<string>();
+  const inferredOf = (entry: DockerEntryListed): ThreadId | undefined => {
+    if (entry.kind === "container") {
+      return entry.evidence === undefined
+        ? undefined
+        : inferDockerThread(entry.evidence, worktrees);
+    }
+    if (entry.kind === "image" || entry.composeProject === undefined) return undefined;
+    return stackThreads.get(entry.composeProject);
+  };
+  /** Docker may restart it on its own and its starts are checked: its row's or any access row's. */
+  const startChecked = (id: string) =>
+    rowOf("container", id)?.startChecked === true ||
+    [...(access.get(DockerResources.dockerRowKey("container", id))?.values() ?? [])].some(
+      (grant) => grant.startChecked,
+    );
   // Rows of resources seen removed, and images whose tags changed, settled after each batch.
   let goneRows: Array<{ readonly kind: DockerResources.DockerRowKind; readonly dockerId: string }> =
     [];
   let touchedImages = new Set<string>();
+  let goneAccess: Array<{
+    readonly kind: DockerResources.DockerAccessKind;
+    readonly dockerId: string;
+  }> = [];
 
   // One writer, the watcher fiber; every mutation runs without yielding in between.
   const entries = new Map<string, DockerEntry>();
@@ -355,7 +435,15 @@ const make = Effect.gen(function* () {
   const upsert = (listed: DockerEntryListed | null) => {
     if (listed === null) return;
     if (listed.kind === "image") touchedImages.add(listed.id);
-    const entry = classifyDockerEntry(listed, rowOf(listed.kind, listed.id));
+    if (listed.kind === "container" && listed.composeProject !== undefined) {
+      touchedStacks.add(listed.composeProject);
+    }
+    const entry = classifyDockerEntry(
+      listed,
+      rowOf(listed.kind, listed.id),
+      access.get(DockerResources.dockerRowKey(listed.kind, listed.id)),
+      inferredOf(listed),
+    );
     const key = dockerEntryKey(entry.kind, entry.id);
     const existing = entries.get(key);
     if (existing !== undefined && sameEntry(existing, entry)) return;
@@ -370,14 +458,69 @@ const make = Effect.gen(function* () {
       owner: _owner,
       attribution: _attribution,
       keep: _keep,
+      access: _access,
+      inferredThreadId: _inferred,
       rev: _rev,
       ...listed
     } = existing;
     upsert(listed);
   };
+  /** Each touched stack takes the one thread its containers point at, and its volumes and networks follow. */
+  const inferStacks = () => {
+    const stacks = touchedStacks;
+    touchedStacks = new Set();
+    if (stacks.size === 0) return;
+    const threads = new Map<string, Set<ThreadId | undefined>>();
+    for (const entry of entries.values()) {
+      if (entry.kind !== "container" || entry.composeProject === undefined) continue;
+      if (!stacks.has(entry.composeProject) || entry.owner.kind !== "user") continue;
+      const found = threads.get(entry.composeProject) ?? new Set();
+      found.add(entry.inferredThreadId);
+      threads.set(entry.composeProject, found);
+    }
+    const changed = new Set<string>();
+    for (const stack of stacks) {
+      const found = [...(threads.get(stack) ?? [])];
+      const thread = found.length === 1 ? found[0] : undefined;
+      if (stackThreads.get(stack) === thread) continue;
+      if (thread === undefined) stackThreads.delete(stack);
+      else stackThreads.set(stack, thread);
+      changed.add(stack);
+    }
+    if (changed.size === 0) return;
+    for (const entry of entries.values()) {
+      if (entry.kind !== "container" && entry.composeProject !== undefined) {
+        if (changed.has(entry.composeProject)) reclassify(entry.kind, entry.id);
+      }
+    }
+  };
+  /** Reads the threads' worktrees again and infers every container made around Noli anew. */
+  const refreshWorktrees = Effect.fnUntraced(function* () {
+    if (Option.isNone(projections)) return;
+    const found = yield* projections.value
+      .getThreadWorktreePaths({ includeArchived: true })
+      .pipe(Effect.orElseSucceed(() => null));
+    if (found === null) return;
+    const next = found.map(({ threadId, worktreePath }) => ({ threadId, path: worktreePath }));
+    if (sameWorktrees(next, worktrees)) return;
+    worktrees = next;
+    for (const entry of entries.values()) {
+      if (entry.kind === "container" && entry.evidence !== undefined) {
+        reclassify(entry.kind, entry.id);
+      }
+    }
+    inferStacks();
+  });
   const remove = (kind: DockerResourceKind, id: string) => {
     const key = dockerEntryKey(kind, id);
     if (rowOf(kind, id) !== undefined) goneRows.push({ kind, dockerId: id });
+    if (kind !== "image" && access.has(DockerResources.dockerRowKey(kind, id))) {
+      goneAccess.push({ kind, dockerId: id });
+    }
+    const gone = entries.get(key);
+    if (gone?.kind === "container" && gone.composeProject !== undefined) {
+      touchedStacks.add(gone.composeProject);
+    }
     if (kind === "image") touchedImages.add(id);
     if (!entries.delete(key)) return;
     sizes.delete(key);
@@ -391,8 +534,12 @@ const make = Effect.gen(function* () {
   const clear = () => {
     engineId = null;
     rows = new Map();
+    access = new Map();
     goneRows = [];
+    goneAccess = [];
     touchedImages = new Set();
+    stackThreads.clear();
+    touchedStacks = new Set();
     entries.clear();
     tombstones = [];
     revision += 1;
@@ -421,8 +568,24 @@ const make = Effect.gen(function* () {
       if (watched === null) return;
       const gone = goneRows;
       const touched = touchedImages;
+      const accessGone = goneAccess;
       goneRows = [];
+      goneAccess = [];
       touchedImages = new Set();
+      if (everything) {
+        // Access names a resource by identity: one gone, or made again under its name, loses it.
+        for (const [key, grants] of access) {
+          const [first] = grants.values();
+          if (first === undefined || first.grantedAtMs >= since) continue;
+          const entry = entries.get(key);
+          if (
+            entry === undefined ||
+            (first.kind === "volume" && entry.createdAtMs !== first.createdAtMs)
+          ) {
+            accessGone.push({ kind: first.kind, dockerId: first.dockerId });
+          }
+        }
+      }
       const patches: Array<{ readonly id: string; readonly tags: ReadonlyArray<string> }> = [];
       // A tag list at the cap may be cut short, so nothing is dropped from it.
       const tagsOf = (imageId: string) => {
@@ -456,6 +619,7 @@ const make = Effect.gen(function* () {
         }
       }
       yield* resources.remove(watched, gone);
+      yield* resources.removeAccess(watched, accessGone);
       for (const { id, tags } of patches) yield* resources.update(watched, "image", id, { tags });
     },
     Effect.catch((cause) => Effect.logWarning("Could not settle Docker ownership rows.", cause)),
@@ -488,15 +652,20 @@ const make = Effect.gen(function* () {
     for (const [key, entry] of entries) {
       if (!present.has(key)) remove(entry.kind, entry.id);
     }
-    for (const entry of listed) upsert(entry);
+    if (listed.some((entry) => entry.kind === "container" && entry.evidence !== undefined)) {
+      yield* refreshWorktrees();
+    }
+    // Containers first, so their stacks are inferred before their volumes and networks.
+    for (const entry of listed) if (entry.kind === "container") upsert(entry);
+    inferStacks();
+    for (const entry of listed) if (entry.kind !== "container") upsert(entry);
     for (const key of sizes.keys()) if (!present.has(key)) sizes.delete(key);
     yield* settleRows(startedMs, true);
+    yield* PubSub.publish(reconciles, docker.info.id);
     // Docker may have restarted these while nobody watched.
     for (const entry of entries.values()) {
-      if (entry.kind === "container" && entry.state === "running") {
-        if (rowOf("container", entry.id)?.startChecked === true) {
-          yield* PubSub.publish(starts, { engineId: docker.info.id, id: entry.id });
-        }
+      if (entry.kind === "container" && entry.state === "running" && startChecked(entry.id)) {
+        yield* PubSub.publish(starts, { engineId: docker.info.id, id: entry.id });
       }
     }
   });
@@ -566,6 +735,17 @@ const make = Effect.gen(function* () {
         .map((item) => containerEntry(item, classify))
         .filter((entry) => entry !== null);
       const foundIds = new Set(found.map((entry) => entry.id));
+      // A container made around Noli may sit in a worktree made since the last read.
+      if (
+        found.some(
+          (entry) =>
+            entry.evidence !== undefined &&
+            entry.evidence.length > 0 &&
+            !entries.has(dockerEntryKey("container", entry.id)),
+        )
+      ) {
+        yield* refreshWorktrees();
+      }
       for (const entry of found) upsert(entry);
       // The id filter matches prefixes, so only exact ids that are gone are removed.
       for (const id of ids) if (!foundIds.has(id)) remove("container", id);
@@ -594,6 +774,7 @@ const make = Effect.gen(function* () {
         ),
       { concurrency: 4 },
     );
+    inferStacks();
     for (const { kind, id, json } of inspected) {
       if (json === null) {
         // A pull's event names a reference, not an image ID, so only an ID is dropped.
@@ -608,11 +789,10 @@ const make = Effect.gen(function* () {
             : networkEntry(json, classify),
       );
     }
+    inferStacks();
     yield* settleRows(startedMs, false);
     for (const id of startedIds) {
-      if (rowOf("container", id)?.startChecked === true) {
-        yield* PubSub.publish(starts, { engineId: docker.info.id, id });
-      }
+      if (startChecked(id)) yield* PubSub.publish(starts, { engineId: docker.info.id, id });
     }
   });
 
@@ -624,6 +804,7 @@ const make = Effect.gen(function* () {
     const docker = yield* engine.connect(endpoint);
     const watched = docker.info.id;
     rows = yield* resources.rows(watched);
+    access = yield* resources.access(watched);
     engineId = watched;
     // Subscribed before listing, so a row written meanwhile still reclassifies its resource.
     const rowChanges = yield* resources.subscribeChanges;
@@ -633,9 +814,14 @@ const make = Effect.gen(function* () {
           Effect.suspend(() => {
             for (const change of changes) {
               if (change.engineId === watched && change.kind !== "tag") {
+                if (change.kind === "container") {
+                  const entry = entries.get(dockerEntryKey("container", change.dockerId));
+                  if (entry?.composeProject !== undefined) touchedStacks.add(entry.composeProject);
+                }
                 reclassify(change.kind, change.dockerId);
               }
             }
+            inferStacks();
             return publish({});
           }),
         ),
@@ -793,6 +979,7 @@ const make = Effect.gen(function* () {
   return DockerInventory.of({
     acquire,
     startsToCheck: Stream.fromPubSub(starts),
+    reconciled: Stream.fromPubSub(reconciles),
     changes: SubscriptionRef.changes(state),
     ready,
     view,

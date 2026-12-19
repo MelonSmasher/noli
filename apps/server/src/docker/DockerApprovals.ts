@@ -52,6 +52,15 @@ export type DockerProjectAllowance =
     }
   | { readonly kind: "codex" };
 
+/**
+ * What an answer other than Allow once records. `access`: Allow for this thread runs `grant`,
+ * which reads what to give access to when it runs (the stack as it is at answer time).
+ */
+export type DockerApprovalAllowance =
+  | DockerProjectAllowance
+  | { readonly kind: "access"; readonly grant: Effect.Effect<void> }
+  | { readonly kind: "none" };
+
 export interface DockerAskInput {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
@@ -60,11 +69,20 @@ export interface DockerAskInput {
   readonly key: string;
   /** The exceptions it needs, compared when a late Allow once is used. */
   readonly needs: ReadonlyArray<string>;
-  readonly allowance: DockerProjectAllowance;
+  readonly allowance: DockerApprovalAllowance;
+  /** The answers it takes; a rule's three when not given. */
+  readonly answers?: ReadonlyArray<DockerApprovalAnswer>;
+  /** The row's question, when the rule's wording doesn't fit (access to yours). */
+  readonly prompt?: string;
+  /** What a Decline answers the caller, when the rule's wording doesn't fit. */
+  readonly declined?: string;
 }
 
 export type DockerAskResult =
-  | { readonly kind: "allowed"; readonly answer: "allowOnce" | "allowProject" | "late" }
+  | {
+      readonly kind: "allowed";
+      readonly answer: "allowOnce" | "allowProject" | "allowThread" | "late";
+    }
   | { readonly kind: "refused"; readonly message: string };
 
 export class DockerApprovals extends Context.Service<
@@ -107,7 +125,8 @@ interface Held {
   readonly projectId: ProjectId;
   readonly key: string;
   readonly needs: ReadonlyArray<string>;
-  readonly allowance: DockerProjectAllowance;
+  readonly allowance: DockerApprovalAllowance;
+  readonly answers: ReadonlyArray<DockerApprovalAnswer>;
   readonly operation: string;
   readonly answered: Deferred.Deferred<Answer>;
   /** waiting: its caller waits; gone: the caller left, the row is open; late: Allow once came late. */
@@ -119,8 +138,11 @@ interface Held {
 const DECISIONS: Record<DockerApprovalAnswer, ProviderApprovalDecision> = {
   allowOnce: "accept",
   allowProject: "acceptAlways",
+  allowThread: "acceptForSession",
   decline: "decline",
 };
+
+const RULE_ANSWERS: ReadonlyArray<DockerApprovalAnswer> = ["allowOnce", "allowProject", "decline"];
 
 /** The project's policy with an Always for this project applied. */
 export function withProjectAllowance(
@@ -408,8 +430,12 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const writePolicy = (projectId: ProjectId, allowance: DockerProjectAllowance) =>
-    settings.updateDockerPolicy((current) => withProjectAllowance(current, projectId, allowance));
+  const writePolicy = (projectId: ProjectId, allowance: DockerApprovalAllowance) =>
+    allowance.kind === "rules" || allowance.kind === "codex"
+      ? settings
+          .updateDockerPolicy((current) => withProjectAllowance(current, projectId, allowance))
+          .pipe(Effect.asVoid)
+      : Effect.void;
 
   /** One timer, for the earliest open row or late Allow once; none while nothing waits. */
   const rearm: Effect.Effect<void> = Effect.gen(function* () {
@@ -464,12 +490,13 @@ const make = Effect.gen(function* () {
         return { kind: "refused", message: DOCKER_APPROVAL_WAITING } satisfies DockerAskResult;
       }
     }
-    const detail: DockerApprovalDetail = {
-      ...input.detail,
-      source: "proxy",
-      answers: ["allowOnce", "allowProject", "decline"],
-    };
-    const raised = yield* raise(input.threadId, detail, dockerApprovalPrompt(input.detail)).pipe(
+    const answers = input.answers ?? RULE_ANSWERS;
+    const detail: DockerApprovalDetail = { ...input.detail, source: "proxy", answers };
+    const raised = yield* raise(
+      input.threadId,
+      detail,
+      input.prompt ?? dockerApprovalPrompt(input.detail),
+    ).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not ask about a Docker request in the thread.", cause).pipe(
           Effect.as(null),
@@ -489,6 +516,7 @@ const make = Effect.gen(function* () {
       key: input.key,
       needs: input.needs,
       allowance: input.allowance,
+      answers,
       operation: input.detail.operation,
       answered: yield* Deferred.make<Answer>(),
       state: "waiting",
@@ -509,11 +537,14 @@ const make = Effect.gen(function* () {
     switch (answer) {
       case "allowOnce":
       case "allowProject":
+      case "allowThread":
         return { kind: "allowed", answer } satisfies DockerAskResult;
       case "decline":
         return {
           kind: "refused",
-          message: `Noli: you declined ${input.detail.operation}${input.detail.breaks.length > 0 ? `: it would ${input.detail.breaks.join("; ")}` : ""}.`,
+          message:
+            input.declined ??
+            `Noli: you declined ${input.detail.operation}${input.detail.breaks.length > 0 ? `: it would ${input.detail.breaks.join("; ")}` : ""}.`,
         } satisfies DockerAskResult;
       case "cancelled":
         return {
@@ -553,6 +584,7 @@ const make = Effect.gen(function* () {
       key: `codex\u0000${input.command}`,
       needs: [],
       allowance: { kind: "codex" },
+      answers: detail.answers,
       operation: `running ${input.command}`,
       answered: yield* Deferred.make<Answer>(),
       state: "waiting",
@@ -591,6 +623,9 @@ const make = Effect.gen(function* () {
       }
       return yield* unavailable("This Docker request was already answered or closed.");
     }
+    if (!entry.answers.includes(input.answer)) {
+      return yield* unavailable("This Docker request doesn't take that answer.");
+    }
     const settled = yield* settle(input.threadId, input.requestId, input.answer).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not record a Docker approval's answer.", cause).pipe(
@@ -609,6 +644,12 @@ const make = Effect.gen(function* () {
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not save Always for this project for Docker.", cause),
         ),
+      );
+    }
+    // Recorded whether or not its caller still waits: the next request finds the access.
+    if (input.answer === "allowThread" && entry.allowance.kind === "access") {
+      yield* entry.allowance.grant.pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Could not record Docker access.", cause)),
       );
     }
     if (entry.state === "waiting") {

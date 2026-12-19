@@ -524,9 +524,18 @@ import { FleetUsageError, FleetUsageOverview, FleetUsageQuery } from "./fleetUsa
 import { ThreadStats, ThreadStatsError, ThreadStatsSubscribeInput } from "./threadStats.ts";
 import { HostMetricsSample, HostMetricsSubscribeInput } from "./hostMetrics.ts";
 import {
+  DockerAccessList,
+  DockerAdoptInput,
+  DockerAdoptPreview,
   DockerAnswerApprovalInput,
   DockerApprovalUnavailable,
   DockerError,
+  DockerListAccessInput,
+  DockerOwnershipError,
+  DockerReleaseInput,
+  DockerRevokeAccessInput,
+  DockerRevokePreview,
+  DockerSetKeepInput,
   DockerListInput,
   DockerListResult,
   DockerRefreshDiskUseInput,
@@ -657,6 +666,13 @@ export const WS_METHODS = {
   dockerList: "docker.list",
   dockerRefreshDiskUse: "docker.refreshDiskUse",
   dockerAnswerApproval: "docker.answerApproval",
+  dockerPreviewAdopt: "docker.previewAdopt",
+  dockerAdopt: "docker.adopt",
+  dockerRelease: "docker.release",
+  dockerSetKeep: "docker.setKeep",
+  dockerListAccess: "docker.listAccess",
+  dockerPreviewRevoke: "docker.previewRevoke",
+  dockerRevokeAccess: "docker.revokeAccess",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2552,6 +2568,54 @@ const WsDockerAnswerApprovalRpc = Rpc.make(WS_METHODS.dockerAnswerApproval, {
   error: Schema.Union([DockerApprovalUnavailable, EnvironmentAuthorizationError]),
 });
 
+const dockerOwnershipError = Schema.Union([DockerOwnershipError, EnvironmentAuthorizationError]);
+
+/** What Adopt would move and what each item's config breaks under policy. */
+const WsDockerPreviewAdoptRpc = Rpc.make(WS_METHODS.dockerPreviewAdopt, {
+  payload: DockerAdoptInput,
+  success: DockerAdoptPreview,
+  error: dockerOwnershipError,
+});
+
+/** Moves resources of yours (one, or a compose stack) to a thread or project. */
+const WsDockerAdoptRpc = Rpc.make(WS_METHODS.dockerAdopt, {
+  payload: DockerAdoptInput,
+  error: dockerOwnershipError,
+});
+
+/** Returns adopted resources to Yours. */
+const WsDockerReleaseRpc = Rpc.make(WS_METHODS.dockerRelease, {
+  payload: DockerReleaseInput,
+  error: dockerOwnershipError,
+});
+
+/** Pins or unpins a thread's or project's resource. */
+const WsDockerSetKeepRpc = Rpc.make(WS_METHODS.dockerSetKeep, {
+  payload: DockerSetKeepInput,
+  error: dockerOwnershipError,
+});
+
+/** The resources of yours threads have access to. */
+const WsDockerListAccessRpc = Rpc.make(WS_METHODS.dockerListAccess, {
+  payload: DockerListAccessInput,
+  success: DockerAccessList,
+  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+});
+
+/** The thread's own containers Revoke would stop, for its confirmation. */
+const WsDockerPreviewRevokeRpc = Rpc.make(WS_METHODS.dockerPreviewRevoke, {
+  payload: DockerRevokeAccessInput,
+  success: DockerRevokePreview,
+  error: dockerOwnershipError,
+});
+
+/** Ends a thread's access at once; answers the containers it stopped. */
+const WsDockerRevokeAccessRpc = Rpc.make(WS_METHODS.dockerRevokeAccess, {
+  payload: DockerRevokeAccessInput,
+  success: DockerRevokePreview,
+  error: dockerOwnershipError,
+});
+
 /** The map's lanes: a bounded snapshot, then coalesced updates while subscribed. */
 const WsSubscribeDockerResourcesRpc = Rpc.make(WS_METHODS.subscribeDockerResources, {
   payload: DockerResourcesSubscribeInput,
@@ -3220,6 +3284,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsDockerListRpc,
   WsDockerRefreshDiskUseRpc,
   WsDockerAnswerApprovalRpc,
+  WsDockerPreviewAdoptRpc,
+  WsDockerAdoptRpc,
+  WsDockerReleaseRpc,
+  WsDockerSetKeepRpc,
+  WsDockerListAccessRpc,
+  WsDockerPreviewRevokeRpc,
+  WsDockerRevokeAccessRpc,
   WsSubscribeDockerResourcesRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,

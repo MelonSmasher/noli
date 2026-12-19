@@ -125,3 +125,19 @@ describe("DockerPolicy.evaluateSolveEntitlements", () => {
     ).toMatchObject({ kind: "refuse", findings: [{ rule: "entitlement" }] });
   });
 });
+
+describe("DockerPolicy.dockerContainerBreaks", () => {
+  it("lists what an existing container's config breaks, leaving out what the rules allow", () => {
+    const inspect = {
+      HostConfig: {
+        Privileged: true,
+        CapAdd: ["NET_ADMIN"],
+        Binds: ["/var/run/docker.sock:/var/run/docker.sock", "/work/tree/src:/src"],
+      },
+    };
+    expect(DockerPolicy.dockerContainerBreaks(inspect, context())).toEqual([
+      "run it privileged",
+      "mount the Docker engine's socket /var/run/docker.sock",
+    ]);
+  });
+});

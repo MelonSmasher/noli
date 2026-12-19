@@ -2,13 +2,22 @@ import {
   DOCKER_LIST_PAGE_MAX,
   DOCKER_UPDATE_COALESCE_MS,
   DockerEngineUnavailable,
+  type DockerAccessList,
+  type DockerAdoptInput,
+  type DockerAdoptPreview,
   type DockerAnswerApprovalInput,
   type DockerApprovalUnavailable,
   type DockerListInput,
+  type DockerListAccessInput,
   type DockerListResult,
+  type DockerOwnershipError,
+  type DockerReleaseInput,
   type DockerRequestError,
   type DockerResourcesEvent,
   type DockerResourcesSubscribeInput,
+  type DockerRevokeAccessInput,
+  type DockerRevokePreview,
+  type DockerSetKeepInput,
   type DockerSummary,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
@@ -49,6 +58,29 @@ export class DockerService extends Context.Service<
     readonly answerApproval: (
       input: DockerAnswerApprovalInput,
     ) => Effect.Effect<void, DockerApprovalUnavailable>;
+    /** What Adopt would move, and what each item's config breaks under policy. */
+    readonly previewAdopt: (
+      input: DockerAdoptInput,
+    ) => Effect.Effect<DockerAdoptPreview, DockerOwnershipError>;
+    /** Moves resources of yours to a thread or project; they never passed the proxy's checks. */
+    readonly adopt: (input: DockerAdoptInput) => Effect.Effect<void, DockerOwnershipError>;
+    /** Returns adopted resources to Yours. */
+    readonly release: (input: DockerReleaseInput) => Effect.Effect<void, DockerOwnershipError>;
+    /** Keep / unkeep; an agent (MCP) releases only a pin it set. */
+    readonly setKeep: (
+      input: DockerSetKeepInput,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<void, DockerOwnershipError>;
+    readonly listAccess: (
+      input: DockerListAccessInput,
+    ) => Effect.Effect<DockerAccessList, DockerEngineUnavailable>;
+    /** The thread's own containers Revoke would stop, for its confirmation. */
+    readonly previewRevoke: (
+      input: DockerRevokeAccessInput,
+    ) => Effect.Effect<DockerRevokePreview, DockerOwnershipError>;
+    readonly revokeAccess: (
+      input: DockerRevokeAccessInput,
+    ) => Effect.Effect<DockerRevokePreview, DockerOwnershipError>;
     /** A bounded snapshot, then coalesced updates; the engine is watched while it is open. */
     readonly subscribeResources: (
       input: DockerResourcesSubscribeInput,
@@ -67,6 +99,7 @@ const make = Effect.gen(function* () {
   const inventory = yield* DockerInventory.DockerInventory;
   const settings = yield* ServerSettings.ServerSettingsService;
   const approvals = yield* DockerApprovals.DockerApprovals;
+  const proxy = yield* DockerProxy.DockerProxy;
 
   const summaryOf = Effect.fnUntraced(function* (view: DockerInventory.DockerInventoryView) {
     const setting = yield* settings.getSettings.pipe(
@@ -161,7 +194,51 @@ const make = Effect.gen(function* () {
     yield* approvals.answer(input);
   });
 
-  return DockerService.of({ summary, list, refreshDiskUse, subscribeResources, answerApproval });
+  const previewAdopt = Effect.fn("DockerService.previewAdopt")(function* (input: DockerAdoptInput) {
+    return yield* proxy.previewAdopt(input);
+  });
+  const adopt = Effect.fn("DockerService.adopt")(function* (input: DockerAdoptInput) {
+    yield* proxy.adopt(input);
+  });
+  const release = Effect.fn("DockerService.release")(function* (input: DockerReleaseInput) {
+    yield* proxy.releaseAdopted(input.target);
+  });
+  const setKeep = Effect.fn("DockerService.setKeep")(function* (
+    input: DockerSetKeepInput,
+    actor: DockerProxy.DockerActor = { kind: "user" },
+  ) {
+    yield* proxy.setKeep(input, actor);
+  });
+  const listAccess = Effect.fn("DockerService.listAccess")(function* (
+    input: DockerListAccessInput,
+  ) {
+    return yield* proxy.listAccess(input);
+  });
+  const previewRevoke = Effect.fn("DockerService.previewRevoke")(function* (
+    input: DockerRevokeAccessInput,
+  ) {
+    return yield* proxy.previewRevoke(input);
+  });
+  const revokeAccess = Effect.fn("DockerService.revokeAccess")(function* (
+    input: DockerRevokeAccessInput,
+  ) {
+    return yield* proxy.revokeAccess(input);
+  });
+
+  return DockerService.of({
+    summary,
+    list,
+    refreshDiskUse,
+    subscribeResources,
+    answerApproval,
+    previewAdopt,
+    adopt,
+    release,
+    setKeep,
+    listAccess,
+    previewRevoke,
+    revokeAccess,
+  });
 });
 
 /** The service with the inventory and engine it reads, the proxy, and each thread's environment. */

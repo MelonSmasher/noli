@@ -9676,6 +9676,7 @@
   "6df4c22a9ae17336": "Gérer l’utilisation",
   "47e42d183b693f86": "Autoriser une fois",
   "4222a1f88e11aacb": "Toujours pour ce projet",
+  "53ba69bbc26f9ad6": "Autoriser pour ce fil",
   "173c8f4c7ea2e6c9": "Toujours pour Docker dans ce projet",
   "af3ccec767786267": "Requête Docker",
   "4ab63dac213f3c11": [
@@ -16115,18 +16116,82 @@
   "fc0044675f8c903d": "Modifier l’accès Docker nécessite un accès complet à cette machine ; modifiez-le sur cette machine.",
   "c4bb72dccd606c6e": "Les agents ne reçoivent pas de socket Docker sur cette machine. Activez-le avec Tous les projets sélectionné.",
   "111a44209dc6e701": "Supprimer",
+  "54da6e3aecb976b5": "Impossible de lire ce qu’Adopter déplacerait.",
+  "379181f49e7c8234": "L’adoption a échoué.",
+  "4078a564e0e04343": "Adopter la pile dans le fil",
+  "1dce4e54b13aec45": "Adopter dans le fil",
+  "97f0018b4571d48f": "Adopter la pile dans le projet",
+  "4af042624473a76f": "Adopter dans le projet",
+  "96c7ed18c447029d": "Impossible de modifier Conserver.",
+  "408a421cca683b52": "Ne plus conserver",
+  "a51e035ce74eef1f": "Conserver",
+  "1ea187195e821c3c": "Impossible de le libérer.",
+  "ba778cdf41a7d442": "Libérer",
+  "8c1e8bcda51c2ab7": "Impossible de lire ce que Révoquer arrêterait.",
+  "28d76a4a84d1f3be": "La révocation a échoué.",
+  "7a2388859c34fd10": "Tout révoquer",
+  "d97c3883dc88a2d0": "Accès à vos ressources",
+  "10332cfe7ee75683": "Vos ressources que des fils peuvent utiliser parce que vous l’avez autorisé. Elles restent à vous : aucune règle ni aucun nettoyage n’y touche.",
+  "c69c8abfde775710": [
+    "Adopter dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ?"
+  ],
+  "8be29db5870442f7": "Adopter dans ce projet ?",
+  "1ad813991ba3f6d3": "Ses agents pourront alors les gérer comme les leurs, et les règles de suppression s’y appliqueront. Ils ont été créés hors de Noli : rien ne les a vérifiés selon les règles Docker.",
+  "c5c9da63fcdf713e": "Lecture…",
+  "f9b2947a9d7f77ec": [
+    "Selon les règles Docker, il ferait ceci : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "dddd8d2f404ffb9d": "Adopter",
+  "889c1f4f2e461ba3": [
+    "Révoquer l’accès de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ?"
+  ],
+  "86b2c6ef41030258": "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Aucun de ses propres conteneurs ne les utilise.",
+  "dd2e369eb6955533": [
+    "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Ces conteneurs à lui les utilisent et sont arrêtés : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "b2f25ab144171d94": "reconstruit par le fil",
+  "bd3386b20bcef1b8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de plus"
+  ],
   "8cccdd816828c82c": "Les vôtres",
   "09a0b781cb169691": "Cache de build",
   "f6e72f9bac870c49": "Moteur Docker",
   "d5eacfca9bdfa62b": "Trouver automatiquement",
   "767b5cc6ad883a10": "Aucun moteur Docker trouvé",
+  "9be4e06860a073e2": "Déduit",
+  "1415d99f868ee9c3": ["Accès : ", ["count"]],
+  "04d01774687ef70c": "Conservé",
   "976608f077d0449e": "Conteneurs",
   "1194418cd2569a83": "Volumes",
   "f238023949775432": "Réseaux",
   "4188ef53a7b02ef1": "Images",
   "82599ed907683dd4": ["Afficher ", ["count"]],
   "b9d6733cf907cc78": "Ressources",
-  "7e38ff333cc376c7": "Ce qui se trouve sur ce moteur. Les agents n’ont encore rien créé via Noli, donc tout vous appartient.",
+  "b3015cf84d5cd896": "Ce qui se trouve sur ce moteur, par propriétaire. Adopter donne une de vos ressources à un fil ou un projet ; Conserver garde la ressource d’un fil quand le fil est supprimé.",
   "d2b3edfa3d5fa305": "Rien ici.",
   "c4ea91aa6243351e": "La liste reviendra quand le moteur répondra.",
   "f4f001a4c7ec3d19": "réseau",
@@ -16157,13 +16222,6 @@
       "v": "v"
     },
     " en cours"
-  ],
-  "bd3386b20bcef1b8": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " de plus"
   ],
   "5b953bf05b020594": "Choisissez une machine pour voir son moteur Docker.",
   "0cffa622d8f58534": "Noli sur cette machine ne propose pas Docker. Mettez-le à jour pour voir son moteur ici.",

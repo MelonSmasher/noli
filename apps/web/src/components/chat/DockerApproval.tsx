@@ -16,12 +16,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { ApprovalText } from "./ApprovalText";
 
-const ANSWER_ORDER = ["decline", "allowProject", "allowOnce"] as const;
+const ANSWER_ORDER = ["decline", "allowProject", "allowOnce", "allowThread"] as const;
 
 const ANSWER_LABELS = {
   decline: msg({ context: "verb, response to an approval request" })`Decline`,
   allowOnce: msg("Allow once"),
   allowProject: msg("Always for this project"),
+  allowThread: msg("Allow for this thread"),
   allowProjectCodex: msg("Always for Docker in this project"),
 } as const;
 
@@ -92,6 +93,7 @@ export function DockerApprovalActions({
     decline: useAtomValue(permission(thread.environmentId, input("decline"))),
     allowOnce: useAtomValue(permission(thread.environmentId, input("allowOnce"))),
     allowProject: useAtomValue(permission(thread.environmentId, input("allowProject"))),
+    allowThread: useAtomValue(permission(thread.environmentId, input("allowThread"))),
   };
   const answers = ANSWER_ORDER.filter(
     (choice) => detail.answers.includes(choice) && permitted[choice],
@@ -125,7 +127,7 @@ export function DockerApprovalActions({
           <Button
             key={choice}
             size="sm-multiline"
-            variant={choice === "allowOnce" ? "default" : "outline"}
+            variant={choice === "allowOnce" || choice === "allowThread" ? "default" : "outline"}
             disabled={responding}
             onClick={() => void send(choice)}
           >

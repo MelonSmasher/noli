@@ -34,6 +34,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { DockerAccessSettings } from "./DockerAccessSettings";
+import { DockerAccessHeld, DockerResourceActions } from "./DockerOwnershipActions";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import type { ResolvedSettingsScope } from "./settingsScope";
@@ -326,7 +327,15 @@ function resourceDetail(resource: DockerResource, gt: ReturnType<typeof useGT>):
   }
 }
 
-function ResourceRow({ resource }: { readonly resource: DockerResource }) {
+function ResourceRow({
+  environmentId,
+  scope,
+  resource,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly scope: DockerResourceScope;
+  readonly resource: DockerResource;
+}) {
   const gt = useGT();
   const Icon = KIND_ICONS[resource.kind];
   const running = resource.state === "running";
@@ -351,6 +360,17 @@ function ResourceRow({ resource }: { readonly resource: DockerResource }) {
           {resource.state}
         </span>
       ) : null}
+      {resource.attribution === "inferred" ? (
+        <Badge size="sm" variant="secondary">
+          {gt`Inferred`}
+        </Badge>
+      ) : null}
+      {resource.access !== undefined ? (
+        <Badge size="sm" variant="outline">
+          {gt`Access: ${{ count: resource.access.length }}`}
+        </Badge>
+      ) : null}
+      {resource.keep ? <Badge size="sm" variant="outline">{gt`Kept`}</Badge> : null}
       <Badge size="sm" variant="outline">
         {resource.owner.kind === "user"
           ? gt`Yours`
@@ -358,6 +378,11 @@ function ResourceRow({ resource }: { readonly resource: DockerResource }) {
             ? gt`Thread`
             : gt`Project`}
       </Badge>
+      <DockerResourceActions
+        environmentId={environmentId}
+        resource={resource}
+        projectId={scope.kind === "project" ? scope.projectId : null}
+      />
     </li>
   );
 }
@@ -445,7 +470,12 @@ function KindGroup({
       {rows.length > 0 ? (
         <ul className="pb-1">
           {rows.map((row) => (
-            <ResourceRow key={dockerResourceKey(row)} resource={row} />
+            <ResourceRow
+              key={dockerResourceKey(row)}
+              environmentId={environmentId}
+              scope={scope}
+              resource={row}
+            />
           ))}
         </ul>
       ) : null}
@@ -481,7 +511,7 @@ function DockerResources({
     <SettingsSection
       id="docker-resources"
       title={gt`Resources`}
-      description={gt`What is on this engine. Agents have not made anything through Noli yet, so all of it is yours.`}
+      description={gt`What is on this engine, by owner. Adopt gives something of yours to a thread or project; Keep holds a thread's resource when the thread is deleted.`}
     >
       {error !== null ? (
         <p className="px-3 text-sm text-destructive-foreground sm:px-4">{error}</p>
@@ -575,6 +605,7 @@ function DockerMachine({
         state={resources.data}
         error={resources.error}
       />
+      <DockerAccessHeld environmentId={environmentId} />
       <DockerAccessSettings
         environmentId={environmentId}
         projectId={scope.kind === "project" ? scope.projectId : null}

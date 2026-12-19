@@ -95,8 +95,8 @@ export function applyDockerResourcesEvent(
 }
 
 /**
- * One machine's Docker: the summary read on open, the live lanes, pages, the disk count, and
- * answers to the Docker approvals its threads hold.
+ * One machine's Docker: the summary read on open, the live lanes, pages, the disk count, adopt,
+ * Keep, access to yours and Revoke, and answers to the Docker approvals its threads hold.
  */
 export function createDockerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -132,6 +132,39 @@ export function createDockerEnvironmentAtoms<R, E>(
       label: "environment-data:docker:refresh-disk-use",
       tag: WS_METHODS.dockerRefreshDiskUse,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    /** What Adopt would move and what its config breaks under policy, for its confirmation. */
+    previewAdopt: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:preview-adopt",
+      tag: WS_METHODS.dockerPreviewAdopt,
+    }),
+    adopt: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:adopt",
+      tag: WS_METHODS.dockerAdopt,
+    }),
+    release: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:release",
+      tag: WS_METHODS.dockerRelease,
+    }),
+    setKeep: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:set-keep",
+      tag: WS_METHODS.dockerSetKeep,
+    }),
+    /** Access to yours, by thread (`threadId`) or for every thread; read again after Revoke. */
+    access: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:docker:access",
+      tag: WS_METHODS.dockerListAccess,
+      idleTtlMs: 0,
+      staleTimeMs: 0,
+    }),
+    /** The thread's own containers Revoke would stop, for its confirmation. */
+    previewRevoke: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:preview-revoke",
+      tag: WS_METHODS.dockerPreviewRevoke,
+    }),
+    revokeAccess: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:revoke-access",
+      tag: WS_METHODS.dockerRevokeAccess,
     }),
     answerApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:answer-approval",

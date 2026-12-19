@@ -150,6 +150,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.subscribeDockerResources]: AuthOrchestrationReadScope,
   // Like answering a secret request: a held Docker call runs as a terminal could.
   [WS_METHODS.dockerAnswerApproval]: AuthTerminalOperateScope,
+  // Moving, pinning and revoking decide what agents may do with a root-equivalent socket.
+  [WS_METHODS.dockerPreviewAdopt]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerAdopt]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerRelease]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerSetKeep]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerPreviewRevoke]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerRevokeAccess]: AuthTerminalOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

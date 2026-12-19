@@ -9584,6 +9584,7 @@
   "6df4c22a9ae17336": "Hantera användning",
   "47e42d183b693f86": "Tillåt en gång",
   "4222a1f88e11aacb": "Alltid för det här projektet",
+  "53ba69bbc26f9ad6": "Tillåt för den här tråden",
   "173c8f4c7ea2e6c9": "Alltid för Docker i det här projektet",
   "af3ccec767786267": "Docker-begäran",
   "4ab63dac213f3c11": [
@@ -15972,18 +15973,82 @@
   "fc0044675f8c903d": "Att ändra Docker-åtkomsten kräver full åtkomst till den här datorn; ändra den på den datorn.",
   "c4bb72dccd606c6e": "Agenter får ingen Docker-socket på den här datorn. Slå på den med Alla projekt valt.",
   "111a44209dc6e701": "Ta bort",
+  "54da6e3aecb976b5": "Kunde inte läsa vad Adoptera skulle flytta.",
+  "379181f49e7c8234": "Adopteringen misslyckades.",
+  "4078a564e0e04343": "Adoptera stacken till tråden",
+  "1dce4e54b13aec45": "Adoptera till tråden",
+  "97f0018b4571d48f": "Adoptera stacken till projektet",
+  "4af042624473a76f": "Adoptera till projektet",
+  "96c7ed18c447029d": "Behåll kunde inte ändras.",
+  "408a421cca683b52": "Sluta behålla",
+  "a51e035ce74eef1f": "Behåll",
+  "1ea187195e821c3c": "Det kunde inte släppas.",
+  "ba778cdf41a7d442": "Släpp",
+  "8c1e8bcda51c2ab7": "Kunde inte läsa vad Återkalla skulle stoppa.",
+  "28d76a4a84d1f3be": "Återkallandet misslyckades.",
+  "7a2388859c34fd10": "Återkalla allt",
+  "d97c3883dc88a2d0": "Åtkomst till dina",
+  "10332cfe7ee75683": "Dina resurser som trådar får använda för att du tillät det. De förblir dina: ingen regel eller städning rör dem.",
+  "c69c8abfde775710": [
+    "Adoptera till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "8be29db5870442f7": "Adoptera till det här projektet?",
+  "1ad813991ba3f6d3": "Dess agenter kan sedan hantera dem som sina egna, och borttagningsreglerna gäller för dem. De skapades utanför Noli, så inget har kontrollerat dem mot Docker-reglerna.",
+  "c5c9da63fcdf713e": "Läser…",
+  "f9b2947a9d7f77ec": [
+    "Enligt Docker-reglerna skulle det: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "dddd8d2f404ffb9d": "Adoptera",
+  "889c1f4f2e461ba3": [
+    "Återkalla åtkomsten för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "86b2c6ef41030258": "Tråden förlorar åtkomsten direkt och dess öppna loggar och skal på dem stängs. Ingen av dess egna containrar använder dem.",
+  "dd2e369eb6955533": [
+    "Tråden förlorar åtkomsten direkt och dess öppna loggar och skal på dem stängs. De här egna containrarna använder dem och stoppas: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "b2f25ab144171d94": "återskapad av tråden",
+  "bd3386b20bcef1b8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till"
+  ],
   "8cccdd816828c82c": "Dina",
   "09a0b781cb169691": "Byggcache",
   "f6e72f9bac870c49": "Docker-motor",
   "d5eacfca9bdfa62b": "Hitta automatiskt",
   "767b5cc6ad883a10": "Ingen Docker-motor hittades",
+  "9be4e06860a073e2": "Härledd",
+  "1415d99f868ee9c3": ["Åtkomst: ", ["count"]],
+  "04d01774687ef70c": "Behållen",
   "976608f077d0449e": "Containrar",
   "1194418cd2569a83": "Volymer",
   "f238023949775432": "Nätverk",
   "4188ef53a7b02ef1": "Avbilder",
   "82599ed907683dd4": ["Visa ", ["count"]],
   "b9d6733cf907cc78": "Resurser",
-  "7e38ff333cc376c7": "Det som finns på den här motorn. Agenter har inte skapat något via Noli än, så allt är ditt.",
+  "b3015cf84d5cd896": "Vad som finns på den här motorn, per ägare. Adoptera ger något av ditt till en tråd eller ett projekt; Behåll sparar en tråds resurs när tråden tas bort.",
   "d2b3edfa3d5fa305": "Här finns inget.",
   "c4ea91aa6243351e": "Listan kommer tillbaka när motorn svarar.",
   "f4f001a4c7ec3d19": "nätverk",
@@ -16014,13 +16079,6 @@
       "v": "v"
     },
     " körs"
-  ],
-  "bd3386b20bcef1b8": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " till"
   ],
   "5b953bf05b020594": "Välj en dator för att se dess Docker-motor.",
   "0cffa622d8f58534": "Noli på den här datorn har inte stöd för Docker. Uppdatera det för att se motorn här.",

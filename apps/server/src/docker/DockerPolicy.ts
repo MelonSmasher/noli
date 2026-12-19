@@ -250,6 +250,34 @@ export function evaluateContainerCreate(
   body: unknown,
   context: DockerPolicyContext,
 ): DockerPolicyVerdict {
+  const { findings, binds } = containerFindings(body, context);
+  return verdictOf(findings, binds.roots, binds.asked);
+}
+
+/**
+ * What an existing container's config breaks under policy: it never passed the proxy, so Adopt
+ * and a question about access list these first.
+ */
+export function dockerContainerBreaks(
+  inspect: unknown,
+  context: DockerPolicyContext,
+): ReadonlyArray<string> {
+  return containerFindings({ HostConfig: record(record(inspect).HostConfig) }, context)
+    .findings.filter((item) => item.mode !== "allow")
+    .map((item) => item.detail);
+}
+
+/** What an existing volume's driver or options break under policy. */
+export function dockerVolumeBreaks(
+  inspect: unknown,
+  rules: DockerPolicyRules,
+): ReadonlyArray<string> {
+  const json = record(inspect);
+  const verdict = evaluateVolumeCreate({ Driver: json.Driver, DriverOpts: json.Options }, rules);
+  return verdict.kind === "allow" ? [] : verdict.findings.map((item) => item.detail);
+}
+
+function containerFindings(body: unknown, context: DockerPolicyContext) {
   const json = record(body);
   const host = record(json.HostConfig);
   const { rules } = context;
@@ -322,7 +350,7 @@ export function evaluateContainerCreate(
       findings.push(finding(rules, "publishedPorts", `publish ports on ${open.join(", ")}`));
     }
   }
-  return verdictOf(findings, binds.roots, binds.asked);
+  return { findings, binds };
 }
 
 /** `exec` can raise privileges in a running container; nothing else in its body is a rule. */

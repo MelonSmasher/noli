@@ -9487,6 +9487,7 @@
   "6df4c22a9ae17336": "Manage usage",
   "47e42d183b693f86": "Allow once",
   "4222a1f88e11aacb": "Always for this project",
+  "53ba69bbc26f9ad6": "Allow for this thread",
   "173c8f4c7ea2e6c9": "Always for Docker in this project",
   "af3ccec767786267": "Docker request",
   "4ab63dac213f3c11": [
@@ -15868,18 +15869,85 @@
   "fc0044675f8c903d": "Changing Docker access needs full access to this machine; change it on that machine.",
   "c4bb72dccd606c6e": "Agents get no Docker socket on this machine. Turn it on with All projects selected.",
   "111a44209dc6e701": "Remove",
+  "54da6e3aecb976b5": "Could not read what Adopt would move.",
+  "379181f49e7c8234": "Adopt failed.",
+  "4078a564e0e04343": "Adopt stack into thread",
+  "1dce4e54b13aec45": "Adopt into thread",
+  "97f0018b4571d48f": "Adopt stack into project",
+  "4af042624473a76f": "Adopt into project",
+  "96c7ed18c447029d": "Keep could not be changed.",
+  "408a421cca683b52": "Unkeep",
+  "a51e035ce74eef1f": "Keep",
+  "1ea187195e821c3c": "It could not be released.",
+  "ba778cdf41a7d442": "Release",
+  "8c1e8bcda51c2ab7": "Could not read what Revoke would stop.",
+  "28d76a4a84d1f3be": "Revoke failed.",
+  "7a2388859c34fd10": "Revoke all",
+  "d97c3883dc88a2d0": "Access to yours",
+  "10332cfe7ee75683": "Resources of yours that threads may use because you allowed it. They stay yours: no rule or cleanup touches them.",
+  "c69c8abfde775710": [
+    "Adopt into",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "8be29db5870442f7": "Adopt into this project?",
+  "1ad813991ba3f6d3": "Its agents can then manage these like their own, and the deletion rules apply to them. They were made outside Noli, so nothing checked them against the Docker rules.",
+  "c5c9da63fcdf713e": "Reading…",
+  "f9b2947a9d7f77ec": [
+    "Under the Docker rules it would ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "dddd8d2f404ffb9d": "Adopt",
+  "889c1f4f2e461ba3": [
+    "Revoke",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "’s access?"
+  ],
+  "86b2c6ef41030258": "The thread loses access at once and its open logs and shells on them close. None of its own containers use them.",
+  "dd2e369eb6955533": [
+    "The thread loses access at once and its open logs and shells on them close. These containers of its own use them and are stopped:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "b2f25ab144171d94": "rebuilt by the thread",
+  "bd3386b20bcef1b8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more"
+  ],
   "8cccdd816828c82c": "Yours",
   "09a0b781cb169691": "Build cache",
   "f6e72f9bac870c49": "Docker engine",
   "d5eacfca9bdfa62b": "Find automatically",
   "767b5cc6ad883a10": "No Docker engine found",
+  "9be4e06860a073e2": "Inferred",
+  "1415d99f868ee9c3": ["Access: ", ["count"]],
+  "04d01774687ef70c": "Kept",
   "976608f077d0449e": "Containers",
   "1194418cd2569a83": "Volumes",
   "f238023949775432": "Networks",
   "4188ef53a7b02ef1": "Images",
   "82599ed907683dd4": ["Show ", ["count"]],
   "b9d6733cf907cc78": "Resources",
-  "7e38ff333cc376c7": "What is on this engine. Agents have not made anything through Noli yet, so all of it is yours.",
+  "b3015cf84d5cd896": "What is on this engine, by owner. Adopt gives something of yours to a thread or project; Keep holds a thread's resource when the thread is deleted.",
   "d2b3edfa3d5fa305": "Nothing here.",
   "c4ea91aa6243351e": "The list returns when the engine answers.",
   "f4f001a4c7ec3d19": "network",
@@ -15910,13 +15978,6 @@
       "v": "v"
     },
     " running"
-  ],
-  "bd3386b20bcef1b8": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " more"
   ],
   "5b953bf05b020594": "Choose one machine to see its Docker engine.",
   "0cffa622d8f58534": "This machine’s Noli does not serve Docker. Update it to see its engine here.",

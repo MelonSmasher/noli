@@ -328,3 +328,43 @@ describe("DockerInventory", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("classifyDockerEntry", () => {
+  const thread = ThreadId.make("thread-1");
+  const grant = (createdAtMs: number): DockerResources.DockerAccessRow => ({
+    engineId: "engine",
+    threadId: thread,
+    kind: "volume",
+    dockerId: "pgdata",
+    createdAtMs,
+    grantedAtMs: 1,
+    startChecked: false,
+    bindRoots: [],
+    replacementOf: null,
+  });
+  const volume = { kind: "volume" as const, id: "pgdata", name: "pgdata", createdAtMs: 1000 };
+
+  it("keeps access and inference on yours, never ownership", () => {
+    const entry = DockerInventory.classifyDockerEntry(
+      volume,
+      undefined,
+      new Map([[thread, grant(1000)]]),
+      thread,
+    );
+    expect(entry.owner).toEqual({ kind: "user" });
+    expect(entry.attribution).toBe("inferred");
+    expect(entry.inferredThreadId).toBe(thread);
+    expect(entry.access).toEqual([thread]);
+  });
+
+  it("drops access to a volume made again under the same name", () => {
+    const entry = DockerInventory.classifyDockerEntry(
+      volume,
+      undefined,
+      new Map([[thread, grant(999)]]),
+      undefined,
+    );
+    expect(entry.access).toBeUndefined();
+    expect(entry.attribution).toBe("none");
+  });
+});

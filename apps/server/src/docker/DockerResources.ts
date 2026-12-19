@@ -66,6 +66,34 @@ export const parseDockerTagRowId = (dockerId: string) => {
   return { imageId: dockerId.slice(0, space), name: dockerId.slice(space + 1) };
 };
 
+/** Kinds of yours a thread can be given access to; images of yours stay read-only. */
+export type DockerAccessKind = "container" | "volume" | "network";
+
+/** One `docker_access` row: a thread may use this resource of yours (§1 Access to yours). */
+export interface DockerAccessRow {
+  readonly engineId: string;
+  /** Null on a check-only row: a rebuilt service whose access ended, still checked on starts. */
+  readonly threadId: ThreadId | null;
+  readonly kind: DockerAccessKind;
+  readonly dockerId: string;
+  /** Docker's creation time; a volume's identity is its name plus this. */
+  readonly createdAtMs: number;
+  readonly grantedAtMs: number;
+  readonly startChecked: boolean;
+  readonly bindRoots: ReadonlyArray<string>;
+  /** A rebuilt service: the container it replaced. */
+  readonly replacementOf: string | null;
+}
+
+export type DockerAccessPatch = Partial<
+  Pick<DockerAccessRow, "startChecked" | "bindRoots" | "createdAtMs">
+>;
+
+/** Every row on one resource, by thread (`""` for the check-only row). */
+export type DockerAccessRows = ReadonlyMap<string, ReadonlyMap<string, DockerAccessRow>>;
+
+export const dockerAccessThreadKey = (threadId: ThreadId | null) => threadId ?? "";
+
 export interface DockerRowChange {
   readonly engineId: string;
   readonly kind: DockerRowKind;
@@ -99,6 +127,40 @@ export class DockerResources extends Context.Service<
       never,
       Scope.Scope
     >;
+    /** The engine's access rows by resource key (`kind:id`), live like `rows`. */
+    readonly access: (engineId: string) => Effect.Effect<DockerAccessRows>;
+    /** Writes access rows whole, in one transaction; unchanged ones are skipped. */
+    readonly grantAccess: (
+      rows: ReadonlyArray<DockerAccessRow>,
+    ) => Effect.Effect<void, PersistenceSqlError>;
+    readonly updateAccess: (
+      engineId: string,
+      kind: DockerAccessKind,
+      dockerId: string,
+      threadId: ThreadId | null,
+      patch: DockerAccessPatch,
+    ) => Effect.Effect<void, PersistenceSqlError>;
+    /** Deletes access rows; with no `threadId` given, every row on that resource. */
+    readonly removeAccess: (
+      engineId: string,
+      keys: ReadonlyArray<{
+        readonly kind: DockerAccessKind;
+        readonly dockerId: string;
+        readonly threadId?: ThreadId | null;
+      }>,
+    ) => Effect.Effect<void, PersistenceSqlError>;
+    /**
+     * Ends a thread's access, on every engine or to the resources named: its rows go, except a
+     * rebuilt service's, which stays as a check-only row. Answers the rows it ended.
+     */
+    readonly endAccess: (
+      threadId: ThreadId,
+      keys?: ReadonlyArray<{
+        readonly engineId: string;
+        readonly kind: DockerAccessKind;
+        readonly dockerId: string;
+      }>,
+    ) => Effect.Effect<ReadonlyArray<DockerAccessRow>, PersistenceSqlError>;
     /** Any engine has a row whose starts must be checked, so the watcher has to run. */
     readonly anyStartChecked: Effect.Effect<boolean, PersistenceSqlError>;
     /**
@@ -179,6 +241,33 @@ const fromDb = (row: DbRow): DockerResourceRow => ({
 const sameRow = (left: DockerResourceRow, right: DockerResourceRow) =>
   JSON.stringify({ ...left, updatedAtMs: 0 }) === JSON.stringify({ ...right, updatedAtMs: 0 });
 
+interface DbAccessRow {
+  readonly engine_id: string;
+  readonly thread_id: string;
+  readonly kind: DockerAccessKind;
+  readonly docker_id: string;
+  readonly created_at: number;
+  readonly granted_at: number;
+  readonly start_checked: number;
+  readonly bind_roots: string;
+  readonly replacement_of: string | null;
+}
+
+const accessFromDb = (row: DbAccessRow): DockerAccessRow => ({
+  engineId: row.engine_id,
+  threadId: row.thread_id === "" ? null : (row.thread_id as ThreadId),
+  kind: row.kind,
+  dockerId: row.docker_id,
+  createdAtMs: Number(row.created_at),
+  grantedAtMs: Number(row.granted_at),
+  startChecked: Number(row.start_checked) === 1,
+  bindRoots: stringArray(row.bind_roots),
+  replacementOf: row.replacement_of,
+});
+
+const sameAccessRow = (left: DockerAccessRow, right: DockerAccessRow) =>
+  JSON.stringify(left) === JSON.stringify(right);
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const changes = yield* PubSub.unbounded<DockerRowChange>();
@@ -215,6 +304,139 @@ const make = Effect.gen(function* () {
   });
 
   const publish = (change: DockerRowChange) => PubSub.publish(changes, change);
+
+  const accessMirrors = new Map<string, Map<string, Map<string, DockerAccessRow>>>();
+  const access = Effect.fn("DockerResources.access")(function* (engineId: string) {
+    const loaded = accessMirrors.get(engineId);
+    if (loaded !== undefined) return loaded as DockerAccessRows;
+    return yield* loading.withPermit(
+      Effect.gen(function* () {
+        const again = accessMirrors.get(engineId);
+        if (again !== undefined) return again as DockerAccessRows;
+        const found = yield* sql<DbAccessRow>`
+          SELECT * FROM docker_access WHERE engine_id = ${engineId}
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          // Unreadable rows give no access, the safe side, until the next read.
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not read Docker access rows.", cause).pipe(Effect.as(null)),
+          ),
+        );
+        if (found === null) return new Map() as DockerAccessRows;
+        const mirror = new Map<string, Map<string, DockerAccessRow>>();
+        for (const row of found.map(accessFromDb)) {
+          const key = dockerRowKey(row.kind, row.dockerId);
+          const byThread = mirror.get(key) ?? new Map<string, DockerAccessRow>();
+          byThread.set(dockerAccessThreadKey(row.threadId), row);
+          mirror.set(key, byThread);
+        }
+        accessMirrors.set(engineId, mirror);
+        return mirror as DockerAccessRows;
+      }),
+    );
+  });
+  const accessMirror = (engineId: string) =>
+    access(engineId).pipe(Effect.map((rows) => rows as Map<string, Map<string, DockerAccessRow>>));
+
+  const writeAccess = (row: DockerAccessRow) => sql`
+    INSERT INTO docker_access (
+      engine_id, thread_id, kind, docker_id, created_at, granted_at, start_checked, bind_roots,
+      replacement_of
+    ) VALUES (
+      ${row.engineId}, ${dockerAccessThreadKey(row.threadId)}, ${row.kind}, ${row.dockerId},
+      ${row.createdAtMs}, ${row.grantedAtMs}, ${row.startChecked ? 1 : 0},
+      ${JSON.stringify(row.bindRoots)}, ${row.replacementOf}
+    )
+    ON CONFLICT (engine_id, thread_id, kind, docker_id) DO UPDATE SET
+      created_at = excluded.created_at,
+      granted_at = excluded.granted_at,
+      start_checked = excluded.start_checked,
+      bind_roots = excluded.bind_roots,
+      replacement_of = excluded.replacement_of
+  `;
+
+  const grantAccess = Effect.fn("DockerResources.grantAccess")(function* (
+    rows: ReadonlyArray<DockerAccessRow>,
+  ) {
+    const changed: Array<DockerAccessRow> = [];
+    for (const row of rows) {
+      const mirror = yield* accessMirror(row.engineId);
+      const existing = mirror
+        .get(dockerRowKey(row.kind, row.dockerId))
+        ?.get(dockerAccessThreadKey(row.threadId));
+      if (existing === undefined || !sameAccessRow(existing, row)) {
+        changed.push(row);
+      }
+    }
+    if (changed.length === 0) return;
+    yield* sql
+      .withTransaction(Effect.forEach(changed, writeAccess, { discard: true }))
+      .pipe(Effect.mapError(sqlError("grantDockerAccess")));
+    for (const row of changed) {
+      const mirror = yield* accessMirror(row.engineId);
+      const key = dockerRowKey(row.kind, row.dockerId);
+      const byThread = mirror.get(key) ?? new Map<string, DockerAccessRow>();
+      byThread.set(dockerAccessThreadKey(row.threadId), row);
+      mirror.set(key, byThread);
+      yield* publish({ engineId: row.engineId, kind: row.kind, dockerId: row.dockerId });
+    }
+  });
+
+  const updateAccess = Effect.fn("DockerResources.updateAccess")(function* (
+    engineId: string,
+    kind: DockerAccessKind,
+    dockerId: string,
+    threadId: ThreadId | null,
+    patch: DockerAccessPatch,
+  ) {
+    const existing = (yield* access(engineId))
+      .get(dockerRowKey(kind, dockerId))
+      ?.get(dockerAccessThreadKey(threadId));
+    if (existing === undefined) return;
+    yield* grantAccess([{ ...existing, ...patch }]);
+  });
+
+  const removeAccess = Effect.fn("DockerResources.removeAccess")(function* (
+    engineId: string,
+    keys: ReadonlyArray<{
+      readonly kind: DockerAccessKind;
+      readonly dockerId: string;
+      readonly threadId?: ThreadId | null;
+    }>,
+  ) {
+    const mirror = yield* accessMirror(engineId);
+    const present: Array<DockerAccessRow> = [];
+    for (const key of keys) {
+      const byThread = mirror.get(dockerRowKey(key.kind, key.dockerId));
+      if (byThread === undefined) continue;
+      if (key.threadId === undefined) present.push(...byThread.values());
+      else {
+        const row = byThread.get(dockerAccessThreadKey(key.threadId));
+        if (row !== undefined) present.push(row);
+      }
+    }
+    if (present.length === 0) return;
+    yield* sql
+      .withTransaction(
+        Effect.forEach(
+          present,
+          (row) => sql`
+            DELETE FROM docker_access
+            WHERE engine_id = ${engineId} AND thread_id = ${dockerAccessThreadKey(row.threadId)}
+              AND kind = ${row.kind} AND docker_id = ${row.dockerId}
+          `,
+          { discard: true },
+        ),
+      )
+      .pipe(Effect.mapError(sqlError("removeDockerAccess")));
+    for (const row of present) {
+      const key = dockerRowKey(row.kind, row.dockerId);
+      const byThread = mirror.get(key);
+      byThread?.delete(dockerAccessThreadKey(row.threadId));
+      if (byThread?.size === 0) mirror.delete(key);
+      yield* publish({ engineId, kind: row.kind, dockerId: row.dockerId });
+    }
+  });
 
   const write = (row: DockerResourceRow) => sql`
     INSERT INTO docker_resources (
@@ -291,8 +513,68 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const endAccess = Effect.fn("DockerResources.endAccess")(function* (
+    threadId: ThreadId,
+    keys?: ReadonlyArray<{
+      readonly engineId: string;
+      readonly kind: DockerAccessKind;
+      readonly dockerId: string;
+    }>,
+  ) {
+    const found = yield* sql<DbAccessRow>`
+      SELECT * FROM docker_access WHERE thread_id = ${threadId}
+    `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readThreadDockerAccess")));
+    const ended = found
+      .map(accessFromDb)
+      .filter(
+        (row) =>
+          keys === undefined ||
+          keys.some(
+            (key) =>
+              key.engineId === row.engineId &&
+              key.kind === row.kind &&
+              key.dockerId === row.dockerId,
+          ),
+      );
+    if (ended.length === 0) return ended;
+    yield* sql
+      .withTransaction(
+        Effect.forEach(
+          ended,
+          (row) =>
+            sql`
+              DELETE FROM docker_access
+              WHERE engine_id = ${row.engineId} AND thread_id = ${threadId}
+                AND kind = ${row.kind} AND docker_id = ${row.dockerId}
+            `.pipe(
+              Effect.andThen(
+                row.replacementOf === null ? Effect.void : writeAccess({ ...row, threadId: null }),
+              ),
+            ),
+          { discard: true },
+        ),
+      )
+      .pipe(Effect.mapError(sqlError("endDockerAccess")));
+    for (const row of ended) {
+      const mirror = accessMirrors.get(row.engineId);
+      if (mirror !== undefined) {
+        const key = dockerRowKey(row.kind, row.dockerId);
+        const byThread = mirror.get(key) ?? new Map<string, DockerAccessRow>();
+        byThread.delete(threadId);
+        if (row.replacementOf !== null) byThread.set("", { ...row, threadId: null });
+        if (byThread.size === 0) mirror.delete(key);
+        else mirror.set(key, byThread);
+      }
+      yield* publish({ engineId: row.engineId, kind: row.kind, dockerId: row.dockerId });
+    }
+    return ended;
+  });
+
   const anyStartChecked = sql<{ readonly found: number }>`
-    SELECT 1 AS found FROM docker_resources WHERE start_checked = 1 LIMIT 1
+    SELECT 1 AS found FROM docker_resources WHERE start_checked = 1
+    UNION ALL
+    SELECT 1 AS found FROM docker_access WHERE start_checked = 1
+    LIMIT 1
   `.pipe(
     NodeSqliteClient.readOnly,
     Effect.map((found) => found.length > 0),
@@ -357,6 +639,11 @@ const make = Effect.gen(function* () {
     record,
     update,
     remove,
+    access,
+    grantAccess,
+    updateAccess,
+    removeAccess,
+    endAccess,
     subscribeChanges: PubSub.subscribe(changes),
     anyStartChecked,
     withTurns,

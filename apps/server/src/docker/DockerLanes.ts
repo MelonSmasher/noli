@@ -49,6 +49,7 @@ export function toDockerResource(
     name: entry.name,
     owner: entry.owner,
     attribution: entry.attribution,
+    ...(entry.inferredThreadId === undefined ? {} : { inferredThreadId: entry.inferredThreadId }),
     ...(entry.state === undefined ? {} : { state: entry.state }),
     ...(entry.image === undefined ? {} : { image: entry.image }),
     ...(entry.networks === undefined ? {} : { networks: entry.networks }),
@@ -58,6 +59,7 @@ export function toDockerResource(
     ...(size === undefined ? {} : { sizeBytes: size }),
     createdAt: DateTime.makeUnsafe(entry.createdAtMs),
     ...(entry.compose === undefined ? {} : { compose: entry.compose }),
+    ...(entry.access === undefined ? {} : { access: entry.access }),
   };
 }
 
