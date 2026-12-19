@@ -662,13 +662,10 @@ const make = Effect.gen(function* () {
     network: (ref: string) => `/networks/${encodeURIComponent(ref)}`,
   } as const;
 
-  /** What a name, ID or ID prefix names now, or null when nothing does. */
-  const resolve = Effect.fnUntraced(function* (
-    session: Pick<Standpoint, "docker">,
+  const inspected = (
     kind: "container" | "image" | "volume" | "network",
-    ref: string,
-  ) {
-    const answer = yield* session.docker.send(`inspect ${kind}`, "GET", INSPECT_PATHS[kind](ref));
+    answer: { readonly status: number; readonly body: unknown },
+  ) => {
     if (answer.status !== 200) return null;
     const json = record(answer.body);
     const resolved: Resolved =
@@ -684,6 +681,18 @@ const make = Effect.gen(function* () {
             json,
           };
     return resolved.id === "" ? null : resolved;
+  };
+
+  /** What a name, ID or ID prefix names now, or null when nothing does. */
+  const resolve = Effect.fnUntraced(function* (
+    session: Pick<Standpoint, "docker">,
+    kind: "container" | "image" | "volume" | "network",
+    ref: string,
+  ) {
+    return inspected(
+      kind,
+      yield* session.docker.send(`inspect ${kind}`, "GET", INSPECT_PATHS[kind](ref)),
+    );
   });
 
   const notOwned = (resource: string, owner: DockerOwner | null) =>
@@ -4120,15 +4129,16 @@ const make = Effect.gen(function* () {
     encodeURIComponent(JSON.stringify({ ancestor: [imageId] }));
 
   /**
-   * Removes a thread's or project's recorded resource, rechecking it first: still recorded and as
-   * `still` expects, not kept, the same resource. Containers are stopped first, then removed with
-   * `v=false`; an image only with every tag it has recorded and no container using it, and a
-   * shared one only when `shared` allows it.
+   * Removes a recorded resource if still recorded as `still` expects, not kept, and the same one.
+   * Containers go with `v=false`, stopped first when `stop`, else left while running (a cleanup
+   * plan lists only stopped ones); an image only with all its tags recorded, no container using
+   * it, and shared only when `shared` allows.
    */
   const removeChecked = Effect.fnUntraced(function* (
     planned: DockerResources.DockerResourceRow,
     still: (row: DockerResources.DockerResourceRow) => boolean,
     shared: boolean,
+    stop: boolean,
   ) {
     const state = yield* engineState();
     if (state.engineId !== planned.engineId) return { kind: "unavailable" } as const;
@@ -4137,7 +4147,14 @@ const make = Effect.gen(function* () {
     if (!still(row)) return { kind: "skipped" } as const;
     if (row.kind === "tag") return { kind: "gone" } as const;
     if (row.keep !== null) return { kind: "kept", reason: "kept" } as const;
-    const found = yield* resolve(state, row.kind, row.dockerId);
+    const answer = yield* state.docker.send(
+      `inspect ${row.kind}`,
+      "GET",
+      INSPECT_PATHS[row.kind](row.dockerId),
+    );
+    // Only a 404 is absence: on any other failure the row stays and is tried again later.
+    if (answer.status !== 200 && answer.status !== 404) return { kind: "unavailable" } as const;
+    const found = inspected(row.kind, answer);
     if (found === null || found.id !== row.dockerId) return { kind: "gone" } as const;
     if (row.kind === "volume" && found.createdAtMs !== row.createdAtMs) {
       return { kind: "gone" } as const;
@@ -4153,12 +4170,19 @@ const make = Effect.gen(function* () {
             } as const);
     switch (row.kind) {
       case "container": {
-        const stopped = yield* state.docker.send(
-          "stop container",
-          "POST",
-          `/containers/${found.id}/stop`,
-        );
-        if (stopped.status === 404) return { kind: "gone" } as const;
+        if (!stop) {
+          const current = record(found.json.State);
+          if (current.Running === true || current.Paused === true || current.Restarting === true) {
+            return { kind: "kept", reason: "in use" } as const;
+          }
+        } else {
+          const stopped = yield* state.docker.send(
+            "stop container",
+            "POST",
+            `/containers/${found.id}/stop`,
+          );
+          if (stopped.status === 404) return { kind: "gone" } as const;
+        }
         const removed = yield* state.docker.send(
           "remove container",
           "DELETE",
@@ -4221,6 +4245,7 @@ const make = Effect.gen(function* () {
       due,
       (row) => row.removeAfterMs !== null && row.removeAfterMs <= nowMs,
       false,
+      true,
     );
   });
 
@@ -4236,6 +4261,7 @@ const make = Effect.gen(function* () {
       planned,
       (row) => DockerResources.sameRecord(row, planned),
       planned.shared,
+      false,
     );
   });
 

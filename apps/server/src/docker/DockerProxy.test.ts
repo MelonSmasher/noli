@@ -118,8 +118,10 @@ describe("dockerLogText", () => {
   });
 });
 
-/** An engine with nothing on it, which never emits an event. */
-const emptyEngine = (() => {
+type EngineSend = DockerEngine.DockerConnection["send"];
+
+/** An engine with nothing listed, which never emits an event; `send` answers what a test asks. */
+const fakeEngine = (send: EngineSend = () => Effect.die("unused")) => {
   const endpoint = { socketPath: "/var/run/docker.sock", source: "known" as const };
   return DockerEngine.DockerEngine.of({
     discover: () => Effect.succeed({ candidates: [endpoint], selected: endpoint }),
@@ -139,14 +141,14 @@ const emptyEngine = (() => {
         rootless: false,
         get: (_operation, path) =>
           Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
-        send: () => Effect.die("unused"),
+        send,
         call: () => Effect.die("unused"),
         read: () => Effect.die("unused"),
         openStream: () => Effect.die("unused"),
         openEvents: () => Effect.succeed(Stream.never),
       }),
   });
-})();
+};
 
 const projectId = ProjectId.make("project-1");
 const knownThread = ThreadId.make("thread-1");
@@ -162,7 +164,7 @@ const threadStores = Layer.mergeAll(
   } as unknown as ProjectStore.ProjectStoreV2["Service"]),
 );
 
-const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>) =>
+const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>, engine = fakeEngine()) =>
   Layer.build(
     layerAgentThreadEnvironment.pipe(
       Layer.provideMerge(layerDockerProxy),
@@ -181,7 +183,7 @@ const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>) =>
       Layer.provideMerge(DockerVolumeFiles.layer),
       Layer.provideMerge(DockerInventory.layer),
       Layer.provideMerge(DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
-      Layer.provide(Layer.succeed(DockerEngine.DockerEngine, emptyEngine)),
+      Layer.provide(Layer.succeed(DockerEngine.DockerEngine, engine)),
       Layer.provide(threadStores),
       Layer.provide(
         Layer.succeed(
@@ -247,5 +249,87 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
       });
       expect(proxy.boundSocket(knownThread)).toBeNull();
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a cleanup leaves a container that started since its preview, and a failed inspect keeps the row",
+    () =>
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const states: Record<string, { readonly status: number; readonly running?: boolean }> = {
+          started: { status: 200, running: true },
+          exited: { status: 200, running: false },
+          flaky: { status: 500 },
+        };
+        const sent: Array<string> = [];
+        const engine = fakeEngine((_operation, method, path) =>
+          Effect.sync(() => {
+            sent.push(`${method} ${path}`);
+            const inspect = /^\/containers\/([^/?]+)\/json$/.exec(path);
+            if (method === "GET" && inspect !== null) {
+              const state = states[inspect[1]!] ?? { status: 404 };
+              return {
+                status: state.status,
+                body:
+                  state.status === 200
+                    ? { Id: inspect[1], Name: `/${inspect[1]}`, State: { Running: state.running } }
+                    : { message: "engine trouble" },
+              };
+            }
+            return { status: method === "DELETE" ? 204 : 404, body: null };
+          }),
+        );
+        const context = yield* buildProxy(runtimeDir, [], engine);
+        const proxy = Context.get(context, DockerProxy);
+        const inventory = Context.get(context, DockerInventory.DockerInventory);
+        const resources = Context.get(context, DockerResources.DockerResources);
+        // Listed first, so the inventory's reconcile doesn't drop the rows written below.
+        yield* inventory.acquire;
+        yield* inventory.ready;
+
+        const row = (dockerId: string): DockerResources.DockerResourceRow => ({
+          engineId: "engine-1",
+          kind: "container",
+          dockerId,
+          createdAtMs: 0,
+          owner: { kind: "thread", threadId: knownThread, projectId },
+          origin: "agent",
+          adopted: false,
+          shared: false,
+          keep: null,
+          stoppedBy: null,
+          removeAfterMs: 1,
+          tags: [],
+          startChecked: false,
+          bindRoots: [],
+          intermediates: [],
+          updatedAtMs: 0,
+        });
+        for (const id of Object.keys(states)) yield* resources.record(row(id));
+
+        expect(yield* proxy.removePlanned(row("started"))).toEqual({
+          kind: "kept",
+          reason: "in use",
+        });
+        expect(yield* proxy.removePlanned(row("exited"))).toEqual({ kind: "removed" });
+        // Only a 404 means the container is gone; maintenance retries the rest later.
+        expect(yield* proxy.removeRecorded(row("flaky"), 2)).toEqual({ kind: "unavailable" });
+        expect(sent).toEqual([
+          "GET /containers/started/json",
+          "GET /containers/exited/json",
+          "DELETE /containers/exited?v=false&force=false",
+          "GET /containers/flaky/json",
+        ]);
+        // Deletion rules still stop before removing.
+        states.flaky = { status: 200, running: true };
+        expect(yield* proxy.removeRecorded(row("flaky"), 2)).toEqual({ kind: "removed" });
+        expect(sent.slice(4)).toEqual([
+          "GET /containers/flaky/json",
+          "POST /containers/flaky/stop",
+          "DELETE /containers/flaky?v=false&force=false",
+        ]);
+      }).pipe(Effect.scoped),
   );
 });
