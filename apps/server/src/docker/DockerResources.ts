@@ -255,6 +255,8 @@ export class DockerResources extends Context.Service<
     readonly projectRows: (
       projectId: ProjectId,
     ) => Effect.Effect<ReadonlyArray<DockerResourceRow>, PersistenceSqlError>;
+    /** Every project that owns a row, itself or through a thread, on any engine. */
+    readonly projectIds: Effect.Effect<ReadonlyArray<ProjectId>, PersistenceSqlError>;
     /** The earliest pending removal on any engine, or null when nothing waits. */
     readonly nextRemovalAt: Effect.Effect<number | null, PersistenceSqlError>;
     /** Rows whose removal is due, oldest first, at most `limit`. */
@@ -735,6 +737,15 @@ const make = Effect.gen(function* () {
     return found.map(fromDb);
   });
 
+  const projectIds = sql<{ readonly project_id: string }>`
+    SELECT DISTINCT project_id FROM docker_resources
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.map((found) => found.map((row) => row.project_id as ProjectId)),
+    Effect.mapError(sqlError("readDockerProjectIds")),
+    Effect.withSpan("DockerResources.projectIds"),
+  );
+
   const nextRemovalAt = sql<{ readonly at: number | null }>`
     SELECT MIN(remove_after) AS at FROM docker_resources WHERE remove_after IS NOT NULL
   `.pipe(
@@ -997,6 +1008,7 @@ const make = Effect.gen(function* () {
     endAccess,
     threadRows,
     projectRows,
+    projectIds,
     nextRemovalAt,
     dueRows,
     apply,

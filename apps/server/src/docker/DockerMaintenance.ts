@@ -187,7 +187,27 @@ export const layer = Layer.effectDiscard(
       return stuck;
     });
 
+    // A project removed while this server couldn't clean up after it (the CLI with no server
+    // running, a crash right after the removal) still owns rows: they go as its removal would.
+    const removedProjects = Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      for (const projectId of yield* resources.projectIds) {
+        const removed = yield* projects.get(projectId).pipe(
+          Effect.map(Option.isNone),
+          Effect.orElseSucceed(() => false),
+        );
+        if (!removed) continue;
+        const rows = yield* resources.projectRows(projectId);
+        yield* resources.apply(planDockerProjectRemoval(projectId, rows, false, nowMs));
+      }
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not clean up after removed projects' Docker resources.", cause),
+      ),
+    );
+
     yield* Effect.gen(function* () {
+      yield* removedProjects;
       let retry = RETRY_MIN;
       for (;;) {
         const next = yield* resources.nextRemovalAt.pipe(Effect.orElseSucceed(() => null));
