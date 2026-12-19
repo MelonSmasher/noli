@@ -55,7 +55,7 @@ One command, `scripts/upstream-sync.ts <tag>`, does steps 2 to 6. Spike S6 did t
 
 1. **Notice.** A scheduled job on a development machine asks GitHub once a day for upstream's latest release. The product itself never does.
 2. **Import.** Fetch the tag and the commits since the previous tag (`--shallow-exclude`), not the whole history. Commit the tag's tree on `upstream-stable`.
-3. **Rename.** Run `scripts/rebrand.ts` and commit the result on `upstream-noli`. The script also deletes every removed path, so upstream's edits to removed files never reach a merge.
+3. **Rename.** Run `scripts/rebrand.ts <tree> --tools-root <this checkout>` and commit the result on `upstream-noli`. The tools root supplies `gt` and the formatter; without it the catalogs are not re-keyed and nothing is formatted. The script also deletes every removed path, so upstream's edits to removed files never reach a merge.
 4. **Report.** Write the release's report (section 10) from upstream's commit titles and paths.
 5. **Promote what is waiting** (rule 7).
 6. **Merge** `upstream-noli` into a branch `sync-<tag>` cut from `staging`, with `git rerere` on.
