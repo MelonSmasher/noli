@@ -64,6 +64,11 @@ export interface ConnectionCatalogEntry {
    * memory until Noli quits. `EnvironmentRegistry.remember` retries the save.
    */
   readonly sessionOnly?: true;
+  /**
+   * Its platform paused it, as a phone does in the background or while a Mesh listener refuses:
+   * disconnected and shown offline, its cached data kept and shown, apart from the user's switch.
+   */
+  readonly suspended?: true;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(
@@ -99,6 +104,11 @@ export class BearerConnectionRegistration extends Schema.TaggedClass<BearerConne
         versionSkew: Schema.optionalKey(ConnectionVersionSkew),
       }),
     ),
+    /**
+     * Installs a new platform entry suspended, so it never starts connecting before the platform
+     * resumes it with `EnvironmentRegistry.setPlatformSuspended`. Ignored once the entry exists.
+     */
+    suspended: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {}
 

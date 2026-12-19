@@ -72,6 +72,16 @@ function withoutUnsupported(entry: ConnectionCatalogEntry): ConnectionCatalogEnt
   return rest;
 }
 
+/** Switched on, compatible and not suspended. A suspended entry still counts as enabled elsewhere. */
+function entryWantsConnection(entry: ConnectionCatalogEntry): boolean {
+  return entry.enabled && entry.unsupportedReason === undefined && entry.suspended !== true;
+}
+
+function withSuspension(entry: ConnectionCatalogEntry, suspended: boolean): ConnectionCatalogEntry {
+  const { suspended: _suspended, ...rest } = entry;
+  return suspended ? { ...rest, suspended: true } : rest;
+}
+
 export class EnvironmentNotRegisteredError extends Schema.TaggedError<EnvironmentNotRegisteredError>()(
   "EnvironmentNotRegisteredError",
   {
@@ -190,6 +200,14 @@ export class EnvironmentRegistry extends Context.Service<
       environmentId: EnvironmentId,
       error: ConnectionBlockedError | null,
     ) => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
+    /**
+     * Pauses or resumes a platform environment without touching its cache, drafts, outbox or
+     * credentials. The suspension outlives re-registration and is apart from `setEnabled`.
+     */
+    readonly setPlatformSuspended: (
+      environmentId: EnvironmentId,
+      suspended: boolean,
+    ) => Effect.Effect<void, EnvironmentNotRegisteredError>;
     readonly state: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<SupervisorConnectionState, EnvironmentNotRegisteredError>;
@@ -293,6 +311,7 @@ export const make = Effect.gen(function* () {
     ReadonlyMap<EnvironmentId, EnvironmentServiceScope>
   >(new Map());
   const platformEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
+  const suspendedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
   const persistedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     new Set(persistedRoutesByEnvironment.keys()),
   );
@@ -389,7 +408,7 @@ export const make = Effect.gen(function* () {
           const supervisor = yield* EnvironmentSupervisor.make(entry, {
             // Seed the intent to avoid publishing a false switched-off state
             // before an enabled, compatible environment starts connecting.
-            initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
+            initiallyDesired: entryWantsConnection(entry),
             followLabel: (label) => followServerLabel(environmentId, label),
           }).pipe(
             Effect.provideService(Connectivity.Connectivity, connectivity),
@@ -746,13 +765,23 @@ export const make = Effect.gen(function* () {
               ? registered
               : entryWithLabel(registered, previous.target.label);
           const pinned = (yield* Ref.get(pinnedEnvironmentIds)).has(target.environmentId);
+          // Only a new platform entry is seeded; later, `setPlatformSuspended` alone decides.
+          const seededSuspended =
+            registration._tag === "BearerConnectionRegistration" &&
+            registration.suspended === true &&
+            !(yield* Ref.get(platformEnvironmentIds)).has(target.environmentId);
+          const suspended =
+            seededSuspended || (yield* Ref.get(suspendedEnvironmentIds)).has(target.environmentId);
           const baseEntry: ConnectionCatalogEntry =
             previous?.unsupportedReason !== undefined &&
             pullRequestRoutingConnectionKey(previous) ===
               pullRequestRoutingConnectionKey(registered)
               ? { ...labelled, ...unsupportedState(previous) }
               : labelled;
-          const entry: ConnectionCatalogEntry = pinned ? { ...baseEntry, pinned: true } : baseEntry;
+          const entry = withSuspension(
+            pinned ? { ...baseEntry, pinned: true } : baseEntry,
+            suspended,
+          );
           const persisted = (yield* Ref.get(persistedEnvironmentIds)).has(target.environmentId);
           if (
             persisted ||
@@ -778,6 +807,11 @@ export const make = Effect.gen(function* () {
             next.add(target.environmentId);
             return next;
           });
+          if (seededSuspended) {
+            yield* Ref.update(suspendedEnvironmentIds, (current) =>
+              new Set(current).add(target.environmentId),
+            );
+          }
 
           // Secondary desktop-local backends (e.g. a parallel WSL backend) live
           // on their own loopback origin, so they authenticate with a bearer
@@ -908,6 +942,12 @@ export const make = Effect.gen(function* () {
           );
           if (Exit.isFailure(revoked)) return false;
           yield* Ref.update(platformEnvironmentIds, (current) => {
+            const next = new Set(current);
+            next.delete(environmentId);
+            return next;
+          });
+          yield* Ref.update(suspendedEnvironmentIds, (current) => {
+            if (!current.has(environmentId)) return current;
             const next = new Set(current);
             next.delete(environmentId);
             return next;
@@ -1187,7 +1227,9 @@ export const make = Effect.gen(function* () {
           return nextEntries;
         });
         if (lease !== undefined) {
-          yield* enabled ? lease.supervisor.connect : lease.supervisor.disconnect;
+          yield* entryWantsConnection(next)
+            ? lease.supervisor.connect
+            : lease.supervisor.disconnect;
         } else if (enabled) {
           yield* createServiceScope(next);
         }
@@ -1291,7 +1333,44 @@ export const make = Effect.gen(function* () {
             new Map(current).set(environmentId, { ...lease, entry: next }),
           );
           if (error !== null) yield* lease.supervisor.disconnect;
-          else if (next.enabled) yield* lease.supervisor.connect;
+          else if (entryWantsConnection(next)) yield* lease.supervisor.connect;
+        }
+        yield* SubscriptionRef.update(entries, (current) =>
+          new Map(current).set(environmentId, next),
+        );
+      }),
+    );
+  });
+
+  const setPlatformSuspended = Effect.fn("EnvironmentRegistry.setPlatformSuspended")(function* (
+    environmentId: EnvironmentId,
+    suspended: boolean,
+  ) {
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+        if (entry === undefined || !(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+          return yield* new EnvironmentNotRegisteredError({ environmentId });
+        }
+        yield* Ref.update(suspendedEnvironmentIds, (current) => {
+          if (current.has(environmentId) === suspended) return current;
+          const next = new Set(current);
+          if (suspended) next.add(environmentId);
+          else next.delete(environmentId);
+          return next;
+        });
+        if ((entry.suspended === true) === suspended) return;
+        const next = withSuspension(entry, suspended);
+        // In place, like `setEnabled`: the supervisor keeps its generation and durable streams.
+        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+        if (lease !== undefined) {
+          yield* SubscriptionRef.update(serviceScopes, (current) =>
+            new Map(current).set(environmentId, { ...lease, entry: next }),
+          );
+          yield* entryWantsConnection(next)
+            ? lease.supervisor.connect
+            : lease.supervisor.disconnect;
         }
         yield* SubscriptionRef.update(entries, (current) =>
           new Map(current).set(environmentId, next),
@@ -1316,6 +1395,7 @@ export const make = Effect.gen(function* () {
     setEnabled,
     setPinned,
     setCompatibility,
+    setPlatformSuspended,
     state,
     stateChanges,
     run,
