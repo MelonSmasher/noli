@@ -1,6 +1,8 @@
 import {
+  DOCKER_LOG_BYTES_MAX,
   WS_METHODS,
   type DockerCleanupResult,
+  type DockerLogsChunk,
   type DockerEngineStatus,
   type DockerLane,
   type DockerResource,
@@ -42,8 +44,26 @@ export interface DockerResourcesState {
   readonly finishedCleanups: ReadonlyArray<DockerCleanupResult>;
 }
 
-const laneGroup = (lane: DockerLane) =>
-  lane.owner.kind === "thread" ? 0 : lane.owner.kind === "project" ? 1 : 2;
+const LANE_GROUP_ORDER = ["thread", "inferred", "deleted", "project", "user"] as const;
+const laneGroup = (lane: DockerLane) => LANE_GROUP_ORDER.indexOf(lane.group);
+
+/** What a log viewer holds: the newest `DOCKER_LOG_BYTES_MAX` of the log. */
+export interface DockerLogsState {
+  readonly text: string;
+  /** Earlier output was dropped, by the server's tail or by this cap. */
+  readonly truncated: boolean;
+}
+
+export function appendDockerLogs(state: DockerLogsState, chunk: DockerLogsChunk): DockerLogsState {
+  const text = state.text + chunk.text;
+  // Characters, not bytes: a cheap bound that keeps at least the cap's worth of bytes.
+  if (text.length <= DOCKER_LOG_BYTES_MAX) {
+    return { text, truncated: state.truncated || chunk.truncated };
+  }
+  const cut = text.length - DOCKER_LOG_BYTES_MAX;
+  const line = text.indexOf("\n", cut);
+  return { text: text.slice(line === -1 ? cut : line + 1), truncated: true };
+}
 
 /** Unchanged lanes keep their identity, so a change re-renders only the lane it touched. */
 export function applyDockerResourcesEvent(
@@ -69,7 +89,7 @@ export function applyDockerResourcesEvent(
     lanes.push(changed.get(lane.id) ?? lane);
     changed.delete(lane.id);
   }
-  // A new lane joins the end of its group: threads, then projects, then yours.
+  // A new lane joins the end of its group; one that changes group keeps its place until reopened.
   for (const lane of changed.values()) {
     const after = lanes.findLastIndex((existing) => laneGroup(existing) <= laneGroup(lane));
     lanes.splice(after + 1, 0, lane);
@@ -134,6 +154,22 @@ export function createDockerEnvironmentAtoms<R, E>(
           ),
         ),
     }),
+    /** A container's log; subscribed only while its viewer is open. */
+    logs: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:docker:logs",
+      tag: WS_METHODS.subscribeDockerLogs,
+      idleTtlMs: 0,
+      transform: (chunks) =>
+        chunks.pipe(
+          Stream.mapAccum(
+            (): DockerLogsState => ({ text: "", truncated: false }),
+            (state, chunk) => {
+              const next = appendDockerLogs(state, chunk);
+              return [next, [next]] as const;
+            },
+          ),
+        ),
+    }),
     list: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:list",
       tag: WS_METHODS.dockerList,
@@ -191,6 +227,15 @@ export function createDockerEnvironmentAtoms<R, E>(
     remove: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:remove",
       tag: WS_METHODS.dockerRemove,
+    }),
+    /** A lane's Stop and Start: accepted at once; the lane shows each container as it changes. */
+    stopLane: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:stop-lane",
+      tag: WS_METHODS.dockerStopLane,
+    }),
+    startLane: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:start-lane",
+      tag: WS_METHODS.dockerStartLane,
     }),
     /** The delete prompt's Remove: Noli's maintenance removes them now, in order. */
     scheduleRemoval: createEnvironmentRpcCommand(runtime, {

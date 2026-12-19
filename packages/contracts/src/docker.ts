@@ -418,18 +418,36 @@ export const DockerResourceScope = Schema.Union([
 ]);
 export type DockerResourceScope = typeof DockerResourceScope.Type;
 
-/** `user`, `thread:<id>` or `project:<id>`: one lane per owner. */
+/**
+ * `user`, `thread:<id>` or `project:<id>`: one lane per owner. Yours that points at one thread
+ * (inferred) has its own lane, `inferred:<thread id>`, until you adopt it.
+ */
 export const DockerLaneId = Schema.String;
 export type DockerLaneId = typeof DockerLaneId.Type;
 
-export const dockerLaneId = (owner: DockerOwner): DockerLaneId =>
+export const dockerLaneId = (owner: DockerOwner, inferredThreadId?: ThreadId): DockerLaneId =>
   owner.kind === "thread"
     ? `thread:${owner.threadId}`
     : owner.kind === "project"
       ? `project:${owner.projectId}`
-      : "user";
+      : inferredThreadId === undefined
+        ? "user"
+        : `inferred:${inferredThreadId}`;
 
-/** Lanes of each kind (thread, project) in a snapshot; the rest are counted behind "N more". */
+/**
+ * Where a lane sits on the map: threads, stacks inferred to a thread, deleted threads whose
+ * resources wait for removal, projects, then yours.
+ */
+export const DockerLaneGroup = Schema.Literals([
+  "thread",
+  "inferred",
+  "deleted",
+  "project",
+  "user",
+]);
+export type DockerLaneGroup = typeof DockerLaneGroup.Type;
+
+/** Lanes of each group but yours in a snapshot; the rest are counted behind "N more". */
 export const DOCKER_LANES_PER_KIND = 6;
 /** Containers drawn per lane, with their volumes and networks; the rest arrive by page. */
 export const DOCKER_MODULES_PER_LANE = 6;
@@ -442,10 +460,16 @@ export const DOCKER_UPDATE_COALESCE_MS = 250;
 export const DockerLane = Schema.Struct({
   id: DockerLaneId,
   owner: DockerOwner,
+  group: DockerLaneGroup,
+  /** An inferred lane: the thread whose worktree its stack points at. */
+  inferredThreadId: Schema.optional(ThreadId),
   counts: DockerResourceCounts,
   /** From the last disk count; null before any. */
   bytes: Schema.NullOr(NonNegativeInt),
-  /** The rows the lane draws: its first containers, then the volumes and networks they use. */
+  /**
+   * The rows the lane draws: its first containers, the volumes and networks they use, then
+   * volumes of its own that no drawn container mounts.
+   */
   rows: Schema.Array(DockerResource),
   /** Resources in the lane not in `rows`. */
   moreRows: NonNegativeInt,
@@ -690,6 +714,35 @@ export type DockerRemoveInput = typeof DockerRemoveInput.Type;
 
 export const DockerActionResult = Schema.Struct({ result: Schema.String });
 export type DockerActionResult = typeof DockerActionResult.Type;
+
+/** Stops or starts every container of a thread's or project's lane. */
+export const DockerLaneActionInput = Schema.Struct({ owner: DockerAdoptOwner });
+export type DockerLaneActionInput = typeof DockerLaneActionInput.Type;
+
+/** Accepted: the containers counted are stopped or started one by one after the answer. */
+export const DockerLaneActionAccepted = Schema.Struct({ count: NonNegativeInt });
+export type DockerLaneActionAccepted = typeof DockerLaneActionAccepted.Type;
+
+/** A container's log, read on demand: at most this many lines back… */
+export const DOCKER_LOG_TAIL_MAX = 500;
+/** …and this many bytes in any one message; a client keeps no more than this of a followed log. */
+export const DOCKER_LOG_BYTES_MAX = 256 * 1024;
+
+export const DockerLogsInput = Schema.Struct({
+  container: TrimmedNonEmptyString,
+  tail: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: DOCKER_LOG_TAIL_MAX })),
+  /** Keep the stream open for new lines while the client stays subscribed. */
+  follow: Schema.Boolean,
+});
+export type DockerLogsInput = typeof DockerLogsInput.Type;
+
+/** The next stretch of log text, stdout and stderr interleaved as Docker wrote them. */
+export const DockerLogsChunk = Schema.Struct({
+  text: Schema.String,
+  /** Earlier output in this stretch was dropped to stay under `DOCKER_LOG_BYTES_MAX`. */
+  truncated: Schema.Boolean,
+});
+export type DockerLogsChunk = typeof DockerLogsChunk.Type;
 
 /** Items a preview lists past this many are counted instead. */
 export const DOCKER_DELETION_PREVIEW_MAX = 100;

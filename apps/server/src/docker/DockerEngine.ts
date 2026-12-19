@@ -56,6 +56,18 @@ export interface DockerConnection {
     operation: string,
     path: string,
   ) => Effect.Effect<{ readonly status: number; readonly bytes: Buffer }, DockerEngineUnavailable>;
+  /**
+   * A GET whose body streams for as long as the scope (followed logs), opened once the daemon
+   * has answered; a status of 300 or more fails with `DockerRequestError`.
+   */
+  readonly openStream: (
+    operation: string,
+    path: string,
+  ) => Effect.Effect<
+    Stream.Stream<Uint8Array, DockerEngineUnavailable>,
+    DockerEngineUnavailable | DockerRequestError,
+    Scope.Scope
+  >;
   /** Opens `/events` and resolves once the daemon has answered, so nothing after it is missed. */
   readonly openEvents: (
     types: ReadonlyArray<string>,
@@ -352,11 +364,11 @@ const make = Effect.gen(function* () {
       },
     );
 
-  const openEventsAt = (socketPath: string, path: string) =>
+  const openStreamAt = (socketPath: string, operation: string, path: string) =>
     Effect.acquireRelease(
       Effect.callback<NodeHttp.IncomingMessage, DockerEngineUnavailable | DockerRequestError>(
         (resume) => {
-          // A stream that lives as long as the watcher, so it never holds a pooled socket.
+          // A stream that lives as long as its reader, so it never holds a pooled socket.
           const outgoing = NodeHttp.request(
             { socketPath, path, method: "GET", agent: false, headers: { host: "docker" } },
             (response) => {
@@ -364,7 +376,7 @@ const make = Effect.gen(function* () {
               if (status >= 300) {
                 response.resume();
                 outgoing.destroy();
-                resume(Effect.fail(new DockerRequestError({ operation: "events", status })));
+                resume(Effect.fail(new DockerRequestError({ operation, status })));
                 return;
               }
               resume(Effect.succeed(response));
@@ -383,7 +395,14 @@ const make = Effect.gen(function* () {
         Stream.fromAsyncIterable(
           response as AsyncIterable<Uint8Array>,
           () => new DockerEngineUnavailable({ endpoint: socketPath }),
-        ).pipe(
+        ),
+      ),
+    );
+
+  const openEventsAt = (socketPath: string, path: string) =>
+    openStreamAt(socketPath, "events", path).pipe(
+      Effect.map((bytes) =>
+        bytes.pipe(
           Stream.decodeText,
           Stream.splitLines,
           Stream.map(parseDockerEvent),
@@ -429,6 +448,7 @@ const make = Effect.gen(function* () {
         exchangeBytes(socketPath, "GET", `${prefix}${path}`, undefined).pipe(
           Effect.withSpan("DockerEngine.read", { attributes: { operation } }),
         ),
+      openStream: (operation, path) => openStreamAt(socketPath, operation, `${prefix}${path}`),
       openEvents: (types) =>
         openEventsAt(
           socketPath,

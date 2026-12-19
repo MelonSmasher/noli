@@ -5,6 +5,7 @@ import {
   DockerLane,
   dockerLaneId,
   type DockerEngineId,
+  type DockerLaneGroup,
   type DockerLaneId,
   type DockerResource,
   type DockerResourceCounts,
@@ -36,6 +37,10 @@ export function inDockerScope(entry: DockerEntry, scope: DockerResourceScope): b
   }
 }
 
+/** The lane an entry is drawn in: its owner's, or for yours that points at a thread, its own. */
+export const dockerEntryLaneId = (entry: DockerEntry): DockerLaneId =>
+  dockerLaneId(entry.owner, entry.owner.kind === "user" ? entry.inferredThreadId : undefined);
+
 export function toDockerResource(
   entry: DockerEntry,
   engineId: DockerEngineId,
@@ -55,6 +60,9 @@ export function toDockerResource(
     ...(entry.networks === undefined ? {} : { networks: entry.networks }),
     ...(entry.mounts === undefined ? {} : { mounts: entry.mounts }),
     ...(entry.ports === undefined ? {} : { ports: entry.ports }),
+    ...(entry.removeAfterMs === undefined
+      ? {}
+      : { removeAfter: DateTime.makeUnsafe(entry.removeAfterMs) }),
     keep: entry.keep,
     ...(size === undefined ? {} : { sizeBytes: size }),
     createdAt: DateTime.makeUnsafe(entry.createdAtMs),
@@ -99,10 +107,24 @@ export function countDockerEntries(entries: Iterable<DockerEntry>): DockerResour
 interface LaneGroup {
   readonly id: DockerLaneId;
   readonly owner: DockerEntry["owner"];
+  readonly inferredThreadId: DockerEntry["inferredThreadId"];
   readonly entries: Array<DockerEntry>;
   running: number;
   newestMs: number;
+  /** A thread's resource waits out a deletion rule: the thread is deleted. */
+  waiting: boolean;
 }
+
+const laneGroupOf = (group: LaneGroup): DockerLaneGroup =>
+  group.owner.kind === "thread"
+    ? group.waiting
+      ? "deleted"
+      : "thread"
+    : group.owner.kind === "project"
+      ? "project"
+      : group.inferredThreadId === undefined
+        ? "user"
+        : "inferred";
 
 interface BuiltDockerLane {
   readonly lane: DockerLane;
@@ -122,35 +144,53 @@ function groupLanes(entries: Iterable<DockerEntry>, scope: DockerResourceScope) 
   const groups = new Map<DockerLaneId, LaneGroup>();
   for (const entry of entries) {
     if (!inDockerScope(entry, scope)) continue;
-    const id = dockerLaneId(entry.owner);
+    const id = dockerEntryLaneId(entry);
     let group = groups.get(id);
     if (group === undefined) {
-      group = { id, owner: entry.owner, entries: [], running: 0, newestMs: 0 };
+      group = {
+        id,
+        owner: entry.owner,
+        inferredThreadId: entry.owner.kind === "user" ? entry.inferredThreadId : undefined,
+        entries: [],
+        running: 0,
+        newestMs: 0,
+        waiting: false,
+      };
       groups.set(id, group);
     }
     group.entries.push(entry);
     if (entry.state === "running") group.running += 1;
+    if (entry.removeAfterMs !== undefined) group.waiting = true;
     group.newestMs = Math.max(group.newestMs, entry.createdAtMs);
   }
   return groups;
 }
 
-/** Threads with something running, then the rest, then projects, newest first; yours last. */
+/** The order lanes are drawn in, `laneLimit` of each group; yours always comes last. */
+const LANE_GROUPS = ["thread", "inferred", "deleted", "project"] as const;
+
+/**
+ * Threads with something running, then the rest, then stacks inferred to a thread, deleted
+ * threads still waiting, then projects, each newest first; yours last.
+ */
 function orderLanes(groups: ReadonlyMap<DockerLaneId, LaneGroup>, laneLimit: number) {
   const newest = (left: LaneGroup, right: LaneGroup) =>
     right.newestMs - left.newestMs || left.id.localeCompare(right.id);
   const all = [...groups.values()];
-  const threads = all
-    .filter((group) => group.owner.kind === "thread")
-    .toSorted(
-      (left, right) => Number(right.running > 0) - Number(left.running > 0) || newest(left, right),
-    );
-  const projects = all.filter((group) => group.owner.kind === "project").toSorted(newest);
-  return {
-    others: [...threads.slice(0, laneLimit), ...projects.slice(0, laneLimit)],
-    user: groups.get("user"),
-    hidden: Math.max(0, threads.length - laneLimit) + Math.max(0, projects.length - laneLimit),
-  };
+  const others: Array<LaneGroup> = [];
+  let hidden = 0;
+  for (const kind of LANE_GROUPS) {
+    const lanes = all
+      .filter((group) => laneGroupOf(group) === kind)
+      .toSorted((left, right) =>
+        kind === "thread"
+          ? Number(right.running > 0) - Number(left.running > 0) || newest(left, right)
+          : newest(left, right),
+      );
+    others.push(...lanes.slice(0, laneLimit));
+    hidden += Math.max(0, lanes.length - laneLimit);
+  }
+  return { others, user: groups.get("user"), hidden };
 }
 
 function buildLane(
@@ -182,7 +222,13 @@ function buildLane(
   for (const container of containers) {
     for (const id of container.networks ?? []) draw(dockerEntryKey("network", id));
   }
-  const ownRows = rows.filter((entry) => dockerLaneId(entry.owner) === group.id).length;
+  // A deleted thread's waiting volume, or one a project kept, is drawn even with no container.
+  const loose = group.entries
+    .filter((entry) => entry.kind === "volume" && !drawn.has(dockerEntryKey(entry.kind, entry.id)))
+    .toSorted(compareDockerEntries)
+    .slice(0, modules);
+  for (const volume of loose) draw(dockerEntryKey(volume.kind, volume.id));
+  const ownRows = rows.filter((entry) => dockerEntryLaneId(entry) === group.id).length;
   let bytes = 0;
   for (const entry of group.entries) {
     bytes += input.sizes.get(dockerEntryKey(entry.kind, entry.id)) ?? 0;
@@ -190,6 +236,8 @@ function buildLane(
   const lane: DockerLane = {
     id: group.id,
     owner: group.owner,
+    group: laneGroupOf(group),
+    ...(group.inferredThreadId === undefined ? {} : { inferredThreadId: group.inferredThreadId }),
     counts: countDockerEntries(group.entries),
     bytes: input.sized ? bytes : null,
     rows: rows.map((entry) => toDockerResource(entry, input.engineId, input.sizes)),
@@ -259,7 +307,7 @@ export function listDockerLane(input: {
   for (const entry of input.entries) {
     if (
       entry.kind === input.kind &&
-      dockerLaneId(entry.owner) === input.lane &&
+      dockerEntryLaneId(entry) === input.lane &&
       inDockerScope(entry, input.scope)
     ) {
       matching.push(entry);

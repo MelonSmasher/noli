@@ -30,12 +30,17 @@ import {
   NetworkIcon,
   PinIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { m } from "../../i18n/messages";
 import { formatBytes } from "../../lib/formatBytes";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { dockerEnvironment } from "../../state/docker";
+import {
+  closeDockerCleanup,
+  openDockerCleanup,
+  type DockerCleanupRequest,
+} from "../docker/dockerCleanupDialogStore";
 import { useProject, useThreadShell } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
@@ -572,21 +577,46 @@ function noticeWhenFinished(input: {
   else unsubscribe = stop;
 }
 
-/**
- * Prune… and Clean up… for one machine: a preview first (disk use counted again on open), a new
- * plan for every change of ticks, then the plan applied; removal runs on the machine afterwards.
- */
+/** Prune… and Clean up… for one machine, or Clean up… alone for one lane. */
 export function DockerCleanupActions({
   environmentId,
   scope,
   connected,
+  presets = ["prune", "cleanup"],
+  variant = "outline",
 }: {
   readonly environmentId: EnvironmentId;
   readonly scope: DockerResourceScope;
   readonly connected: boolean;
+  readonly presets?: ReadonlyArray<DockerCleanupPreset>;
+  readonly variant?: "outline" | "ghost";
 }) {
-  const gt = useGT();
   const canClean = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  if (!canClean) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5">
+      {presets.map((preset) => (
+        <Button
+          key={preset}
+          size="xs"
+          variant={variant}
+          disabled={!connected}
+          onClick={() => openDockerCleanup({ environmentId, scope, preset })}
+        >
+          {preset === "prune" ? <T>Prune…</T> : <T>Clean up…</T>}
+        </Button>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The prune or cleanup dialog for one machine: a preview first (disk use counted again on open),
+ * a new plan for every change of ticks, then the plan applied; removal runs on the machine after.
+ */
+export function DockerCleanupDialog({ request }: { readonly request: DockerCleanupRequest }) {
+  const { environmentId, scope, preset } = request;
+  const gt = useGT();
   const { environments } = useEnvironments();
   const machine =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
@@ -594,18 +624,16 @@ export function DockerCleanupActions({
   const refreshDiskUse = useAtomCommand(dockerEnvironment.refreshDiskUse, { reportFailure: false });
   const preview = useAtomCommand(dockerEnvironment.previewCleanup, { reportFailure: false });
   const apply = useAtomCommand(dockerEnvironment.applyCleanup, { reportFailure: false });
-  const [preset, setPreset] = useState<DockerCleanupPreset | null>(null);
   const [kinds, setKinds] = useState<ReadonlyArray<DockerCleanupKind>>(
     DOCKER_CLEANUP_DEFAULT_KINDS,
   );
   const [toggled, setToggled] = useState<ReadonlyArray<DockerResourceKey>>([]);
   const [plan, setPlan] = useState<DockerCleanupPlan | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Only the newest preview's answer is shown; an older one may land after it.
   const latest = useRef(0);
-  if (!canClean) return null;
 
   const load = async (
     next: DockerCleanupPreset,
@@ -625,26 +653,21 @@ export function DockerCleanupActions({
     else setError(failureText(result, gt`Could not read what a cleanup would remove.`));
   };
 
-  const open = async (next: DockerCleanupPreset) => {
-    setPreset(next);
-    setKinds(DOCKER_CLEANUP_DEFAULT_KINDS);
-    setToggled([]);
-    setPlan(null);
-    setLoading(true);
-    // Sizes come from the last disk count; count again so the estimate is current.
-    await refreshDiskUse({ environmentId, input: {} });
-    await load(next, DOCKER_CLEANUP_DEFAULT_KINDS, []);
-  };
+  // Sizes come from the last disk count; count again so the estimate is current.
+  const countDisk = useEffectEvent(() => refreshDiskUse({ environmentId, input: {} }));
+  const loadFirst = useEffectEvent(() => load(preset, DOCKER_CLEANUP_DEFAULT_KINDS, []));
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- counts disk use and reads the first plan from the machine when the dialog opens
+  useEffect(() => {
+    void countDisk().then(loadFirst);
+  }, []);
 
   const toggleKind = (kind: DockerCleanupKind) => {
-    if (preset === null) return;
     const next = kinds.includes(kind) ? kinds.filter((each) => each !== kind) : [...kinds, kind];
     setKinds(next);
     void load(preset, next, toggled);
   };
 
   const toggleItem = (item: DockerCleanupItem) => {
-    if (preset === null) return;
     const key = keyOf(item);
     const next = toggled.some((each) => keyOf(each) === key)
       ? toggled.filter((each) => keyOf(each) !== key)
@@ -662,10 +685,10 @@ export function DockerCleanupActions({
     if (result._tag !== "Success") {
       setError(failureText(result, gt`The cleanup could not start.`));
       // A refused token is spent or expired; a fresh plan lets the user try again.
-      if (preset !== null) void load(preset, kinds, toggled);
+      void load(preset, kinds, toggled);
       return;
     }
-    setPreset(null);
+    closeDockerCleanup();
     const count = result.value.count;
     const toastId = toastManager.add({
       type: "loading",
@@ -689,97 +712,84 @@ export function DockerCleanupActions({
   const busy = loading || applying;
   const count = plan?.selectedCount ?? 0;
   return (
-    <span className="flex items-center gap-1.5">
-      <Button size="xs" variant="outline" disabled={!connected} onClick={() => void open("prune")}>
-        <T>Prune…</T>
-      </Button>
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={!connected}
-        onClick={() => void open("cleanup")}
-      >
-        <T>Clean up…</T>
-      </Button>
-      <Dialog
-        open={preset !== null}
-        onOpenChange={(next) => {
-          if (!next) setPreset(null);
-        }}
-      >
-        <DialogPopup className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {preset === "prune" ? (
-                <T>
-                  Prune agent resources on <Var>{machine}</Var>
-                </T>
-              ) : (
-                <T>
-                  Clean up Docker on <Var>{machine}</Var>
-                </T>
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {preset === "prune" ? (
-                <T>
-                  Removes what threads made that nothing uses any more. Your own resources are never
-                  included.
-                </T>
-              ) : (
-                <T>
-                  A preview. Nothing is removed until you confirm, and anything that changes before
-                  then is skipped.
-                </T>
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            {plan === null ? (
-              error === null ? (
-                <p className="text-sm text-muted-foreground">
-                  <T>Counting disk use and reading what can go…</T>
-                </p>
-              ) : null
-            ) : preset === "prune" ? (
-              <PrunePlan plan={plan} kinds={kinds} disabled={applying} onToggleKind={toggleKind} />
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) closeDockerCleanup();
+      }}
+    >
+      <DialogPopup className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>
+            {preset === "prune" ? (
+              <T>
+                Prune agent resources on <Var>{machine}</Var>
+              </T>
             ) : (
-              <CleanupPlanBody
-                environmentId={environmentId}
-                plan={plan}
-                disabled={applying}
-                onToggleItem={toggleItem}
-              />
+              <T>
+                Clean up Docker on <Var>{machine}</Var>
+              </T>
             )}
-            {error !== null ? (
-              <p role="alert" className="text-sm text-destructive-foreground">
-                {error}
+          </DialogTitle>
+          <DialogDescription>
+            {preset === "prune" ? (
+              <T>
+                Removes what threads made that nothing uses any more. Your own resources are never
+                included.
+              </T>
+            ) : (
+              <T>
+                A preview. Nothing is removed until you confirm, and anything that changes before
+                then is skipped.
+              </T>
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          {plan === null ? (
+            error === null ? (
+              <p className="text-sm text-muted-foreground">
+                <T>Counting disk use and reading what can go…</T>
               </p>
+            ) : null
+          ) : preset === "prune" ? (
+            <PrunePlan plan={plan} kinds={kinds} disabled={applying} onToggleKind={toggleKind} />
+          ) : (
+            <CleanupPlanBody
+              environmentId={environmentId}
+              plan={plan}
+              disabled={applying}
+              onToggleItem={toggleItem}
+            />
+          )}
+          {error !== null ? (
+            <p role="alert" className="text-sm text-destructive-foreground">
+              {error}
+            </p>
+          ) : null}
+        </DialogPanel>
+        <DialogFooter className="sm:items-center">
+          <span className="me-auto font-chrome text-xs text-muted-foreground">
+            {plan !== null && plan.selectedCount > 0 ? (
+              <T>
+                Frees about <Var>{formatBytes(plan.totalBytes)}</Var>
+              </T>
             ) : null}
-          </DialogPanel>
-          <DialogFooter className="sm:items-center">
-            <span className="me-auto font-chrome text-xs text-muted-foreground">
-              {plan !== null && plan.selectedCount > 0 ? (
-                <T>
-                  Frees about <Var>{formatBytes(plan.totalBytes)}</Var>
-                </T>
-              ) : null}
-            </span>
-            <DialogClose render={<Button variant="outline" />}>
-              <T>Cancel</T>
-            </DialogClose>
-            <Button
-              variant="destructive"
-              disabled={busy || plan === null || count === 0}
-              onClick={() => void confirm()}
-            >
-              {preset === "prune"
-                ? gt`${plural({ count }, { one: part`Prune ${{ count }} resource`, other: part`Prune ${{ count }} resources` })}`
-                : gt`${plural({ count }, { one: part`Remove ${{ count }} resource`, other: part`Remove ${{ count }} resources` })}`}
-            </Button>
-          </DialogFooter>
-        </DialogPopup>
-      </Dialog>
-    </span>
+          </span>
+          <DialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </DialogClose>
+          <Button
+            variant="destructive"
+            disabled={busy || plan === null || count === 0}
+            onClick={() => void confirm()}
+          >
+            {preset === "prune"
+              ? gt`${plural({ count }, { one: part`Prune ${{ count }} resource`, other: part`Prune ${{ count }} resources` })}`
+              : gt`${plural({ count }, { one: part`Remove ${{ count }} resource`, other: part`Remove ${{ count }} resources` })}`}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }

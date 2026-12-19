@@ -22,6 +22,8 @@ import {
   type DockerThreadDeletionPreview,
   type DockerEngineProduct,
   type DockerListAccessInput,
+  type DockerLogsChunk,
+  type DockerLogsInput,
   type DockerOwner,
   type DockerOwnershipError,
   type DockerPolicyBreaks,
@@ -74,6 +76,7 @@ import { DOCKER_APPROVAL_WAITING } from "./DockerApprovals.ts";
 import * as DockerBuildKit from "./DockerBuildKit.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
+import { dockerLogChunks } from "./DockerLogs.ts";
 import * as DockerPolicy from "./DockerPolicy.ts";
 import { compareDockerEntries } from "./DockerLanes.ts";
 import * as DockerResources from "./DockerResources.ts";
@@ -215,6 +218,10 @@ export class DockerProxy extends Context.Service<
       input: DockerToolLogsInput,
       actor: DockerActor,
     ) => Effect.Effect<DockerToolLogsResult, DockerOwnershipError>;
+    /** Your view of a container's log: its last lines, then new ones while `follow` holds. */
+    readonly logStream: (
+      input: DockerLogsInput,
+    ) => Stream.Stream<DockerLogsChunk, DockerOwnershipError>;
     /** What it did, in a sentence. */
     readonly containerAction: (
       action: "stop" | "start" | "restart",
@@ -3936,6 +3943,28 @@ const make = Effect.gen(function* () {
     });
   }, Effect.scoped);
 
+  const logStream = (input: DockerLogsInput) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const state = yield* engineState();
+        const found = yield* resolveTarget(state, "container", input.container);
+        const body = yield* state.docker.openStream(
+          "container logs",
+          `/containers/${found.id}/logs?stdout=1&stderr=1&tail=${input.tail}&follow=${input.follow ? 1 : 0}`,
+        );
+        return dockerLogChunks(body, record(found.json.Config).Tty === true);
+      }),
+    ).pipe(
+      Stream.catchTag("DockerRequestError", (error) =>
+        Stream.fail(
+          new DockerActionRefused({
+            reason: `Docker: reading the logs failed (HTTP ${error.status}).`,
+          }),
+        ),
+      ),
+      Stream.withSpan("DockerProxy.logStream"),
+    );
+
   const CONTAINER_ACTIONS = {
     stop: { verb: "stopping", done: "Stopped", unchanged: "was already stopped" },
     start: { verb: "starting", done: "Started", unchanged: "was already running" },
@@ -4399,6 +4428,7 @@ const make = Effect.gen(function* () {
     agentList,
     inspect,
     logs,
+    logStream,
     containerAction,
     remove: removeResource,
     removeRecorded,

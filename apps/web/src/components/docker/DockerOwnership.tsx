@@ -1,0 +1,271 @@
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@noli/client-runtime/state/runtime";
+import {
+  type DockerAdoptInput,
+  type DockerPolicyBreaks,
+  type DockerResourceKey,
+  type EnvironmentId,
+  type ThreadId,
+} from "@noli/contracts";
+import { T, useGT, Var } from "gt-react";
+import { useState } from "react";
+
+import { dockerEnvironment } from "../../state/docker";
+import { useQuietThreadShell } from "../../state/entities";
+import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { Button } from "../ui/button";
+
+type CommandResult = AtomCommandResult<unknown, unknown>;
+
+export function failureText(result: CommandResult, fallback: string): string | null {
+  if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return null;
+  const failure = squashAtomCommandFailure(result);
+  return failure instanceof Error ? failure.message : fallback;
+}
+
+export function ThreadTitle({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const shell = useQuietThreadShell({ environmentId, threadId });
+  return <>{shell?.title ?? threadId}</>;
+}
+
+/** Adopt confirms what moves and what each item's config breaks: it never passed the proxy. */
+export function AdoptDialog({
+  environmentId,
+  input,
+  open,
+  onOpenChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly input: DockerAdoptInput;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  const gt = useGT();
+  const preview = useAtomCommand(dockerEnvironment.previewAdopt, { reportFailure: false });
+  const adopt = useAtomCommand(dockerEnvironment.adopt, { reportFailure: false });
+  const [items, setItems] = useState<ReadonlyArray<DockerPolicyBreaks> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setItems(null);
+    setError(null);
+    const result = await preview({ environmentId, input });
+    if (result._tag === "Success") setItems(result.value.items);
+    else setError(failureText(result, gt`Could not read what Adopt would move.`));
+  };
+  const confirm = async () => {
+    setBusy(true);
+    const result = await adopt({ environmentId, input });
+    setBusy(false);
+    const failure = failureText(result, gt`Adopt failed.`);
+    if (failure !== null) setError(failure);
+    else if (result._tag === "Success") onOpenChange(false);
+  };
+
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) void load();
+        onOpenChange(next);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {input.to.kind === "thread" ? (
+              <T>
+                Adopt into{" "}
+                <Var>
+                  <ThreadTitle environmentId={environmentId} threadId={input.to.threadId} />
+                </Var>
+                ?
+              </T>
+            ) : (
+              <T>Adopt into this project?</T>
+            )}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            <T>
+              Its agents can then manage these like their own, and the deletion rules apply to them.
+              They were made outside Noli, so nothing checked them against the Docker rules.
+            </T>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <div className="px-6 text-sm">
+          {items === null ? (
+            error === null ? (
+              <p className="text-muted-foreground">
+                <T>Reading…</T>
+              </p>
+            ) : null
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {items.map((item) => (
+                <li key={`${item.kind}:${item.id}`} className="flex flex-col">
+                  <span className="font-chrome text-xs text-foreground">
+                    {item.kind} {item.name || item.id.slice(0, 12)}
+                  </span>
+                  {item.breaks.length > 0 ? (
+                    <span className="text-xs text-warning-foreground">
+                      <T>
+                        Under the Docker rules it would <Var>{item.breaks.join("; ")}</Var>.
+                      </T>
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          {error !== null ? (
+            <p role="alert" className="mt-2 text-destructive-foreground">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button disabled={items === null || busy} onClick={() => void confirm()}>
+            <T>Adopt</T>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
+/** Revoke confirms which of the thread's own containers stop with it. */
+export function RevokeButton({
+  environmentId,
+  threadId,
+  resources,
+  label,
+  onRevoked,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly resources: ReadonlyArray<DockerResourceKey> | null;
+  /** Names the resource on the button, for a list of several. */
+  readonly label?: string;
+  readonly onRevoked?: () => void;
+}) {
+  const gt = useGT();
+  const preview = useAtomCommand(dockerEnvironment.previewRevoke, { reportFailure: false });
+  const revoke = useAtomCommand(dockerEnvironment.revokeAccess, { reportFailure: false });
+  const [open, setOpen] = useState(false);
+  const [stops, setStops] = useState<ReadonlyArray<{ id: string; name: string }> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = {
+    threadId,
+    ...(resources === null ? {} : { resources: resources.map(({ kind, id }) => ({ kind, id })) }),
+  };
+
+  const load = async () => {
+    setStops(null);
+    setError(null);
+    const result = await preview({ environmentId, input });
+    if (result._tag === "Success") setStops(result.value.stops);
+    else setError(failureText(result, gt`Could not read what Revoke would stop.`));
+  };
+  const confirm = async () => {
+    setBusy(true);
+    const result = await revoke({ environmentId, input });
+    setBusy(false);
+    const failure = failureText(result, gt`Revoke failed.`);
+    if (failure !== null) {
+      setError(failure);
+      return;
+    }
+    setOpen(false);
+    onRevoked?.();
+  };
+
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) void load();
+        setOpen(next);
+      }}
+    >
+      <Button
+        size="xs"
+        variant="ghost"
+        aria-label={label === undefined ? undefined : gt`Revoke access to ${{ name: label }}`}
+        onClick={() => setOpen(true)}
+      >
+        {resources === null ? gt`Revoke all` : gt`Revoke`}
+      </Button>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            <T>
+              Revoke{" "}
+              <Var>
+                <ThreadTitle environmentId={environmentId} threadId={threadId} />
+              </Var>
+              ’s access?
+            </T>
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {stops === null ? (
+              error === null ? (
+                <T>Reading…</T>
+              ) : null
+            ) : stops.length === 0 ? (
+              <T>
+                The thread loses access at once and its open logs and shells on them close. None of
+                its own containers use them.
+              </T>
+            ) : (
+              <T>
+                The thread loses access at once and its open logs and shells on them close. These
+                containers of its own use them and are stopped:{" "}
+                <Var>{stops.map((stop) => stop.name).join(", ")}</Var>.
+              </T>
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error !== null ? (
+          <p role="alert" className="px-6 text-sm text-destructive-foreground">
+            {error}
+          </p>
+        ) : null}
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            variant="destructive"
+            disabled={stops === null || busy}
+            onClick={() => void confirm()}
+          >
+            <T>Revoke</T>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}

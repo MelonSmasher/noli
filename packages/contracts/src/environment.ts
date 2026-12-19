@@ -143,6 +143,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   hostMetrics: Schema.optionalKey(Schema.Boolean),
   /** Serves `docker.*` and `subscribeDockerResources` for this machine's Docker engine. */
   docker: Schema.optionalKey(Schema.Boolean),
+  /** Serves browsing a thread's or project's Docker volume, read-only. */
+  dockerVolumeFiles: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
   threadVisitedTracking: Schema.optionalKey(Schema.Boolean),

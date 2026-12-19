@@ -1347,10 +1347,12 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "docker-resources",
-    title: msg("Docker resources"),
+    title: msg("Docker stack map"),
     to: "/settings/docker",
     dockerOnly: true,
-    searchTerms: [msg("containers images volumes networks compose yours")],
+    searchTerms: [
+      msg("containers images volumes networks compose yours lanes logs stop start prune clean up"),
+    ],
   },
   {
     id: "docker-cleanup",

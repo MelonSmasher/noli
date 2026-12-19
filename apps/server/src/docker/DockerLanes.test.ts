@@ -117,4 +117,72 @@ describe("Docker resource lanes", () => {
       DOCKER_LANES_PER_KIND * 2 + 1,
     );
   });
+
+  it("draws inferred stacks and deleted threads in lanes of their own, in map order", () => {
+    const view = hugeDaemon();
+    const entries = new Map<string, DockerEntry>();
+    const add = (entry: DockerEntry) => entries.set(`${entry.kind}:${entry.id}`, entry);
+    const projectId = ProjectId.make("project-a");
+    const live = { kind: "thread" as const, threadId: ThreadId.make("live"), projectId };
+    const idle = { kind: "thread" as const, threadId: ThreadId.make("idle"), projectId };
+    const gone = { kind: "thread" as const, threadId: ThreadId.make("gone"), projectId };
+    const container = (id: string, owner: DockerEntry["owner"], state: "running" | "exited") =>
+      add({ kind: "container", id, name: id, createdAtMs: 1, owner, ...proxied, state, rev: 1 });
+    container("live-db", live, "running");
+    container("idle-db", idle, "exited");
+    container("mine", { kind: "user" }, "running");
+    add({
+      kind: "container",
+      id: "found",
+      name: "found",
+      createdAtMs: 1,
+      owner: { kind: "user" },
+      attribution: "inferred",
+      inferredThreadId: idle.threadId,
+      keep: false,
+      state: "exited",
+      rev: 1,
+    });
+    // A deleted thread's volume waits alone, with no container to hang from.
+    add({
+      kind: "volume",
+      id: "pgdata",
+      name: "pgdata",
+      createdAtMs: 1,
+      owner: gone,
+      ...proxied,
+      removeAfterMs: 86_400_000,
+      rev: 1,
+    });
+    add({
+      kind: "volume",
+      id: "kept",
+      name: "kept",
+      createdAtMs: 1,
+      owner: { kind: "project", projectId },
+      ...proxied,
+      rev: 1,
+    });
+    const result = nextDockerResourcesEvent({ ...view, entries }, { scope: { kind: "all" } }, null);
+    const event = result?.event;
+    if (event?.type !== "snapshot") throw new Error("expected a snapshot");
+    expect(event.lanes.map((lane) => [lane.id, lane.group])).toEqual([
+      ["thread:live", "thread"],
+      ["thread:idle", "thread"],
+      [`inferred:${idle.threadId}`, "inferred"],
+      ["thread:gone", "deleted"],
+      [`project:${projectId}`, "project"],
+      ["user", "user"],
+    ]);
+    const deleted = event.lanes.find((lane) => lane.group === "deleted");
+    expect(deleted?.rows.map((row) => [row.id, row.removeAfter !== undefined])).toEqual([
+      ["pgdata", true],
+    ]);
+    expect(event.lanes.find((lane) => lane.group === "project")?.rows.map((row) => row.id)).toEqual(
+      ["kept"],
+    );
+    expect(event.lanes.find((lane) => lane.group === "user")?.rows.map((row) => row.id)).toEqual([
+      "mine",
+    ]);
+  });
 });

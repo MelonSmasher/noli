@@ -37,6 +37,7 @@ describe("Docker contracts", () => {
         {
           id: dockerLaneId(owner),
           owner,
+          group: "thread",
           counts: { containers: 1, running: 1, images: 0, volumes: 0, networks: 0 },
           bytes: null,
           rows: [

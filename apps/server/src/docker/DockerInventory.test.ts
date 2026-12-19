@@ -172,6 +172,7 @@ function makeFakeDaemon(events: Queue.Queue<DockerEngine.DockerEvent>) {
         get,
         send: () => Effect.die("unused"),
         read: () => Effect.die("unused"),
+        openStream: () => Effect.die("unused"),
         openEvents: () => Effect.succeed(Stream.fromQueue(events)),
       }),
   });

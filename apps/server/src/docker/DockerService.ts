@@ -23,7 +23,11 @@ import {
   type DockerApprovalUnavailable,
   type DockerListInput,
   type DockerListAccessInput,
+  type DockerAdoptOwner,
+  type DockerLaneActionAccepted,
   type DockerListResult,
+  type DockerLogsChunk,
+  type DockerLogsInput,
   type DockerOwnershipError,
   type DockerReleaseInput,
   type DockerRequestError,
@@ -200,6 +204,18 @@ export class DockerService extends Context.Service<
       actor: DockerProxy.AgentActor,
       input: DockerToolCleanupInput,
     ) => Effect.Effect<DockerToolCleanupResult, DockerOwnershipError>;
+    /**
+     * Your Stop or Start on a thread's or project's lane: answers with how many containers it
+     * acts on, then stops or starts them one by one (a stop can take Docker's whole timeout).
+     */
+    readonly laneAction: (
+      action: "stop" | "start",
+      owner: DockerAdoptOwner,
+    ) => Effect.Effect<DockerLaneActionAccepted, DockerOwnershipError>;
+    /** Your view of a container's log: its last lines, then new ones while `follow` holds. */
+    readonly subscribeLogs: (
+      input: DockerLogsInput,
+    ) => Stream.Stream<DockerLogsChunk, DockerOwnershipError>;
     /** A bounded snapshot, then coalesced updates; the engine is watched while it is open. */
     readonly subscribeResources: (
       input: DockerResourcesSubscribeInput,
@@ -306,6 +322,40 @@ const make = Effect.gen(function* () {
 
   const finishedCleanups = yield* PubSub.unbounded<DockerCleanupResult>();
   const background = yield* FiberSet.make<void, never>();
+
+  const laneAction = Effect.fn("DockerService.laneAction")(function* (
+    action: "stop" | "start",
+    owner: DockerAdoptOwner,
+  ) {
+    yield* inventory.acquire;
+    const view = yield* inventory.ready;
+    if (view.state.engine?.status !== "connected") return yield* unavailable(view);
+    const ids: Array<string> = [];
+    for (const entry of view.entries.values()) {
+      if (entry.kind !== "container") continue;
+      const owned =
+        owner.kind === "thread"
+          ? entry.owner.kind === "thread" && entry.owner.threadId === owner.threadId
+          : entry.owner.kind === "project" && entry.owner.projectId === owner.projectId;
+      const running = entry.state === "running" || entry.state === "paused";
+      if (owned && running === (action === "stop")) ids.push(entry.id);
+    }
+    yield* FiberSet.run(background)(
+      Effect.forEach(
+        ids,
+        (id) =>
+          proxy
+            .containerAction(action, id, user)
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning(`Docker could not ${action} a container.`, cause),
+              ),
+            ),
+        { discard: true },
+      ),
+    );
+    return { count: ids.length } satisfies DockerLaneActionAccepted;
+  }, Effect.scoped);
 
   const subscribeResources = (input: DockerResourcesSubscribeInput) =>
     Stream.unwrap(
@@ -840,6 +890,8 @@ const make = Effect.gen(function* () {
     list,
     refreshDiskUse,
     subscribeResources,
+    subscribeLogs: proxy.logStream,
+    laneAction,
     answerApproval,
     previewAdopt,
     adopt,

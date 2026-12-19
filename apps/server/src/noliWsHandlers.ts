@@ -146,6 +146,8 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
       docker.start(container).pipe(Effect.map((result) => ({ result }))),
     [WS_METHODS.dockerRestart]: ({ container }) =>
       docker.restart(container).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerStopLane]: ({ owner }) => docker.laneAction("stop", owner),
+    [WS_METHODS.dockerStartLane]: ({ owner }) => docker.laneAction("start", owner),
     [WS_METHODS.dockerRemove]: (input) =>
       docker.remove(input).pipe(Effect.map((result) => ({ result }))),
     [WS_METHODS.dockerScheduleRemoval]: ({ resources }) => docker.scheduleRemoval(resources),
@@ -156,6 +158,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.dockerPreviewCleanup]: (input) => docker.previewCleanup(input),
     [WS_METHODS.dockerApplyCleanup]: ({ planToken }) => docker.applyCleanup(planToken),
     [WS_METHODS.subscribeDockerResources]: (input) => docker.subscribeResources(input),
+    [WS_METHODS.subscribeDockerLogs]: (input) => docker.subscribeLogs(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>
       MeshPresence.snapshots(meshPresence, mesh.statusChanges),

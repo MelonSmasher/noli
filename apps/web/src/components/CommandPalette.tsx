@@ -254,6 +254,7 @@ import {
   remoteProjectSourceIcon,
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
+import { useCommandPaletteDockerItems } from "./CommandPaletteDockerItems";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { useCommandPaletteRoleActions } from "../roles/commandPaletteRoleActions";
 import {
@@ -614,6 +615,10 @@ function OpenCommandPaletteDialog(props: {
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
     query: deferredQuery,
+  });
+  const dockerItems = useCommandPaletteDockerItems({
+    activeThread: activeThread ?? null,
+    primaryEnvironmentId,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
@@ -1727,6 +1732,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+  actionItems.push(...dockerItems);
 
   if (activeThreadReferenceCopyTarget !== null) {
     actionItems.push({

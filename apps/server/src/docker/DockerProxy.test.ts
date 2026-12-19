@@ -138,6 +138,7 @@ const emptyEngine = (() => {
           Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
         send: () => Effect.die("unused"),
         read: () => Effect.die("unused"),
+        openStream: () => Effect.die("unused"),
         openEvents: () => Effect.succeed(Stream.never),
       }),
   });

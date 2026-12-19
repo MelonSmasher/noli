@@ -101,6 +101,10 @@
       "types": "./src/roleActions.ts",
       "default": "./src/roleActions.ts"
     },
+    "./docker/stack-map": {
+      "types": "./src/docker/stackMap.ts",
+      "default": "./src/docker/stackMap.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"

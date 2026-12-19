@@ -7217,6 +7217,26 @@
   "50582c6b45965a9f": "Nawiguj",
   "9db16884c1c9d324": "Wstecz",
   "480646ceb98c7163": "Zamknij",
+  "13f66322d59bf7f0": "Docker: pokaż zasoby tego wątku",
+  "a98b132a62ee1a6e": "Docker: zatrzymaj kontenery tego wątku",
+  "c3f3df68289cd8b5": "Nic z tego wątku nie działa w Dockerze",
+  "bb16dfd9afe0ec78": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zatrzymywanie ", ["count"], " kontenera"],
+        "few": ["Zatrzymywanie ", ["count"], " kontenerów"],
+        "many": ["Zatrzymywanie ", ["count"], " kontenerów"],
+        "other": ["Zatrzymywanie ", ["count"], " kontenera"]
+      }
+    ]
+  ],
+  "221afef7bf04e294": "Docker nie mógł ich zatrzymać.",
+  "14181878a4199bcd": "Nie udało się zatrzymać kontenerów",
+  "c51f0c94596abccc": "Docker: wyczyść nieużywane…",
+  "c7b28b01cc51acd4": "Docker: wyczyść…",
+  "f1ba980ecf7d3ebe": "Otwórz ustawienia Dockera",
   "28084be4401eb99b": "Lokalne",
   "d5fd2016193915a0": [["label"], " (lokalne)"],
   "d475af445162f952": ["Przekierowany port ", ["port"]],
@@ -12528,6 +12548,7 @@
   "4a5b2fa42b4f00e5": "Gałąź i pull request",
   "aa3c0b142e86e0b7": "Zmiany",
   "89b47ad6c14843e3": "Serwery",
+  "f7964ca448526a7f": "Docker",
   "bc3eb65b3b8e1dd9": "Pochodzenie",
   "ae019410a77801db": "Zadania agenta",
   "8adb8d5bf0dd8021": "Obciążenie maszyny",
@@ -13112,6 +13133,189 @@
   "da8a86d407f89058": "Rozwiń wszystkie foldery",
   "7e23a7462deca63c": "Usunięte",
   "9aea542ec6a53fc9": "Dodane",
+  "7706e18fb1120c40": ["Usunąć kontener ", ["name"], "? Jego anonimowe wolumeny zostaną."],
+  "faf7a6ca805c5262": ["Usunąć wolumen ", ["name"], "? Jego dane znikną razem z nim."],
+  "795f6b613f378165": "Usuń",
+  "bba3252b2b943b5d": ["Nie udało się usunąć ", ["name"]],
+  "2ad3b92f76019900": ["Nie udało się zatrzymać ", ["name"]],
+  "96d7afe3cc320bd9": ["Nie udało się uruchomić ", ["name"]],
+  "6a1323cbea5ef6d3": ["Nie udało się ponownie uruchomić ", ["name"]],
+  "3289765303275a29": "Nie udało się zmienić zachowania",
+  "002fa9aeaea0f947": ["Nie udało się zwolnić ", ["name"]],
+  "263a68303cccdf1c": ["Działania dla ", ["name"]],
+  "0823aa5e0fc3bac6": ["Wyczyść ", ["name"], "…"],
+  "e00ea039fe18b1f3": [
+    "Logi ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "265217596628b2a3": "Najnowsze wiersze; wcześniejsze wyjście pominięto. Nowe wiersze pojawiają się, dopóki to jest otwarte.",
+  "c19d13e76d29daea": "Nowe wiersze pojawiają się, dopóki to jest otwarte.",
+  "6cf49ec93b6c6fe1": "Oczekiwanie na wyjście…",
+  "7f41545dc72a20ff": "Logi",
+  "0be6b2546df12f66": "Zatrzymaj",
+  "7a4e5e17bc86fd03": "Uruchom",
+  "bd90fd96c98e9c6f": "Uruchom ponownie",
+  "2e2d7c6d8cc2b171": "Nie zachowuj",
+  "f81370897dcc6703": "Zachowaj",
+  "c568c4bc228879f4": "Oddaj do twoich",
+  "b9c3a5637be6f951": "Usuń…",
+  "4136d5945bff7040": "Wyczyść…",
+  "54da6e3aecb976b5": "Nie udało się odczytać, co przeniesie przejęcie.",
+  "379181f49e7c8234": "Przejęcie nie powiodło się.",
+  "8c1e8bcda51c2ab7": "Nie udało się odczytać, co zatrzyma odebranie.",
+  "28d76a4a84d1f3be": "Odebranie nie powiodło się.",
+  "2dbf2703ed071cc2": ["Cofnij dostęp do ", ["name"]],
+  "7a2388859c34fd10": "Odbierz wszystko",
+  "c3634a39f8c033a6": "Unieważnij",
+  "c69c8abfde775710": [
+    "Przejąć do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "8be29db5870442f7": "Przejąć do tego projektu?",
+  "1ad813991ba3f6d3": "Jego agenci będą mogli nimi zarządzać jak własnymi i obejmą je reguły usuwania. Powstały poza Noli, więc nic nie sprawdziło ich pod kątem reguł Dockera.",
+  "c5c9da63fcdf713e": "Odczytywanie…",
+  "f9b2947a9d7f77ec": [
+    "Według reguł Dockera: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "dddd8d2f404ffb9d": "Przejmij",
+  "889c1f4f2e461ba3": [
+    "Odebrać dostęp wątkowi ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "86b2c6ef41030258": "Wątek od razu traci dostęp, a jego otwarte logi i powłoki na nich zostają zamknięte. Żaden z jego własnych kontenerów ich nie używa.",
+  "dd2e369eb6955533": [
+    "Wątek od razu traci dostęp, a jego otwarte logi i powłoki na nich zostają zamknięte. Te jego własne kontenery ich używają i zostaną zatrzymane: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "e0415fbdba7d514c": "usuwanie",
+  "781c63cc39c5694b": [
+    "usunięcie za ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dzień"],
+        "few": [["count"], " dni"],
+        "many": [["count"], " dni"],
+        "other": [["count"], " dnia"]
+      }
+    ]
+  ],
+  "f57e0ce1e6ea57b6": ["Przeglądaj pliki w ", ["name"]],
+  "1bce0f7d43d55820": ["również w ", ["networks"]],
+  "566c5a175ac7e1f1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pokaż jeszcze ", ["count"], " kontener"],
+        "few": ["Pokaż jeszcze ", ["count"], " kontenery"],
+        "many": ["Pokaż jeszcze ", ["count"], " kontenerów"],
+        "other": ["Pokaż jeszcze ", ["count"], " kontenera"]
+      }
+    ]
+  ],
+  "d40944c294657f50": "brak sieci",
+  "2ed249ed32b51a7b": "współdzielona",
+  "42936f4f20eeba61": "działa",
+  "58196a38a2aa6223": "wstrzymany",
+  "edb6cbfa9818abed": "utworzony",
+  "c1b8447a44760005": "zakończony",
+  "9573c89ced78b9e0": "martwy",
+  "499f5b6994ee7e6e": "zachowany",
+  "c0882526f0e54d9d": "Nie udało się wczytać więcej.",
+  "5dd0ec63bc5ec858": "Usunięty wątek",
+  "fcec2af28d2309e2": [["count"], " działa"],
+  "aa62fd15a33011d9": ["usunięty, ", ["counts"], " czeka"],
+  "abac7d9942e55507": "projekt, zachowane lub pozostawione przez wyłączoną regułę",
+  "2a7dee8e5c0b7d03": "zarchiwizowany",
+  "7f49a40f808485ca": "zatrzymany",
+  "2f18914c8b07a0c2": ["dysk ", ["bytes"]],
+  "4078a564e0e04343": "Przejmij stos do wątku",
+  "1dce4e54b13aec45": "Przejmij do wątku",
+  "02f68c2ea99ae35e": [
+    "i ",
+    [
+      "count",
+      "plural",
+      {
+        "one": ["jeszcze ", ["count"], " kontener"],
+        "few": ["jeszcze ", ["count"], " kontenery"],
+        "many": ["jeszcze ", ["count"], " kontenerów"],
+        "other": ["jeszcze ", ["count"], " kontenera"]
+      }
+    ]
+  ],
+  "d2b3edfa3d5fa305": "Nic tu nie ma.",
+  "65a1d6eb0c79f9eb": "Mapa wróci, gdy silnik odpowie.",
+  "135eb1da2336e604": ["o ", ["count"], " torów więcej, niż mieści jeden widok"],
+  "4d76c55c33a91e34": ["jeszcze ", ["count"]],
+  "ace3070cbeb32e31": "Pokaż mniej",
+  "39803c8dc8ede626": [
+    "Znaleziono w worktree wątku ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4fd0f67afc775264": [
+    "Stos Compose ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " nie ma etykiet Noli. Pozostaje twój i żadna reguła go nie dotyka, dopóki go nie przejmiesz."
+  ],
+  "48845e4eae6a02d6": "Nie mają etykiet Noli. Pozostają twoje i żadna reguła ich nie dotyka, dopóki ich nie przejmiesz.",
+  "60c9fbd18ac29311": [
+    "dostęp: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9c53ce96f283d197": "Twoje",
+  "853e0d9e538ac6b2": "agenci widzą nazwy, obrazy, stan i porty, nic więcej",
+  "d0f4a89c5579b5db": "aktywna sieć",
+  "99a3c22086ba1974": "bezczynna",
+  "30e1b038fe560a7b": "wolumen",
+  "2a730ba0e65685ea": "Mapa stosów",
+  "cf50136a8e879a33": "odbudowany",
+  "9bfb06fb47f757bb": ["i jeszcze ", ["count"]],
+  "2c113312f00d1880": "ten wątek",
+  "728fadc57397d9ce": "Docker",
+  "9b10335c28249d44": "Dostęp do twoich",
+  "fed6ae5d55c7ba7a": "Żądanie Dockera czeka na twoją odpowiedź w wątku.",
+  "fa94240acdc13887": "Odrzucono",
+  "99c6f52eecfcaacf": "Otwórz mapę",
   "3f2254956e8df58c": "Pokaż źródło Mermaid",
   "c7734d64c9da374f": "Pokaż wyrenderowany diagram",
   "2677b2dcc81ecb76": "Pokaż źródło",
@@ -16826,7 +17030,6 @@
   "4c036a30f07c7caf": ["Ostatnio połączono ", ["time"]],
   "3590f38baae16865": "Jeszcze nie połączono.",
   "3d9febf0b185622d": "Zakresy klienta",
-  "c3634a39f8c033a6": "Unieważnij",
   "568aae4a722512f5": "Nadane zakresy",
   "415be9664d98e332": "To urządzenie",
   "61918b75e76d6335": "Zrównoważony",
@@ -17818,7 +18021,6 @@
     }
   ],
   "5d0ded1cd4e26628": "Wyczyść nieużywane…",
-  "4136d5945bff7040": "Wyczyść…",
   "0249510ff93b73f6": [
     "Wyczyść nieużywane zasoby agentów na ",
     {
@@ -17874,94 +18076,11 @@
   "a83a4abb7f0fc974": ["Po ", ["days"], " dniach"],
   "9e2be427e443b069": "Dziedzicz",
   "d292627e33bc2cc2": "Niestandardowe",
-  "54da6e3aecb976b5": "Nie udało się odczytać, co przeniesie przejęcie.",
-  "379181f49e7c8234": "Przejęcie nie powiodło się.",
-  "4078a564e0e04343": "Przejmij stos do wątku",
-  "1dce4e54b13aec45": "Przejmij do wątku",
-  "97f0018b4571d48f": "Przejmij stos do projektu",
-  "4af042624473a76f": "Przejmij do projektu",
-  "96c7ed18c447029d": "Nie udało się zmienić zachowania.",
-  "408a421cca683b52": "Nie zachowuj",
-  "a51e035ce74eef1f": "Zachowaj",
-  "1ea187195e821c3c": "Nie udało się zwolnić.",
-  "ba778cdf41a7d442": "Zwolnij",
-  "8c1e8bcda51c2ab7": "Nie udało się odczytać, co zatrzyma odebranie.",
-  "28d76a4a84d1f3be": "Odebranie nie powiodło się.",
-  "7a2388859c34fd10": "Odbierz wszystko",
-  "d97c3883dc88a2d0": "Dostęp do twoich",
-  "10332cfe7ee75683": "Twoje zasoby, których wątki mogą używać, bo na to pozwoliłeś. Pozostają twoje: żadna reguła ani porządki ich nie ruszają.",
-  "c69c8abfde775710": [
-    "Przejąć do ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "?"
-  ],
-  "8be29db5870442f7": "Przejąć do tego projektu?",
-  "1ad813991ba3f6d3": "Jego agenci będą mogli nimi zarządzać jak własnymi i obejmą je reguły usuwania. Powstały poza Noli, więc nic nie sprawdziło ich pod kątem reguł Dockera.",
-  "c5c9da63fcdf713e": "Odczytywanie…",
-  "f9b2947a9d7f77ec": [
-    "Według reguł Dockera: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "dddd8d2f404ffb9d": "Przejmij",
-  "889c1f4f2e461ba3": [
-    "Odebrać dostęp wątkowi ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "?"
-  ],
-  "86b2c6ef41030258": "Wątek od razu traci dostęp, a jego otwarte logi i powłoki na nich zostają zamknięte. Żaden z jego własnych kontenerów ich nie używa.",
-  "dd2e369eb6955533": [
-    "Wątek od razu traci dostęp, a jego otwarte logi i powłoki na nich zostają zamknięte. Te jego własne kontenery ich używają i zostaną zatrzymane: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "b2f25ab144171d94": "odbudowany przez wątek",
-  "bd3386b20bcef1b8": [
-    "Jeszcze ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "8cccdd816828c82c": "Twoje",
   "09a0b781cb169691": "Pamięć podręczna buildów",
   "f6e72f9bac870c49": "Silnik Dockera",
   "d5eacfca9bdfa62b": "Znajdź automatycznie",
   "767b5cc6ad883a10": "Nie znaleziono silnika Dockera",
-  "bb83d16f0aa72f6c": "Usuwanie",
-  "c364f71cb094fd1f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Usunięcie za ", ["count"], " dzień"],
-        "few": ["Usunięcie za ", ["count"], " dni"],
-        "many": ["Usunięcie za ", ["count"], " dni"],
-        "other": ["Usunięcie za ", ["count"], " dnia"]
-      }
-    ]
-  ],
-  "9be4e06860a073e2": "Wywnioskowany",
-  "1415d99f868ee9c3": ["Dostęp: ", ["count"]],
-  "04d01774687ef70c": "Zachowany",
-  "82599ed907683dd4": ["Pokaż ", ["count"]],
-  "b9d6733cf907cc78": "Zasoby",
-  "b3015cf84d5cd896": "Co jest na tym silniku, według właściciela. Przejęcie oddaje coś twojego wątkowi lub projektowi; Zachowaj zatrzymuje zasób wątku, gdy wątek zostanie usunięty.",
-  "d2b3edfa3d5fa305": "Nic tu nie ma.",
-  "c4ea91aa6243351e": "Lista wróci, gdy silnik odpowie.",
-  "f4f001a4c7ec3d19": "sieć",
   "8850363266c40570": [
     "Dysk policzony: ",
     {
@@ -17983,13 +18102,6 @@
     ", bieżący kontekst Dockera oraz gniazda tworzone przez Dockera, Dockera rootless, Docker Desktop, Colimę i OrbStack."
   ],
   "54b6a804776e4a6e": "Użycie dysku jest liczone przy odświeżeniu",
-  "75f16d657263dc00": [
-    "Uruchomione: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "23aff293278e078b": "Wybierz jedną maszynę, aby zobaczyć jej silnik Dockera, zasoby i dostęp agentów.",
   "0cffa622d8f58534": "Noli na tej maszynie nie obsługuje Dockera. Zaktualizuj go, aby zobaczyć tu jego silnik.",
   "b7081d2139dc9690": ["Zalogowano jako ", ["account"], " z tokenem dostępu zapisanym tutaj."],
@@ -18647,7 +18759,6 @@
   "2f73fb93ee16e015": "Token",
   "1fbca0e492eb2a3e": "Przypnij do tego projektu",
   "edd8ca5013fd6d87": "Usunąć ten profil i zapisane dane logowania?",
-  "795f6b613f378165": "Usuń",
   "edcdb47065be1ad6": "E-mail Atlassian tylko dla tokenów API",
   "53c5fd2b14cd927a": "Ten profil będzie domyślny na tym komputerze.",
   "b4c21cd0873807ff": "Zapisz profil, zaloguj się i wybierz „Użyj profilu”, aby ustawić go jako domyślny.",
@@ -18799,7 +18910,6 @@
   "4da9ab93c5161448": "Wstrzymaj nagrywanie",
   "69ec1271f1d3fabd": "Odtwórz nagranie",
   "ff2669e4562b9ec4": "Pozycja odtwarzania nagrania",
-  "0be6b2546df12f66": "Zatrzymaj",
   "7dbd7e8943e8931f": "Otwieranie mikrofonu…",
   "efa31f38b611e912": "Nie udało się odtworzyć tego nagrania. Spróbuj nagrać ponownie.",
   "4d8e39af5dac3ee2": "Wszystkie języki",
@@ -22389,8 +22499,8 @@
   "1b2f5a8deec6762f": "wsparcie symulatora xcode android studio sdk avd środowisko uruchomieniowe",
   "43071075a2e892da": "Silnik Dockera i użycie dysku",
   "a0e308f4810f140c": "docker silnik engine gniazdo socket kontekst colima orbstack desktop rootless dysk miejsce odśwież",
-  "3269f1a829ed4342": "Zasoby Dockera",
-  "b41a716d9578e9e7": "kontenery obrazy wolumeny sieci compose twoje",
+  "8010e7a5248180ed": "Mapa stosów Dockera",
+  "7e6950546ea1eb5f": "kontenery obrazy wolumeny sieci compose twoje tory logi zatrzymaj uruchom wyczyść",
   "4cabe8bb55f612b3": "Reguły usuwania Dockera",
   "f73ccd1886abbbfe": "usuń wątek archiwizuj przywróć z archiwum zatrzymaj kontenery sieci wolumeny obrazy zachowaj dni projekt czyszczenie",
   "ebfa0be528ad4d0d": "Dostęp agentów do Dockera",
@@ -23431,7 +23541,6 @@
   "16001dc86b606203": "Co się stało",
   "7ac83c5d3de4625e": [["names"], " i jeszcze ", ["count"]],
   "2b2b26d531b9208f": [["count"], " równolegle"],
-  "fcec2af28d2309e2": [["count"], " działa"],
   "d705a8ecb8581a52": "Pyta Cię",
   "59242bf7656eda70": "Wstrzymane",
   "8abb35a2b7c99f0a": "Kroki do tej pory",

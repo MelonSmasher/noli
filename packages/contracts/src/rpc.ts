@@ -548,8 +548,12 @@ import {
   DockerRevokeAccessInput,
   DockerRevokePreview,
   DockerSetKeepInput,
+  DockerLaneActionAccepted,
+  DockerLaneActionInput,
   DockerListInput,
   DockerListResult,
+  DockerLogsChunk,
+  DockerLogsInput,
   DockerRefreshDiskUseInput,
   DockerResourcesEvent,
   DockerResourcesSubscribeInput,
@@ -689,6 +693,8 @@ export const WS_METHODS = {
   dockerStart: "docker.start",
   dockerRestart: "docker.restart",
   dockerRemove: "docker.remove",
+  dockerStopLane: "docker.stopLane",
+  dockerStartLane: "docker.startLane",
   dockerScheduleRemoval: "docker.scheduleRemoval",
   dockerPreviewThreadDeletion: "docker.previewThreadDeletion",
   dockerPreviewProjectRemoval: "docker.previewProjectRemoval",
@@ -886,6 +892,7 @@ export const WS_METHODS = {
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
   subscribeDockerResources: "subscribeDockerResources",
+  subscribeDockerLogs: "subscribeDockerLogs",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2654,6 +2661,18 @@ const WsDockerRestartRpc = Rpc.make(WS_METHODS.dockerRestart, {
   error: dockerOwnershipError,
 });
 
+/** Your Stop or Start on a lane: answered once accepted, each container acted on after. */
+const WsDockerStopLaneRpc = Rpc.make(WS_METHODS.dockerStopLane, {
+  payload: DockerLaneActionInput,
+  success: DockerLaneActionAccepted,
+  error: dockerOwnershipError,
+});
+const WsDockerStartLaneRpc = Rpc.make(WS_METHODS.dockerStartLane, {
+  payload: DockerLaneActionInput,
+  success: DockerLaneActionAccepted,
+  error: dockerOwnershipError,
+});
+
 /** Your removal of one resource; an image follows the tag rule. */
 const WsDockerRemoveRpc = Rpc.make(WS_METHODS.dockerRemove, {
   payload: DockerRemoveInput,
@@ -2700,6 +2719,14 @@ const WsSubscribeDockerResourcesRpc = Rpc.make(WS_METHODS.subscribeDockerResourc
   payload: DockerResourcesSubscribeInput,
   success: DockerResourcesEvent,
   error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** A container's last lines, then new ones while subscribed when `follow` is set. */
+const WsSubscribeDockerLogsRpc = Rpc.make(WS_METHODS.subscribeDockerLogs, {
+  payload: DockerLogsInput,
+  success: DockerLogsChunk,
+  error: dockerOwnershipError,
   stream: true,
 });
 
@@ -3374,12 +3401,15 @@ export const WsRpcGroup = RpcGroup.make(
   WsDockerStartRpc,
   WsDockerRestartRpc,
   WsDockerRemoveRpc,
+  WsDockerStopLaneRpc,
+  WsDockerStartLaneRpc,
   WsDockerScheduleRemovalRpc,
   WsDockerPreviewThreadDeletionRpc,
   WsDockerPreviewProjectRemovalRpc,
   WsDockerPreviewCleanupRpc,
   WsDockerApplyCleanupRpc,
   WsSubscribeDockerResourcesRpc,
+  WsSubscribeDockerLogsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

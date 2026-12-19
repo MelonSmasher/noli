@@ -25,6 +25,7 @@ import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { DockerThreadBlock } from "../docker/DockerThreadBlock";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -294,6 +295,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           servers:
             density === "full" && !props.draftId && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
+            ) : null,
+          docker:
+            density === "full" && !props.draftId && visible.docker ? (
+              <DockerThreadBlock
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                projectId={props.projectId}
+              />
             ) : null,
           automations:
             density === "full" && !props.draftId && visible.automations ? (

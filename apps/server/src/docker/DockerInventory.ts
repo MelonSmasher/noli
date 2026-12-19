@@ -52,6 +52,8 @@ export interface DockerEntry {
   /** Yours, with no Noli labels: the one thread its evidence points at (display only). */
   readonly inferredThreadId?: ThreadId;
   readonly keep: boolean;
+  /** A deleted thread's resource waiting out its rule's delay. */
+  readonly removeAfterMs?: number;
   /** Yours: the threads given access to it. */
   readonly access?: ReadonlyArray<ThreadId>;
   /** Containers with no Noli labels: paths that may lie in a thread's worktree. */
@@ -76,7 +78,7 @@ type DockerEntryInput = Omit<DockerEntry, "rev">;
 /** What the engine says; ownership is added from the rows. */
 type DockerEntryListed = Omit<
   DockerEntryInput,
-  "owner" | "attribution" | "keep" | "access" | "inferredThreadId"
+  "owner" | "attribution" | "keep" | "access" | "inferredThreadId" | "removeAfterMs"
 >;
 
 export const dockerEntryKey = (kind: DockerResourceKind, id: string) => `${kind}:${id}`;
@@ -237,6 +239,7 @@ export function classifyDockerEntry(
     owner: row.owner,
     attribution: row.adopted ? "adopted" : "proxy",
     keep: row.keep !== null,
+    ...(row.removeAfterMs === null ? {} : { removeAfterMs: row.removeAfterMs }),
   };
 }
 
@@ -463,6 +466,7 @@ const make = Effect.gen(function* () {
       keep: _keep,
       access: _access,
       inferredThreadId: _inferred,
+      removeAfterMs: _removeAfter,
       rev: _rev,
       ...listed
     } = existing;
