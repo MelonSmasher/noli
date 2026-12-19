@@ -319,6 +319,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.dockerScheduleRemoval]: "docker",
   [WS_METHODS.dockerPreviewThreadDeletion]: "docker",
   [WS_METHODS.dockerPreviewProjectRemoval]: "docker",
+  [WS_METHODS.dockerPreviewCleanup]: "docker",
+  [WS_METHODS.dockerApplyCleanup]: "docker",
   [WS_METHODS.subscribeDockerResources]: "docker",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",

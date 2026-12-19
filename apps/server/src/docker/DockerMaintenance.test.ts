@@ -38,6 +38,7 @@ const row = (
   tags: [],
   startChecked: false,
   bindRoots: [],
+  intermediates: [],
   updatedAtMs: 1,
   ...fields,
 });

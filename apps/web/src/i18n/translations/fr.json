@@ -16269,6 +16269,263 @@
   "fc0044675f8c903d": "Modifier l’accès Docker nécessite un accès complet à cette machine ; modifiez-le sur cette machine.",
   "c4bb72dccd606c6e": "Les agents ne reçoivent pas de socket Docker sur cette machine. Activez-le avec Tous les projets sélectionné.",
   "111a44209dc6e701": "Supprimer",
+  "be50d58befb8d988": ["Le nettoyage Docker sur ", ["machine"], " est toujours en cours"],
+  "d1657569c87b1e91": ["Le nettoyage Docker sur ", ["machine"], " a libéré ", ["bytes"]],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ressource supprimée."],
+        "other": [["count"], " ressources supprimées."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ignorée : elle a changé depuis l’aperçu, ou Docker l’a refusée."],
+        "other": [
+          ["count"],
+          " ignorées : elles ont changé depuis l’aperçu, ou Docker les a refusées."
+        ]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Suppression de ", ["count"], " ressource Docker sur ", ["machine"]],
+        "other": ["Suppression de ", ["count"], " ressources Docker sur ", ["machine"]]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["Environ ", ["bytes"], ". Chacune est revérifiée d’abord."],
+  "c2580c509ce4ff88": "Les vôtres, non supprimées",
+  "ed0e83be5c4c238b": "Afficher",
+  "0b1e1966f05ac46b": "Impossible de lire ce qu’un nettoyage supprimerait.",
+  "e44b8eb79fd50b03": "Le nettoyage n’a pas pu démarrer.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Élaguer ", ["count"], " ressource"],
+        "other": ["Élaguer ", ["count"], " ressources"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Supprimer ", ["count"], " ressource"],
+        "other": ["Supprimer ", ["count"], " ressources"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Suppression en cours",
+  "4365f7aae3ba113d": [
+    "Supprimé dans ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jour"],
+        "other": [["count"], " jours"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Arrêté, le vôtre",
+  "366878841c379ece": "Aucun conteneur connecté",
+  "83a1ffc88c0458dd": "Inutilisé",
+  "09aeb890a8a684a3": "Orpheline",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conteneur arrêté"],
+        "other": [["count"], " conteneurs arrêtés"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " réseau inutilisé"],
+        "other": [["count"], " réseaux inutilisés"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image orpheline"],
+        "other": [["count"], " images orphelines"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image inutilisée"],
+        "other": [["count"], " images inutilisées"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume inutilisé"],
+        "other": [["count"], " volumes inutilisés"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Conteneurs arrêtés",
+  "99e84a4fe763b620": "Réseaux inutilisés",
+  "b7c9b33c93cec757": "Images orphelines",
+  "a2996c3c2f44104f": "Images inutilisées",
+  "3562b992d9d8f2fc": "Volumes inutilisés",
+  "2c8c27296aafbcab": "Terminés, dans un fil",
+  "96fda8b384d5b8c3": "Images sans tag qu’un fil a construites",
+  "9b85477619dc8941": "Avec tag, d’un fil ; rien ne les utilise",
+  "62205a1a3cfef36b": "Peuvent contenir des données utiles, donc jamais cochés pour vous",
+  "01a4d7a4c86266aa": [["what"], " marqués Conserver"],
+  "2738660db0e099d1": [["what"], " déjà en attente de suppression"],
+  "650b1958f3ae48b4": [["what"], " qu’un autre fil utilise aussi"],
+  "fa142c6df133228e": [["what"], " avec des tags qu’aucun fil n’a posés"],
+  "0d6a631ff262c23a": [["what"], " encore utilisés"],
+  "4177c05df59aa08c": [
+    "Fil ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Projet ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Les vôtres, non supprimées",
+  "fa51c92e3f4c281f": [
+    "Et ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de plus"
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Les vôtres, non inclus :"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Cache de build, non inclus :"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " que Docker partage entre vos builds et ceux des agents, donc Noli ne peut pas savoir à qui il appartient."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Ressources du projet, non incluses :"
+    },
+    " conservées, ou laissées par une règle désactivée. Nettoyer les supprime."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Ignorés :"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Rien ne peut être supprimé ici : chaque ressource est utilisée, conservée ou à vous.",
+  "368f3d21bc69ca17": [
+    "Et ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " autres à vous"
+  ],
+  "aa3bec8687f83548": [
+    "Ignorés : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Élaguer…",
+  "4136d5945bff7040": "Nettoyer…",
+  "0249510ff93b73f6": [
+    "Élaguer les ressources des agents sur ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f478648497be357d": [
+    "Nettoyer Docker sur ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8fed0a516d471abc": "Supprime ce que les fils ont créé et que plus rien n’utilise. Vos propres ressources ne sont jamais incluses.",
+  "16b24aae60525658": "Un aperçu. Rien n’est supprimé avant votre confirmation, et ce qui change d’ici là est ignoré.",
+  "b0fbd8fe22381b82": "Calcul de l’espace disque et lecture de ce qui peut partir…",
+  "987179363c432d25": [
+    "Libère environ ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "feb9b47422d773ef": "Tout ce qui est marqué Conserver",
   "52c08cbf954bdd2b": "Supprimé à la suppression",
   "194c4a3f58811f3e": "Passe dans le projet",

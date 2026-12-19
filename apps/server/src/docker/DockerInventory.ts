@@ -62,6 +62,8 @@ export interface DockerEntry {
   readonly foreignEnvironment?: string;
   readonly state?: DockerContainerState;
   readonly image?: string;
+  /** Containers: the ID of the image they run, so cleanup knows which images are in use. */
+  readonly imageId?: string;
   /** Images: their tags, so a tag that moves can find the image it left. */
   readonly tags?: ReadonlyArray<string>;
   readonly networks?: ReadonlyArray<string>;
@@ -283,6 +285,7 @@ function containerEntry(value: unknown, classify: Classify): DockerEntryListed |
     ...classify(labels),
     state: CONTAINER_STATES[text(json.State)] ?? "created",
     image: clip(text(json.Image)),
+    ...(text(json.ImageID) === "" ? {} : { imageId: text(json.ImageID) }),
     networks: references(networks),
     mounts: references(
       mounts.filter((mount) => mount.Type === "volume").map((mount) => text(mount.Name)),

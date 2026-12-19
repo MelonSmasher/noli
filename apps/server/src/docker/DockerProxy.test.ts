@@ -19,6 +19,7 @@ import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
 import {
   DockerProxy,
+  classicBuildSteps,
   dockerAgentEnvironment,
   dockerLogText,
   layer as layerDockerProxy,
@@ -26,6 +27,27 @@ import {
   normalizeImageReference,
 } from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
+
+describe("classicBuildSteps", () => {
+  it("counts only the step images a classic build made, not its base or cache hits", () => {
+    const steps = classicBuildSteps();
+    for (const stream of [
+      "Step 1/4 : FROM alpine:3.20\n",
+      " ---> d9e853e87e55\n",
+      "Step 2/4 : LABEL a=b\n",
+      " ---> Using cache\n ---> e240dc1cf7a1\n",
+      "Step 3/4 : RUN echo one > /one\n",
+      " ---> Running in d3c31dabb383\n",
+      " ---> Removed intermediate container d3c31dabb383\n",
+      " ---> 49c1d1ce9ad3\n",
+      "Step 4/4 : RUN echo two > /two\n ---> Running in f6796975f032\n ---> c3b32df5f65b\n",
+      "Successfully built c3b32df5f65b\n",
+    ]) {
+      steps.read(stream);
+    }
+    expect([...steps.made]).toEqual(["49c1d1ce9ad3", "c3b32df5f65b"]);
+  });
+});
 
 describe("normalizeImageReference", () => {
   it.each([

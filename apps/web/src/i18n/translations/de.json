@@ -16243,6 +16243,266 @@
   "fc0044675f8c903d": "Zum Ändern des Docker-Zugriffs ist Vollzugriff auf diesen Rechner nötig; ändere ihn auf diesem Rechner.",
   "c4bb72dccd606c6e": "Agenten bekommen auf diesem Rechner keinen Docker-Socket. Schalte ihn mit „Alle Projekte“ ausgewählt ein.",
   "111a44209dc6e701": "Entfernen",
+  "be50d58befb8d988": ["Docker-Bereinigung auf ", ["machine"], " läuft noch"],
+  "d1657569c87b1e91": ["Docker-Bereinigung auf ", ["machine"], " hat ", ["bytes"], " freigegeben"],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Ressource entfernt."],
+        "other": [["count"], " Ressourcen entfernt."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " übersprungen: geändert seit der Vorschau, oder Docker hat abgelehnt."],
+        "other": [
+          ["count"],
+          " übersprungen: geändert seit der Vorschau, oder Docker hat abgelehnt."
+        ]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Docker-Ressource auf ", ["machine"], " wird entfernt"],
+        "other": [["count"], " Docker-Ressourcen auf ", ["machine"], " werden entfernt"]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["Etwa ", ["bytes"], ". Jede wird vorher erneut geprüft."],
+  "c2580c509ce4ff88": "Ihre, nicht entfernt",
+  "ed0e83be5c4c238b": "Anzeigen",
+  "0b1e1966f05ac46b": "Es konnte nicht gelesen werden, was eine Bereinigung entfernen würde.",
+  "e44b8eb79fd50b03": "Die Bereinigung konnte nicht starten.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Ressource bereinigen"],
+        "other": [["count"], " Ressourcen bereinigen"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Ressource entfernen"],
+        "other": [["count"], " Ressourcen entfernen"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Wird jetzt entfernt",
+  "4365f7aae3ba113d": [
+    "Wird entfernt in ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Tag"],
+        "other": [["count"], " Tagen"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Gestoppt, Ihrer",
+  "366878841c379ece": "Kein Container verbunden",
+  "83a1ffc88c0458dd": "Unbenutzt",
+  "09aeb890a8a684a3": "Verwaist",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " gestoppter Container"],
+        "other": [["count"], " gestoppte Container"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unbenutztes Netzwerk"],
+        "other": [["count"], " unbenutzte Netzwerke"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verwaistes Image"],
+        "other": [["count"], " verwaiste Images"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unbenutztes Image"],
+        "other": [["count"], " unbenutzte Images"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unbenutztes Volume"],
+        "other": [["count"], " unbenutzte Volumes"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Gestoppte Container",
+  "99e84a4fe763b620": "Unbenutzte Netzwerke",
+  "b7c9b33c93cec757": "Verwaiste Images",
+  "a2996c3c2f44104f": "Unbenutzte Images",
+  "3562b992d9d8f2fc": "Unbenutzte Volumes",
+  "2c8c27296aafbcab": "Beendet, in einem Thread",
+  "96fda8b384d5b8c3": "Images ohne Tag, die ein Thread gebaut hat",
+  "9b85477619dc8941": "Mit Tag, aus einem Thread; nichts nutzt sie",
+  "62205a1a3cfef36b": "Können Daten enthalten, die Sie brauchen, daher nie vorausgewählt",
+  "01a4d7a4c86266aa": [["what"], " mit Keep markiert"],
+  "2738660db0e099d1": [["what"], " warten bereits auf das Entfernen"],
+  "650b1958f3ae48b4": [["what"], ", die ein anderer Thread auch nutzt"],
+  "fa142c6df133228e": [["what"], " mit Tags, die kein Thread gesetzt hat"],
+  "0d6a631ff262c23a": [["what"], " noch in Gebrauch"],
+  "4177c05df59aa08c": [
+    "Thread ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Projekt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Ihre, nicht entfernt",
+  "fa51c92e3f4c281f": [
+    "Und ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " weitere"
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Ihre, nicht enthalten:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Build-Cache, nicht enthalten:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", die Docker zwischen Ihren Builds und denen der Agenten teilt, daher kann Noli nicht sagen, wem er gehört."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Projektressourcen, nicht enthalten:"
+    },
+    " behalten oder von einer abgeschalteten Regel übrig gelassen. „Aufräumen“ entfernt sie."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Übersprungen:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Hier kann nichts entfernt werden: Jede Ressource ist in Gebrauch, behalten oder Ihre.",
+  "368f3d21bc69ca17": [
+    "Und ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " weitere von Ihnen"
+  ],
+  "aa3bec8687f83548": [
+    "Übersprungen: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Bereinigen…",
+  "4136d5945bff7040": "Aufräumen…",
+  "0249510ff93b73f6": [
+    "Agentenressourcen auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " bereinigen"
+  ],
+  "f478648497be357d": [
+    "Docker auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aufräumen"
+  ],
+  "8fed0a516d471abc": "Entfernt, was Threads erstellt haben und nichts mehr nutzt. Ihre eigenen Ressourcen sind nie dabei.",
+  "16b24aae60525658": "Eine Vorschau. Nichts wird entfernt, bevor Sie bestätigen, und alles, was sich bis dahin ändert, wird übersprungen.",
+  "b0fbd8fe22381b82": "Speicherbelegung wird gezählt und gelesen, was weg kann…",
+  "987179363c432d25": [
+    "Gibt etwa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " frei"
+  ],
   "feb9b47422d773ef": "Alles mit Markierung „Behalten“",
   "52c08cbf954bdd2b": "Beim Löschen entfernt",
   "194c4a3f58811f3e": "Wird ins Projekt verschoben",

@@ -526,6 +526,10 @@ import { HostMetricsSample, HostMetricsSubscribeInput } from "./hostMetrics.ts";
 import {
   DockerAccessList,
   DockerActionResult,
+  DockerApplyCleanupInput,
+  DockerCleanupAccepted,
+  DockerCleanupInput,
+  DockerCleanupPlan,
   DockerContainerActionInput,
   DockerProjectRemovalInput,
   DockerProjectRemovalPreview,
@@ -688,6 +692,8 @@ export const WS_METHODS = {
   dockerScheduleRemoval: "docker.scheduleRemoval",
   dockerPreviewThreadDeletion: "docker.previewThreadDeletion",
   dockerPreviewProjectRemoval: "docker.previewProjectRemoval",
+  dockerPreviewCleanup: "docker.previewCleanup",
+  dockerApplyCleanup: "docker.applyCleanup",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2675,6 +2681,20 @@ const WsDockerPreviewProjectRemovalRpc = Rpc.make(WS_METHODS.dockerPreviewProjec
   error: dockerOwnershipError,
 });
 
+/** Prune or Clean up: the plan and a single-use token for exactly its ticked items. */
+const WsDockerPreviewCleanupRpc = Rpc.make(WS_METHODS.dockerPreviewCleanup, {
+  payload: DockerCleanupInput,
+  success: DockerCleanupPlan,
+  error: dockerOwnershipError,
+});
+
+/** Accepts a plan; the removals run after the answer and finish with a notice on the lanes. */
+const WsDockerApplyCleanupRpc = Rpc.make(WS_METHODS.dockerApplyCleanup, {
+  payload: DockerApplyCleanupInput,
+  success: DockerCleanupAccepted,
+  error: dockerOwnershipError,
+});
+
 /** The map's lanes: a bounded snapshot, then coalesced updates while subscribed. */
 const WsSubscribeDockerResourcesRpc = Rpc.make(WS_METHODS.subscribeDockerResources, {
   payload: DockerResourcesSubscribeInput,
@@ -3357,6 +3377,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsDockerScheduleRemovalRpc,
   WsDockerPreviewThreadDeletionRpc,
   WsDockerPreviewProjectRemovalRpc,
+  WsDockerPreviewCleanupRpc,
+  WsDockerApplyCleanupRpc,
   WsSubscribeDockerResourcesRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,

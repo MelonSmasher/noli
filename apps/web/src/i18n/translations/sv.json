@@ -16123,6 +16123,266 @@
   "fc0044675f8c903d": "Att ändra Docker-åtkomsten kräver full åtkomst till den här datorn; ändra den på den datorn.",
   "c4bb72dccd606c6e": "Agenter får ingen Docker-socket på den här datorn. Slå på den med Alla projekt valt.",
   "111a44209dc6e701": "Ta bort",
+  "be50d58befb8d988": ["Docker-rensningen på ", ["machine"], " pågår fortfarande"],
+  "d1657569c87b1e91": ["Docker-rensningen på ", ["machine"], " frigjorde ", ["bytes"]],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tog bort ", ["count"], " resurs."],
+        "other": ["Tog bort ", ["count"], " resurser."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hoppades över: den ändrades sedan förhandsvisningen, eller så vägrade Docker."
+        ],
+        "other": [
+          ["count"],
+          " hoppades över: de ändrades sedan förhandsvisningen, eller så vägrade Docker."
+        ]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tar bort ", ["count"], " Docker-resurs på ", ["machine"]],
+        "other": ["Tar bort ", ["count"], " Docker-resurser på ", ["machine"]]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["Ungefär ", ["bytes"], ". Var och en kontrolleras igen först."],
+  "c2580c509ce4ff88": "Dina, tas inte bort",
+  "ed0e83be5c4c238b": "Visa",
+  "0b1e1966f05ac46b": "Kunde inte läsa vad en rensning skulle ta bort.",
+  "e44b8eb79fd50b03": "Rensningen kunde inte starta.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Rensa ", ["count"], " resurs"],
+        "other": ["Rensa ", ["count"], " resurser"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta bort ", ["count"], " resurs"],
+        "other": ["Ta bort ", ["count"], " resurser"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Tas bort nu",
+  "4365f7aae3ba113d": [
+    "Tas bort om ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dag"],
+        "other": [["count"], " dagar"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Stoppad, din",
+  "366878841c379ece": "Ingen container ansluten",
+  "83a1ffc88c0458dd": "Oanvänd",
+  "09aeb890a8a684a3": "Dinglande",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " stoppad container"],
+        "other": [["count"], " stoppade containrar"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oanvänt nätverk"],
+        "other": [["count"], " oanvända nätverk"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dinglande image"],
+        "other": [["count"], " dinglande images"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oanvänd image"],
+        "other": [["count"], " oanvända images"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " oanvänd volym"],
+        "other": [["count"], " oanvända volymer"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Stoppade containrar",
+  "99e84a4fe763b620": "Oanvända nätverk",
+  "b7c9b33c93cec757": "Dinglande images",
+  "a2996c3c2f44104f": "Oanvända images",
+  "3562b992d9d8f2fc": "Oanvända volymer",
+  "2c8c27296aafbcab": "Avslutade, i en tråd",
+  "96fda8b384d5b8c3": "Images utan tagg som en tråd byggde",
+  "9b85477619dc8941": "Taggade, från en tråd; inget använder dem",
+  "62205a1a3cfef36b": "Kan innehålla data du vill ha, så de bockas aldrig i åt dig",
+  "01a4d7a4c86266aa": [["what"], " markerade med Behåll"],
+  "2738660db0e099d1": [["what"], " väntar redan på att tas bort"],
+  "650b1958f3ae48b4": [["what"], " som en annan tråd också använder"],
+  "fa142c6df133228e": [["what"], " med taggar som ingen tråd satte"],
+  "0d6a631ff262c23a": [["what"], " används fortfarande"],
+  "4177c05df59aa08c": [
+    "Tråd ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Projekt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Dina, tas inte bort",
+  "fa51c92e3f4c281f": [
+    "Och ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till"
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Dina, inte med:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Byggcache, inte med:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " som Docker delar mellan dina och agenternas byggen, så Noli kan inte avgöra vems den är."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Projektresurser, inte med:"
+    },
+    " behållna, eller kvar efter en regel som var av. Rensa upp tar bort dem."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Hoppades över:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Inget här kan tas bort: varje resurs används, är behållen eller din.",
+  "368f3d21bc69ca17": [
+    "Och ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till av dina"
+  ],
+  "aa3bec8687f83548": [
+    "Hoppades över: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Rensa…",
+  "4136d5945bff7040": "Rensa upp…",
+  "0249510ff93b73f6": [
+    "Rensa agentresurser på ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f478648497be357d": [
+    "Rensa upp Docker på ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8fed0a516d471abc": "Tar bort det trådar skapat som inget längre använder. Dina egna resurser tas aldrig med.",
+  "16b24aae60525658": "En förhandsvisning. Inget tas bort förrän du bekräftar, och det som ändras innan dess hoppas över.",
+  "b0fbd8fe22381b82": "Räknar diskanvändning och läser vad som kan tas bort…",
+  "987179363c432d25": [
+    "Frigör ungefär ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "feb9b47422d773ef": "Allt som är markerat Behåll",
   "52c08cbf954bdd2b": "Tas bort vid borttagning",
   "194c4a3f58811f3e": "Flyttas till projektet",

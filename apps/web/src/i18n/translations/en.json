@@ -16016,6 +16016,261 @@
   "fc0044675f8c903d": "Changing Docker access needs full access to this machine; change it on that machine.",
   "c4bb72dccd606c6e": "Agents get no Docker socket on this machine. Turn it on with All projects selected.",
   "111a44209dc6e701": "Remove",
+  "be50d58befb8d988": ["Docker cleanup on ", ["machine"], " is still running"],
+  "d1657569c87b1e91": ["Docker cleanup on ", ["machine"], " freed ", ["bytes"]],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Removed ", ["count"], " resource."],
+        "other": ["Removed ", ["count"], " resources."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skipped: it changed since the preview, or Docker refused it."],
+        "other": [["count"], " skipped: they changed since the preview, or Docker refused them."]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Removing ", ["count"], " Docker resource on ", ["machine"]],
+        "other": ["Removing ", ["count"], " Docker resources on ", ["machine"]]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["About ", ["bytes"], ". Each is checked again first."],
+  "c2580c509ce4ff88": "Yours, not removed",
+  "ed0e83be5c4c238b": "Show",
+  "0b1e1966f05ac46b": "Could not read what a cleanup would remove.",
+  "e44b8eb79fd50b03": "The cleanup could not start.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Prune ", ["count"], " resource"],
+        "other": ["Prune ", ["count"], " resources"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Remove ", ["count"], " resource"],
+        "other": ["Remove ", ["count"], " resources"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Removing now",
+  "4365f7aae3ba113d": [
+    "Removes in ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Stopped, yours",
+  "366878841c379ece": "No container attached",
+  "83a1ffc88c0458dd": "Unused",
+  "09aeb890a8a684a3": "Dangling",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " stopped container"],
+        "other": [["count"], " stopped containers"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unused network"],
+        "other": [["count"], " unused networks"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dangling image"],
+        "other": [["count"], " dangling images"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unused image"],
+        "other": [["count"], " unused images"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unused volume"],
+        "other": [["count"], " unused volumes"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Stopped containers",
+  "99e84a4fe763b620": "Unused networks",
+  "b7c9b33c93cec757": "Dangling images",
+  "a2996c3c2f44104f": "Unused images",
+  "3562b992d9d8f2fc": "Unused volumes",
+  "2c8c27296aafbcab": "Exited, in a thread",
+  "96fda8b384d5b8c3": "Untagged images a thread built",
+  "9b85477619dc8941": "Tagged, from one thread; nothing uses them",
+  "62205a1a3cfef36b": "Can hold data you want, so never ticked for you",
+  "01a4d7a4c86266aa": [["what"], " marked Keep"],
+  "2738660db0e099d1": [["what"], " already waiting to be removed"],
+  "650b1958f3ae48b4": [["what"], " another thread also uses"],
+  "fa142c6df133228e": [["what"], " with tags no thread made"],
+  "0d6a631ff262c23a": [["what"], " still in use"],
+  "4177c05df59aa08c": [
+    "Thread ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Project ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Yours, not removed",
+  "fa51c92e3f4c281f": [
+    "And ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more"
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Yours, not included:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Build cache, not included:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " that Docker shares between your builds and agents’, so Noli can’t tell whose it is."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Project resources, not included:"
+    },
+    " ",
+    "kept, or left by a rule that was off. Clean up removes them."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Skipped:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Nothing here can be removed: every resource is in use, kept or yours.",
+  "368f3d21bc69ca17": [
+    "And ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more of yours"
+  ],
+  "aa3bec8687f83548": [
+    "Skipped: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Prune…",
+  "4136d5945bff7040": "Clean up…",
+  "0249510ff93b73f6": [
+    "Prune agent resources on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f478648497be357d": [
+    "Clean up Docker on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8fed0a516d471abc": "Removes what threads made that nothing uses any more. Your own resources are never included.",
+  "16b24aae60525658": "A preview. Nothing is removed until you confirm, and anything that changes before then is skipped.",
+  "b0fbd8fe22381b82": "Counting disk use and reading what can go…",
+  "987179363c432d25": [
+    "Frees about ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "feb9b47422d773ef": "Anything marked Keep",
   "52c08cbf954bdd2b": "Removed on delete",
   "194c4a3f58811f3e": "Moves to project",

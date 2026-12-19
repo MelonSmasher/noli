@@ -303,6 +303,7 @@ describe("DockerInventory", () => {
         tags: [],
         startChecked: false,
         bindRoots: [],
+        intermediates: [],
         updatedAtMs: 0,
       });
       yield* resources.record(row("container", "c-db"));

@@ -17569,6 +17569,280 @@
   "fc0044675f8c903d": "Zmiana dostępu do Dockera wymaga pełnego dostępu do tej maszyny; zmień go na tamtej maszynie.",
   "c4bb72dccd606c6e": "Agenci nie dostają gniazda Dockera na tej maszynie. Włącz je, wybierając Wszystkie projekty.",
   "111a44209dc6e701": "Usuń",
+  "be50d58befb8d988": ["Czyszczenie Dockera na ", ["machine"], " wciąż trwa"],
+  "d1657569c87b1e91": ["Czyszczenie Dockera na ", ["machine"], " zwolniło ", ["bytes"]],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunięto ", ["count"], " zasób."],
+        "few": ["Usunięto ", ["count"], " zasoby."],
+        "many": ["Usunięto ", ["count"], " zasobów."],
+        "other": ["Usunięto ", ["count"], " zasobu."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pominięto ", ["count"], ": zmienił się od podglądu albo Docker odmówił."],
+        "few": ["Pominięto ", ["count"], ": zmieniły się od podglądu albo Docker odmówił."],
+        "many": ["Pominięto ", ["count"], ": zmieniły się od podglądu albo Docker odmówił."],
+        "other": ["Pominięto ", ["count"], ": zmieniły się od podglądu albo Docker odmówił."]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usuwanie ", ["count"], " zasobu Dockera na ", ["machine"]],
+        "few": ["Usuwanie ", ["count"], " zasobów Dockera na ", ["machine"]],
+        "many": ["Usuwanie ", ["count"], " zasobów Dockera na ", ["machine"]],
+        "other": ["Usuwanie ", ["count"], " zasobu Dockera na ", ["machine"]]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["Około ", ["bytes"], ". Każdy jest najpierw sprawdzany ponownie."],
+  "c2580c509ce4ff88": "Twoje, nieusuwane",
+  "ed0e83be5c4c238b": "Pokaż",
+  "0b1e1966f05ac46b": "Nie udało się odczytać, co usunęłoby czyszczenie.",
+  "e44b8eb79fd50b03": "Nie udało się rozpocząć czyszczenia.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wyczyść ", ["count"], " zasób"],
+        "few": ["Wyczyść ", ["count"], " zasoby"],
+        "many": ["Wyczyść ", ["count"], " zasobów"],
+        "other": ["Wyczyść ", ["count"], " zasobu"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usuń ", ["count"], " zasób"],
+        "few": ["Usuń ", ["count"], " zasoby"],
+        "many": ["Usuń ", ["count"], " zasobów"],
+        "other": ["Usuń ", ["count"], " zasobu"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Usuwanie teraz",
+  "4365f7aae3ba113d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunięcie za ", ["count"], " dzień"],
+        "few": ["Usunięcie za ", ["count"], " dni"],
+        "many": ["Usunięcie za ", ["count"], " dni"],
+        "other": ["Usunięcie za ", ["count"], " dnia"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Zatrzymany, twój",
+  "366878841c379ece": "Brak podłączonego kontenera",
+  "83a1ffc88c0458dd": "Nieużywany",
+  "09aeb890a8a684a3": "Osierocony",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zatrzymany kontener"],
+        "few": [["count"], " zatrzymane kontenery"],
+        "many": [["count"], " zatrzymanych kontenerów"],
+        "other": [["count"], " zatrzymanego kontenera"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nieużywana sieć"],
+        "few": [["count"], " nieużywane sieci"],
+        "many": [["count"], " nieużywanych sieci"],
+        "other": [["count"], " nieużywanej sieci"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " osierocony obraz"],
+        "few": [["count"], " osierocone obrazy"],
+        "many": [["count"], " osieroconych obrazów"],
+        "other": [["count"], " osieroconego obrazu"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nieużywany obraz"],
+        "few": [["count"], " nieużywane obrazy"],
+        "many": [["count"], " nieużywanych obrazów"],
+        "other": [["count"], " nieużywanego obrazu"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nieużywany wolumin"],
+        "few": [["count"], " nieużywane woluminy"],
+        "many": [["count"], " nieużywanych woluminów"],
+        "other": [["count"], " nieużywanego woluminu"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Zatrzymane kontenery",
+  "99e84a4fe763b620": "Nieużywane sieci",
+  "b7c9b33c93cec757": "Osierocone obrazy",
+  "a2996c3c2f44104f": "Nieużywane obrazy",
+  "3562b992d9d8f2fc": "Nieużywane woluminy",
+  "2c8c27296aafbcab": "Zakończone, w wątku",
+  "96fda8b384d5b8c3": "Obrazy bez tagu zbudowane przez wątek",
+  "9b85477619dc8941": "Z tagiem, z jednego wątku; nic ich nie używa",
+  "62205a1a3cfef36b": "Mogą zawierać potrzebne dane, więc nigdy nie są zaznaczane za ciebie",
+  "01a4d7a4c86266aa": [["what"], " oznaczone jako Zachowaj"],
+  "2738660db0e099d1": [["what"], " już czeka na usunięcie"],
+  "650b1958f3ae48b4": [["what"], " używane też przez inny wątek"],
+  "fa142c6df133228e": [["what"], " z tagami, których nie nadał żaden wątek"],
+  "0d6a631ff262c23a": [["what"], " wciąż w użyciu"],
+  "4177c05df59aa08c": [
+    "Wątek ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Projekt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Twoje, nieusuwane",
+  "fa51c92e3f4c281f": [
+    "I jeszcze ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Twoje, nieuwzględnione:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Pamięć podręczna budowania, nieuwzględniona:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", którą Docker dzieli między twoje buildy i buildy agentów, więc Noli nie wie, czyja jest."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Zasoby projektu, nieuwzględnione:"
+    },
+    " zachowane lub pozostawione przez wyłączoną regułę. Usuwa je Wyczyść."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Pominięte:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Nic tu nie da się usunąć: każdy zasób jest w użyciu, zachowany albo twój.",
+  "368f3d21bc69ca17": [
+    "I jeszcze ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " twoich"
+  ],
+  "aa3bec8687f83548": [
+    "Pominięte: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Wyczyść nieużywane…",
+  "4136d5945bff7040": "Wyczyść…",
+  "0249510ff93b73f6": [
+    "Wyczyść nieużywane zasoby agentów na ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f478648497be357d": [
+    "Wyczyść Dockera na ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8fed0a516d471abc": "Usuwa to, co utworzyły wątki i czego nic już nie używa. Twoje własne zasoby nigdy nie są uwzględniane.",
+  "16b24aae60525658": "Podgląd. Nic nie zostanie usunięte, dopóki nie potwierdzisz, a to, co się do tego czasu zmieni, zostanie pominięte.",
+  "b0fbd8fe22381b82": "Liczenie zajętości dysku i odczyt tego, co można usunąć…",
+  "987179363c432d25": [
+    "Zwolni około ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "feb9b47422d773ef": "Wszystko oznaczone jako Zachowaj",
   "52c08cbf954bdd2b": "Usuwane przy usunięciu",
   "194c4a3f58811f3e": "Przenoszone do projektu",

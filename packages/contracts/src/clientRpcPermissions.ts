@@ -165,6 +165,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dockerScheduleRemoval]: AuthTerminalOperateScope,
   [WS_METHODS.dockerPreviewThreadDeletion]: AuthOrchestrationReadScope,
   [WS_METHODS.dockerPreviewProjectRemoval]: AuthOrchestrationReadScope,
+  // A plan token is the cleanup's authority, so previewing needs the scope applying does.
+  [WS_METHODS.dockerPreviewCleanup]: AuthSettingsWriteScope,
+  [WS_METHODS.dockerApplyCleanup]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

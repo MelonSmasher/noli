@@ -41,6 +41,11 @@ export interface DockerResourceRow {
   readonly startChecked: boolean;
   /** The directories its bind mounts were allowed under at create. */
   readonly bindRoots: ReadonlyArray<string>;
+  /**
+   * Images from the classic builder: the untagged parents its build made (not cache hits), child
+   * first. Docker hides them while the image exists and keeps them after it, so they go with it.
+   */
+  readonly intermediates: ReadonlyArray<string>;
   readonly updatedAtMs: number;
 }
 
@@ -56,6 +61,7 @@ export type DockerRowPatch = Partial<
     | "tags"
     | "startChecked"
     | "bindRoots"
+    | "intermediates"
   >
 >;
 
@@ -220,6 +226,7 @@ interface DbRow {
   readonly tags: string;
   readonly start_checked: number;
   readonly bind_roots: string;
+  readonly intermediates: string;
   readonly updated_at: number;
 }
 
@@ -254,8 +261,25 @@ const fromDb = (row: DbRow): DockerResourceRow => ({
   tags: stringArray(row.tags),
   startChecked: Number(row.start_checked) === 1,
   bindRoots: stringArray(row.bind_roots),
+  intermediates: stringArray(row.intermediates),
   updatedAtMs: Number(row.updated_at),
 });
+
+/**
+ * The same resource under the same terms: identity, owner, Keep, shared, tags and any scheduled
+ * removal. A cleanup plan skips an item for which this no longer holds.
+ */
+export const sameRecord = (left: DockerResourceRow, right: DockerResourceRow) =>
+  left.createdAtMs === right.createdAtMs &&
+  left.owner.kind === right.owner.kind &&
+  left.owner.projectId === right.owner.projectId &&
+  (left.owner.kind === "thread" ? left.owner.threadId : null) ===
+    (right.owner.kind === "thread" ? right.owner.threadId : null) &&
+  left.keep === right.keep &&
+  left.shared === right.shared &&
+  left.adopted === right.adopted &&
+  left.removeAfterMs === right.removeAfterMs &&
+  JSON.stringify(left.tags) === JSON.stringify(right.tags);
 
 /** The fields a write carries; `updatedAtMs` alone never makes a row different. */
 const sameRow = (left: DockerResourceRow, right: DockerResourceRow) =>
@@ -461,13 +485,15 @@ const make = Effect.gen(function* () {
   const write = (row: DockerResourceRow) => sql`
     INSERT INTO docker_resources (
       engine_id, kind, docker_id, created_at, owner_kind, thread_id, project_id, origin,
-      adopted, shared, keep, stopped_by, remove_after, tags, start_checked, bind_roots, updated_at
+      adopted, shared, keep, stopped_by, remove_after, tags, start_checked, bind_roots,
+      intermediates, updated_at
     ) VALUES (
       ${row.engineId}, ${row.kind}, ${row.dockerId}, ${row.createdAtMs}, ${row.owner.kind},
       ${row.owner.kind === "thread" ? row.owner.threadId : null}, ${row.owner.projectId},
       ${row.origin}, ${row.adopted ? 1 : 0}, ${row.shared ? 1 : 0}, ${row.keep},
       ${row.stoppedBy}, ${row.removeAfterMs}, ${JSON.stringify(row.tags)},
-      ${row.startChecked ? 1 : 0}, ${JSON.stringify(row.bindRoots)}, ${row.updatedAtMs}
+      ${row.startChecked ? 1 : 0}, ${JSON.stringify(row.bindRoots)},
+      ${JSON.stringify(row.intermediates)}, ${row.updatedAtMs}
     )
     ON CONFLICT (engine_id, kind, docker_id) DO UPDATE SET
       created_at = excluded.created_at,
@@ -483,6 +509,7 @@ const make = Effect.gen(function* () {
       tags = excluded.tags,
       start_checked = excluded.start_checked,
       bind_roots = excluded.bind_roots,
+      intermediates = excluded.intermediates,
       updated_at = excluded.updated_at
   `;
 

@@ -4,6 +4,8 @@ import {
   DockerNotOwned,
   DockerRequestError,
   DockerToolActionResult,
+  DockerToolCleanupInput,
+  DockerToolCleanupResult,
   DockerToolContainerInput,
   DockerToolInspectResult,
   DockerToolKeepInput,
@@ -136,6 +138,21 @@ const DockerKeepTool = Tool.make("docker_keep", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const DockerCleanupTool = Tool.make("docker_cleanup", {
+  description:
+    "Remove what this thread made that nothing uses: stopped containers, unused networks, dangling and unused images, and unused volumes only when asked. The first call only previews and returns a planToken; nothing is removed until a second call passes that planToken back. Kept, waiting and shared items are left alone. Use it instead of `docker * prune`, which Noli refuses.",
+  parameters: DockerToolCleanupInput,
+  success: DockerToolCleanupResult,
+  failure: DockerToolFailure,
+  dependencies,
+})
+  .annotate(Tool.Title, "Clean up Docker resources")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const DockerToolkit = Toolkit.make(
   DockerListTool,
   DockerInspectTool,
@@ -145,4 +162,5 @@ export const DockerToolkit = Toolkit.make(
   DockerRestartTool,
   DockerRemoveTool,
   DockerKeepTool,
+  DockerCleanupTool,
 );

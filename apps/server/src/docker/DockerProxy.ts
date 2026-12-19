@@ -230,6 +230,10 @@ export class DockerProxy extends Context.Service<
       row: DockerResources.DockerResourceRow,
       nowMs: number,
     ) => Effect.Effect<DockerRemovalOutcome, DockerEngineUnavailable>;
+    /** A cleanup plan's item, removed now if nothing about it changed since the plan. */
+    readonly removePlanned: (
+      planned: DockerResources.DockerResourceRow,
+    ) => Effect.Effect<DockerRemovalOutcome, DockerEngineUnavailable>;
     /** Stops the thread's running containers for an archive, recording `stopped_by`. */
     readonly suspendThread: (
       rows: ReadonlyArray<DockerResources.DockerResourceRow>,
@@ -385,6 +389,30 @@ export function normalizeImageReference(fromImage: string, tag = ""): string | n
 }
 
 /** A tag name as a client writes it, `latest` when none is given. */
+const shortImageId = (id: string) => id.replace(/^sha256:/, "").slice(0, 12);
+
+/**
+ * Reads a classic build's stream for the step images it made: a step that ran a container ends in
+ * a new image; one that used the cache, or the base, names an image that already existed.
+ */
+export function classicBuildSteps() {
+  const made = new Set<string>();
+  let ran = false;
+  return {
+    made: made as ReadonlySet<string>,
+    read: (stream: string) => {
+      for (const line of stream.split("\n")) {
+        if (/^Step \d+\/\d+ : /.test(line)) ran = false;
+        else if (line.startsWith(" ---> Running in ")) ran = true;
+        else {
+          const image = /^ ---> ([0-9a-f]{12,64})\s*$/.exec(line)?.[1];
+          if (image !== undefined && ran) made.add(image.slice(0, 12));
+        }
+      }
+    },
+  };
+}
+
 const tagName = (reference: string) =>
   normalizeImageReference(reference) ?? normalizeImageReference(`${reference}:latest`);
 
@@ -1109,6 +1137,7 @@ const make = Effect.gen(function* () {
     tags: [],
     startChecked: false,
     bindRoots: [],
+    intermediates: [],
     updatedAtMs: session.nowMs,
     ...fields,
   });
@@ -1874,10 +1903,11 @@ const make = Effect.gen(function* () {
     imageId: string,
     existedBefore: boolean,
     tags: ReadonlyArray<string>,
+    intermediates: ReadonlyArray<string> = [],
   ) {
     const row = rowOf(session, "image", imageId);
     if (!existedBefore && row === undefined) {
-      yield* writeRow(newRow(session, "image", imageId, { tags }));
+      yield* writeRow(newRow(session, "image", imageId, { tags, intermediates }));
       return;
     }
     if (row !== undefined && row.owner.kind === "thread" && !inScope(session, row.owner)) {
@@ -1941,6 +1971,26 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * The untagged parents a classic build made, child first: the image's parent chain while each
+   * parent is one of the steps the build ran (not a cache hit, not its base).
+   */
+  const parentsMade = Effect.fnUntraced(function* (
+    session: Session,
+    imageId: string,
+    made: ReadonlySet<string>,
+  ) {
+    const parents: Array<string> = [];
+    let current = yield* resolve(session, "image", imageId);
+    while (current !== null && parents.length < made.size) {
+      const parent = text(current.json.Parent);
+      if (parent === "" || !made.has(shortImageId(parent))) break;
+      parents.push(parent);
+      current = yield* resolve(session, "image", parent);
+    }
+    return parents;
+  });
+
   const build = Effect.fnUntraced(function* (
     session: Session,
     conn: ProxyConnection,
@@ -1974,6 +2024,10 @@ const make = Effect.gen(function* () {
     }
     const query = new URLSearchParams(request.query);
     query.delete("t");
+    // A quiet build streams only the image ID, with no steps and no `aux`: it is run verbose and
+    // its stream cut back to that ID, so the image is still recorded and tagged.
+    const quiet = ["1", "true"].includes(request.query.get("q") ?? "");
+    query.delete("q");
     const labels = (() => {
       try {
         return JSON.parse(request.query.get("labels") ?? "{}") as unknown;
@@ -1985,6 +2039,7 @@ const make = Effect.gen(function* () {
     const before = imageIdsNow(session);
     let imageId = "";
     let failed = false;
+    const steps = classicBuildSteps();
     const result = yield* forward(conn, request, {
       query,
       mode: {
@@ -1993,15 +2048,21 @@ const make = Effect.gen(function* () {
           const json = record(parseJson(Buffer.from(line)));
           const id = text(record(json.aux).ID);
           if (id !== "") imageId = id;
-          if (json.error !== undefined || json.errorDetail !== undefined) failed = true;
-          return line;
+          const error = json.error !== undefined || json.errorDetail !== undefined;
+          if (error) failed = true;
+          steps.read(text(json.stream));
+          return quiet && !error ? null : line;
         },
       },
     });
     if (!result.linesOpen) return outcomeOf(result);
     const extra: Array<string> = [];
     if (!failed && imageId !== "") {
-      yield* claimImage(session, imageId, before.has(imageId), []);
+      if (quiet) extra.push(toJsonText({ stream: `${imageId}\n` }));
+      const intermediates = before.has(imageId)
+        ? []
+        : yield* parentsMade(session, imageId, steps.made);
+      yield* claimImage(session, imageId, before.has(imageId), [], intermediates);
       // Tags are applied by the proxy with the tag rule, so a build can't take one of yours.
       for (const tag of tags) {
         const refusal = yield* applyTag(session, imageId, tag);
@@ -2009,7 +2070,7 @@ const make = Effect.gen(function* () {
           extra.push(toJsonText({ errorDetail: { message: refusal }, error: refusal }));
           break;
         }
-        extra.push(toJsonText({ stream: `Successfully tagged ${tag}\n` }));
+        if (!quiet) extra.push(toJsonText({ stream: `Successfully tagged ${tag}\n` }));
       }
     }
     yield* Effect.promise(() => conn.endLines(extra));
@@ -2085,6 +2146,13 @@ const make = Effect.gen(function* () {
     const repoTags = (Array.isArray(image.json.RepoTags) ? image.json.RepoTags : [])
       .map(text)
       .filter((tag) => tag !== "" && tag !== "<none>:<none>");
+    const intermediates =
+      (yield* resources.rows(engineId)).get(DockerResources.dockerRowKey("image", image.id))
+        ?.intermediates ?? [];
+    const thenIntermediates = <B extends object>(removed: B) =>
+      intermediates.length === 0
+        ? Effect.succeed(removed)
+        : removeIntermediates(engine, image.id, intermediates).pipe(Effect.as(removed));
     const byId = image.id.replace(/^sha256:/, "").startsWith(ref.replace(/^sha256:/, ""));
     if (!byId) {
       const name = tagName(ref) ?? ref;
@@ -2093,15 +2161,18 @@ const make = Effect.gen(function* () {
           refusal: `Noli: the tag ${name} isn't one this thread made, so it can't remove it.`,
         } as const;
       }
-      return yield* resources.withTurns(
-        engineId,
-        [`image:${image.id}`, `name:${name}`],
-        Effect.gen(function* () {
-          const now = yield* resolve({ docker }, "image", name);
-          if (now?.id !== image.id) return { refusal: `Noli: ${name} moved; try again.` } as const;
-          return { done: yield* remove(null, query) } as const;
-        }),
-      );
+      return yield* resources
+        .withTurns(
+          engineId,
+          [`image:${image.id}`, `name:${name}`],
+          Effect.gen(function* () {
+            const now = yield* resolve({ docker }, "image", name);
+            if (now?.id !== image.id)
+              return { refusal: `Noli: ${name} moved; try again.` } as const;
+            return { done: yield* remove(null, query) } as const;
+          }),
+        )
+        .pipe(Effect.flatMap(thenIntermediates));
     }
     const foreign = row === null ? [] : repoTags.filter((tag) => !row.tags.includes(tag));
     if (foreign.length > 0) {
@@ -2109,19 +2180,56 @@ const make = Effect.gen(function* () {
         refusal: `Noli: image ${ref} has other tags (${foreign.join(", ")}), so it can't be removed.`,
       } as const;
     }
-    return yield* resources.withTurns(
-      engineId,
-      [`image:${image.id}`, ...repoTags.map((tag) => `name:${tag}`)],
-      Effect.gen(function* () {
-        for (const tag of repoTags.slice(1)) {
-          const now = yield* resolve({ docker }, "image", tag);
-          if (now?.id !== image.id) continue;
-          yield* docker.send("untag image", "DELETE", `/images/${tag}?${query}`);
-        }
-        return { done: yield* remove(image.id, query) } as const;
-      }),
-    );
+    return yield* resources
+      .withTurns(
+        engineId,
+        [`image:${image.id}`, ...repoTags.map((tag) => `name:${tag}`)],
+        Effect.gen(function* () {
+          for (const tag of repoTags.slice(1)) {
+            const now = yield* resolve({ docker }, "image", tag);
+            if (now?.id !== image.id) continue;
+            yield* docker.send("untag image", "DELETE", `/images/${tag}?${query}`);
+          }
+          return { done: yield* remove(image.id, query) } as const;
+        }),
+      )
+      .pipe(Effect.flatMap(thenIntermediates));
   });
+
+  /**
+   * Once a classic build's image is gone, the parents its build made, child first. One that got
+   * a tag, a child of someone else's or a container stops the walk: Docker refuses it, so it stays.
+   */
+  const removeIntermediates = Effect.fnUntraced(
+    function* (
+      engine: Pick<Standpoint, "docker" | "engineId">,
+      imageId: string,
+      intermediates: ReadonlyArray<string>,
+    ) {
+      if ((yield* resolve(engine, "image", imageId)) !== null) return;
+      for (const id of intermediates) {
+        const removed = yield* resources.withTurns(
+          engine.engineId,
+          [`image:${id}`],
+          Effect.gen(function* () {
+            const found = yield* resolve(engine, "image", id);
+            const tags = Array.isArray(found?.json.RepoTags) ? found.json.RepoTags : [];
+            if (found === null || tags.some((tag) => text(tag) !== "<none>:<none>")) return false;
+            const answer = yield* engine.docker.send(
+              "remove image",
+              "DELETE",
+              `/images/${id}?noprune=true&force=false`,
+            );
+            return answer.status === 200;
+          }),
+        );
+        if (!removed) return;
+      }
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not remove a build's intermediate images.", cause),
+    ),
+  );
 
   /**
    * The container a path names, when the thread may act on it: its own, the project's when
@@ -3323,6 +3431,7 @@ const make = Effect.gen(function* () {
           tags: entry.kind === "image" ? (entry.tags ?? []) : [],
           startChecked: false,
           bindRoots: [],
+          intermediates: [],
           updatedAtMs: now,
         })
         .pipe(Effect.catch(unrecorded));
@@ -3950,20 +4059,21 @@ const make = Effect.gen(function* () {
     encodeURIComponent(JSON.stringify({ ancestor: [imageId] }));
 
   /**
-   * Removes a thread's or project's resource whose removal is due, rechecking it first: still
-   * recorded and due, not kept, the same resource. Containers are stopped first, then removed
-   * with `v=false`; an image only with every tag it has recorded and no container using it.
+   * Removes a thread's or project's recorded resource, rechecking it first: still recorded and as
+   * `still` expects, not kept, the same resource. Containers are stopped first, then removed with
+   * `v=false`; an image only with every tag it has recorded and no container using it, and a
+   * shared one only when `shared` allows it.
    */
-  const removeRecorded = Effect.fn("DockerProxy.removeRecorded")(function* (
-    due: DockerResources.DockerResourceRow,
-    nowMs: number,
+  const removeChecked = Effect.fnUntraced(function* (
+    planned: DockerResources.DockerResourceRow,
+    still: (row: DockerResources.DockerResourceRow) => boolean,
+    shared: boolean,
   ) {
     const state = yield* engineState();
-    if (state.engineId !== due.engineId) return { kind: "unavailable" } as const;
-    const row = state.rows.get(DockerResources.dockerRowKey(due.kind, due.dockerId));
+    if (state.engineId !== planned.engineId) return { kind: "unavailable" } as const;
+    const row = state.rows.get(DockerResources.dockerRowKey(planned.kind, planned.dockerId));
     if (row === undefined) return { kind: "gone" } as const;
-    if (row.removeAfterMs === null || row.removeAfterMs > nowMs)
-      return { kind: "skipped" } as const;
+    if (!still(row)) return { kind: "skipped" } as const;
     if (row.kind === "tag") return { kind: "gone" } as const;
     if (row.keep !== null) return { kind: "kept", reason: "kept" } as const;
     const found = yield* resolve(state, row.kind, row.dockerId);
@@ -4009,7 +4119,9 @@ const make = Effect.gen(function* () {
           ),
         );
       case "image": {
-        if (row.shared) return { kind: "kept", reason: "shared with another thread" } as const;
+        if (row.shared && !shared) {
+          return { kind: "kept", reason: "shared with another thread" } as const;
+        }
         const repoTags = (Array.isArray(found.json.RepoTags) ? found.json.RepoTags : [])
           .map(text)
           .filter((tag) => tag !== "" && tag !== "<none>:<none>");
@@ -4037,6 +4149,33 @@ const make = Effect.gen(function* () {
       }
     }
   }, Effect.scoped);
+
+  /** A due removal (deletion rules, maintenance): skipped unless it is still due. */
+  const removeRecorded = Effect.fn("DockerProxy.removeRecorded")(function* (
+    due: DockerResources.DockerResourceRow,
+    nowMs: number,
+  ) {
+    return yield* removeChecked(
+      due,
+      (row) => row.removeAfterMs !== null && row.removeAfterMs <= nowMs,
+      false,
+    );
+  });
+
+  /**
+   * A cleanup plan's item: skipped when its row changed since the plan (owner, Keep, shared,
+   * tags, a removal scheduled or cancelled). Clean up may remove a shared image; Prune never
+   * plans one.
+   */
+  const removePlanned = Effect.fn("DockerProxy.removePlanned")(function* (
+    planned: DockerResources.DockerResourceRow,
+  ) {
+    return yield* removeChecked(
+      planned,
+      (row) => DockerResources.sameRecord(row, planned),
+      planned.shared,
+    );
+  });
 
   /** Stops the thread's running containers for an archive; unarchive starts the same ones. */
   const suspendThread = Effect.fn("DockerProxy.suspendThread")(function* (
@@ -4263,6 +4402,7 @@ const make = Effect.gen(function* () {
     containerAction,
     remove: removeResource,
     removeRecorded,
+    removePlanned,
     suspendThread,
     resumeThread,
     previewThreadDeletion,

@@ -119,6 +119,7 @@ describe("V2 preview upgrade", () => {
         [138, "DockerApprovalRequests"],
         [139, "DockerAccess"],
         [140, "DockerLifecycle"],
+        [141, "DockerImageIntermediates"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);

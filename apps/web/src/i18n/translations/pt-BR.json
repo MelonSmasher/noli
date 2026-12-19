@@ -16230,6 +16230,259 @@
   "fc0044675f8c903d": "Alterar o acesso ao Docker exige acesso total a esta máquina; altere-o nessa máquina.",
   "c4bb72dccd606c6e": "Os agentes não recebem um socket do Docker nesta máquina. Ative-o com Todos os projetos selecionado.",
   "111a44209dc6e701": "Remover",
+  "be50d58befb8d988": ["A limpeza do Docker em ", ["machine"], " ainda está em andamento"],
+  "d1657569c87b1e91": ["A limpeza do Docker em ", ["machine"], " liberou ", ["bytes"]],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " recurso removido."],
+        "other": [["count"], " recursos removidos."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ignorado: mudou desde a prévia ou o Docker recusou."],
+        "other": [["count"], " ignorados: mudaram desde a prévia ou o Docker recusou."]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Removendo ", ["count"], " recurso do Docker em ", ["machine"]],
+        "other": ["Removendo ", ["count"], " recursos do Docker em ", ["machine"]]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["Cerca de ", ["bytes"], ". Cada um é verificado de novo antes."],
+  "c2580c509ce4ff88": "Seus, não removidos",
+  "ed0e83be5c4c238b": "Mostrar",
+  "0b1e1966f05ac46b": "Não foi possível ler o que uma limpeza removeria.",
+  "e44b8eb79fd50b03": "Não foi possível iniciar a limpeza.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Limpar ", ["count"], " recurso"],
+        "other": ["Limpar ", ["count"], " recursos"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Remover ", ["count"], " recurso"],
+        "other": ["Remover ", ["count"], " recursos"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Removendo agora",
+  "4365f7aae3ba113d": [
+    "Removido em ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dia"],
+        "other": [["count"], " dias"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Parado, seu",
+  "366878841c379ece": "Nenhum contêiner conectado",
+  "83a1ffc88c0458dd": "Sem uso",
+  "09aeb890a8a684a3": "Órfã",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " contêiner parado"],
+        "other": [["count"], " contêineres parados"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rede sem uso"],
+        "other": [["count"], " redes sem uso"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagem órfã"],
+        "other": [["count"], " imagens órfãs"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagem sem uso"],
+        "other": [["count"], " imagens sem uso"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume sem uso"],
+        "other": [["count"], " volumes sem uso"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Contêineres parados",
+  "99e84a4fe763b620": "Redes sem uso",
+  "b7c9b33c93cec757": "Imagens órfãs",
+  "a2996c3c2f44104f": "Imagens sem uso",
+  "3562b992d9d8f2fc": "Volumes sem uso",
+  "2c8c27296aafbcab": "Encerrados, em uma thread",
+  "96fda8b384d5b8c3": "Imagens sem tag que uma thread criou",
+  "9b85477619dc8941": "Com tag, de uma thread; nada as usa",
+  "62205a1a3cfef36b": "Podem guardar dados que você quer, então nunca são marcados por você",
+  "01a4d7a4c86266aa": [["what"], " marcados como Manter"],
+  "2738660db0e099d1": [["what"], " já aguardando remoção"],
+  "650b1958f3ae48b4": [["what"], " que outra thread também usa"],
+  "fa142c6df133228e": [["what"], " com tags que nenhuma thread criou"],
+  "0d6a631ff262c23a": [["what"], " ainda em uso"],
+  "4177c05df59aa08c": [
+    "Thread ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Projeto ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Seus, não removidos",
+  "fa51c92e3f4c281f": [
+    "E mais ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Seus, não incluídos:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Cache de build, não incluído:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " que o Docker compartilha entre seus builds e os dos agentes, então o Noli não sabe de quem é."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Recursos do projeto, não incluídos:"
+    },
+    " mantidos ou deixados por uma regra desativada. Limpar os remove."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Ignorados:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Nada aqui pode ser removido: cada recurso está em uso, mantido ou é seu.",
+  "368f3d21bc69ca17": [
+    "E mais ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " seus"
+  ],
+  "aa3bec8687f83548": [
+    "Ignorados: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Limpar não usados…",
+  "4136d5945bff7040": "Limpar…",
+  "0249510ff93b73f6": [
+    "Limpar recursos de agentes não usados em ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f478648497be357d": [
+    "Limpar o Docker em ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8fed0a516d471abc": "Remove o que as threads criaram e nada mais usa. Seus próprios recursos nunca são incluídos.",
+  "16b24aae60525658": "Uma prévia. Nada é removido até você confirmar, e o que mudar antes disso é ignorado.",
+  "b0fbd8fe22381b82": "Contando o uso de disco e lendo o que pode sair…",
+  "987179363c432d25": [
+    "Libera cerca de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "feb9b47422d773ef": "Tudo marcado como Manter",
   "52c08cbf954bdd2b": "Removido ao excluir",
   "194c4a3f58811f3e": "Passa para o projeto",

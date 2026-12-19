@@ -153,6 +153,8 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
       docker.previewThreadDeletion(threadId),
     [WS_METHODS.dockerPreviewProjectRemoval]: ({ projectId }) =>
       docker.previewProjectRemoval(projectId),
+    [WS_METHODS.dockerPreviewCleanup]: (input) => docker.previewCleanup(input),
+    [WS_METHODS.dockerApplyCleanup]: ({ planToken }) => docker.applyCleanup(planToken),
     [WS_METHODS.subscribeDockerResources]: (input) => docker.subscribeResources(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>

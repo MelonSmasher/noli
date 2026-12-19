@@ -70,6 +70,12 @@ const handlers = {
       };
     }),
   ),
+  docker_cleanup: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { docker, actor } = yield* agent;
+      return yield* docker.agentCleanup(actor, input);
+    }),
+  ),
 } satisfies McpToolAccess.Handlers<typeof DockerToolkit.tools>;
 
 export const layer = McpToolAccess.toLayer(DockerToolkit, handlers);

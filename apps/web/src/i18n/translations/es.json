@@ -16185,6 +16185,260 @@
   "fc0044675f8c903d": "Cambiar el acceso a Docker requiere acceso completo a esta máquina; cámbialo en esa máquina.",
   "c4bb72dccd606c6e": "Los agentes no reciben un socket de Docker en esta máquina. Actívalo con Todos los proyectos seleccionado.",
   "111a44209dc6e701": "Quitar",
+  "be50d58befb8d988": ["La limpieza de Docker en ", ["machine"], " sigue en curso"],
+  "d1657569c87b1e91": ["La limpieza de Docker en ", ["machine"], " liberó ", ["bytes"]],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Se eliminó ", ["count"], " recurso."],
+        "other": ["Se eliminaron ", ["count"], " recursos."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " omitido: cambió desde la vista previa o Docker lo rechazó."],
+        "other": [["count"], " omitidos: cambiaron desde la vista previa o Docker los rechazó."]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Eliminando ", ["count"], " recurso de Docker en ", ["machine"]],
+        "other": ["Eliminando ", ["count"], " recursos de Docker en ", ["machine"]]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["Unos ", ["bytes"], ". Cada uno se vuelve a comprobar antes."],
+  "c2580c509ce4ff88": "Tuyos, no se eliminan",
+  "ed0e83be5c4c238b": "Mostrar",
+  "0b1e1966f05ac46b": "No se pudo leer qué eliminaría una limpieza.",
+  "e44b8eb79fd50b03": "No se pudo iniciar la limpieza.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Podar ", ["count"], " recurso"],
+        "other": ["Podar ", ["count"], " recursos"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Eliminar ", ["count"], " recurso"],
+        "other": ["Eliminar ", ["count"], " recursos"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Se elimina ahora",
+  "4365f7aae3ba113d": [
+    "Se elimina en ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " día"],
+        "other": [["count"], " días"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Detenido, tuyo",
+  "366878841c379ece": "Ningún contenedor conectado",
+  "83a1ffc88c0458dd": "Sin usar",
+  "09aeb890a8a684a3": "Huérfana",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " contenedor detenido"],
+        "other": [["count"], " contenedores detenidos"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " red sin usar"],
+        "other": [["count"], " redes sin usar"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen huérfana"],
+        "other": [["count"], " imágenes huérfanas"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen sin usar"],
+        "other": [["count"], " imágenes sin usar"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volumen sin usar"],
+        "other": [["count"], " volúmenes sin usar"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Contenedores detenidos",
+  "99e84a4fe763b620": "Redes sin usar",
+  "b7c9b33c93cec757": "Imágenes huérfanas",
+  "a2996c3c2f44104f": "Imágenes sin usar",
+  "3562b992d9d8f2fc": "Volúmenes sin usar",
+  "2c8c27296aafbcab": "Finalizados, en un hilo",
+  "96fda8b384d5b8c3": "Imágenes sin etiqueta que creó un hilo",
+  "9b85477619dc8941": "Con etiqueta, de un hilo; nada las usa",
+  "62205a1a3cfef36b": "Pueden guardar datos que quieres, así que nunca se marcan por ti",
+  "01a4d7a4c86266aa": [["what"], " marcados con Conservar"],
+  "2738660db0e099d1": [["what"], " ya esperando su eliminación"],
+  "650b1958f3ae48b4": [["what"], " que otro hilo también usa"],
+  "fa142c6df133228e": [["what"], " con etiquetas que ningún hilo puso"],
+  "0d6a631ff262c23a": [["what"], " todavía en uso"],
+  "4177c05df59aa08c": [
+    "Hilo ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Proyecto ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Tuyos, no se eliminan",
+  "fa51c92e3f4c281f": [
+    "Y ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " más"
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Tuyos, no incluidos:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Caché de compilación, no incluida:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " que Docker comparte entre tus compilaciones y las de los agentes, así que Noli no puede saber de quién es."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Recursos del proyecto, no incluidos:"
+    },
+    " conservados o dejados por una regla desactivada. Limpiar los elimina."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Omitidos:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Aquí no se puede eliminar nada: cada recurso está en uso, conservado o es tuyo.",
+  "368f3d21bc69ca17": [
+    "Y ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " más tuyos"
+  ],
+  "aa3bec8687f83548": [
+    "Omitidos: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Podar…",
+  "4136d5945bff7040": "Limpiar…",
+  "0249510ff93b73f6": [
+    "Podar recursos de agentes en ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f478648497be357d": [
+    "Limpiar Docker en ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8fed0a516d471abc": "Elimina lo que crearon los hilos y ya nada usa. Tus propios recursos nunca se incluyen.",
+  "16b24aae60525658": "Una vista previa. No se elimina nada hasta que confirmes, y lo que cambie antes se omite.",
+  "b0fbd8fe22381b82": "Contando el uso de disco y leyendo qué se puede quitar…",
+  "987179363c432d25": [
+    "Libera unos ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "feb9b47422d773ef": "Todo lo marcado como Conservar",
   "52c08cbf954bdd2b": "Se elimina al borrar",
   "194c4a3f58811f3e": "Pasa al proyecto",

@@ -1,5 +1,6 @@
 import {
   WS_METHODS,
+  type DockerCleanupResult,
   type DockerEngineStatus,
   type DockerLane,
   type DockerResource,
@@ -18,6 +19,8 @@ import {
 
 /** Changed rows kept for pages a client loaded; past this the pages are read again instead. */
 const PATCHED_ROWS_MAX = 2_000;
+/** Finished cleanups kept for whoever waits on one; the oldest go first. */
+const FINISHED_CLEANUPS_MAX = 16;
 
 export const dockerResourceKey = (resource: Pick<DockerResource, "kind" | "id">) =>
   `${resource.kind}:${resource.id}`;
@@ -35,6 +38,8 @@ export interface DockerResourcesState {
    */
   readonly patchedRows: ReadonlyMap<string, DockerResource | null>;
   readonly pagesEpoch: number;
+  /** Cleanups that finished on this machine while subscribed, newest last. */
+  readonly finishedCleanups: ReadonlyArray<DockerCleanupResult>;
 }
 
 const laneGroup = (lane: DockerLane) =>
@@ -53,6 +58,7 @@ export function applyDockerResourcesEvent(
       diskCountedAt: event.diskCountedAt,
       patchedRows: new Map(),
       pagesEpoch: (state?.pagesEpoch ?? 0) + 1,
+      finishedCleanups: state?.finishedCleanups ?? [],
     };
   }
   const removed = new Set(event.removedLanes);
@@ -91,6 +97,10 @@ export function applyDockerResourcesEvent(
     diskCountedAt: event.diskCountedAt,
     patchedRows,
     pagesEpoch,
+    finishedCleanups:
+      event.cleanups === undefined || event.cleanups.length === 0
+        ? state.finishedCleanups
+        : [...state.finishedCleanups, ...event.cleanups].slice(-FINISHED_CLEANUPS_MAX),
   };
 }
 
@@ -196,6 +206,16 @@ export function createDockerEnvironmentAtoms<R, E>(
     previewProjectRemoval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:preview-project-removal",
       tag: WS_METHODS.dockerPreviewProjectRemoval,
+    }),
+    /** Prune or Clean up: a plan and its single-use token; changing the ticks asks for a new one. */
+    previewCleanup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:preview-cleanup",
+      tag: WS_METHODS.dockerPreviewCleanup,
+    }),
+    /** Accepted at once; `finishedCleanups` on the lanes says when it is done. */
+    applyCleanup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:apply-cleanup",
+      tag: WS_METHODS.dockerApplyCleanup,
     }),
     answerApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:answer-approval",

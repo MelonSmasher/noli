@@ -35,6 +35,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { DockerAccessSettings } from "./DockerAccessSettings";
+import { DockerCleanupActions } from "./DockerCleanupDialog";
 import { DockerCleanupSettings } from "./DockerCleanupSettings";
 import { DockerAccessHeld, DockerResourceActions } from "./DockerOwnershipActions";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -534,6 +535,13 @@ function DockerResources({
       id="docker-resources"
       title={gt`Resources`}
       description={gt`What is on this engine, by owner. Adopt gives something of yours to a thread or project; Keep holds a thread's resource when the thread is deleted.`}
+      headerAction={
+        <DockerCleanupActions
+          environmentId={environmentId}
+          scope={scope}
+          connected={state?.engine.status === "connected"}
+        />
+      }
     >
       {error !== null ? (
         <p className="px-3 text-sm text-destructive-foreground sm:px-4">{error}</p>

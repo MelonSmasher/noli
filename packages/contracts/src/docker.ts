@@ -459,6 +459,15 @@ export const DockerResourcesSubscribeInput = Schema.Struct({
 });
 export type DockerResourcesSubscribeInput = typeof DockerResourcesSubscribeInput.Type;
 
+/** A cleanup finished: what it removed, what it freed, what it skipped as changed or refused. */
+export const DockerCleanupResult = Schema.Struct({
+  cleanupId: Schema.String,
+  removed: NonNegativeInt,
+  skipped: NonNegativeInt,
+  freedBytes: NonNegativeInt,
+});
+export type DockerCleanupResult = typeof DockerCleanupResult.Type;
+
 export const DockerResourcesEvent = Schema.Union([
   /** First, and again whenever the engine changes or the client must start over. */
   Schema.Struct({
@@ -482,6 +491,8 @@ export const DockerResourcesEvent = Schema.Union([
     /** Too much changed to list: pages loaded with `docker.list` must be read again. */
     resync: Schema.Boolean,
     diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
+    /** Cleanups that finished on this machine since the last message, for their notice. */
+    cleanups: Schema.optional(Schema.Array(DockerCleanupResult)),
   }),
 ]);
 export type DockerResourcesEvent = typeof DockerResourcesEvent.Type;
@@ -728,3 +739,176 @@ export const DockerProjectRemovalPreview = Schema.Struct({
   moreVolumes: NonNegativeInt,
 });
 export type DockerProjectRemovalPreview = typeof DockerProjectRemovalPreview.Type;
+
+/**
+ * What Prune removes, by kind, and what each Clean up item is. They don't overlap: dangling images
+ * are untagged ones a thread built, unused images tagged ones no container uses.
+ */
+export const DockerCleanupKind = Schema.Literals([
+  "stoppedContainers",
+  "unusedNetworks",
+  "danglingImages",
+  "unusedImages",
+  "unusedVolumes",
+]);
+export type DockerCleanupKind = typeof DockerCleanupKind.Type;
+
+/** Every kind but unused volumes, which can hold data you want and are never ticked for you. */
+export const DOCKER_CLEANUP_DEFAULT_KINDS: ReadonlyArray<DockerCleanupKind> = [
+  "stoppedContainers",
+  "unusedNetworks",
+  "danglingImages",
+  "unusedImages",
+];
+
+/** Why a resource of the owners asked about isn't in the plan. */
+export const DockerCleanupSkipReason = Schema.Literals([
+  "kept",
+  /** Waiting out a removal delay (Prune; Clean up lists it unticked). */
+  "waiting",
+  /** An image another thread also pulled or built (Prune). */
+  "shared",
+  /** An image with a tag its thread didn't make. */
+  "otherTags",
+  /** Running, or used by a container that stays. */
+  "inUse",
+]);
+export type DockerCleanupSkipReason = typeof DockerCleanupSkipReason.Type;
+
+/**
+ * Prune: what threads made that nothing uses, by kind (`kinds` are ticked). Clean up: everything
+ * the owners in scope have that nothing else uses, project resources included.
+ */
+export const DockerCleanupPreset = Schema.Literals(["prune", "cleanup"]);
+export type DockerCleanupPreset = typeof DockerCleanupPreset.Type;
+
+/** Items a plan lists past this many are counted; the plan still covers them. */
+export const DOCKER_CLEANUP_ITEMS_MAX = 200;
+/** Resources of yours a Clean up lists, locked; the rest are counted. */
+export const DOCKER_CLEANUP_YOURS_MAX = 20;
+/** A plan token is single use and expires after this long. */
+export const DOCKER_CLEANUP_PLAN_TTL_MS = 10 * 60 * 1000;
+
+export const DockerCleanupInput = Schema.Struct({
+  preset: DockerCleanupPreset,
+  /** `all` is every thread (Prune) or every owner (Clean up); `project` includes its threads. */
+  scope: DockerResourceScope,
+  /** Kinds ticked; `DOCKER_CLEANUP_DEFAULT_KINDS` when absent. */
+  kinds: Schema.optional(Schema.Array(DockerCleanupKind)),
+  /** Items whose tick differs from what their kind and state give them. */
+  toggled: Schema.optional(
+    Schema.Array(DockerResourceKey).check(Schema.isMaxLength(DOCKER_CLEANUP_ITEMS_MAX)),
+  ),
+});
+export type DockerCleanupInput = typeof DockerCleanupInput.Type;
+
+export const DockerCleanupItem = Schema.Struct({
+  kind: DockerResourceKind,
+  id: Schema.String,
+  name: Schema.String,
+  owner: DockerOwner,
+  category: DockerCleanupKind,
+  selected: Schema.Boolean,
+  /** From the last disk count; an estimate. */
+  sizeBytes: Schema.optional(NonNegativeInt),
+  state: Schema.optional(DockerContainerState),
+  /** Images: every tag removing it removes. */
+  tags: Schema.optional(Schema.Array(Schema.String)),
+  /** A pending removal, removed early only when ticked. */
+  removeAfter: Schema.optional(Schema.DateTimeUtc),
+  createdAt: Schema.DateTimeUtc,
+});
+export type DockerCleanupItem = typeof DockerCleanupItem.Type;
+
+export const DockerCleanupKindTotal = Schema.Struct({
+  kind: DockerCleanupKind,
+  count: NonNegativeInt,
+  bytes: NonNegativeInt,
+});
+export type DockerCleanupKindTotal = typeof DockerCleanupKindTotal.Type;
+
+export const DockerCleanupSkipped = Schema.Struct({
+  reason: DockerCleanupSkipReason,
+  kind: DockerResourceKind,
+  count: NonNegativeInt,
+});
+export type DockerCleanupSkipped = typeof DockerCleanupSkipped.Type;
+
+/**
+ * One plan format for Prune and Clean up. The token covers exactly the ticked items, including
+ * any not listed; changing the ticks asks for a new plan.
+ */
+export const DockerCleanupPlan = Schema.Struct({
+  planToken: Schema.String,
+  expiresAt: Schema.DateTimeUtc,
+  preset: DockerCleanupPreset,
+  items: Schema.Array(DockerCleanupItem),
+  moreItems: NonNegativeInt,
+  /** Every candidate by kind, ticked or not. */
+  kinds: Schema.Array(DockerCleanupKindTotal),
+  skipped: Schema.Array(DockerCleanupSkipped),
+  selectedCount: NonNegativeInt,
+  /** The ticked items' sizes from the last disk count: an estimate. */
+  totalBytes: NonNegativeInt,
+  /** Yours that would qualify, counted and never included; with `all` scope only. */
+  yours: Schema.NullOr(
+    Schema.Struct({
+      kinds: Schema.Array(DockerCleanupKindTotal),
+      items: Schema.Array(DockerCleanupItem),
+      more: NonNegativeInt,
+    }),
+  ),
+  /** Prune: project resources in scope, which only Clean up removes. */
+  project: Schema.NullOr(Schema.Struct({ count: NonNegativeInt, bytes: NonNegativeInt })),
+  /** Docker's build cache, shared by every build: counted, never removed. Null before a count. */
+  buildCacheBytes: Schema.NullOr(NonNegativeInt),
+  diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type DockerCleanupPlan = typeof DockerCleanupPlan.Type;
+
+export const DockerApplyCleanupInput = Schema.Struct({ planToken: TrimmedNonEmptyString });
+export type DockerApplyCleanupInput = typeof DockerApplyCleanupInput.Type;
+
+/** Accepted: the removals run after the answer; `cleanupId` names its finished notice. */
+export const DockerCleanupAccepted = Schema.Struct({
+  cleanupId: Schema.String,
+  count: NonNegativeInt,
+  estimateBytes: NonNegativeInt,
+});
+export type DockerCleanupAccepted = typeof DockerCleanupAccepted.Type;
+
+export const DockerToolCleanupInput = Schema.Struct({
+  kinds: Schema.optional(Schema.Array(DockerCleanupKind)).annotate({
+    description:
+      "What to remove. Default: stopped containers, unused networks, dangling and unused images. Add unusedVolumes only when asked: volumes hold data.",
+  }),
+  scope: Schema.optional(Schema.Literals(["thread", "project"])).annotate({
+    description:
+      "`thread` (default): this thread's. `project`: also the project's, when the user lets agents act on them.",
+  }),
+  planToken: Schema.optional(TrimmedNonEmptyString).annotate({
+    description:
+      "Apply the plan a preview returned, exactly as previewed. Without it, nothing is removed.",
+  }),
+});
+export type DockerToolCleanupInput = typeof DockerToolCleanupInput.Type;
+
+export const DockerToolCleanupItem = Schema.Struct({
+  kind: DockerResourceKind,
+  /** Short ID; a volume's name. */
+  id: Schema.String,
+  name: Schema.String,
+  category: DockerCleanupKind,
+  sizeBytes: Schema.optional(NonNegativeInt),
+});
+export type DockerToolCleanupItem = typeof DockerToolCleanupItem.Type;
+
+export const DockerToolCleanupResult = Schema.Struct({
+  /** Preview: pass it back to apply this plan; it expires in 10 minutes. */
+  planToken: Schema.optional(Schema.String),
+  items: Schema.Array(DockerToolCleanupItem),
+  /** Items past `DOCKER_TOOL_LIST_MAX`, counted. */
+  more: NonNegativeInt,
+  result: Schema.String,
+});
+export type DockerToolCleanupResult = typeof DockerToolCleanupResult.Type;

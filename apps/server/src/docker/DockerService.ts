@@ -1,7 +1,21 @@
+// oxlint-disable effecttsgo/node-builtin-import -- plan tokens and cleanup IDs are random.
 import {
+  DOCKER_CLEANUP_DEFAULT_KINDS,
+  DOCKER_CLEANUP_ITEMS_MAX,
+  DOCKER_CLEANUP_PLAN_TTL_MS,
+  DOCKER_CLEANUP_YOURS_MAX,
   DOCKER_LIST_PAGE_MAX,
+  DOCKER_TOOL_LIST_MAX,
   DOCKER_UPDATE_COALESCE_MS,
+  DockerActionRefused,
   DockerEngineUnavailable,
+  type DockerCleanupAccepted,
+  type DockerCleanupInput,
+  type DockerCleanupItem,
+  type DockerCleanupPlan,
+  type DockerCleanupResult,
+  type DockerToolCleanupInput,
+  type DockerToolCleanupResult,
   type DockerAccessList,
   type DockerAdoptInput,
   type DockerAdoptPreview,
@@ -24,7 +38,6 @@ import {
   type DockerToolLogsInput,
   type DockerToolLogsResult,
   type DockerToolTarget,
-  type DockerActionRefused,
   type DockerCleanupRules,
   type DockerProjectRemovalPreview,
   type DockerResourceKey,
@@ -32,17 +45,23 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@noli/contracts";
+import { formatBytes } from "@noli/shared/formatBytes";
 import { resolveDockerCleanup } from "@noli/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
+import * as NodeCrypto from "node:crypto";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DockerApprovals from "./DockerApprovals.ts";
+import * as DockerCleanup from "./DockerCleanup.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
 import * as DockerMaintenance from "./DockerMaintenance.ts";
@@ -50,6 +69,7 @@ import * as DockerProxy from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
 import {
   countDockerEntries,
+  inDockerScope,
   listDockerLane,
   nextDockerResourcesEvent,
   toDockerResource,
@@ -159,12 +179,46 @@ export class DockerService extends Context.Service<
     readonly resumeForUnarchive: (threadId: ThreadId) => Effect.Effect<void>;
     /** Project removal: everything of it and its threads goes, volumes only when asked. */
     readonly removeForProject: (projectId: ProjectId, volumes: boolean) => Effect.Effect<void>;
+    /**
+     * Prune or Clean up: the plan and a token for its ticked items. An agent's scope is its own
+     * thread, or its project's resources too when granted, never everything.
+     */
+    readonly previewCleanup: (
+      input: DockerCleanupInput,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<DockerCleanupPlan, DockerOwnershipError>;
+    /**
+     * Takes the plan's token and answers once accepted; the removals run after, each item
+     * rechecked, and end with a notice (on the lanes; in the thread for an agent).
+     */
+    readonly applyCleanup: (
+      planToken: string,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<DockerCleanupAccepted, DockerOwnershipError>;
+    /** `docker_cleanup`: a preview by default, or the plan applied with its token. */
+    readonly agentCleanup: (
+      actor: DockerProxy.AgentActor,
+      input: DockerToolCleanupInput,
+    ) => Effect.Effect<DockerToolCleanupResult, DockerOwnershipError>;
     /** A bounded snapshot, then coalesced updates; the engine is watched while it is open. */
     readonly subscribeResources: (
       input: DockerResourcesSubscribeInput,
     ) => Stream.Stream<DockerResourcesEvent>;
   }
 >()("noli/docker/DockerService") {}
+
+type DockerOwnerLike =
+  | { readonly kind: "thread"; readonly threadId: ThreadId; readonly projectId: ProjectId }
+  | { readonly kind: "project"; readonly projectId: ProjectId }
+  | { readonly kind: "user" };
+
+const SKIP_WORDS = {
+  kept: "kept",
+  waiting: "already waiting to be removed",
+  shared: "also used by another thread",
+  otherTags: "with tags this thread didn't make",
+  inUse: "in use",
+} as const;
 
 const listNames = (names: ReadonlyArray<string>) =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -250,23 +304,54 @@ const make = Effect.gen(function* () {
     Effect.withSpan("DockerService.refreshDiskUse"),
   );
 
+  const finishedCleanups = yield* PubSub.unbounded<DockerCleanupResult>();
+  const background = yield* FiberSet.make<void, never>();
+
   const subscribeResources = (input: DockerResourcesSubscribeInput) =>
     Stream.unwrap(
       Effect.gen(function* () {
         yield* inventory.acquire;
         let sent: DockerResourcesSent | null = null;
+        // Finished cleanups ride on the next update; one comes even when nothing else changed.
+        let cleanups: Array<DockerCleanupResult> = [];
         const message = inventory.view.pipe(
-          Effect.map((view) => {
+          Effect.map((view): DockerResourcesEvent | null => {
             const next = nextDockerResourcesEvent(view, input, sent);
             if (next === null) return null;
+            const first = sent === null;
             sent = next.sent;
-            return next.event;
+            if (first || cleanups.length === 0 || next.event?.type === "snapshot") {
+              return next.event;
+            }
+            const done = cleanups;
+            cleanups = [];
+            return {
+              ...(next.event ?? {
+                type: "update" as const,
+                lanes: [],
+                removedLanes: [],
+                moreLanes: next.sent.moreLanes,
+                rows: [],
+                removedRows: [],
+                resync: false,
+                diskCountedAt: view.state.diskUse?.countedAt ?? null,
+              }),
+              cleanups: done,
+            };
           }),
         );
 
-        return inventory.changes.pipe(
+        return Stream.merge(
+          inventory.changes.pipe(Stream.map(() => null)),
+          Stream.fromPubSub(finishedCleanups),
+        ).pipe(
           Stream.groupedWithin(Number.MAX_SAFE_INTEGER, DOCKER_UPDATE_COALESCE_MS),
-          Stream.mapEffect(() => message),
+          Stream.mapEffect((batch) =>
+            Effect.suspend(() => {
+              for (const result of batch) if (result !== null) cleanups.push(result);
+              return message;
+            }),
+          ),
           Stream.filter((event): event is DockerResourcesEvent => event !== null),
         );
       }),
@@ -452,7 +537,290 @@ const make = Effect.gen(function* () {
     );
   }, quietly("cleanup after a project's removal"));
 
+  const plans = new DockerCleanup.DockerCleanupPlans();
+  const actorKey = (actor: DockerProxy.DockerActor) =>
+    actor.kind === "user" ? "user" : `agent:${actor.threadId}`;
+  const agentOwns = (actor: DockerProxy.AgentActor, owner: DockerOwnerLike, project: boolean) =>
+    (owner.kind === "thread" && owner.threadId === actor.threadId) ||
+    (project && owner.kind === "project" && owner.projectId === actor.projectId);
+
+  /** Whose resources the actor may clean up in this scope, and what the plan only counts. */
+  const cleanupReach = Effect.fnUntraced(function* (
+    input: DockerCleanupInput,
+    actor: DockerProxy.DockerActor,
+  ) {
+    if (actor.kind === "user") {
+      return {
+        removes: (entry: DockerInventory.DockerEntry) =>
+          (input.preset === "prune"
+            ? entry.owner.kind === "thread"
+            : entry.owner.kind !== "user") && inDockerScope(entry, input.scope),
+        projectInScope:
+          input.preset === "prune"
+            ? (entry: DockerInventory.DockerEntry) => inDockerScope(entry, input.scope)
+            : null,
+        yours: input.scope.kind === "all",
+      };
+    }
+    const scope = input.scope;
+    const project = scope.kind === "project";
+    if (
+      scope.kind === "all" ||
+      (scope.kind === "thread" && scope.threadId !== actor.threadId) ||
+      (scope.kind === "project" && (scope.projectId !== actor.projectId || !actor.projectScope))
+    ) {
+      return yield* new DockerActionRefused({
+        reason:
+          scope.kind === "project"
+            ? "Noli: agents may clean up this project's resources only when the user allows it; clean up this thread's instead."
+            : "Noli: an agent cleans up only its own thread's resources.",
+      });
+    }
+    return {
+      removes: (entry: DockerInventory.DockerEntry) => agentOwns(actor, entry.owner, project),
+      projectInScope: null,
+      yours: false,
+    };
+  });
+
+  const cleanupItem = (
+    entry: DockerInventory.DockerEntry,
+    category: DockerCleanupItem["category"],
+    selected: boolean,
+    sizeBytes: number | undefined,
+    removeAfterMs: number | null,
+  ): DockerCleanupItem => ({
+    kind: entry.kind,
+    id: entry.id,
+    name: entry.name,
+    owner: entry.owner,
+    category,
+    selected,
+    ...(sizeBytes === undefined ? {} : { sizeBytes }),
+    ...(entry.state === undefined ? {} : { state: entry.state }),
+    ...(entry.kind === "image" ? { tags: entry.tags ?? [] } : {}),
+    ...(removeAfterMs === null ? {} : { removeAfter: DateTime.makeUnsafe(removeAfterMs) }),
+    createdAt: DateTime.makeUnsafe(entry.createdAtMs),
+  });
+
+  const previewCleanup = Effect.fn("DockerService.previewCleanup")(function* (
+    input: DockerCleanupInput,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    const reach = yield* cleanupReach(input, actor);
+    yield* inventory.acquire;
+    const view = yield* inventory.ready;
+    if (view.state.engine?.status !== "connected") return yield* unavailable(view);
+    const engineId = view.state.engine.engine.id;
+    const draft = DockerCleanup.planDockerCleanup({
+      entries: view.entries.values(),
+      rows: yield* resources.rows(engineId),
+      sizes: view.sizes,
+      preset: input.preset,
+      removes: reach.removes,
+      kinds: new Set(input.kinds ?? DOCKER_CLEANUP_DEFAULT_KINDS),
+      toggled: new Set((input.toggled ?? []).map((key) => `${key.kind}:${key.id}`)),
+      yours: reach.yours,
+      projectInScope: reach.projectInScope,
+    });
+    const nowMs = yield* Clock.currentTimeMillis;
+    const selected = draft.candidates.filter((candidate) => candidate.selected);
+    const planToken = NodeCrypto.randomBytes(24).toString("base64url");
+    plans.issue(
+      planToken,
+      {
+        actor: actorKey(actor),
+        engineId,
+        expiresAtMs: nowMs + DOCKER_CLEANUP_PLAN_TTL_MS,
+        items: selected.map(({ row, sizeBytes }) => ({ row, sizeBytes })),
+      },
+      nowMs,
+    );
+    const yours = draft.yours;
+    return {
+      planToken,
+      expiresAt: DateTime.makeUnsafe(nowMs + DOCKER_CLEANUP_PLAN_TTL_MS),
+      preset: input.preset,
+      items: draft.candidates
+        .slice(0, DOCKER_CLEANUP_ITEMS_MAX)
+        .map((candidate) =>
+          cleanupItem(
+            candidate.entry,
+            candidate.category,
+            candidate.selected,
+            candidate.sizeBytes,
+            candidate.row.removeAfterMs,
+          ),
+        ),
+      moreItems: Math.max(0, draft.candidates.length - DOCKER_CLEANUP_ITEMS_MAX),
+      kinds: DockerCleanup.dockerCleanupKindTotals(draft.candidates),
+      skipped: draft.skipped,
+      selectedCount: selected.length,
+      totalBytes: selected.reduce((total, item) => total + (item.sizeBytes ?? 0), 0),
+      yours:
+        yours === null
+          ? null
+          : {
+              kinds: DockerCleanup.dockerCleanupKindTotals(yours),
+              items: yours
+                .slice(0, DOCKER_CLEANUP_YOURS_MAX)
+                .map((item) => cleanupItem(item.entry, item.category, false, item.sizeBytes, null)),
+              more: Math.max(0, yours.length - DOCKER_CLEANUP_YOURS_MAX),
+            },
+      project: draft.project,
+      buildCacheBytes: view.state.diskUse?.buildCacheBytes ?? null,
+      diskCountedAt: view.state.diskUse?.countedAt ?? null,
+    } satisfies DockerCleanupPlan;
+  }, Effect.scoped);
+
+  type PlannedItem = DockerCleanup.DockerCleanupStoredPlan["items"][number];
+
+  /** The plan's removals, in order; images in passes, since one can be another's parent. */
+  const runCleanup = Effect.fnUntraced(
+    function* (
+      cleanupId: string,
+      items: ReadonlyArray<PlannedItem>,
+      actor: DockerProxy.DockerActor,
+    ) {
+      let removed = 0;
+      let freedBytes = 0;
+      const removeOne = (item: PlannedItem) =>
+        proxy.removePlanned(item.row).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not remove a Docker resource in a cleanup.", cause).pipe(
+              Effect.as({ kind: "unavailable" } as const),
+            ),
+          ),
+          Effect.map((outcome) => {
+            if (outcome.kind !== "removed") return outcome;
+            removed += 1;
+            freedBytes += item.sizeBytes ?? 0;
+            return outcome;
+          }),
+        );
+      for (const group of DockerCleanup.orderDockerCleanup(items)) {
+        if (group[0]?.row.kind !== "image") {
+          yield* Effect.forEach(group, removeOne, {
+            concurrency: group[0]?.row.kind === "container" ? 4 : 1,
+            discard: true,
+          });
+          continue;
+        }
+        let pending: ReadonlyArray<PlannedItem> = group;
+        for (;;) {
+          const before = removed;
+          const refused: Array<PlannedItem> = [];
+          for (const item of pending) {
+            if ((yield* removeOne(item)).kind === "kept") refused.push(item);
+          }
+          if (refused.length === 0 || removed === before) break;
+          pending = refused;
+        }
+      }
+      const result: DockerCleanupResult = {
+        cleanupId,
+        removed,
+        skipped: items.length - removed,
+        freedBytes,
+      };
+      yield* PubSub.publish(finishedCleanups, result);
+      if (actor.kind === "agent") {
+        yield* approvals.notice(
+          actor.threadId,
+          [
+            `Docker cleanup finished: removed ${removed} of ${items.length}, freeing about ${formatBytes(freedBytes)}.`,
+            ...(result.skipped > 0
+              ? [`${result.skipped} skipped: changed since the preview, or Docker refused.`]
+              : []),
+          ].join(" "),
+        );
+      }
+    },
+    Effect.catchCause((cause) => Effect.logWarning("A Docker cleanup did not finish.", cause)),
+  );
+
+  const applyCleanup = Effect.fn("DockerService.applyCleanup")(function* (
+    planToken: string,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    // Authority is checked again: the agent's Docker or project scope may have been turned off.
+    const current = actor.kind === "agent" ? yield* proxy.agentActor(actor.threadId) : actor;
+    const nowMs = yield* Clock.currentTimeMillis;
+    const plan = plans.take(planToken, actorKey(current), nowMs);
+    if (typeof plan === "string") {
+      return yield* new DockerActionRefused({
+        reason:
+          plan === "expired"
+            ? "Noli: that cleanup plan expired (plans last 10 minutes); preview it again."
+            : "Noli: that cleanup plan isn't one this machine issued to you, or it was already used; preview it again.",
+      });
+    }
+    const items =
+      current.kind === "agent"
+        ? plan.items.filter(({ row }) => agentOwns(current, row.owner, current.projectScope))
+        : plan.items;
+    const cleanupId = NodeCrypto.randomUUID();
+    yield* FiberSet.run(background)(runCleanup(cleanupId, items, current));
+    return {
+      cleanupId,
+      count: items.length,
+      estimateBytes: items.reduce((total, item) => total + (item.sizeBytes ?? 0), 0),
+    } satisfies DockerCleanupAccepted;
+  });
+
+  const agentCleanup = Effect.fn("DockerService.agentCleanup")(function* (
+    actor: DockerProxy.AgentActor,
+    input: DockerToolCleanupInput,
+  ) {
+    if (input.planToken !== undefined) {
+      const accepted = yield* applyCleanup(input.planToken, actor);
+      return {
+        items: [],
+        more: 0,
+        result: `Removing ${accepted.count} Docker resources, about ${formatBytes(accepted.estimateBytes)}. Each is checked again first; a notice in this thread says what was freed.`,
+      } satisfies DockerToolCleanupResult;
+    }
+    const plan = yield* previewCleanup(
+      {
+        preset: "prune",
+        scope:
+          input.scope === "project"
+            ? { kind: "project", projectId: actor.projectId }
+            : { kind: "thread", threadId: actor.threadId },
+        ...(input.kinds === undefined ? {} : { kinds: input.kinds }),
+      },
+      actor,
+    );
+    const selected = plan.items.filter((item) => item.selected);
+    const skipped = plan.skipped
+      .filter((entry) => entry.reason !== "inUse")
+      .map(
+        (entry) =>
+          `${entry.count} ${entry.kind}${entry.count === 1 ? "" : "s"} ${SKIP_WORDS[entry.reason]}`,
+      );
+    return {
+      ...(plan.selectedCount === 0 ? {} : { planToken: plan.planToken }),
+      items: selected.slice(0, DOCKER_TOOL_LIST_MAX).map((item) => ({
+        kind: item.kind,
+        id: item.kind === "volume" ? item.id : item.id.replace(/^sha256:/, "").slice(0, 12),
+        name: item.name,
+        category: item.category,
+        ...(item.sizeBytes === undefined ? {} : { sizeBytes: item.sizeBytes }),
+      })),
+      more: Math.max(0, plan.selectedCount - Math.min(selected.length, DOCKER_TOOL_LIST_MAX)),
+      result: [
+        plan.selectedCount === 0
+          ? "Nothing to remove."
+          : `Preview: ${plan.selectedCount} to remove, about ${formatBytes(plan.totalBytes)}. Nothing was removed; call again with planToken to apply this plan.`,
+        ...(skipped.length > 0 ? [`Left alone: ${skipped.join(", ")}.`] : []),
+      ].join(" "),
+    } satisfies DockerToolCleanupResult;
+  });
+
   return DockerService.of({
+    previewCleanup,
+    applyCleanup,
+    agentCleanup,
     previewThreadDeletion,
     scheduleRemoval,
     previewProjectRemoval,

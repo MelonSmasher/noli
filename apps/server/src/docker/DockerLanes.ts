@@ -25,7 +25,7 @@ const SNAPSHOT_OVERHEAD_BYTES = 2048;
 
 const encodeLane = Schema.encodeSync(Schema.toCodecJson(DockerLane));
 
-function inDockerScope(entry: DockerEntry, scope: DockerResourceScope): boolean {
+export function inDockerScope(entry: DockerEntry, scope: DockerResourceScope): boolean {
   switch (scope.kind) {
     case "all":
       return true;
