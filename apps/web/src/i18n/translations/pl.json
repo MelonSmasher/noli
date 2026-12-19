@@ -6466,12 +6466,39 @@
     ]
   ],
   "69c1daae8d684719": [["project"], " i jego wątki mają ", ["counts"], ": ", ["names"], "."],
-  "d1aa6561885c868b": [
-    "Usunięte zostaną pierwsze ",
-    ["removable"],
-    "; pozostałe ",
-    ["rest"],
-    " zostaną na maszynie jako Twoje."
+  "e3befec5b67a537d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Usunięte zostaną pierwsze ",
+          ["removable"],
+          "; pozostały zostanie na maszynie jako Twój."
+        ],
+        "few": [
+          "Usunięte zostaną pierwsze ",
+          ["removable"],
+          "; pozostałe ",
+          ["count"],
+          " zostaną na maszynie jako Twoje."
+        ],
+        "many": [
+          "Usunięte zostaną pierwsze ",
+          ["removable"],
+          "; pozostałe ",
+          ["count"],
+          " zostanie na maszynie jako Twoje."
+        ],
+        "other": [
+          "Usunięte zostaną pierwsze ",
+          ["removable"],
+          "; pozostałe ",
+          ["count"],
+          " zostanie na maszynie jako Twoje."
+        ]
+      }
+    ]
   ],
   "c85a2038ab723df9": [
     [

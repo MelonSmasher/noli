@@ -5762,12 +5762,25 @@
     ]
   ],
   "69c1daae8d684719": [["project"], " et ses fils ont ", ["counts"], " : ", ["names"], "."],
-  "d1aa6561885c868b": [
-    "La suppression prend les ",
-    ["removable"],
-    " premiers ; les ",
-    ["rest"],
-    " autres restent sur la machine et sont à vous."
+  "e3befec5b67a537d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "La suppression prend les ",
+          ["removable"],
+          " premiers ; l’autre reste sur la machine et est à vous."
+        ],
+        "other": [
+          "La suppression prend les ",
+          ["removable"],
+          " premiers ; les ",
+          ["count"],
+          " autres restent sur la machine et sont à vous."
+        ]
+      }
+    ]
   ],
   "c85a2038ab723df9": [
     [

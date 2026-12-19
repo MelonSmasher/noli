@@ -182,7 +182,7 @@ export function dockerProjectRemovalPrompt(input: {
                 ...(preview.moreVolumes > 0
                   ? [
                       m(
-                        msg`Removing takes the first ${{ removable: preview.volumes.length }}; the other ${{ rest: preview.moreVolumes }} stay on the machine as yours.`,
+                        msg`${plural({ count: preview.moreVolumes }, { one: part`Removing takes the first ${{ removable: preview.volumes.length }}; the other one stays on the machine as yours.`, other: part`Removing takes the first ${{ removable: preview.volumes.length }}; the other ${{ count: preview.moreVolumes }} stay on the machine as yours.` })}`,
                       ),
                     ]
                   : []),

@@ -5713,12 +5713,25 @@
     ]
   ],
   "69c1daae8d684719": [["project"], " och dess trådar har ", ["counts"], ": ", ["names"], "."],
-  "d1aa6561885c868b": [
-    "Borttagningen tar de första ",
-    ["removable"],
-    "; de övriga ",
-    ["rest"],
-    " blir kvar på datorn som dina."
+  "e3befec5b67a537d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Borttagningen tar de första ",
+          ["removable"],
+          "; den sista blir kvar på datorn som din."
+        ],
+        "other": [
+          "Borttagningen tar de första ",
+          ["removable"],
+          "; de övriga ",
+          ["count"],
+          " blir kvar på datorn som dina."
+        ]
+      }
+    ]
   ],
   "c85a2038ab723df9": [
     [
