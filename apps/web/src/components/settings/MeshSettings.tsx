@@ -7,6 +7,7 @@ import {
   MeshControllerRole,
   type MeshPairedServer,
   type MeshStatus,
+  isMeshPairingHintInstanceId,
   meshControllerOffersFleetSync,
 } from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -22,6 +23,7 @@ import {
 } from "~/mesh/MeshPresenceText";
 import { useMeshPresence, useMeshServerEnvironments } from "~/mesh/presence";
 import { meshControllerPresence } from "~/mesh/presence.logic";
+import { MeshPairingHintRow } from "~/mesh/MeshPairingHint";
 import { meshStatusAtomFor } from "~/mesh/state";
 import {
   MeshPairingRequests,
@@ -375,6 +377,13 @@ export function MeshSettings() {
           </div>
         }
       />
+      {status.state === "online" && isMeshPairingHintInstanceId(status.instanceId) && canManage ? (
+        <MeshPairingHintRow
+          key={status.instanceId}
+          instanceId={status.instanceId}
+          row={SettingsRow}
+        />
+      ) : null}
       {status.servers.length + status.controllers.length === 0 ? null : (
         <SettingsRow
           title={gt`Mesh map`}
