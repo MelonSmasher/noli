@@ -26,6 +26,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
@@ -1483,7 +1484,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           if (wake === "child question") assert.isTrue(result.hasPendingQuestion);
           else {
             assert.deepEqual(result.pendingApproval, {
-              requestId: "request:mcp-wait-answer",
+              requestId: RuntimeRequestId.make("request:mcp-wait-answer"),
               kind: "command",
               runId: childRunId,
             });

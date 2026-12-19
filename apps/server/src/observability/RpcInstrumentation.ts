@@ -304,6 +304,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.dockerSummary]: "docker",
   [WS_METHODS.dockerList]: "docker",
   [WS_METHODS.dockerRefreshDiskUse]: "docker",
+  [WS_METHODS.dockerAnswerApproval]: "docker",
   [WS_METHODS.subscribeDockerResources]: "docker",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
