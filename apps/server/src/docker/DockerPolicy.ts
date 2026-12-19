@@ -75,6 +75,17 @@ export function resolveDockerPolicy(
  * containerd, everything under it). Mac paths cover Docker Desktop and OrbStack; the SSH agent
  * socket is the Mac's own.
  */
+/** Engine VMs link `/var/run` to `/run`, and a Mac resolves `/var/run` to `/private/var/run`. */
+export const canonicalRunPath = (path: string) =>
+  path.startsWith("/private/var/run/")
+    ? `/run/${path.slice("/private/var/run/".length)}`
+    : path.startsWith("/var/run/")
+      ? `/run/${path.slice("/var/run/".length)}`
+      : path;
+
+export const isEngineSocket = (sockets: ReadonlySet<string>, ...paths: ReadonlyArray<string>) =>
+  paths.some((path) => sockets.has(path) || sockets.has(canonicalRunPath(path)));
+
 export function dockerEngineSocketPaths(input: {
   readonly home: string;
   readonly endpointSocket: string | null;
@@ -223,7 +234,7 @@ function bindFindings(
   const asked: Array<string> = [];
   for (const source of sources) {
     const resolved = context.resolvedPaths.get(source) ?? source;
-    if (context.engineSockets.has(source) || context.engineSockets.has(resolved)) {
+    if (isEngineSocket(context.engineSockets, source, resolved)) {
       findings.push({
         rule: "engineSocket",
         mode: "refuse",
@@ -424,7 +435,7 @@ export function recheckBinds(
 ): ReadonlyArray<string> {
   return sources.filter((source) => {
     const resolved = context.resolvedPaths.get(source) ?? source;
-    if (context.engineSockets.has(source) || context.engineSockets.has(resolved)) return true;
+    if (isEngineSocket(context.engineSockets, source, resolved)) return true;
     if (source === context.ownSocketPath || resolved === context.ownSocketPath) return false;
     return !context.allowedRoots.some((root) => isWithin(root, resolved));
   });
@@ -432,7 +443,7 @@ export function recheckBinds(
 
 /**
  * A port published with no host address listens on every address; it is bound to loopback
- * instead, and also to `::1` when it names a host port and the machine has an IPv6 loopback
+ * instead, and also to `::1` when it names a single non-zero host port and the machine has an IPv6 loopback
  * (with no host port, Docker Desktop would give the two addresses different ports).
  */
 export function bindPortsToLoopback(body: unknown, ipv6Loopback: boolean): unknown {
@@ -450,7 +461,7 @@ export function bindPortsToLoopback(body: unknown, ipv6Loopback: boolean): unkno
       const binding = record(value);
       if (text(binding.HostIp) !== "") return [value];
       const hostPort = text(binding.HostPort);
-      const fixed = hostPort !== "" && hostPort !== "0";
+      const fixed = /^[1-9][0-9]*$/.test(hostPort);
       return [
         { ...binding, HostIp: "127.0.0.1" },
         ...(fixed && ipv6Loopback ? [{ ...binding, HostIp: "::1" }] : []),

@@ -437,7 +437,9 @@ const make = Effect.gen(function* () {
   const engineSocketSet = async (engineSocket: string) => {
     const written = engineSockets(engineSocket);
     const resolved = await resolveAll(written);
-    return new Set([...written, ...resolved.values()]);
+    return new Set(
+      [...written, ...resolved.values()].map((path) => DockerPolicy.canonicalRunPath(path)),
+    );
   };
 
   const rowOf = (session: Session, kind: DockerResources.DockerRowKind, id: string) =>

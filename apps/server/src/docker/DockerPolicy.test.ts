@@ -57,6 +57,18 @@ describe("DockerPolicy.evaluateContainerCreate", () => {
     expect(verdict).toMatchObject({ kind: "refuse", findings: [{ rule: "engineSocket" }] });
   });
 
+  it("refuses an engine socket named through /var/run or /private/var/run", () => {
+    const sockets = context({ engineSockets: new Set(["/run/containerd/containerd.sock"]) });
+    for (const source of [
+      "/var/run/containerd/containerd.sock",
+      "/private/var/run/containerd/containerd.sock",
+    ]) {
+      expect(
+        DockerPolicy.evaluateContainerCreate(create({ Binds: [`${source}:/c.sock`] }), sockets),
+      ).toMatchObject({ kind: "refuse", findings: [{ rule: "engineSocket" }] });
+    }
+  });
+
   it("publishing asks only on a machine other hosts can reach", () => {
     const host = { PublishAllPorts: true };
     expect(
@@ -81,6 +93,7 @@ describe("DockerPolicy.bindPortsToLoopback", () => {
         "80/tcp": [{ HostIp: "", HostPort: "8080" }],
         "81/tcp": [{ HostPort: "0" }],
         "82/tcp": [{ HostIp: "10.0.0.2", HostPort: "82" }],
+        "83/tcp": [{ HostPort: "9000-9010" }],
       },
     });
     expect(
@@ -93,6 +106,7 @@ describe("DockerPolicy.bindPortsToLoopback", () => {
       ],
       "81/tcp": [{ HostIp: "127.0.0.1", HostPort: "0" }],
       "82/tcp": [{ HostIp: "10.0.0.2", HostPort: "82" }],
+      "83/tcp": [{ HostIp: "127.0.0.1", HostPort: "9000-9010" }],
     });
   });
 });
