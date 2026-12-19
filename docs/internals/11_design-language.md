@@ -9,7 +9,7 @@ and behavior are a separate matter: they stay upstream's (see "What stays upstre
 The decisions here come from the owner (2026-12-14, issue #248). The code that carries them is in
 [`index.css`](../../apps/web/src/index.css), [`brand/`](../../apps/web/src/brand) (the motion
 stylesheet and its pins), [`components/ui`](../../apps/web/src/components/ui) and
-[`@noli/shared/brand`](../../packages/shared/src/brand). The last holds the glyph geometry and the
+[`@noli/shared/brand/*`](../../packages/shared/src/brand). The last holds the glyph geometry and the
 motion constants as plain TypeScript, so the mobile app, built outside this repository, draws the
 same shapes on the same clock.
 
