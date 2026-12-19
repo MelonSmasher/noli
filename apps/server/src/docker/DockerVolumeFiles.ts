@@ -37,6 +37,8 @@ import * as DockerResources from "./DockerResources.ts";
 
 /** A helper nobody asked anything of for this long is removed (a Mesh client may just vanish). */
 const IDLE_AFTER = Duration.minutes(2);
+/** A removal that failed is tried again, backing off to this. */
+const RETRY_MAX = Duration.minutes(30);
 /** A request waits at most this long for the engine to be listed. */
 const ENGINE_WAIT = Duration.seconds(10);
 /** A path that exists in no image: if anything ever starts a helper, the start fails. */
@@ -993,7 +995,7 @@ const make = Effect.gen(function* () {
             return FiberMap.run(
               idle,
               open.key,
-              Effect.sleep(IDLE_AFTER).pipe(Effect.andThen(closeOpen(open.key))),
+              Effect.sleep(IDLE_AFTER).pipe(Effect.andThen(dispose(open.key))),
             ).pipe(Effect.asVoid);
           }),
         ),
@@ -1079,34 +1081,58 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Removes an open volume's live helper once nothing waits on it. */
+  /**
+   * Removes an open volume's live helper once nothing waits on it; answers whether none is left.
+   * The inventory is held for it, since its connection may have closed while the helper sat idle.
+   */
   const closeOpen = Effect.fn("DockerVolumeFiles.closeOpen")(
     function* (key: string) {
       const open = opens.get(key);
-      if (open === undefined) return;
-      yield* open.lock.withPermit(
+      if (open === undefined) return true;
+      const done = yield* open.lock.withPermit(
         Effect.gen(function* () {
           const helper = open.live;
-          if (helper === null) return;
-          const status = (yield* inventory.view).state.engine;
-          if (status?.status !== "connected" || status.engine.id !== open.engineId) return;
+          if (helper === null) return true;
+          yield* inventory.acquire;
+          const ready = yield* inventory.ready.pipe(Effect.timeoutOption(ENGINE_WAIT));
+          const status = Option.isSome(ready) ? ready.value.state.engine : null;
+          if (status?.status !== "connected" || status.engine.id !== open.engineId) return false;
           const docker = yield* connectionFor(status);
-          if (yield* removeContainer(docker, helper.name, helper.id)) open.live = null;
-        }),
+          return yield* Effect.uninterruptible(
+            removeContainer(docker, helper.name, helper.id).pipe(
+              Effect.tap((removed) =>
+                Effect.sync(() => {
+                  if (removed) open.live = null;
+                }),
+              ),
+            ),
+          );
+        }).pipe(Effect.scoped),
       );
       forgetIfDone(open);
+      return done;
     },
     Effect.catchCause((cause) =>
-      Effect.logWarning("Could not remove a Docker volume helper.", cause),
+      Effect.logWarning("Could not remove a Docker volume helper.", cause).pipe(Effect.as(false)),
     ),
   );
 
+  /** Closes an open volume, trying again with backoff until its helper is gone. */
+  const dispose = Effect.fn("DockerVolumeFiles.dispose")(function* (key: string) {
+    let retry = IDLE_AFTER;
+    while (!(yield* closeOpen(key))) {
+      yield* Effect.sleep(retry);
+      retry = Duration.min(Duration.times(retry, 2), RETRY_MAX);
+    }
+  });
+
   const close = Effect.fn("DockerVolumeFiles.close")(function* (ref: DockerVolumeRef) {
-    const status = (yield* inventory.view).state.engine;
-    if (status?.status !== "connected") return;
-    const key = `${status.engine.id}\u0000${ref.name}\u0000${DateTime.toEpochMillis(ref.createdAt)}`;
-    yield* FiberMap.remove(idle, key);
-    yield* FiberSet.run(background)(closeOpen(key));
+    const createdAtMs = DateTime.toEpochMillis(ref.createdAt);
+    for (const open of opens.values()) {
+      if (open.volume !== ref.name || open.createdAtMs !== createdAtMs) continue;
+      // Replaces its idle wait; a request that ends after this waits idle again.
+      yield* FiberMap.run(idle, open.key, dispose(open.key));
+    }
   });
 
   const removeHelpers = Effect.fn("DockerVolumeFiles.removeHelpers")(
