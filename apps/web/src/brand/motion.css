@@ -1,7 +1,7 @@
 /* Brand motion, optimized the way Noli's is: frames are swapped whole by stepped keyframes (no
    font, no per-frame script), the play state comes from observeVisibleAnimation so hidden and
    offscreen glyphs hold still, and reduced motion shows a still frame. motion.test.ts pins the
-   frames and timings below to the constants in this folder. */
+   frames and timings below to the constants in @noli/shared/brand. */
 
 [data-braille-spinner] {
   flex-shrink: 0;

@@ -1,6 +1,6 @@
 import { ZapIcon } from "lucide-react";
 
-import type { EffortRank } from "~/brand/effort";
+import type { EffortRank } from "@noli/shared/brand/effort";
 import { EffortBrain } from "../motion/EffortBrain";
 import type { ComposerControlSize } from "./ComposerControl";
 

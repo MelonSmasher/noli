@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { VOICE_DOT_PITCH_X, VOICE_DOT_PITCH_Y, VOICE_DOT_RADIUS } from "~/brand/meter";
+import { VOICE_DOT_PITCH_X, VOICE_DOT_PITCH_Y, VOICE_DOT_RADIUS } from "@noli/shared/brand/meter";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";

@@ -1,4 +1,4 @@
-import type { LitDot } from "./braille";
+import type { LitDot } from "./braille.ts";
 
 /**
  * Noli's trail spinner: a head dot walks the cell's eight dots clockwise from the top left, two

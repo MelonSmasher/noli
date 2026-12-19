@@ -1,8 +1,8 @@
 import type { HostPressure, HostPressureLevel } from "@noli/contracts";
 import { worstHostPressureLevel } from "@noli/contracts";
 
-import { BRAILLE_CELL } from "~/brand/braille";
-import { HOST_TRACE_CELLS, sparklineLevels } from "~/brand/meter";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
+import { HOST_TRACE_CELLS, sparklineLevels } from "@noli/shared/brand/meter";
 import type { MeterTone } from "../motion/BrailleMeter";
 
 /**

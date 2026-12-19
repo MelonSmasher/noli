@@ -1,4 +1,4 @@
-import type { SvgNode } from "./svg";
+import type { SvgNode } from "./svg.ts";
 
 /**
  * One braille cell drawn with round dots, independent of platform fonts. The spinner and the

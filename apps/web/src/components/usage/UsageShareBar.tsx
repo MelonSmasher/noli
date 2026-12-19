@@ -2,8 +2,8 @@ import { formatPercent } from "@noli/shared/usageFormat";
 import { useLocale, useMessages, type Msg } from "gt-react";
 import type { ReactNode } from "react";
 
-import { BRAILLE_CELL } from "~/brand/braille";
-import { meterColumnX, meterShareColumns } from "~/brand/meter";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
+import { meterColumnX, meterShareColumns } from "@noli/shared/brand/meter";
 import { useFitCells } from "../motion/BrailleMeter";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 

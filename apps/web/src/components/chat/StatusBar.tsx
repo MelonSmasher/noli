@@ -5,7 +5,7 @@ import { part, plural, useGT } from "gt-react";
 import { use } from "react";
 import { ChevronUpIcon, FootprintsIcon } from "lucide-react";
 
-import { BRAILLE_CELL } from "~/brand/braille";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { tickTextContent } from "~/lib/tickTextContent";

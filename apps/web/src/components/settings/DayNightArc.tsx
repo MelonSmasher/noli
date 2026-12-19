@@ -2,7 +2,7 @@ import { formatDuration } from "@noli/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
-import { BRAILLE_CELL } from "../../brand/braille";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
 import { useClientSettings } from "../../hooks/useSettings";
 import { daylightClock, subscribeDaylight, useDaylightEstimate } from "../../themeDayNight";
 import { formatTimeOfDay } from "../../timestampFormat";

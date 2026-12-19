@@ -1,4 +1,4 @@
-import { STATUS_GLYPHS } from "~/brand/glyphs";
+import { STATUS_GLYPHS } from "@noli/shared/brand/glyphs";
 import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";

@@ -20,7 +20,7 @@ import {
   type EffortRank,
   effortRankForLevels,
   effortRankForName,
-} from "~/brand/effort";
+} from "@noli/shared/brand/effort";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getProviderModelCapabilities } from "../../providerModels";
 

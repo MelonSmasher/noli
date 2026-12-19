@@ -5,7 +5,7 @@ import {
   PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@noli/client-runtime/state/thread-requests";
 import { msg, T, useMessages, type Msg } from "gt-react";
-import { STATUS_GLYPHS } from "~/brand/glyphs";
+import { STATUS_GLYPHS } from "@noli/shared/brand/glyphs";
 import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";

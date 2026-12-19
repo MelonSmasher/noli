@@ -1,4 +1,4 @@
-import { BRAILLE_CELL } from "./braille";
+import { BRAILLE_CELL } from "./braille.ts";
 
 /**
  * Braille instruments: rows of cells whose dots light column by column, so `cells` cells read at
@@ -39,7 +39,7 @@ export function meterShareColumns(values: readonly number[], columns: number): n
   const out = exact.map(Math.floor);
   const order = exact
     .map((value, index) => ({ index, rest: value - Math.floor(value) }))
-    .toSorted((a, b) => b.rest - a.rest);
+    .sort((a, b) => b.rest - a.rest);
   for (let left = columns - out.reduce((sum, n) => sum + n, 0), at = 0; left > 0; left--, at++)
     out[order[at % order.length]!.index]! += 1;
   for (let index = 0; index < out.length; index++) {

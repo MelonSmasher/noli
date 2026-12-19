@@ -1,4 +1,4 @@
-import type { LitDot } from "./braille";
+import type { LitDot } from "./braille.ts";
 
 /**
  * Noli's status vocabulary, drawn with `BRAILLE_CELL` dots. Every shape is distinct and none

@@ -2,24 +2,33 @@
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL, brailleFrameSvg, brailleSvg, type LitDot } from "./braille";
+import { BRAILLE_CELL, brailleFrameSvg, brailleSvg, type LitDot } from "@noli/shared/brand/braille";
 import {
   EFFORT_RAINBOW_COLORS,
   EFFORT_RAINBOW_CYCLE,
   EFFORT_SPARKLES,
   EFFORT_TWINKLE,
-} from "./effort";
-import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
-import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS, LIVE_TOOL_SCAN, STREAM_CURSOR } from "./glyphs";
+} from "@noli/shared/brand/effort";
+import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "@noli/shared/brand/ghost";
+import {
+  ATTENTION_CYCLE_MS,
+  ATTENTION_MOTION_MS,
+  LIVE_TOOL_SCAN,
+  STREAM_CURSOR,
+} from "@noli/shared/brand/glyphs";
 import {
   COST_SETTLING_DIM_DELAY_MS,
   SKELETON_REVEAL_DELAY_MS,
   SKELETON_SWEEP_MS,
   SKELETON_SWEEP_STEPS,
-} from "./meter";
-import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
-import { svgMarkup } from "./svg";
-import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
+} from "@noli/shared/brand/meter";
+import {
+  RUNNING_SPINNER_CYCLE_MS,
+  SPINNER_FRAMES,
+  SPINNER_FRAME_MS,
+} from "@noli/shared/brand/spinner";
+import { svgMarkup } from "@noli/shared/brand/svg";
+import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "@noli/shared/brand/taskGlyph";
 
 const css = NodeFS.readFileSync(new URL("./motion.css", import.meta.url), "utf8").replace(
   /\/\*[\s\S]*?\*\//g,

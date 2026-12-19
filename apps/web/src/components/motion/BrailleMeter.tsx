@@ -1,8 +1,8 @@
 import type * as React from "react";
 import { useState } from "react";
 
-import { BRAILLE_CELL } from "~/brand/braille";
-import { meterColumnX, meterLitColumns, meterMarkColumn } from "~/brand/meter";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
+import { meterColumnX, meterLitColumns, meterMarkColumn } from "@noli/shared/brand/meter";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 

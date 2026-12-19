@@ -1,5 +1,5 @@
-import { BRAILLE_CELL } from "~/brand/braille";
-import { TRACE_CELLS, TRACE_LEVEL_THRESHOLDS, meterColumnX } from "~/brand/meter";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
+import { TRACE_CELLS, TRACE_LEVEL_THRESHOLDS, meterColumnX } from "@noli/shared/brand/meter";
 
 export const TRACE_COLUMNS = TRACE_CELLS * 2;
 

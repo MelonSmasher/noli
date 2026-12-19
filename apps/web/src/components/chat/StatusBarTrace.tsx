@@ -2,8 +2,8 @@ import { scopedThreadKey } from "@noli/client-runtime/environment";
 import type { ScopedThreadRef } from "@noli/contracts";
 import { useRef } from "react";
 
-import { BRAILLE_CELL } from "~/brand/braille";
-import { TRACE_CELLS, TRACE_WINDOW_MS } from "~/brand/meter";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
+import { TRACE_CELLS, TRACE_WINDOW_MS } from "@noli/shared/brand/meter";
 import { appAtomRegistry, subscribeAtomChanges } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {

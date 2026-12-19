@@ -12,7 +12,7 @@ import {
   EFFORT_SPARKLES,
   EFFORT_VIEWBOX,
   type EffortRank,
-} from "~/brand/effort";
+} from "@noli/shared/brand/effort";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { cn } from "~/lib/utils";
 
