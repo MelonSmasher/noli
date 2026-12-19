@@ -198,17 +198,20 @@ export const layer = Layer.effectDiscard(
       return { engineId, stuck };
     }, Effect.scoped);
 
-    /** Answers when an engine other than `engineId` connects: its due rows can go now. */
+    /**
+     * Answers when an engine other than `engineId` connects, or any engine after none answered:
+     * its due rows can go now. Only a new connection counts, not the state at the time of asking.
+     */
     const engineChanged = (engineId: string | null) =>
-      engineId === null
-        ? Effect.never
-        : inventory.changes.pipe(
-            Stream.filter(
-              (state) =>
-                state.engine?.status === "connected" && state.engine.engine.id !== engineId,
-            ),
-            Stream.runHead,
-          );
+      inventory.changes.pipe(
+        Stream.map((state) =>
+          state.engine?.status === "connected" ? state.engine.engine.id : null,
+        ),
+        Stream.changes,
+        Stream.drop(1),
+        Stream.filter((id) => id !== null && id !== engineId),
+        Stream.runHead,
+      );
 
     // A project removed while this server couldn't clean up after it (the CLI with no server
     // running, a crash right after the removal) still owns rows: they go as its removal would.
@@ -268,7 +271,11 @@ export const layer = Layer.effectDiscard(
           retry = RETRY_MIN;
           continue;
         }
-        yield* Effect.sleep(retry);
+        // A failing engine keeps its backoff; another engine connecting has its own work.
+        yield* engineChanged(engineId).pipe(
+          Effect.asVoid,
+          Effect.timeoutOrElse({ duration: retry, orElse: () => Effect.void }),
+        );
         retry = Duration.min(Duration.times(retry, 2), RETRY_MAX);
       }
     }).pipe(Effect.forkScoped);

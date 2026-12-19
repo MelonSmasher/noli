@@ -4154,8 +4154,10 @@ const make = Effect.gen(function* () {
     );
     // Only a 404 is absence: on any other failure the row stays and is tried again later.
     if (answer.status !== 200 && answer.status !== 404) return { kind: "unavailable" } as const;
+    if (answer.status === 404) return { kind: "gone" } as const;
     const found = inspected(row.kind, answer);
-    if (found === null || found.id !== row.dockerId) return { kind: "gone" } as const;
+    if (found === null) return { kind: "unavailable" } as const;
+    if (found.id !== row.dockerId) return { kind: "gone" } as const;
     if (row.kind === "volume" && found.createdAtMs !== row.createdAtMs) {
       return { kind: "gone" } as const;
     }
