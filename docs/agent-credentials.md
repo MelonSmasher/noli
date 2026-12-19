@@ -20,10 +20,11 @@ Measured from a shell command each agent ran during a turn:
 | `gh`, `glab` (bound)    | The account's profile, with the access token                                  | GitHub: until revoked. GitLab: about two hours |
 | OpenCode                | Its endpoint's API key, in the `NOLI_OC_KEY` environment variable             | Until you revoke it                            |
 | Any agent on an API key | The key                                                                       | Until you revoke it                            |
+| Any agent, with Docker  | The Docker engine's socket, which is root on the host                         | While your user can open it                    |
 
 ## Is that a security boundary?
 
-No. The boundary is your user account. A command an agent runs can read any file your user can read, including Noli's own data directory and its vault, and can reach your desktop's keyring. What Noli does limits what a careless agent leaks; it does not stop an agent that goes looking. To contain an agent, run Noli as a separate user, or in a container or virtual machine.
+No. The boundary is your user account. A command an agent runs can read any file your user can read, including Noli's own data directory and its vault, and can reach your desktop's keyring. What Noli does limits what a careless agent leaks; it does not stop an agent that goes looking. Docker is the same: Noli gives each thread its own socket, which records what the thread makes and checks what it asks for, but that is attribution and guardrails, not a sandbox; an agent can still open the engine's own socket. To contain an agent, run Noli as a separate user, or in a container or virtual machine.
 
 ## What if an agent leaks a token?
 
