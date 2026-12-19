@@ -1744,14 +1744,17 @@ const make = Effect.gen(function* () {
         if (standing.kind === "yours") asked.push(targetOf(kind, found));
         return null;
       };
+      // A missing one gets the proxy's 404: a name passed on could name something new by then.
       for (const ref of facts.containers) {
         const found = yield* lookup(session, "container", ref);
-        const refusal = found === null ? null : check("container", found);
+        if (found === null) return { notFound: `No such container: ${ref}` } as const;
+        const refusal = check("container", found);
         if (refusal !== null) return { refusal } as const;
       }
       for (const ref of facts.networks) {
         const found = yield* lookup(session, "network", ref);
-        if (found === null || BUILT_IN_NETWORKS.has(found.name)) continue;
+        if (found === null) return { notFound: `network ${ref} not found` } as const;
+        if (BUILT_IN_NETWORKS.has(found.name)) continue;
         const refusal = check("network", found);
         if (refusal !== null) return { refusal } as const;
       }
@@ -1763,6 +1766,7 @@ const make = Effect.gen(function* () {
       return { asked, missing } as const;
     });
     let checked = yield* named();
+    if ("notFound" in checked) return yield* noSuch(conn, request, checked.notFound);
     if ("refusal" in checked) return yield* refuse(conn, request, checked.refusal);
     if (checked.asked.length > 0) {
       const access = yield* askAccess(
@@ -1776,6 +1780,7 @@ const make = Effect.gen(function* () {
       if ("refused" in access) return access.refused;
       // While the question waited, names could move, access go and the rules change.
       checked = yield* named();
+      if ("notFound" in checked) return yield* noSuch(conn, request, checked.notFound);
       if ("refusal" in checked) return yield* refuse(conn, request, checked.refusal);
       if (checked.asked.length > 0) {
         return yield* refuse(conn, request, accessChanged(checked.asked));
@@ -2162,7 +2167,20 @@ const make = Effect.gen(function* () {
     // Build steps join that network or container: in scope, or yours once you give access.
     const joins = DockerPolicy.dockerNetworkModeTarget(request.query.get("networkmode") ?? "");
     const joined = joins === null ? null : yield* lookup(session, joins.kind, joins.ref);
-    if (joins !== null && joined !== null && !BUILT_IN_NETWORKS.has(joined.name)) {
+    if (joins !== null && joined === null) {
+      return yield* noSuch(
+        conn,
+        request,
+        joins.kind === "container"
+          ? `No such container: ${joins.ref}`
+          : `network ${joins.ref} not found`,
+      );
+    }
+    if (
+      joins !== null &&
+      joined !== null &&
+      !(joins.kind === "network" && BUILT_IN_NETWORKS.has(joined.name))
+    ) {
       const standing = standingOf(session, joins.kind, joined);
       if (standing.kind === "other") {
         return yield* refuse(
