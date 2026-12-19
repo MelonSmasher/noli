@@ -58,16 +58,25 @@ export function meshUpdateRequiredError(input: {
   });
 }
 
-/** What this client reads, as the `CLIENT_CAPABILITIES_QUERY_PARAM` value. */
-export const CLIENT_CAPABILITIES = [
+const clientCapabilities = new Set<string>([
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
-  DOCKER_APPROVALS_CAPABILITY,
-].join(",");
+]);
+
+/**
+ * Capabilities only some platforms render, advertised by the platform that does before it
+ * connects: the mobile app shares this runtime but has no Docker approval row.
+ */
+export function advertiseDockerApprovals(): void {
+  clientCapabilities.add(DOCKER_APPROVALS_CAPABILITY);
+}
+
+/** What this client reads, as the `CLIENT_CAPABILITIES_QUERY_PARAM` value. */
+export const clientCapabilitiesParam = () => [...clientCapabilities].join(",");
 
 export function appendOrchestrationProtocol(socketUrl: string): string {
   const url = new URL(socketUrl);
   url.searchParams.set(ORCHESTRATION_PROTOCOL_QUERY_PARAM, String(ORCHESTRATION_PROTOCOL_VERSION));
-  url.searchParams.set(CLIENT_CAPABILITIES_QUERY_PARAM, CLIENT_CAPABILITIES);
+  url.searchParams.set(CLIENT_CAPABILITIES_QUERY_PARAM, clientCapabilitiesParam());
   return url.toString();
 }

@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
-import { CLIENT_CAPABILITIES } from "../connection/compatibility.ts";
+import { clientCapabilitiesParam } from "../connection/compatibility.ts";
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
@@ -117,8 +117,12 @@ type EnvironmentHttpApiGroup = keyof typeof EnvironmentHttpApi.groups;
 
 // Thread reads leave out what the client cannot decode unless it says it reads them, as the
 // socket does. The URL to sign stays the contract's: DPoP proofs do not cover the query.
-const withClientCapabilities = HttpClient.mapRequest(
-  HttpClientRequest.setUrlParam(CLIENT_CAPABILITIES_QUERY_PARAM, CLIENT_CAPABILITIES),
+const withClientCapabilities = HttpClient.mapRequest((request) =>
+  HttpClientRequest.setUrlParam(
+    request,
+    CLIENT_CAPABILITIES_QUERY_PARAM,
+    clientCapabilitiesParam(),
+  ),
 );
 
 const buildGroupClient = <Group extends EnvironmentHttpApiGroup>(
