@@ -1034,6 +1034,104 @@ describe("EnvironmentRegistry", () => {
     }),
   );
 
+  it.effect("a platform registration on a new port keeps the user's switch off", () =>
+    Effect.gen(function* () {
+      const environmentId = BEARER_TARGET.environmentId;
+      const harness = yield* makeHarness([]);
+      const registration = (port: number) =>
+        new BearerConnectionRegistration({
+          target: BEARER_TARGET,
+          profile: new BearerConnectionProfile({
+            ...BEARER_PROFILE,
+            httpBaseUrl: `http://127.0.0.1:${port}`,
+            wsBaseUrl: `ws://127.0.0.1:${port}`,
+          }),
+          credential: BEARER_CREDENTIAL,
+        });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.reconcilePlatform([registration(4010)]);
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+        yield* registry.setEnabled(environmentId, false);
+
+        // A phone's listener, rebound on another port, registers the machine again.
+        yield* registry.reconcilePlatform([registration(4011)]);
+        expect((yield* SubscriptionRef.get(registry.entries)).get(environmentId)?.enabled).toBe(
+          false,
+        );
+        expect((yield* registry.state(environmentId)).desired).toBe(false);
+        expect(yield* Ref.get(harness.connectedRoutes)).toHaveLength(1);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("a platform's own verdict ends with its next registration; a connection's stays", () =>
+    Effect.gen(function* () {
+      const environmentId = BEARER_TARGET.environmentId;
+      const harness = yield* makeHarness([]);
+      const registration = (token: string, refusal?: string) =>
+        new BearerConnectionRegistration({
+          target: BEARER_TARGET,
+          profile: BEARER_PROFILE,
+          credential: new BearerConnectionCredential({ token }),
+          ...(refusal === undefined ? {} : { unsupported: { reason: refusal } }),
+        });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const verdict = Effect.map(
+          SubscriptionRef.get(registry.entries),
+          (entries) => entries.get(environmentId)?.unsupportedReason,
+        );
+        // A Mesh session refused for a version skew, then granted once the machine updated,
+        // on the same loopback port.
+        yield* registry.reconcilePlatform([registration("", "Build Mac runs an older Noli")]);
+        expect(yield* verdict).toBe("Build Mac runs an older Noli");
+        // Switching it off and on does not dial the refused route; only the grant lifts it.
+        yield* registry.setEnabled(environmentId, false);
+        yield* registry.setEnabled(environmentId, true);
+        expect(yield* verdict).toBe("Build Mac runs an older Noli");
+        expect((yield* registry.state(environmentId)).desired).toBe(false);
+        yield* registry.reconcilePlatform([registration("granted")]);
+        expect(yield* verdict).toBeUndefined();
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+
+        // A verdict the connection reached itself outlives the platform's next registration.
+        const tooNew = new ConnectionBlockedError({
+          reason: "unsupported",
+          detail: "Server is too new.",
+        });
+        yield* registry.setCompatibility(environmentId, tooNew);
+        yield* registry.reconcilePlatform([registration("renewed")]);
+        expect(yield* verdict).toBe(tooNew.message);
+
+        // So does one a caller confirms in the same words the registration used.
+        yield* registry.setCompatibility(environmentId, null);
+        yield* registry.reconcilePlatform([registration("", "Build Mac runs an older Noli")]);
+        yield* registry.setCompatibility(
+          environmentId,
+          new ConnectionBlockedError({
+            reason: "unsupported",
+            detail: "Build Mac runs an older Noli",
+          }),
+        );
+        // The platform still refuses it, so switching it off and on does not dial it either.
+        yield* registry.setEnabled(environmentId, false);
+        yield* registry.setEnabled(environmentId, true);
+        expect((yield* registry.state(environmentId)).desired).toBe(false);
+        yield* registry.reconcilePlatform([registration("granted again")]);
+        expect(yield* verdict).toBe("Build Mac runs an older Noli");
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
   it.effect("gives platform registrations precedence over persisted registrations", () =>
     Effect.gen(function* () {
       for (const registration of [
