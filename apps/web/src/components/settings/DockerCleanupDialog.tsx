@@ -629,6 +629,8 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
   );
   const [toggled, setToggled] = useState<ReadonlyArray<DockerResourceKey>>([]);
   const [plan, setPlan] = useState<DockerCleanupPlan | null>(null);
+  // The shown plan's token answers an earlier selection once a newer preview failed.
+  const [stale, setStale] = useState(false);
   const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -649,6 +651,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
     });
     if (request !== latest.current) return;
     setLoading(false);
+    setStale(result._tag !== "Success");
     if (result._tag === "Success") setPlan(result.value);
     else setError(failureText(result, gt`Could not read what a cleanup would remove.`));
   };
@@ -677,7 +680,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
   };
 
   const confirm = async () => {
-    if (plan === null) return;
+    if (plan === null || stale) return;
     setApplying(true);
     setError(null);
     const result = await apply({ environmentId, input: { planToken: plan.planToken } });
@@ -781,7 +784,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
           </DialogClose>
           <Button
             variant="destructive"
-            disabled={busy || plan === null || count === 0}
+            disabled={busy || stale || plan === null || count === 0}
             onClick={() => void confirm()}
           >
             {preset === "prune"
