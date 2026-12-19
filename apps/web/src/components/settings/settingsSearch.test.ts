@@ -117,6 +117,8 @@ describe("searchSettings", () => {
       ).map((item) => item.to);
       expect(navPaths.includes("/settings/docker")).toBe(enabled);
       expect(searchPaths.includes("/settings/docker")).toBe(enabled);
+      // Docker's bindable palette commands go with it.
+      expect(searchPaths.includes("/settings/keybindings")).toBe(enabled);
     }
   });
 

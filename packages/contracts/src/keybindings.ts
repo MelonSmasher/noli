@@ -56,6 +56,15 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 ] as const;
 
+/** Docker's palette commands, bindable with no default keys. */
+export const DOCKER_KEYBINDING_COMMANDS = [
+  "docker.showThreadResources",
+  "docker.stopThreadContainers",
+  "docker.prune",
+  "docker.cleanUp",
+  "docker.openSettings",
+] as const;
+
 export const STATIC_KEYBINDING_COMMANDS = [
   "workspace.focusNext",
   "workspace.focusPrevious",
@@ -120,6 +129,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.period.week",
   "usage.period.month",
   "usage.period.quarter",
+  ...DOCKER_KEYBINDING_COMMANDS,
   ...MODEL_PICKER_KEYBINDING_COMMANDS,
   ...THREAD_KEYBINDING_COMMANDS,
 ] as const;

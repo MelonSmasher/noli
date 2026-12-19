@@ -254,7 +254,7 @@ import {
   remoteProjectSourceIcon,
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
-import { useCommandPaletteDockerItems } from "./CommandPaletteDockerItems";
+import { DockerPaletteShortcuts, useCommandPaletteDockerItems } from "./CommandPaletteDockerItems";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { useCommandPaletteRoleActions } from "../roles/commandPaletteRoleActions";
 import {
@@ -350,6 +350,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   return (
     <ComposerHandleContext value={composerHandleRef}>
       <ThreadContextDragGhost />
+      <DockerPaletteShortcuts />
       <CommandDialog
         open={state.open}
         onOpenChange={(open, eventDetails) => {

@@ -1,11 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProjectId, ThreadId } from "@noli/contracts";
+import {
+  DOCKER_KEYBINDING_COMMANDS,
+  type EnvironmentId,
+  type KeybindingCommand,
+  type ProjectId,
+  type ResolvedKeybindingsConfig,
+  type ThreadId,
+} from "@noli/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import { BrushCleaningIcon, ContainerIcon, SquareIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useEffectEvent } from "react";
 
+import { dispatchCommandPalette } from "../commandPaletteStore";
+import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
+import { registerCommands } from "../shortcuts/dispatcher";
 import { dockerEnvironment } from "../state/docker";
-import { useEnvironments } from "../state/environments";
+import { useQuietThreadShell } from "../state/entities";
+import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { primaryServerKeybindingsAtom } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";
 import { openDockerCleanup } from "./docker/dockerCleanupDialogStore";
@@ -64,6 +77,7 @@ export function useCommandPaletteDockerItems(input: {
     items.push({
       kind: "action",
       value: "action:docker-show-thread",
+      shortcutCommand: "docker.showThreadResources",
       title: gt`Docker: show this thread's resources`,
       searchTerms: ["docker", "containers", "volumes", "stack", "map", "resources"],
       icon: <ContainerIcon className={ITEM_ICON_CLASS} />,
@@ -74,6 +88,7 @@ export function useCommandPaletteDockerItems(input: {
     items.push({
       kind: "action",
       value: "action:docker-stop-thread",
+      shortcutCommand: "docker.stopThreadContainers",
       title: gt`Docker: stop this thread's containers`,
       searchTerms: ["docker", "stop", "containers", "compose", "down"],
       icon: <SquareIcon className={ITEM_ICON_CLASS} />,
@@ -105,6 +120,7 @@ export function useCommandPaletteDockerItems(input: {
       {
         kind: "action",
         value: "action:docker-prune",
+        shortcutCommand: "docker.prune",
         title: gt`Docker: prune…`,
         searchTerms: ["docker", "prune", "unused", "disk", "space", "images", "volumes"],
         icon: <Trash2Icon className={ITEM_ICON_CLASS} />,
@@ -114,6 +130,7 @@ export function useCommandPaletteDockerItems(input: {
       {
         kind: "action",
         value: "action:docker-clean-up",
+        shortcutCommand: "docker.cleanUp",
         title: gt`Docker: clean up…`,
         searchTerms: ["docker", "clean up", "cleanup", "remove", "disk", "space"],
         icon: <BrushCleaningIcon className={ITEM_ICON_CLASS} />,
@@ -130,6 +147,7 @@ export function useCommandPaletteDockerItems(input: {
     items.push({
       kind: "action",
       value: "action:docker-settings",
+      shortcutCommand: "docker.openSettings",
       title: gt`Open Docker settings`,
       searchTerms: ["docker", "settings", "engine", "containers", "rules", "access"],
       icon: <ContainerIcon className={ITEM_ICON_CLASS} />,
@@ -139,4 +157,50 @@ export function useCommandPaletteDockerItems(input: {
     });
   }
   return items;
+}
+
+const bindsDocker = (keybindings: ResolvedKeybindingsConfig) =>
+  keybindings.some((binding) => binding.command.startsWith("docker."));
+
+/**
+ * Runs Docker's palette commands from keys the user bound to them. Mounted only while one is
+ * bound: they have no default keys, and each reads the active thread and every machine.
+ */
+export function DockerPaletteShortcuts() {
+  const bound = useAtomValue(primaryServerKeybindingsAtom, bindsDocker);
+  return bound ? <DockerShortcutHandlers /> : null;
+}
+
+function DockerShortcutHandlers() {
+  const activeThread = useQuietThreadShell(useThreadRouteRef());
+  const items = useCommandPaletteDockerItems({
+    activeThread,
+    primaryEnvironmentId: usePrimaryEnvironmentId(),
+  });
+  const itemFor = useEffectEvent((command: KeybindingCommand) =>
+    items.find((item) => item.shortcutCommand === command),
+  );
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- holds the key handlers in the shortcut dispatcher while mounted
+  useEffect(
+    () =>
+      registerCommands(
+        Object.fromEntries(
+          DOCKER_KEYBINDING_COMMANDS.map((command) => [
+            command,
+            (event: KeyboardEvent) => {
+              // Unavailable here (no Docker, no permission, no thread): the key passes on.
+              const item = itemFor(command);
+              if (item === undefined) return false;
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.repeat) return;
+              dispatchCommandPalette({ _tag: "SetOpen", open: false });
+              void item.run();
+            },
+          ]),
+        ),
+      ),
+    [],
+  );
+  return null;
 }
