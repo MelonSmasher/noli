@@ -274,6 +274,23 @@ export function createDockerEnvironmentAtoms<R, E>(
       label: "environment-data:docker:apply-cleanup",
       tag: WS_METHODS.dockerApplyCleanup,
     }),
+    /**
+     * A volume's folder and a file's preview, read through a helper on the machine; abort the
+     * call when the view moves on, so the machine stops reading.
+     */
+    listVolumeFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:list-volume-files",
+      tag: WS_METHODS.dockerListVolumeFiles,
+    }),
+    readVolumeFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:read-volume-file",
+      tag: WS_METHODS.dockerReadVolumeFile,
+    }),
+    /** The dialog closed: the helper goes now rather than after two idle minutes. */
+    closeVolumeFiles: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:close-volume-files",
+      tag: WS_METHODS.dockerCloseVolumeFiles,
+    }),
     answerApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:answer-approval",
       tag: WS_METHODS.dockerAnswerApproval,

@@ -561,6 +561,10 @@ import {
   DockerStatsSubscribeInput,
   DockerSummary,
   DockerSummaryInput,
+  DockerCloseVolumeFilesInput,
+  DockerVolumeFile,
+  DockerVolumeFilesInput,
+  DockerVolumeListing,
 } from "./docker.ts";
 import {
   ProjectCloneActionInput,
@@ -702,6 +706,9 @@ export const WS_METHODS = {
   dockerPreviewProjectRemoval: "docker.previewProjectRemoval",
   dockerPreviewCleanup: "docker.previewCleanup",
   dockerApplyCleanup: "docker.applyCleanup",
+  dockerListVolumeFiles: "docker.listVolumeFiles",
+  dockerReadVolumeFile: "docker.readVolumeFile",
+  dockerCloseVolumeFiles: "docker.closeVolumeFiles",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2676,6 +2683,23 @@ const WsDockerStartLaneRpc = Rpc.make(WS_METHODS.dockerStartLane, {
   error: dockerOwnershipError,
 });
 
+/** A Thread or Project volume's folder, read through a helper that is never started. */
+const WsDockerListVolumeFilesRpc = Rpc.make(WS_METHODS.dockerListVolumeFiles, {
+  payload: DockerVolumeFilesInput,
+  success: DockerVolumeListing,
+  error: dockerOwnershipError,
+});
+/** The first 256 KB of a file in a Thread or Project volume, as text, or its size. */
+const WsDockerReadVolumeFileRpc = Rpc.make(WS_METHODS.dockerReadVolumeFile, {
+  payload: DockerVolumeFilesInput,
+  success: DockerVolumeFile,
+  error: dockerOwnershipError,
+});
+const WsDockerCloseVolumeFilesRpc = Rpc.make(WS_METHODS.dockerCloseVolumeFiles, {
+  payload: DockerCloseVolumeFilesInput,
+  error: dockerOwnershipError,
+});
+
 /** Your removal of one resource; an image follows the tag rule. */
 const WsDockerRemoveRpc = Rpc.make(WS_METHODS.dockerRemove, {
   payload: DockerRemoveInput,
@@ -3419,6 +3443,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsDockerPreviewProjectRemovalRpc,
   WsDockerPreviewCleanupRpc,
   WsDockerApplyCleanupRpc,
+  WsDockerListVolumeFilesRpc,
+  WsDockerReadVolumeFileRpc,
+  WsDockerCloseVolumeFilesRpc,
   WsSubscribeDockerResourcesRpc,
   WsSubscribeDockerLogsRpc,
   WsSubscribeDockerStatsRpc,

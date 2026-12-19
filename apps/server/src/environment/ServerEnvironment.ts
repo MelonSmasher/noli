@@ -257,6 +257,7 @@ export const make = Effect.gen(function* () {
       hostMetrics: true,
       docker: true,
       dockerStats: true,
+      dockerVolumeFiles: true,
       threadProjectFromScratch: true,
       threadTitleRegeneration: true,
       commandOutputStreaming: true,

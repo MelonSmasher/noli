@@ -38,6 +38,8 @@ export interface DockerConnection {
   readonly info: DockerEngineInfo;
   /** The engine machine's CPUs and memory from `/info` (the VM's under Docker Desktop and the like). */
   readonly machine: { readonly cpus: number; readonly memoryBytes: number };
+  /** `/info` lists the rootless security option. */
+  readonly rootless: boolean;
   /** A JSON read; a status of 300 or more fails with `DockerRequestError`. */
   readonly get: (
     operation: string,
@@ -53,6 +55,23 @@ export interface DockerConnection {
     path: string,
     body?: unknown,
   ) => Effect.Effect<{ readonly status: number; readonly body: unknown }, DockerEngineUnavailable>;
+  /**
+   * Any call with a raw body (`images/load`), or a HEAD, answering Docker's status, headers and
+   * body bytes.
+   */
+  readonly call: (
+    operation: string,
+    method: string,
+    path: string,
+    body?: { readonly bytes: Uint8Array; readonly contentType: string },
+  ) => Effect.Effect<
+    {
+      readonly status: number;
+      readonly headers: NodeHttp.IncomingHttpHeaders;
+      readonly bytes: Buffer;
+    },
+    DockerEngineUnavailable
+  >;
   /** A GET answering Docker's status and the body's bytes as they came (logs are not JSON). */
   readonly read: (
     operation: string,
@@ -306,7 +325,14 @@ const make = Effect.gen(function* () {
     });
 
   const exchange = (socketPath: string, method: string, path: string, body: unknown) =>
-    exchangeBytes(socketPath, method, path, body).pipe(
+    exchangeBytes(
+      socketPath,
+      method,
+      path,
+      body === undefined
+        ? undefined
+        : { bytes: jsonPayload(body), contentType: "application/json" },
+    ).pipe(
       Effect.map(({ status, bytes }) => {
         let parsed: unknown = null;
         try {
@@ -319,52 +345,64 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const exchangeBytes = (socketPath: string, method: string, path: string, body: unknown) =>
-    Effect.callback<{ readonly status: number; readonly bytes: Buffer }, DockerEngineUnavailable>(
-      (resume) => {
-        const payload = body === undefined ? undefined : jsonPayload(body);
-        const outgoing = NodeHttp.request(
-          {
-            socketPath,
-            path,
-            method,
-            agent,
-            timeout: REQUEST_TIMEOUT_MS,
-            headers: {
-              host: "docker",
-              ...(payload === undefined
-                ? {}
-                : { "content-type": "application/json", "content-length": payload.length }),
-            },
-          },
-          (response) => {
-            const status = response.statusCode ?? 0;
-            const chunks: Array<Buffer> = [];
-            let bytes = 0;
-            response.on("data", (chunk: Buffer) => {
-              bytes += chunk.length;
-              if (bytes > MAX_RESPONSE_BYTES) {
-                outgoing.destroy();
-                return;
-              }
-              chunks.push(chunk);
-            });
-            response.once("error", () =>
-              resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
-            );
-            response.once("end", () =>
-              resume(Effect.succeed({ status, bytes: Buffer.concat(chunks) })),
-            );
-          },
-        );
-        outgoing.once("timeout", () => outgoing.destroy());
-        outgoing.once("error", () =>
-          resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
-        );
-        outgoing.end(payload);
-        return Effect.sync(() => outgoing.destroy());
+  const exchangeBytes = (
+    socketPath: string,
+    method: string,
+    path: string,
+    body: { readonly bytes: Uint8Array; readonly contentType: string } | undefined,
+  ) =>
+    Effect.callback<
+      {
+        readonly status: number;
+        readonly headers: NodeHttp.IncomingHttpHeaders;
+        readonly bytes: Buffer;
       },
-    );
+      DockerEngineUnavailable
+    >((resume) => {
+      const payload = body?.bytes;
+      const outgoing = NodeHttp.request(
+        {
+          socketPath,
+          path,
+          method,
+          agent,
+          timeout: REQUEST_TIMEOUT_MS,
+          headers: {
+            host: "docker",
+            ...(body === undefined
+              ? {}
+              : { "content-type": body.contentType, "content-length": body.bytes.length }),
+          },
+        },
+        (response) => {
+          const status = response.statusCode ?? 0;
+          const chunks: Array<Buffer> = [];
+          let bytes = 0;
+          response.on("data", (chunk: Buffer) => {
+            bytes += chunk.length;
+            if (bytes > MAX_RESPONSE_BYTES) {
+              outgoing.destroy();
+              return;
+            }
+            chunks.push(chunk);
+          });
+          response.once("error", () =>
+            resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
+          );
+          response.once("end", () =>
+            resume(
+              Effect.succeed({ status, headers: response.headers, bytes: Buffer.concat(chunks) }),
+            ),
+          );
+        },
+      );
+      outgoing.once("timeout", () => outgoing.destroy());
+      outgoing.once("error", () =>
+        resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
+      );
+      outgoing.end(payload);
+      return Effect.sync(() => outgoing.destroy());
+    });
 
   const openStreamAt = (socketPath: string, operation: string, path: string) =>
     Effect.acquireRelease(
@@ -444,10 +482,17 @@ const make = Effect.gen(function* () {
       endpoint,
       info: engine,
       machine: { cpus: count(info.NCPU), memoryBytes: count(info.MemTotal) },
+      rootless: (Array.isArray(info.SecurityOptions) ? info.SecurityOptions : []).some((option) =>
+        text(option).includes("name=rootless"),
+      ),
       get: (operation, path) => request(socketPath, operation, `${prefix}${path}`),
       send: (operation, method, path, body) =>
         exchange(socketPath, method, `${prefix}${path}`, body).pipe(
           Effect.withSpan("DockerEngine.send", { attributes: { operation } }),
+        ),
+      call: (operation, method, path, body) =>
+        exchangeBytes(socketPath, method, `${prefix}${path}`, body).pipe(
+          Effect.withSpan("DockerEngine.call", { attributes: { operation } }),
         ),
       read: (operation, path) =>
         exchangeBytes(socketPath, "GET", `${prefix}${path}`, undefined).pipe(

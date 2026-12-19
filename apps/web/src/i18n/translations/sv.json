@@ -12231,6 +12231,37 @@
   "fed6ae5d55c7ba7a": "En Docker-begäran väntar på ditt svar i tråden.",
   "fa94240acdc13887": "Nekad",
   "99c6f52eecfcaacf": "Öppna kartan",
+  "60332a57e0a1a3fd": "Det gick inte att läsa mappen.",
+  "083d5ea0ddfdc86c": "Kunde inte läsa den här filen.",
+  "3b89afbe41e33667": "Mappsökväg",
+  "720ab134a8b5cc80": [
+    "Filer i",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "17001a105351bbef": "Skrivskyddat. Noli läser volymen via en hjälpcontainer som aldrig startas och tar bort den när detta stängs.",
+  "afb8bba375e0ff0e": "Kopiera sökväg",
+  "5c2fb23b3b75e0da": "Avkortad: Noli slutar läsa en mapp efter 500 poster eller 2 sekunder, så poster efter en stor undermapp kan saknas.",
+  "a0c4addf5643904e": "Mappen ändrades medan Noli läste den; listan kan vara ofullständig.",
+  "7b05d792ad825483": "Den här mappen är tom.",
+  "079525238cb74c57": "Välj en fil för att förhandsgranska den.",
+  "a5e78433734a81b3": [
+    "En binärfil på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Endast text förhandsgranskas."
+  ],
+  "055ed4af7333e528": "Filen ändrades medan Noli läste den. Öppna den igen för att läsa den som den är nu.",
+  "877720abe5bfad0b": "Visar de första 256 kB.",
   "3f2254956e8df58c": "Visa Mermaid-källa",
   "c7734d64c9da374f": "Visa renderat diagram",
   "2677b2dcc81ecb76": "Visa källa",
@@ -12278,7 +12309,6 @@
   "21ef54c9ca91c869": ["Försök igen med ", ["name"]],
   "f1b86aebe2e914c8": "Det tog för lång tid att förhandsvisa filen. Stäng den och försök igen.",
   "2b332e4dfe7a1c02": "Kunde inte läsa in filvisaren. Stäng den och försök igen.",
-  "083d5ea0ddfdc86c": "Kunde inte läsa den här filen.",
   "c04fb5fe630921bd": "Bara UTF-8-text och bilder kan öppnas i ett arkiv.",
   "2bee8f4618e777e8": "Tillbaka till arkivet",
   "f22992613247c387": "Överordnad mapp",
@@ -12325,7 +12355,6 @@
   "8962eefd148dc310": "Namn",
   "af79dd554d8d9fc9": "Storlek",
   "d2e25f6c4e18e214": "Ändrad",
-  "7b05d792ad825483": "Den här mappen är tom.",
   "0a698dff05246810": "Den här tabellen är tom.",
   "a52678523d189f7b": "Den här databasen har inga läsbara tabeller.",
   "848822d3afa775b2": "Minska textstorleken för läsning",

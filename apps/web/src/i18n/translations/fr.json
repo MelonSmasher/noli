@@ -12361,6 +12361,37 @@
   "fed6ae5d55c7ba7a": "Une demande Docker attend votre réponse dans le fil.",
   "fa94240acdc13887": "Refusé",
   "99c6f52eecfcaacf": "Ouvrir la carte",
+  "60332a57e0a1a3fd": "Impossible de lire ce dossier.",
+  "083d5ea0ddfdc86c": "Impossible de lire ce fichier.",
+  "3b89afbe41e33667": "Chemin du dossier",
+  "720ab134a8b5cc80": [
+    "Fichiers de",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "17001a105351bbef": "Lecture seule. Noli lit le volume via un conteneur auxiliaire jamais démarré, et le supprime à la fermeture.",
+  "afb8bba375e0ff0e": "Copier le chemin",
+  "5c2fb23b3b75e0da": "Lecture interrompue : Noli s’arrête après 500 entrées ou 2 secondes, des entrées situées après un gros sous-dossier peuvent donc manquer.",
+  "a0c4addf5643904e": "Ce dossier a changé pendant la lecture ; la liste est peut-être incomplète.",
+  "7b05d792ad825483": "Ce dossier est vide.",
+  "079525238cb74c57": "Choisissez un fichier pour l’aperçu.",
+  "a5e78433734a81b3": [
+    "Un fichier binaire de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Seul le texte est prévisualisé."
+  ],
+  "055ed4af7333e528": "Ce fichier a changé pendant la lecture. Rouvrez-le pour le lire tel qu’il est maintenant.",
+  "877720abe5bfad0b": "Affichage des 256 premiers Ko.",
   "3f2254956e8df58c": "Afficher la source Mermaid",
   "c7734d64c9da374f": "Afficher le diagramme rendu",
   "2677b2dcc81ecb76": "Afficher la source",
@@ -12408,7 +12439,6 @@
   "21ef54c9ca91c869": ["Réessayer ", ["name"]],
   "f1b86aebe2e914c8": "L’aperçu de ce fichier a pris trop de temps. Fermez-le et réessayez.",
   "2b332e4dfe7a1c02": "Impossible de charger la visionneuse de fichiers. Fermez-la et réessayez.",
-  "083d5ea0ddfdc86c": "Impossible de lire ce fichier.",
   "c04fb5fe630921bd": "Seuls le texte UTF-8 et les images peuvent être ouverts dans une archive.",
   "2bee8f4618e777e8": "Retour à l’archive",
   "f22992613247c387": "Dossier parent",
@@ -12455,7 +12485,6 @@
   "8962eefd148dc310": "Nom",
   "af79dd554d8d9fc9": "Taille",
   "d2e25f6c4e18e214": "Modifié",
-  "7b05d792ad825483": "Ce dossier est vide.",
   "0a698dff05246810": "Cette table est vide.",
   "a52678523d189f7b": "Cette base de données n’a aucune table lisible.",
   "848822d3afa775b2": "Réduire la taille de lecture",

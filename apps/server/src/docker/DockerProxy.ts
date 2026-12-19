@@ -80,6 +80,7 @@ import { dockerLogChunks } from "./DockerLogs.ts";
 import * as DockerPolicy from "./DockerPolicy.ts";
 import { compareDockerEntries } from "./DockerLanes.ts";
 import * as DockerResources from "./DockerResources.ts";
+import * as DockerVolumeFiles from "./DockerVolumeFiles.ts";
 import {
   errorResponse,
   ProxyConnection,
@@ -532,6 +533,8 @@ interface Standpoint {
   readonly engineSocket: string;
   readonly rows: ReadonlyMap<string, DockerResources.DockerResourceRow>;
   readonly access: DockerResources.DockerAccessRows;
+  /** Noli's volume helpers: never listed, never an owner. */
+  readonly helpers: DockerResources.DockerHelpers;
   readonly view: DockerInventory.DockerInventoryView;
   readonly bound: { readonly threadId: ThreadId; readonly projectId: ProjectId };
   readonly projectScope: boolean;
@@ -556,6 +559,7 @@ const make = Effect.gen(function* () {
   const engine = yield* DockerEngine.DockerEngine;
   const inventory = yield* DockerInventory.DockerInventory;
   const resources = yield* DockerResources.DockerResources;
+  const volumeFiles = yield* DockerVolumeFiles.DockerVolumeFiles;
   const approvals = yield* DockerApprovals.DockerApprovals;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -1273,7 +1277,7 @@ const make = Effect.gen(function* () {
     | { readonly kind: "own"; readonly row: DockerResources.DockerResourceRow }
     | { readonly kind: "access"; readonly grant: DockerResources.DockerAccessRow }
     | { readonly kind: "yours" }
-    | { readonly kind: "other"; readonly owner: DockerResources.DockerRowOwner };
+    | { readonly kind: "other"; readonly owner: DockerResources.DockerRowOwner | null };
 
   /** What the thread may do with a resource: its own, yours it has access to, yours, another's. */
   const standingOf = (
@@ -1281,6 +1285,10 @@ const make = Effect.gen(function* () {
     kind: "container" | "volume" | "network",
     resolved: Pick<Resolved, "id" | "createdAtMs">,
   ): Standing => {
+    // A volume helper is Noli's: refused outright, never offered as yours.
+    if (kind === "container" && session.helpers.ids.has(resolved.id)) {
+      return { kind: "other", owner: null };
+    }
     const row = ownerOf(session, kind, resolved);
     if (row !== null) {
       return inScope(session, row.owner)
@@ -1478,7 +1486,11 @@ const make = Effect.gen(function* () {
         }),
       );
     }
-    return Buffer.from(toJsonText(Array.isArray(parsed) ? parsed.map(reduce) : parsed));
+    const shown = (item: unknown) =>
+      kind !== "container" || !DockerResources.isDockerHelperContainer(session.helpers, item);
+    return Buffer.from(
+      toJsonText(Array.isArray(parsed) ? parsed.filter(shown).map(reduce) : parsed),
+    );
   };
 
   const ownImageNamed = (session: Session, name: string) => {
@@ -2387,6 +2399,7 @@ const make = Effect.gen(function* () {
       ) {
         continue;
       }
+      yield* volumeFiles.removeHelpers(session.docker, name);
       yield* session.docker.send("remove volume", "DELETE", INSPECT_PATHS.volume(name));
     }
     return outcomeOf(result);
@@ -2546,8 +2559,10 @@ const make = Effect.gen(function* () {
     if (removing && kind === "volume" && standing.kind !== "own") {
       const asked = yield* askRemoveVolume(session, conn, request, found);
       if ("refused" in asked) return asked.refused;
+      yield* volumeFiles.removeHelpers(session.docker, found.name);
       return yield* pass(conn, request);
     }
+    if (removing && kind === "volume") yield* volumeFiles.removeHelpers(session.docker, found.name);
     if (standing.kind === "yours") {
       const asked = yield* askAccess(
         session,
@@ -2796,7 +2811,20 @@ const make = Effect.gen(function* () {
         transform: (body) => reduceList(session, "network", body),
       });
     }
-    if (is("GET", /^\/images\/json$/)) return yield* pass(conn, request);
+    if (is("GET", /^\/images\/json$/)) {
+      const helperImage = session.helpers.imageId;
+      return helperImage === null
+        ? yield* pass(conn, request)
+        : yield* pass(conn, request, {
+            kind: "rewrite",
+            transform: (body) => {
+              const parsed = parseJson(body);
+              return Array.isArray(parsed)
+                ? Buffer.from(toJsonText(parsed.filter((item) => record(item).Id !== helperImage)))
+                : body;
+            },
+          });
+    }
     if (is("GET", /^\/events$/)) {
       return yield* pass(conn, request, {
         kind: "lines",
@@ -2937,6 +2965,7 @@ const make = Effect.gen(function* () {
       rows,
       view,
       access: yield* resources.access(status.engine.id),
+      helpers: yield* resources.helpers(status.engine.id),
       bound: thread,
       projectScope: agentProjectScope,
       nowMs: yield* Clock.currentTimeMillis,
@@ -3333,6 +3362,7 @@ const make = Effect.gen(function* () {
       engineSocket: status.endpoint.socketPath,
       rows: yield* resources.rows(status.engine.id),
       access: yield* resources.access(status.engine.id),
+      helpers: yield* resources.helpers(status.engine.id),
     };
   });
   type EngineState = Effect.Success<ReturnType<typeof engineState>>;
@@ -3725,6 +3755,7 @@ const make = Effect.gen(function* () {
     engineSocket: state.engineSocket,
     rows: state.rows,
     access: state.access,
+    helpers: state.helpers,
     view: state.view,
     projectScope: actor.projectScope,
     bound: { threadId: actor.threadId, projectId: actor.projectId },
@@ -3780,7 +3811,7 @@ const make = Effect.gen(function* () {
     if (standing.kind === "other") {
       return yield* new DockerNotOwned({
         resource: `${kind} ${found.name}`,
-        owner: standing.owner,
+        owner: describeOwner(standing.owner),
       });
     }
     if (standing.kind !== "yours") return standing;
@@ -4071,6 +4102,7 @@ const make = Effect.gen(function* () {
         yield* agentReach(who, target.kind, found, "removing", "remove");
       }
     }
+    if (target.kind === "volume") yield* volumeFiles.removeHelpers(state.docker, found.name);
     const answer = yield* state.docker.send(
       `remove ${target.kind}`,
       "DELETE",
@@ -4140,6 +4172,7 @@ const make = Effect.gen(function* () {
       }
       case "network":
       case "volume":
+        if (row.kind === "volume") yield* volumeFiles.removeHelpers(state.docker, found.name);
         return outcome(
           yield* state.docker.send(
             `remove ${row.kind}`,

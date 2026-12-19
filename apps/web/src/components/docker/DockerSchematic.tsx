@@ -6,7 +6,7 @@ import type { DockerContainerState, DockerResource } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT } from "gt-react";
 import { ClockIcon, ContainerIcon, FolderOpenIcon, HardDriveIcon, PinIcon } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { BRAILLE_CELL } from "../../brand/braille";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -15,6 +15,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { DockerResourceMenu } from "./DockerActions";
 import { useDockerSurface } from "./dockerSurface";
+import { DockerVolumeFilesDialog } from "./DockerVolumeFilesDialog";
 
 type Gt = ReturnType<typeof useGT>;
 
@@ -156,6 +157,7 @@ export function DockerCartridge({
 }) {
   const gt = useGT();
   const { browse, operate } = useDockerSurface();
+  const [browsing, setBrowsing] = useState(false);
   const pending = resource?.removeAfter;
   const owned = resource !== null && resource.owner.kind !== "user";
   return (
@@ -176,15 +178,18 @@ export function DockerCartridge({
       {pending !== undefined ? <DockerPendingRemoval removeAfter={pending} /> : null}
       <span aria-hidden className="flex-1" />
       {browse && owned ? (
-        // Volume files open from here once the machine serves them.
         <Button
           size="icon-xs"
           variant="ghost"
           className="-my-1 shrink-0"
           aria-label={gt`Browse files in ${{ name }}`}
+          onClick={() => setBrowsing(true)}
         >
           <FolderOpenIcon className="size-3" />
         </Button>
+      ) : null}
+      {browsing && resource !== null ? (
+        <DockerVolumeFilesDialog volume={resource} onOpenChange={setBrowsing} />
       ) : null}
       {operate && owned ? <DockerResourceMenu resource={resource} /> : null}
     </div>

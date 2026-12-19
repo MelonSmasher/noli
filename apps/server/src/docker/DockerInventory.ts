@@ -389,6 +389,11 @@ const make = Effect.gen(function* () {
   let engineId: string | null = null;
   let rows: ReadonlyMap<string, DockerResources.DockerResourceRow> = new Map();
   let access: DockerResources.DockerAccessRows = new Map();
+  // Volume helpers and their image are Noli's own: no view lists them.
+  let helpers: DockerResources.DockerHelpers = { rows: new Map(), ids: new Set(), imageId: null };
+  const shownContainer = (item: unknown) => !DockerResources.isDockerHelperContainer(helpers, item);
+  const shownImage = (item: unknown) =>
+    helpers.imageId === null || record(item).Id !== helpers.imageId;
   const rowOf = (kind: DockerResourceKind, id: string) =>
     rows.get(DockerResources.dockerRowKey(kind, id));
   // Inference: each thread's worktree, read on reconcile and when a container made around Noli
@@ -542,6 +547,7 @@ const make = Effect.gen(function* () {
     engineId = null;
     rows = new Map();
     access = new Map();
+    helpers = { rows: new Map(), ids: new Set(), imageId: null };
     goneRows = [];
     goneAccess = [];
     touchedImages = new Set();
@@ -646,10 +652,12 @@ const make = Effect.gen(function* () {
       { concurrency: 4 },
     );
     const listed = [
-      ...(Array.isArray(containers) ? containers : []).map((item) =>
-        containerEntry(item, classify),
-      ),
-      ...(Array.isArray(images) ? images : []).map((item) => imageEntry(item, classify)),
+      ...(Array.isArray(containers) ? containers : [])
+        .filter(shownContainer)
+        .map((item) => containerEntry(item, classify)),
+      ...(Array.isArray(images) ? images : [])
+        .filter(shownImage)
+        .map((item) => imageEntry(item, classify)),
       ...(Array.isArray(record(volumes).Volumes) ? (record(volumes).Volumes as unknown[]) : []).map(
         (item) => volumeEntry(item, classify),
       ),
@@ -739,6 +747,7 @@ const make = Effect.gen(function* () {
         `/containers/json?all=1&filters=${idFilter(ids)}`,
       );
       const found = (Array.isArray(listed) ? listed : [])
+        .filter(shownContainer)
         .map((item) => containerEntry(item, classify))
         .filter((entry) => entry !== null);
       const foundIds = new Set(found.map((entry) => entry.id));
@@ -783,9 +792,9 @@ const make = Effect.gen(function* () {
     );
     inferStacks();
     for (const { kind, id, json } of inspected) {
-      if (json === null) {
+      if (json === null || (kind === "image" && !shownImage(json))) {
         // A pull's event names a reference, not an image ID, so only an ID is dropped.
-        if (kind !== "image" || id.startsWith("sha256:")) remove(kind, id);
+        if (kind !== "image" || id.startsWith("sha256:") || json !== null) remove(kind, id);
         continue;
       }
       upsert(
@@ -812,7 +821,25 @@ const make = Effect.gen(function* () {
     const watched = docker.info.id;
     rows = yield* resources.rows(watched);
     access = yield* resources.access(watched);
+    helpers = yield* resources.helpers(watched);
     engineId = watched;
+    // A helper's ID or the helper image becomes known after Docker may have reported it.
+    const helperChanges = yield* resources.subscribeHelperChanges;
+    yield* Effect.forever(
+      PubSub.takeAll(helperChanges).pipe(
+        Effect.flatMap((changes) =>
+          Effect.suspend(() => {
+            for (const change of changes) {
+              if (change.engineId !== watched) continue;
+              if (change.kind === "container" || change.kind === "image") {
+                remove(change.kind, change.dockerId);
+              }
+            }
+            return publish({});
+          }),
+        ),
+      ),
+    ).pipe(Effect.forkScoped);
     // Subscribed before listing, so a row written meanwhile still reclassifies its resource.
     const rowChanges = yield* resources.subscribeChanges;
     yield* Effect.forever(

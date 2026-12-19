@@ -172,6 +172,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A plan token is the cleanup's authority, so previewing needs the scope applying does.
   [WS_METHODS.dockerPreviewCleanup]: AuthSettingsWriteScope,
   [WS_METHODS.dockerApplyCleanup]: AuthSettingsWriteScope,
+  // A volume can hold secrets; a terminal could read it, or run the same command, anyway.
+  [WS_METHODS.dockerListVolumeFiles]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerReadVolumeFile]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerCloseVolumeFiles]: AuthTerminalOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

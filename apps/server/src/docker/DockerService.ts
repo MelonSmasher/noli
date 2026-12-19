@@ -46,6 +46,10 @@ import {
   type DockerToolLogsInput,
   type DockerToolLogsResult,
   type DockerToolTarget,
+  type DockerVolumeFile,
+  type DockerVolumeFilesInput,
+  type DockerVolumeListing,
+  type DockerVolumeRef,
   type DockerCleanupRules,
   type DockerProjectRemovalPreview,
   type DockerResourceKey,
@@ -76,6 +80,7 @@ import * as DockerMaintenance from "./DockerMaintenance.ts";
 import * as DockerProxy from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
 import * as DockerStats from "./DockerStats.ts";
+import * as DockerVolumeFiles from "./DockerVolumeFiles.ts";
 import {
   compareDockerEntries,
   countDockerEntries,
@@ -234,6 +239,18 @@ export class DockerService extends Context.Service<
       actor: DockerProxy.AgentActor,
       scope: "thread" | "project",
     ) => Effect.Effect<DockerToolStatsResult, DockerOwnershipError>;
+    /**
+     * Your read of a Thread or Project volume, through a helper container that is never started:
+     * a folder's direct entries, or the first 256 KB of a file.
+     */
+    readonly listVolumeFiles: (
+      input: DockerVolumeFilesInput,
+    ) => Effect.Effect<DockerVolumeListing, DockerOwnershipError>;
+    readonly readVolumeFile: (
+      input: DockerVolumeFilesInput,
+    ) => Effect.Effect<DockerVolumeFile, DockerOwnershipError>;
+    /** The volume's dialog closed; its helper is removed after the answer. */
+    readonly closeVolumeFiles: (volume: DockerVolumeRef) => Effect.Effect<void>;
     /** A bounded snapshot, then coalesced updates; the engine is watched while it is open. */
     readonly subscribeResources: (
       input: DockerResourcesSubscribeInput,
@@ -272,6 +289,7 @@ const make = Effect.gen(function* () {
   const resources = yield* DockerResources.DockerResources;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const stats = yield* DockerStats.DockerStats;
+  const volumeFiles = yield* DockerVolumeFiles.DockerVolumeFiles;
   const user: DockerProxy.DockerActor = { kind: "user" };
 
   const summaryOf = Effect.fnUntraced(function* (view: DockerInventory.DockerInventoryView) {
@@ -971,6 +989,9 @@ const make = Effect.gen(function* () {
     subscribeResources,
     subscribeLogs: proxy.logStream,
     subscribeStats: stats.subscribe,
+    listVolumeFiles: volumeFiles.list,
+    readVolumeFile: volumeFiles.read,
+    closeVolumeFiles: volumeFiles.close,
     agentStats,
     laneAction,
     answerApproval,
@@ -992,6 +1013,7 @@ export const layer = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(DockerProxy.layer),
   Layer.provideMerge(DockerApprovals.layer),
+  Layer.provideMerge(DockerVolumeFiles.layer),
   Layer.provideMerge(DockerStats.layer),
   Layer.provideMerge(DockerInventory.layer),
   Layer.provideMerge(DockerResources.layer),

@@ -27,6 +27,7 @@ import {
   normalizeImageReference,
 } from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
+import * as DockerVolumeFiles from "./DockerVolumeFiles.ts";
 
 describe("classicBuildSteps", () => {
   it("counts only the step images a classic build made, not its base or cache hits", () => {
@@ -135,9 +136,11 @@ const emptyEngine = (() => {
           apiVersion: "1.47",
         },
         machine: { cpus: 8, memoryBytes: 16 * 1024 ** 3 },
+        rootless: false,
         get: (_operation, path) =>
           Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
         send: () => Effect.die("unused"),
+        call: () => Effect.die("unused"),
         read: () => Effect.die("unused"),
         openStream: () => Effect.die("unused"),
         openEvents: () => Effect.succeed(Stream.never),
@@ -175,6 +178,7 @@ const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>) =>
           }),
         ),
       ),
+      Layer.provideMerge(DockerVolumeFiles.layer),
       Layer.provideMerge(DockerInventory.layer),
       Layer.provideMerge(DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
       Layer.provide(Layer.succeed(DockerEngine.DockerEngine, emptyEngine)),

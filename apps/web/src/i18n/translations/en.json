@@ -12113,6 +12113,37 @@
   "fed6ae5d55c7ba7a": "A Docker request waits for your answer in the thread.",
   "fa94240acdc13887": "Refused",
   "99c6f52eecfcaacf": "Open map",
+  "60332a57e0a1a3fd": "Could not read this folder.",
+  "083d5ea0ddfdc86c": "Could not read this file.",
+  "3b89afbe41e33667": "Folder path",
+  "720ab134a8b5cc80": [
+    "Files in",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "17001a105351bbef": "Read-only. Noli reads the volume through a helper container that is never started, and removes it when this closes.",
+  "afb8bba375e0ff0e": "Copy path",
+  "5c2fb23b3b75e0da": "Cut short: Noli stops reading a folder after 500 entries or 2 seconds, so entries after a large subfolder may be missing.",
+  "a0c4addf5643904e": "This folder changed while Noli read it; the list may be incomplete.",
+  "7b05d792ad825483": "This folder is empty.",
+  "079525238cb74c57": "Choose a file to preview it.",
+  "a5e78433734a81b3": [
+    "A binary file of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Only text is previewed."
+  ],
+  "055ed4af7333e528": "This file changed while Noli read it. Open it again to read it as it is now.",
+  "877720abe5bfad0b": "Showing the first 256 KB.",
   "3f2254956e8df58c": "Show Mermaid source",
   "c7734d64c9da374f": "Show rendered diagram",
   "2677b2dcc81ecb76": "Show source",
@@ -12160,7 +12191,6 @@
   "21ef54c9ca91c869": ["Retry ", ["name"]],
   "f1b86aebe2e914c8": "This file took too long to preview. Close it and try again.",
   "2b332e4dfe7a1c02": "Could not load the file viewer. Close it and try again.",
-  "083d5ea0ddfdc86c": "Could not read this file.",
   "c04fb5fe630921bd": "Only UTF-8 text and images can be opened inside an archive.",
   "2bee8f4618e777e8": "Back to archive",
   "f22992613247c387": "Parent folder",
@@ -12207,7 +12237,6 @@
   "8962eefd148dc310": "Name",
   "af79dd554d8d9fc9": "Size",
   "d2e25f6c4e18e214": "Modified",
-  "7b05d792ad825483": "This folder is empty.",
   "0a698dff05246810": "This table is empty.",
   "a52678523d189f7b": "This database has no readable tables.",
   "848822d3afa775b2": "Decrease reading size",

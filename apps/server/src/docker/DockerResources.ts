@@ -106,6 +106,86 @@ export interface DockerRowChange {
   readonly dockerId: string;
 }
 
+/** Where a volume helper mounts its one volume, read-only. */
+export const DOCKER_HELPER_MOUNT = "/v";
+
+/** One `docker_helpers` row: a container Noli made, never started, to read one volume through. */
+export interface DockerHelperRow {
+  readonly engineId: string;
+  readonly name: string;
+  readonly volumeName: string;
+  readonly volumeCreatedAtMs: number;
+  /** Null until Docker answers the create. */
+  readonly containerId: string | null;
+  readonly createdAtMs: number;
+}
+
+/** An engine's helpers by name and the empty image they are made from, live like `rows`. */
+export interface DockerHelpers {
+  readonly rows: ReadonlyMap<string, DockerHelperRow>;
+  readonly ids: ReadonlySet<string>;
+  readonly imageId: string | null;
+}
+
+const jsonRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+const jsonText = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/**
+ * A helper as Noli makes it, from a container list item or an inspect: created and never started,
+ * made from the empty image, with one read-only mount of `volumeName` at the fixed path and no
+ * network. A failed start leaves it `created`, so an inspect also needs an unset `StartedAt`.
+ */
+export function hasDockerHelperShape(
+  value: unknown,
+  volumeName: string,
+  imageId: string | null,
+): boolean {
+  const json = jsonRecord(value);
+  if (imageId === null || (jsonText(json.ImageID) || jsonText(json.Image)) !== imageId) {
+    return false;
+  }
+  const state = json.State;
+  if (typeof state === "string") {
+    if (state !== "created") return false;
+  } else {
+    const startedAt = jsonText(jsonRecord(state).StartedAt);
+    if (jsonText(jsonRecord(state).Status) !== "created") return false;
+    if (startedAt !== "" && !startedAt.startsWith("0001-01-01")) return false;
+    if (jsonRecord(json.Config).NetworkDisabled !== true) return false;
+  }
+  if (jsonText(jsonRecord(json.HostConfig).NetworkMode) !== "none") return false;
+  const mounts = Array.isArray(json.Mounts) ? json.Mounts.map(jsonRecord) : [];
+  const [mount] = mounts;
+  return (
+    mounts.length === 1 &&
+    mount !== undefined &&
+    mount.Type === "volume" &&
+    mount.Name === volumeName &&
+    mount.Destination === DOCKER_HELPER_MOUNT &&
+    mount.RW === false
+  );
+}
+
+/**
+ * Hidden from every view: a container whose ID a helper row holds, or, for a row whose create
+ * has not answered yet, the container of that name with a helper's shape. No label hides anything.
+ */
+export function isDockerHelperContainer(helpers: DockerHelpers, value: unknown): boolean {
+  const json = jsonRecord(value);
+  if (helpers.ids.has(jsonText(json.Id))) return true;
+  const name = (Array.isArray(json.Names) ? jsonText(json.Names[0]) : jsonText(json.Name)).replace(
+    /^\//,
+    "",
+  );
+  const row = helpers.rows.get(name);
+  return (
+    row !== undefined &&
+    row.containerId === null &&
+    hasDockerHelperShape(json, row.volumeName, helpers.imageId)
+  );
+}
+
 export class DockerResources extends Context.Service<
   DockerResources,
   {
@@ -206,6 +286,29 @@ export class DockerResources extends Context.Service<
     ) => Effect.Effect<{ readonly taggedOutside: () => boolean; readonly release: () => void }>;
     /** The watcher saw `name` tagged; a pull watching it must not claim it. */
     readonly sawTag: (engineId: string, name: string) => void;
+    /** The engine's volume helpers and helper image, read once and kept in step with writes. */
+    readonly helpers: (engineId: string) => Effect.Effect<DockerHelpers>;
+    readonly recordHelper: (row: DockerHelperRow) => Effect.Effect<void, PersistenceSqlError>;
+    readonly setHelperContainer: (
+      engineId: string,
+      name: string,
+      containerId: string,
+    ) => Effect.Effect<void, PersistenceSqlError>;
+    /** Once Docker confirms the container removed, or reconcile finds it isn't a helper. */
+    readonly removeHelper: (
+      engineId: string,
+      name: string,
+    ) => Effect.Effect<void, PersistenceSqlError>;
+    readonly setHelperImage: (
+      engineId: string,
+      imageId: string,
+    ) => Effect.Effect<void, PersistenceSqlError>;
+    /** A container or image just became a known helper's; a view listing it must drop it. */
+    readonly subscribeHelperChanges: Effect.Effect<
+      PubSub.Subscription<DockerRowChange>,
+      never,
+      Scope.Scope
+    >;
   }
 >()("noli/docker/DockerResources") {}
 
@@ -758,7 +861,131 @@ const make = Effect.gen(function* () {
     for (const mark of watched.get(`${engineId}\u0000${name}`) ?? []) mark.tagged = true;
   };
 
+  interface HelperMirror {
+    readonly rows: Map<string, DockerHelperRow>;
+    readonly ids: Set<string>;
+    imageId: string | null;
+  }
+  const helperChanges = yield* PubSub.unbounded<DockerRowChange>();
+  const helperMirrors = new Map<string, HelperMirror>();
+  const helperMirror = Effect.fn("DockerResources.helpers")(function* (engineId: string) {
+    const loaded = helperMirrors.get(engineId);
+    if (loaded !== undefined) return loaded;
+    return yield* loading.withPermit(
+      Effect.gen(function* () {
+        const again = helperMirrors.get(engineId);
+        if (again !== undefined) return again;
+        const read = yield* Effect.all([
+          sql<{
+            readonly name: string;
+            readonly volume_name: string;
+            readonly volume_created_at: number;
+            readonly container_id: string | null;
+            readonly created_at: number;
+          }>`SELECT * FROM docker_helpers WHERE engine_id = ${engineId}`,
+          sql<{ readonly image_id: string }>`
+            SELECT image_id FROM docker_helper_images WHERE engine_id = ${engineId}
+          `,
+        ]).pipe(
+          NodeSqliteClient.readOnly,
+          // Unreadable rows leave helpers showing as yours until the next read.
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not read Docker volume helpers.", cause).pipe(Effect.as(null)),
+          ),
+        );
+        const mirror: HelperMirror = { rows: new Map(), ids: new Set(), imageId: null };
+        if (read === null) return mirror;
+        const [helperRows, images] = read;
+        for (const row of helperRows) {
+          mirror.rows.set(row.name, {
+            engineId,
+            name: row.name,
+            volumeName: row.volume_name,
+            volumeCreatedAtMs: Number(row.volume_created_at),
+            containerId: row.container_id,
+            createdAtMs: Number(row.created_at),
+          });
+          if (row.container_id !== null) mirror.ids.add(row.container_id);
+        }
+        mirror.imageId = images[0]?.image_id ?? null;
+        helperMirrors.set(engineId, mirror);
+        return mirror;
+      }),
+    );
+  });
+  const helpers = (engineId: string) =>
+    helperMirror(engineId).pipe(Effect.map((mirror): DockerHelpers => mirror));
+
+  const recordHelper = Effect.fn("DockerResources.recordHelper")(function* (row: DockerHelperRow) {
+    const mirror = yield* helperMirror(row.engineId);
+    yield* sql`
+      INSERT INTO docker_helpers (
+        engine_id, name, volume_name, volume_created_at, container_id, created_at
+      ) VALUES (
+        ${row.engineId}, ${row.name}, ${row.volumeName}, ${row.volumeCreatedAtMs},
+        ${row.containerId}, ${row.createdAtMs}
+      )
+    `.pipe(Effect.mapError(sqlError("recordDockerHelper")));
+    mirror.rows.set(row.name, row);
+    if (row.containerId !== null) mirror.ids.add(row.containerId);
+  });
+
+  const setHelperContainer = Effect.fn("DockerResources.setHelperContainer")(function* (
+    engineId: string,
+    name: string,
+    containerId: string,
+  ) {
+    const mirror = yield* helperMirror(engineId);
+    const row = mirror.rows.get(name);
+    if (row === undefined || row.containerId === containerId) return;
+    yield* sql`
+      UPDATE docker_helpers SET container_id = ${containerId}
+      WHERE engine_id = ${engineId} AND name = ${name}
+    `.pipe(Effect.mapError(sqlError("setDockerHelperContainer")));
+    mirror.rows.set(name, { ...row, containerId });
+    mirror.ids.add(containerId);
+    yield* PubSub.publish(helperChanges, {
+      engineId,
+      kind: "container" as const,
+      dockerId: containerId,
+    });
+  });
+
+  const removeHelper = Effect.fn("DockerResources.removeHelper")(function* (
+    engineId: string,
+    name: string,
+  ) {
+    const mirror = yield* helperMirror(engineId);
+    const row = mirror.rows.get(name);
+    if (row === undefined) return;
+    yield* sql`
+      DELETE FROM docker_helpers WHERE engine_id = ${engineId} AND name = ${name}
+    `.pipe(Effect.mapError(sqlError("removeDockerHelper")));
+    mirror.rows.delete(name);
+    if (row.containerId !== null) mirror.ids.delete(row.containerId);
+  });
+
+  const setHelperImage = Effect.fn("DockerResources.setHelperImage")(function* (
+    engineId: string,
+    imageId: string,
+  ) {
+    const mirror = yield* helperMirror(engineId);
+    if (mirror.imageId === imageId) return;
+    yield* sql`
+      INSERT INTO docker_helper_images (engine_id, image_id) VALUES (${engineId}, ${imageId})
+      ON CONFLICT (engine_id) DO UPDATE SET image_id = excluded.image_id
+    `.pipe(Effect.mapError(sqlError("setDockerHelperImage")));
+    mirror.imageId = imageId;
+    yield* PubSub.publish(helperChanges, { engineId, kind: "image" as const, dockerId: imageId });
+  });
+
   return DockerResources.of({
+    helpers,
+    recordHelper,
+    setHelperContainer,
+    removeHelper,
+    setHelperImage,
+    subscribeHelperChanges: PubSub.subscribe(helperChanges),
     rows,
     record,
     update,

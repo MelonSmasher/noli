@@ -1039,3 +1039,77 @@ export const DockerToolCleanupResult = Schema.Struct({
   result: Schema.String,
 });
 export type DockerToolCleanupResult = typeof DockerToolCleanupResult.Type;
+
+/**
+ * Volume files: a listing stops at this many of the folder's direct entries, this many bytes of
+ * encoded listing, this many bytes streamed or this many milliseconds, and says it was cut short.
+ */
+export const DOCKER_VOLUME_LIST_ENTRIES_MAX = 500;
+export const DOCKER_VOLUME_LIST_BYTES_MAX = 64 * 1024;
+export const DOCKER_VOLUME_LIST_STREAM_MAX = 256 * 1024 * 1024;
+export const DOCKER_VOLUME_LIST_WITHIN_MS = 2_000;
+/** A preview reads at most this much of a file. */
+export const DOCKER_VOLUME_PREVIEW_BYTES_MAX = 256 * 1024;
+export const DOCKER_VOLUME_PATH_MAX = 4_096;
+
+/** A Thread or Project volume as the client saw it: its name and Docker's `CreatedAt`. */
+export const DockerVolumeRef = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  createdAt: Schema.DateTimeUtc,
+});
+export type DockerVolumeRef = typeof DockerVolumeRef.Type;
+
+/** `path` is relative to the volume's root, `""` for the root itself, parts joined by `/`. */
+export const DockerVolumeFilesInput = Schema.Struct({
+  volume: DockerVolumeRef,
+  path: Schema.String.check(Schema.isMaxLength(DOCKER_VOLUME_PATH_MAX)),
+});
+export type DockerVolumeFilesInput = typeof DockerVolumeFilesInput.Type;
+
+export const DockerVolumeEntryType = Schema.Literals(["folder", "file", "link", "other"]);
+export type DockerVolumeEntryType = typeof DockerVolumeEntryType.Type;
+
+export const DockerVolumeEntry = Schema.Struct({
+  name: Schema.String,
+  type: DockerVolumeEntryType,
+  /** Files only. */
+  sizeBytes: Schema.optional(NonNegativeInt),
+  /** A link's target as written; links are listed, never opened. */
+  target: Schema.optional(Schema.String),
+});
+export type DockerVolumeEntry = typeof DockerVolumeEntry.Type;
+
+/** A folder's direct entries, in Docker's order (by name). */
+export const DockerVolumeListing = Schema.Struct({
+  path: Schema.String,
+  entries: Schema.Array(DockerVolumeEntry),
+  /** A cap stopped the read: later entries, or entries after a large subfolder, may be missing. */
+  cutShort: Schema.Boolean,
+  /** Docker's stream ended early: the folder changed while Noli read it. */
+  changed: Schema.Boolean,
+});
+export type DockerVolumeListing = typeof DockerVolumeListing.Type;
+
+export const DockerVolumeFileContent = Schema.Union([
+  Schema.TaggedStruct("text", {
+    text: Schema.String,
+    /** Only the first `DOCKER_VOLUME_PREVIEW_BYTES_MAX` bytes. */
+    truncated: Schema.Boolean,
+  }),
+  Schema.TaggedStruct("binary", {}),
+  /** Docker's stream ended early: the file changed while Noli read it. */
+  Schema.TaggedStruct("changed", {}),
+]);
+export type DockerVolumeFileContent = typeof DockerVolumeFileContent.Type;
+
+export const DockerVolumeFile = Schema.Struct({
+  path: Schema.String,
+  sizeBytes: NonNegativeInt,
+  modifiedAt: Schema.NullOr(Schema.DateTimeUtc),
+  content: DockerVolumeFileContent,
+});
+export type DockerVolumeFile = typeof DockerVolumeFile.Type;
+
+/** The dialog closed: the volume's helper goes now rather than after two idle minutes. */
+export const DockerCloseVolumeFilesInput = Schema.Struct({ volume: DockerVolumeRef });
+export type DockerCloseVolumeFilesInput = typeof DockerCloseVolumeFilesInput.Type;

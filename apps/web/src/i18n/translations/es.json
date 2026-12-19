@@ -12281,6 +12281,37 @@
   "fed6ae5d55c7ba7a": "Una solicitud de Docker espera tu respuesta en el hilo.",
   "fa94240acdc13887": "Rechazado",
   "99c6f52eecfcaacf": "Abrir mapa",
+  "60332a57e0a1a3fd": "No se pudo leer esta carpeta.",
+  "083d5ea0ddfdc86c": "No se pudo leer este archivo.",
+  "3b89afbe41e33667": "Ruta de la carpeta",
+  "720ab134a8b5cc80": [
+    "Archivos en",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "17001a105351bbef": "Solo lectura. Noli lee el volumen mediante un contenedor auxiliar que nunca se inicia y lo quita al cerrar esto.",
+  "afb8bba375e0ff0e": "Copiar ruta",
+  "5c2fb23b3b75e0da": "Incompleta: Noli deja de leer una carpeta tras 500 entradas o 2 segundos, así que pueden faltar entradas posteriores a una subcarpeta grande.",
+  "a0c4addf5643904e": "Esta carpeta cambió mientras Noli la leía; puede que la lista esté incompleta.",
+  "7b05d792ad825483": "Esta carpeta está vacía.",
+  "079525238cb74c57": "Elige un archivo para previsualizarlo.",
+  "a5e78433734a81b3": [
+    "Un archivo binario de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Solo se previsualiza texto."
+  ],
+  "055ed4af7333e528": "Este archivo cambió mientras Noli lo leía. Ábrelo de nuevo para leerlo tal como está ahora.",
+  "877720abe5bfad0b": "Se muestran los primeros 256 KB.",
   "3f2254956e8df58c": "Mostrar el código fuente de Mermaid",
   "c7734d64c9da374f": "Mostrar el diagrama renderizado",
   "2677b2dcc81ecb76": "Mostrar el código fuente",
@@ -12328,7 +12359,6 @@
   "21ef54c9ca91c869": ["Reintentar ", ["name"]],
   "f1b86aebe2e914c8": "La vista previa de este archivo tardó demasiado. Ciérralo y vuelve a intentarlo.",
   "2b332e4dfe7a1c02": "No se pudo cargar el visor de archivos. Ciérralo y vuelve a intentarlo.",
-  "083d5ea0ddfdc86c": "No se pudo leer este archivo.",
   "c04fb5fe630921bd": "Dentro de un archivo comprimido solo se pueden abrir texto UTF-8 e imágenes.",
   "2bee8f4618e777e8": "Volver al archivo comprimido",
   "f22992613247c387": "Carpeta superior",
@@ -12375,7 +12405,6 @@
   "8962eefd148dc310": "Nombre",
   "af79dd554d8d9fc9": "Tamaño",
   "d2e25f6c4e18e214": "Modificado",
-  "7b05d792ad825483": "Esta carpeta está vacía.",
   "0a698dff05246810": "Esta tabla está vacía.",
   "a52678523d189f7b": "Esta base de datos no tiene tablas legibles.",
   "848822d3afa775b2": "Reducir el tamaño de lectura",

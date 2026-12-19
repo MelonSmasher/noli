@@ -12380,6 +12380,37 @@
   "fed6ae5d55c7ba7a": "Eine Docker-Anfrage wartet im Thread auf deine Antwort.",
   "fa94240acdc13887": "Abgelehnt",
   "99c6f52eecfcaacf": "Karte öffnen",
+  "60332a57e0a1a3fd": "Ordner konnte nicht gelesen werden.",
+  "083d5ea0ddfdc86c": "Diese Datei konnte nicht gelesen werden.",
+  "3b89afbe41e33667": "Ordnerpfad",
+  "720ab134a8b5cc80": [
+    "Dateien in",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "17001a105351bbef": "Nur lesen. Noli liest das Volume über einen Hilfscontainer, der nie gestartet wird, und entfernt ihn beim Schließen.",
+  "afb8bba375e0ff0e": "Pfad kopieren",
+  "5c2fb23b3b75e0da": "Gekürzt: Noli liest einen Ordner höchstens bis 500 Einträge oder 2 Sekunden, daher können Einträge nach einem großen Unterordner fehlen.",
+  "a0c4addf5643904e": "Dieser Ordner hat sich beim Lesen geändert; die Liste ist womöglich unvollständig.",
+  "7b05d792ad825483": "Dieser Ordner ist leer.",
+  "079525238cb74c57": "Wähle eine Datei für die Vorschau.",
+  "a5e78433734a81b3": [
+    "Eine Binärdatei mit ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Nur Text wird angezeigt."
+  ],
+  "055ed4af7333e528": "Diese Datei hat sich beim Lesen geändert. Öffne sie erneut, um den aktuellen Stand zu lesen.",
+  "877720abe5bfad0b": "Die ersten 256 KB werden angezeigt.",
   "3f2254956e8df58c": "Mermaid-Quelltext anzeigen",
   "c7734d64c9da374f": "Gerendertes Diagramm anzeigen",
   "2677b2dcc81ecb76": "Quelltext anzeigen",
@@ -12427,7 +12458,6 @@
   "21ef54c9ca91c869": [["name"], " erneut versuchen"],
   "f1b86aebe2e914c8": "Die Vorschau dieser Datei hat zu lange gedauert. Schließe sie und versuche es erneut.",
   "2b332e4dfe7a1c02": "Der Dateibetrachter konnte nicht geladen werden. Schließe ihn und versuche es erneut.",
-  "083d5ea0ddfdc86c": "Diese Datei konnte nicht gelesen werden.",
   "c04fb5fe630921bd": "In einem Archiv können nur UTF-8-Text und Bilder geöffnet werden.",
   "2bee8f4618e777e8": "Zurück zum Archiv",
   "f22992613247c387": "Übergeordneter Ordner",
@@ -12474,7 +12504,6 @@
   "8962eefd148dc310": "Name",
   "af79dd554d8d9fc9": "Größe",
   "d2e25f6c4e18e214": "Geändert",
-  "7b05d792ad825483": "Dieser Ordner ist leer.",
   "0a698dff05246810": "Diese Tabelle ist leer.",
   "a52678523d189f7b": "Diese Datenbank hat keine lesbaren Tabellen.",
   "848822d3afa775b2": "Lesegröße verringern",

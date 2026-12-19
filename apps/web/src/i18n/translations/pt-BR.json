@@ -12321,6 +12321,37 @@
   "fed6ae5d55c7ba7a": "Uma solicitação do Docker aguarda sua resposta no thread.",
   "fa94240acdc13887": "Recusado",
   "99c6f52eecfcaacf": "Abrir mapa",
+  "60332a57e0a1a3fd": "Não foi possível ler esta pasta.",
+  "083d5ea0ddfdc86c": "Não foi possível ler este arquivo.",
+  "3b89afbe41e33667": "Caminho da pasta",
+  "720ab134a8b5cc80": [
+    "Arquivos em",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "17001a105351bbef": "Somente leitura. O Noli lê o volume por um contêiner auxiliar que nunca é iniciado e o remove ao fechar.",
+  "afb8bba375e0ff0e": "Copiar caminho",
+  "5c2fb23b3b75e0da": "Interrompida: o Noli para de ler uma pasta após 500 itens ou 2 segundos, então itens depois de uma subpasta grande podem faltar.",
+  "a0c4addf5643904e": "Esta pasta mudou enquanto o Noli a lia; a lista pode estar incompleta.",
+  "7b05d792ad825483": "Esta pasta está vazia.",
+  "079525238cb74c57": "Escolha um arquivo para visualizá-lo.",
+  "a5e78433734a81b3": [
+    "Um arquivo binário de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Só texto é visualizado."
+  ],
+  "055ed4af7333e528": "Este arquivo mudou enquanto o Noli o lia. Abra-o de novo para ler como está agora.",
+  "877720abe5bfad0b": "Mostrando os primeiros 256 KB.",
   "3f2254956e8df58c": "Mostrar o código Mermaid",
   "c7734d64c9da374f": "Mostrar o diagrama renderizado",
   "2677b2dcc81ecb76": "Mostrar código-fonte",
@@ -12368,7 +12399,6 @@
   "21ef54c9ca91c869": ["Tentar ", ["name"], " novamente"],
   "f1b86aebe2e914c8": "A pré-visualização deste arquivo demorou demais. Feche-o e tente novamente.",
   "2b332e4dfe7a1c02": "Não foi possível carregar o visualizador de arquivos. Feche-o e tente novamente.",
-  "083d5ea0ddfdc86c": "Não foi possível ler este arquivo.",
   "c04fb5fe630921bd": "Só texto UTF-8 e imagens podem ser abertos dentro de um arquivo compactado.",
   "2bee8f4618e777e8": "Voltar ao arquivo compactado",
   "f22992613247c387": "Pasta pai",
@@ -12415,7 +12445,6 @@
   "8962eefd148dc310": "Nome",
   "af79dd554d8d9fc9": "Tamanho",
   "d2e25f6c4e18e214": "Modificado",
-  "7b05d792ad825483": "Esta pasta está vazia.",
   "0a698dff05246810": "Esta tabela está vazia.",
   "a52678523d189f7b": "Este banco de dados não tem tabelas legíveis.",
   "848822d3afa775b2": "Diminuir tamanho de leitura",
