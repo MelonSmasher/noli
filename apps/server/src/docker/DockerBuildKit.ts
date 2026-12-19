@@ -177,6 +177,11 @@ export interface BuildKitSolve {
   readonly entitlements: ReadonlyArray<string>;
   /** The client's session would name the exporters, out of Noli's sight. */
   readonly sessionExporter: boolean;
+  /**
+   * What the build runs, hashed: its LLB `Definition`, `Frontend`, `FrontendInputs` and
+   * `SourcePolicy`, as sent (an LLB definition names its sessions, so it never repeats).
+   */
+  readonly program: string;
 }
 
 const exporterOf = (entry: Buffer): BuildKitExporter => {
@@ -201,6 +206,19 @@ export function decodeSolveRequest(message: Buffer): BuildKitSolve {
     cacheExportRef: stringOf(cache, 1),
     entitlements: bytesOf(fields, 9).map((value) => value.toString("utf8")),
     sessionExporter: boolOf(fields, 14),
+    program: NodeCrypto.createHash("sha256")
+      .update(
+        JSON.stringify([
+          bytesOf(fields, 2).map((value) => value.toString("base64")),
+          stringOf(fields, 6),
+          // A map: its entries arrive in no fixed order.
+          bytesOf(fields, 10)
+            .map((value) => value.toString("base64"))
+            .toSorted(),
+          bytesOf(fields, 12).map((value) => value.toString("base64")),
+        ]),
+      )
+      .digest("hex"),
   };
 }
 
@@ -231,6 +249,7 @@ export function solveIdentity(solve: BuildKitSolve): string {
   const exporters = (list: ReadonlyArray<BuildKitExporter>) =>
     list.map((exporter) => [exporter.type, sorted(exporter.attrs)]);
   return JSON.stringify([
+    solve.program,
     sorted(solve.frontendAttrs),
     exporters(solve.exporters),
     exporters(solve.cacheExports),

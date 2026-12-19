@@ -82,6 +82,17 @@ describe("DockerBuildKit Solve checks", () => {
     expect(stripped).toMatchObject({ ref: "ref-1", session: "session-1" });
     expect(stripped.entitlements).toEqual(["network.host"]);
   });
+
+  it("a late Allow once matches only the same program and frontend", () => {
+    const identity = (...extra: ReadonlyArray<Buffer>) =>
+      DockerBuildKit.solveIdentity(
+        DockerBuildKit.decodeSolveRequest(Buffer.concat([solveMessage(), ...extra])),
+      );
+    const llb = (text: string) => bytes(2, Buffer.from(text));
+    expect(identity(llb("a"))).toBe(identity(llb("a")));
+    expect(identity(llb("a"))).not.toBe(identity(llb("b")));
+    expect(identity()).not.toBe(identity(str(6, "gateway.v0")));
+  });
 });
 
 describe("DockerBuildKit.BuildKitState", () => {
