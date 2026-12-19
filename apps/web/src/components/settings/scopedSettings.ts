@@ -23,6 +23,7 @@ import { resolveServerBackgroundActivitySettings } from "@noli/shared/background
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,
+  resolveDockerCleanup,
   resolveWorktreeCleanup,
   type ProjectSettingSource,
 } from "@noli/shared/projectSettings";
@@ -431,6 +432,19 @@ export function planScopedSettingsPatch(
               const effective = resolveProjectSettings(settings, projectId).settings;
               const next: Record<string, unknown> = { ...current };
               for (const [key, value] of Object.entries<unknown>(serverPatch)) {
+                if (key === "dockerCleanup" && serverPatch.dockerCleanup != null) {
+                  next[key] =
+                    serverPatch.dockerCleanup.mode === "custom"
+                      ? {
+                          mode: "custom",
+                          rules: {
+                            ...resolveDockerCleanup(settings, projectId),
+                            ...serverPatch.dockerCleanup.rules,
+                          },
+                        }
+                      : { mode: "off" };
+                  continue;
+                }
                 if (key === "worktreeCleanup" && serverPatch.worktreeCleanup != null) {
                   next[key] =
                     serverPatch.worktreeCleanup.mode === "custom"

@@ -1,5 +1,6 @@
 import type { ModelPreferences } from "@noli/contracts/settings";
 import {
+  DEFAULT_DOCKER_CLEANUP_RULES,
   accountDriverKind,
   accountIdOfInstance,
   canonicalForgeHosts,
@@ -417,6 +418,7 @@ export function applyServerSettingsPatch(
     backgroundActivityProfile,
     backgroundActivity,
     worktreeCleanup: worktreeCleanupPatch,
+    dockerCleanup: dockerCleanupPatch,
     // Merged per entry below; its `null` removals must not reach deepMerge.
     usageLimitSources: usageLimitSourcesPatch,
     textGenerators: textGeneratorsPatch,
@@ -595,6 +597,22 @@ export function applyServerSettingsPatch(
                 }
               : worktreeCleanupPatch,
         }),
+    ...(dockerCleanupPatch === undefined
+      ? {}
+      : {
+          dockerCleanup:
+            dockerCleanupPatch?.mode === "custom"
+              ? {
+                  mode: "custom" as const,
+                  rules: {
+                    ...(current.dockerCleanup?.mode === "custom"
+                      ? current.dockerCleanup.rules
+                      : DEFAULT_DOCKER_CLEANUP_RULES),
+                    ...dockerCleanupPatch.rules,
+                  },
+                }
+              : dockerCleanupPatch,
+        }),
     ...(backgroundActivity !== undefined
       ? {
           backgroundActivity: {
@@ -673,6 +691,8 @@ export function applyServerSettingsPatch(
       : {}),
     // Whole replacement: deepMerge would keep a role the client meant to clear.
     ...(patch.accountRouting !== undefined ? { accountRouting: patch.accountRouting } : {}),
+    // Whole replacement too: a removed project entry or bind root must stay removed.
+    ...(patch.dockerPolicy !== undefined ? { dockerPolicy: patch.dockerPolicy } : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
       : {}),

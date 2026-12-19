@@ -101,6 +101,14 @@
       "types": "./src/roleActions.ts",
       "default": "./src/roleActions.ts"
     },
+    "./docker/stack-map": {
+      "types": "./src/docker/stackMap.ts",
+      "default": "./src/docker/stackMap.ts"
+    },
+    "./docker/stats": {
+      "types": "./src/docker/stats.ts",
+      "default": "./src/docker/stats.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"
@@ -560,6 +568,10 @@
     "./state/host-metrics": {
       "types": "./src/state/hostMetrics.ts",
       "default": "./src/state/hostMetrics.ts"
+    },
+    "./state/docker": {
+      "types": "./src/state/docker.ts",
+      "default": "./src/state/docker.ts"
     },
     "./state/context-window": {
       "types": "./src/state/contextWindow.ts",

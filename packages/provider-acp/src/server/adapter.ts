@@ -91,6 +91,7 @@ import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
 import { mcpToolPresentation } from "@noli/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import { makeAgentThreadEnvironment } from "@noli/provider-core/server/AgentThreadEnvironment";
 import * as McpProviderSession from "@noli/provider-core/server/mcpSession";
 import {
   applyAcpAgentTerminalUpdate,
@@ -2810,7 +2811,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
         }),
     ).pipe(Effect.map((pairs) => new Map(pairs)));
-  const readMcpContext = (threadId: ThreadId | null) =>
+  const agentThreadEnvironment = yield* makeAgentThreadEnvironment;
+  const readSharedMcpContext = (threadId: ThreadId | null) =>
     threadId === null
       ? Effect.succeed(
           acpMcpContext(undefined, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher),
@@ -2854,6 +2856,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
     openSession: Effect.fn("AcpAdapterV2.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const sessionScope = yield* Effect.scope;
+        // One agent per thread: the session holds the thread's Docker socket while it is open,
+        // and the agent and every command it runs get it.
+        const threadEnvironment = yield* agentThreadEnvironment(
+          input.threadId,
+          `session:${input.providerSessionId}`,
+        );
+        const readMcpContext = (threadId: ThreadId | null) =>
+          readSharedMcpContext(threadId).pipe(
+            Effect.map((context) =>
+              threadId === input.threadId
+                ? {
+                    ...context,
+                    processEnvironment: { ...context.processEnvironment, ...threadEnvironment },
+                  }
+                : context,
+            ),
+          );
         let itemIdentityVersion: 2 | undefined =
           input.initialProviderItemIdentityVersion ??
           (input.initialNativeThreadId === undefined ? 2 : undefined);

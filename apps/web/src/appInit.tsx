@@ -1,4 +1,5 @@
 import { GLASS_OPACITY_FLOOR } from "./glassOpacity";
+import { advertiseDockerApprovals } from "@noli/client-runtime/connection";
 import { scopedThreadKey, scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
 import type { ScopedThreadRef } from "@noli/contracts";
 import type { ClientSettings } from "@noli/contracts/settings";
@@ -264,6 +265,7 @@ function startThreadOverlayRetention(router: AppRouter): void {
  * They run for the life of the page, so their disposers are dropped here.
  */
 export function startAppServices(): AppRouter {
+  advertiseDockerApprovals();
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
 

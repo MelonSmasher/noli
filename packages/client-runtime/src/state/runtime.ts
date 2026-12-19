@@ -1091,6 +1091,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
         EnvironmentRpcStreamFailure<TTag>,
         EnvironmentSupervisor.EnvironmentSupervisor | R
       >,
+      input: EnvironmentRpcInput<TTag>,
     ) => Stream.Stream<
       B,
       EnvironmentRpcStreamFailure<TTag>,
@@ -1111,7 +1112,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
             EnvironmentRpcStreamFailure<TTag>,
             EnvironmentSupervisor.EnvironmentSupervisor | R
           >)
-        : options.transform(stream);
+        : options.transform(stream, input);
     },
   });
 }

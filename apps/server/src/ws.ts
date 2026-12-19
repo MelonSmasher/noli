@@ -77,6 +77,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
+  DOCKER_APPROVALS_CAPABILITY,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -211,6 +212,7 @@ import {
   threadStreamEventItem,
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@noli/shared/orchestrationV2DedupedBodies";
+import * as DockerApprovalsWire from "./orchestration-v2/dockerApprovalsWire.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
@@ -1164,6 +1166,7 @@ function readSettingsClient(url: URL) {
   return {
     secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
+    dockerApprovals: capabilities.includes(DOCKER_APPROVALS_CAPABILITY),
   };
 }
 
@@ -1215,6 +1218,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     readonly acceptTextDeltas?: boolean;
     readonly acceptCompactItemBodies?: boolean;
     readonly acceptPrunedOffWindowMessages?: boolean;
+    /** Unless set, Docker approvals reach the subscriber as notices; see `dockerApprovalsWire`. */
+    readonly dockerApprovals?: boolean;
   }) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const dedupeBodies = input.acceptDedupedBodies === true;
@@ -1224,7 +1229,11 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       input.acceptBoundedSnapshot === true && input.acceptPrunedOffWindowMessages === true;
     // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
     // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
-    const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
+    const withLiveDedupe = <E, R>(source: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
+      const stream =
+        input.dockerApprovals === true
+          ? source
+          : DockerApprovalsWire.hideDockerApprovalsInThreadStream(source);
       const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
       const compacted = compactItemBodies
         ? Stream.map(withDeltas, compactThreadStreamItemForWire)
@@ -1475,6 +1484,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly compactShell?: boolean;
     readonly compactIds?: boolean;
     readonly acceptShellDeltas?: boolean;
+    /** Unless set, a pending Docker approval is left off the subscriber's shells. */
+    readonly dockerApprovals?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1799,7 +1810,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const deduped = (
       input.acceptShellDeltas === true ? guarded : skipUnchangedThreadShells(guarded)
     ).pipe(dedupeShellEnrichment);
-    return applyShellStreamWireOptions(deduped, {
+    // Before the wire options, so shell deltas are taken between the shells this client sees.
+    const visible =
+      input.dockerApprovals === true
+        ? deduped
+        : Stream.map(deduped, DockerApprovalsWire.hideDockerApprovalsInShellStreamItem);
+    return applyShellStreamWireOptions(visible, {
       compactShell: input.compactShell === true,
       compactIds: input.compactIds === true,
       acceptShellDeltas: input.acceptShellDeltas === true,
@@ -1861,6 +1877,9 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
+      const dockerApprovals = settingsClient.dockerApprovals === true;
+      const shownToClient = <A>(value: A, hide: (value: A) => A): A =>
+        dockerApprovals ? value : hide(value);
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -2591,14 +2610,17 @@ export const layerWsRpc = (
             latestSequence: applicationEvents.latestApplicationSequence,
           });
           const enriched = yield* enrichProjectShells(projects);
-          return {
-            schemaVersion: threads.schemaVersion,
-            snapshotSequence,
-            projects: enriched.projects,
-            threads: threads.archivedThreads,
-            ...(input.compactShell === true ? { compactShell: true as const } : {}),
-            ...(input.compactIds === true ? { idTable: true as const } : {}),
-          } as const;
+          return shownToClient(
+            {
+              schemaVersion: threads.schemaVersion,
+              snapshotSequence,
+              projects: enriched.projects,
+              threads: threads.archivedThreads,
+              ...(input.compactShell === true ? { compactShell: true as const } : {}),
+              ...(input.compactIds === true ? { idTable: true as const } : {}),
+            } as const,
+            DockerApprovalsWire.hideDockerApprovalsInShells,
+          );
         },
         Effect.mapError(
           (cause) =>
@@ -2625,7 +2647,10 @@ export const layerWsRpc = (
               (cause) => new OrchestrationV2GetShellSnapshotError({ message, cause }),
             ),
           );
-          return { snapshotSequence, threads: [...threads.threads, ...threads.archivedThreads] };
+          return shownToClient(
+            { snapshotSequence, threads: [...threads.threads, ...threads.archivedThreads] },
+            DockerApprovalsWire.hideDockerApprovalsInShells,
+          );
         },
       );
 
@@ -2748,6 +2773,16 @@ export const layerWsRpc = (
           nativeChildWork.getNativeChildWork(input),
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
           threadManagement.getTurnItem(input).pipe(
+            Effect.map((result) =>
+              result.item === null
+                ? result
+                : {
+                    item: shownToClient(
+                      result.item,
+                      DockerApprovalsWire.hideDockerApprovalTurnItem,
+                    ),
+                  },
+            ),
             Effect.mapError(
               (cause) =>
                 new OrchestrationV2GetThreadProjectionError({
@@ -2848,7 +2883,7 @@ export const layerWsRpc = (
             latestSequence: applicationEvents.latestApplicationSequence,
           }).pipe(
             Effect.map((page) => ({
-              ...page,
+              ...shownToClient(page, DockerApprovalsWire.hideDockerApprovalsInShells),
               ...(input.compactShell === true ? { compactShell: true as const } : {}),
               ...(input.compactIds === true ? { idTable: true as const } : {}),
             })),
@@ -2969,6 +3004,9 @@ export const layerWsRpc = (
                       }),
                     )
               ).pipe(
+                Effect.map((projection) =>
+                  shownToClient(projection, DockerApprovalsWire.hideDockerApprovalsInProjection),
+                ),
                 Effect.mapError(
                   (cause) =>
                     new OrchestrationV2GetThreadProjectionError({
@@ -3041,7 +3079,10 @@ export const layerWsRpc = (
                 .pipe(
                   Effect.map((result) => ({
                     ...result,
-                    projection: projectThreadProjectionForWire(result.projection),
+                    projection: shownToClient(
+                      projectThreadProjectionForWire(result.projection),
+                      DockerApprovalsWire.hideDockerApprovalsInProjection,
+                    ),
                   })),
                   Effect.catchTags({
                     AttachmentClaimError: (cause) =>
@@ -3122,12 +3163,12 @@ export const layerWsRpc = (
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) =>
-          Stream.unwrap(subscribeOrchestrationV2Shell(input)),
+          Stream.unwrap(subscribeOrchestrationV2Shell({ ...input, dockerApprovals })),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
           Stream.unwrap(
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(threadViewers.view(input.threadId)),
-              Effect.andThen(subscribeOrchestrationV2Thread(input)),
+              Effect.andThen(subscribeOrchestrationV2Thread({ ...input, dockerApprovals })),
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
@@ -3588,14 +3629,32 @@ export const layerWsRpc = (
           peerLinks.names.pipe(Effect.map((links) => ({ links }))),
         [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),
         [WS_METHODS.peerLinksUnlink]: ({ environmentId }) => peerLinks.unlink(environmentId),
-        [WS_METHODS.peerLinksSubscribeThread]: (input) => peerThreadRelay.subscribe(input),
+        // The relay asks the peer for Docker approvals and decodes them; this client may not.
+        [WS_METHODS.peerLinksSubscribeThread]: (input) =>
+          shownToClient(
+            peerThreadRelay.subscribe(input),
+            DockerApprovalsWire.hideDockerApprovalsInThreadStream,
+          ),
         [WS_METHODS.peerLinksThreadHistoryPage]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerThreadRelay.historyPage(input)),
+            Effect.map((page) =>
+              shownToClient(page, DockerApprovalsWire.hideDockerApprovalsInItems),
+            ),
           ),
         [WS_METHODS.peerLinksThreadItem]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerThreadRelay.item(input)),
+            Effect.map((result) =>
+              result.item === null
+                ? result
+                : {
+                    item: shownToClient(
+                      result.item,
+                      DockerApprovalsWire.hideDockerApprovalTurnItem,
+                    ),
+                  },
+            ),
           ),
         [WS_METHODS.peerLinksAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(

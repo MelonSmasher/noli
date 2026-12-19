@@ -88,6 +88,9 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeHtmlPreviewTheme
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
   | typeof WS_METHODS.subscribeDeviceState
+  | typeof WS_METHODS.subscribeDockerResources
+  | typeof WS_METHODS.subscribeDockerLogs
+  | typeof WS_METHODS.subscribeDockerStats
   | typeof WS_METHODS.subscribeResourceTelemetry
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes
   | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes

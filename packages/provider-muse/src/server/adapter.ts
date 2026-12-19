@@ -43,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@noli/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import { makeAgentThreadEnvironment } from "@noli/provider-core/server/AgentThreadEnvironment";
 import { NOLI_CODE_BROWSER_TOOL_INSTRUCTIONS } from "@noli/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@noli/provider-core/server/runtimeInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
@@ -296,6 +297,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const agentScope = yield* AgentScope;
+  const agentThreadEnvironment = yield* makeAgentThreadEnvironment;
 
   const protocolError = (detail: string, payload?: unknown) =>
     new ProviderAdapter.ProviderAdapterProtocolError({
@@ -319,6 +321,11 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       if (input.runtimePolicy.interactionMode === "plan")
         return yield* protocolError("Muse Code does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
+      // One host per thread: the session holds the thread's Docker socket while it is open.
+      const threadEnvironment = yield* agentThreadEnvironment(
+        input.threadId,
+        `session:${input.providerSessionId}`,
+      );
       // Native realpath also corrects filesystem case, which Muse validates.
       const requestedCwd = input.runtimePolicy.cwd ?? providerHost.paths.cwd;
       const cwd = yield* museCanonicalPath(requestedCwd);
@@ -1794,11 +1801,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
         const epoch = ++hostEpoch;
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const environment = McpProviderSession.withAgentDeviceEnvironment(
-          {
-            ...options.environment,
-            // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            NOLI_THREAD_ID: input.threadId,
-          },
+          { ...options.environment, ...threadEnvironment },
           mcpSession,
         );
         const launch = yield* agentScope.wrap({

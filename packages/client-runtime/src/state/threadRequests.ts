@@ -1,4 +1,5 @@
 import type {
+  DockerApprovalDetail,
   EnvironmentId,
   ScopedThreadRef,
   ThreadId,
@@ -9,7 +10,7 @@ import type {
   ProviderApprovalOption,
   ProviderApprovalPushHooks,
   ProviderApprovalDecision,
-  ProviderRequestKind,
+  OrchestrationV2ApprovalRequestKind,
   RuntimeRequestId,
 } from "@noli/contracts";
 import { Atom } from "effect/reactivity";
@@ -45,7 +46,8 @@ export async function declinePendingApprovals(
   respond: ApprovalResponder,
 ): Promise<boolean> {
   for (const approval of approvals) {
-    // A request the provider can no longer answer has nothing to decline.
+    // A request the provider can no longer answer has nothing to decline; one the server holds
+    // (Docker) keeps waiting, since the call it holds is not the turn being redirected.
     if (approval.responseCapability !== "live") continue;
     if ((await respond(approval.requestId, "decline"))?._tag !== "Success") return false;
   }
@@ -54,7 +56,7 @@ export async function declinePendingApprovals(
 
 export interface ThreadPendingApproval {
   readonly requestId: RuntimeRequestId;
-  readonly requestKind: ProviderRequestKind;
+  readonly requestKind: OrchestrationV2ApprovalRequestKind;
   readonly createdAt: string;
   readonly detail?: string;
   readonly reason?: string;
@@ -63,7 +65,9 @@ export interface ThreadPendingApproval {
   /** Set when Noli itself asks to run a repository's push hooks; `detail` is the same in one sentence. */
   readonly pushHooks?: ProviderApprovalPushHooks;
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
-  readonly responseCapability: "live" | "not_resumable";
+  /** Set on a Docker approval, which the server holds and answers through `docker.answerApproval`. */
+  readonly docker?: DockerApprovalDetail;
+  readonly responseCapability: "live" | "server" | "not_resumable";
   readonly supportsFeedback?: boolean;
 }
 
@@ -540,7 +544,11 @@ export function derivePendingThreadRequests(
       ...(item?.type === "approval_request" && item.options !== undefined
         ? { options: item.options }
         : {}),
-      responseCapability: responseCapability === "live" ? "live" : "not_resumable",
+      ...(item?.type === "approval_request" && item.docker ? { docker: item.docker } : {}),
+      responseCapability:
+        responseCapability === "live" || responseCapability === "server"
+          ? responseCapability
+          : "not_resumable",
       ...(request.responseCapability.type === "live" && request.responseCapability.supportsFeedback
         ? { supportsFeedback: true }
         : {}),

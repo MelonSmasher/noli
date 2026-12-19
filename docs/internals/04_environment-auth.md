@@ -166,3 +166,24 @@ also serves the files that page loads (styles, scripts, images, media, fonts and
 the page's own folder and the folders below it. It serves no hidden file, and no file that a link
 in that folder points to outside it. Because `filesystem:read` is checked only at mint time, an
 issued URL remains valid until it expires even if the session or grant is revoked.
+
+## Docker is attributed, not sandboxed
+
+Each thread's agents and terminals get their own Docker socket, a proxy in the server
+([`DockerProxy`](../../apps/server/src/docker/DockerProxy.ts)) that records what the thread makes
+and checks what it asks for. It is attribution and guardrails, not a sandbox: the engine's socket
+is root on the host, and an agent running as your user can open it directly.
+
+- **Proxy plus watcher.** The proxy is the only place that knows which thread asked, because the
+  daemon never learns a client's process; but anything can bypass it. So the engine's event stream
+  ([`DockerInventory`](../../apps/server/src/docker/DockerInventory.ts)) is the source of truth for
+  what exists, and the `docker_resources` rows the proxy writes are the record of who owns it.
+  Labels are for people: no label alone decides ownership, removal or hiding, and a resource with
+  no row is the user's.
+- **Never Docker's prune endpoints.** They remove everything unused, the user's resources
+  included. Prune, Clean up and the deletion rules remove item by item from Noli's own rows, each
+  rechecked against Docker first; the proxy refuses agents' prune calls too.
+- **Volume files go through a helper that never starts.** It is created from Noli's own empty
+  image with the volume as its only mount, read-only, and no network, so Docker resolves every
+  path inside that container's filesystem, which holds nothing but the volume; a symlink raced in
+  by another container can reach no host file, other volume or image.

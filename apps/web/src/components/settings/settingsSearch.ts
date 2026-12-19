@@ -32,6 +32,7 @@ export type SettingsPath =
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
+  | "/settings/docker"
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
@@ -64,6 +65,8 @@ export interface SettingsSearchItem {
   readonly secretProvidersOnly?: boolean;
   /** Shown only where the Labs MCP gateway is on. */
   readonly mcpGatewayOnly?: boolean;
+  /** Shown only where a connected machine serves Docker. */
+  readonly dockerOnly?: boolean;
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
   readonly localBackendManagementOnly?: boolean;
@@ -89,6 +92,7 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
+  readonly hasDockerEnvironment?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -104,6 +108,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
+  "/settings/docker": "Docker",
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
   "/settings/skills": msg("Skills"),
@@ -156,6 +161,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
+      "/settings/docker",
       "/settings/scheduled-tasks",
     ],
   },
@@ -175,15 +181,17 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 ];
 
 /**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools only when some environment has the Labs MCP gateway on.
+ * Sidebar groups. Secrets shows only when some environment's server enables secret providers,
+ * Tools only when some environment has the Labs MCP gateway on, and Docker only when a connected
+ * machine serves it.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
   hasMcpGatewayEnvironment: boolean,
+  hasDockerEnvironment: boolean,
 ) {
   return NAV_GROUPS_BY_AVAILABILITY[
-    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
+    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}${hasDockerEnvironment ? 1 : 0}`
   ]!;
 }
 
@@ -194,12 +202,18 @@ const navGroupsWithout = (hidden: ReadonlySet<string>) =>
   }));
 
 /** Built once per combination, so the sidebar gets a stable list. */
-const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "11": navGroupsWithout(new Set()),
-  "10": navGroupsWithout(new Set(["/settings/tools"])),
-  "01": navGroupsWithout(new Set(["/settings/secrets"])),
-  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
-};
+const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> =
+  Object.fromEntries(
+    [0, 1, 2, 3, 4, 5, 6, 7].map((bits) => {
+      const [secrets, tools, docker] = [bits & 4, bits & 2, bits & 1];
+      const hidden = new Set([
+        ...(secrets ? [] : ["/settings/secrets"]),
+        ...(tools ? [] : ["/settings/tools"]),
+        ...(docker ? [] : ["/settings/docker"]),
+      ]);
+      return [`${secrets ? 1 : 0}${tools ? 1 : 0}${docker ? 1 : 0}`, navGroupsWithout(hidden)];
+    }),
+  );
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
   return `keybinding-${command}` as const;
@@ -220,6 +234,7 @@ const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right
     searchTerms: [command, ...defaultKeys],
     secondary: true,
     ...(defaultKeys.length === 0 ? { targetId: "keybindings" } : {}),
+    ...(command.startsWith("docker.") ? { dockerOnly: true } : {}),
   };
 });
 
@@ -1323,6 +1338,46 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
   },
   {
+    id: "docker-engine",
+    title: msg("Docker engine and disk use"),
+    to: "/settings/docker",
+    dockerOnly: true,
+    searchTerms: [
+      msg("docker engine socket context colima orbstack desktop rootless disk space refresh"),
+    ],
+  },
+  {
+    id: "docker-resources",
+    title: msg("Docker stack map"),
+    to: "/settings/docker",
+    dockerOnly: true,
+    searchTerms: [
+      msg("containers images volumes networks compose yours lanes logs stop start prune clean up"),
+    ],
+  },
+  {
+    id: "docker-cleanup",
+    title: msg("Docker deletion rules"),
+    to: "/settings/docker",
+    dockerOnly: true,
+    searchTerms: [
+      msg(
+        "delete thread archive unarchive stop containers networks volumes images remove keep days project cleanup",
+      ),
+    ],
+  },
+  {
+    id: "docker-access",
+    title: msg("Docker agent access"),
+    to: "/settings/docker",
+    dockerOnly: true,
+    searchTerms: [
+      msg(
+        "agents socket privileged capabilities devices gpu bind mounts folders ports ask allow refuse codex sandbox approval",
+      ),
+    ],
+  },
+  {
     id: "browser-profiles",
     title: msg("Browser profiles"),
     to: "/settings/browser",
@@ -1633,6 +1688,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,
+  "/settings/docker": "project-defaults",
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
   "/settings/connections": "connections",
@@ -1779,7 +1835,8 @@ export function filterAvailableSettingsSearchItems(
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
-      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
+      (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true) &&
+      (!item.dockerOnly || availability.hasDockerEnvironment === true),
   );
 }
 

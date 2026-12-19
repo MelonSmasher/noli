@@ -1,6 +1,7 @@
 import { MarkedText, markedTextEnglish, translatableMessage } from "../errors/translatable.ts";
 import { msg } from "gt-i18n";
 import {
+  CLIENT_CAPABILITIES_QUERY_PARAM,
   EnvironmentHttpApi,
   EnvironmentHttpCommonError,
   type EnvironmentAuthInvalidError,
@@ -16,8 +17,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+
+import { clientCapabilitiesParam } from "../connection/compatibility.ts";
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
@@ -112,11 +115,26 @@ export const makeEnvironmentHttpApiClient = (httpBaseUrl: string) =>
 
 type EnvironmentHttpApiGroup = keyof typeof EnvironmentHttpApi.groups;
 
+// Thread reads leave out what the client cannot decode unless it says it reads them, as the
+// socket does. The URL to sign stays the contract's: DPoP proofs do not cover the query.
+const withClientCapabilities = HttpClient.mapRequest((request) =>
+  HttpClientRequest.setUrlParam(
+    request,
+    CLIENT_CAPABILITIES_QUERY_PARAM,
+    clientCapabilitiesParam(),
+  ),
+);
+
 const buildGroupClient = <Group extends EnvironmentHttpApiGroup>(
   httpClient: HttpClient.HttpClient,
   group: Group,
   baseUrl: string,
-) => HttpApiClient.group(EnvironmentHttpApi, { httpClient, group, baseUrl });
+) =>
+  HttpApiClient.group(EnvironmentHttpApi, {
+    httpClient: group === "orchestration" ? withClientCapabilities(httpClient) : httpClient,
+    group,
+    baseUrl,
+  });
 
 // Building either compiles a codec per endpoint, which on a phone costs more than the request.
 // Both are reused per origin: the API registers no client middleware, so the context a group

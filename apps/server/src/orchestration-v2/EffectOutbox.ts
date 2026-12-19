@@ -1,5 +1,6 @@
 import {
   CheckpointId,
+  DockerCleanupRules,
   CheckpointScopeId,
   CommandId,
   MessageId,
@@ -129,6 +130,18 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("preview.cleanup"),
   }),
+  /** Archive: stop the thread's running containers, to start the same ones on unarchive. */
+  Schema.Struct({
+    type: Schema.Literal("docker.suspend"),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("docker.resume"),
+  }),
+  /** Delete: the rules resolved when the thread was deleted, so a later settings change can't alter it. */
+  Schema.Struct({
+    type: Schema.Literal("docker.cleanup"),
+    rules: DockerCleanupRules,
+  }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
     attachmentIds: Schema.Array(Schema.String),
@@ -169,6 +182,9 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "scheduled-tasks.cleanup",
   "terminal.cleanup",
   "preview.cleanup",
+  "docker.suspend",
+  "docker.resume",
+  "docker.cleanup",
   "attachment.cleanup",
   "thread-content.purge",
   "thread-title.generate",

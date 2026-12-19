@@ -79,6 +79,10 @@
       "types": "./src/server/managedProvider.ts",
       "import": "./src/server/managedProvider.ts"
     },
+    "./server/AgentThreadEnvironment": {
+      "types": "./src/server/AgentThreadEnvironment.ts",
+      "import": "./src/server/AgentThreadEnvironment.ts"
+    },
     "./server/McpProviderSessions": {
       "types": "./src/server/McpProviderSessions.ts",
       "import": "./src/server/McpProviderSessions.ts"

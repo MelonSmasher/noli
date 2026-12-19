@@ -11,13 +11,15 @@ import { threadRuntimeCanArchive } from "@noli/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  AuthTerminalOperateScope,
+  type DockerThreadDeletionPreview,
   EnvironmentAuthorizationError,
   EnvironmentId,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
 } from "@noli/contracts";
-import { resolveWorktreeCleanup } from "@noli/shared/projectSettings";
+import { resolveDockerCleanup, resolveWorktreeCleanup } from "@noli/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
@@ -34,6 +36,12 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
+import { dockerEnvironment } from "../state/docker";
+import {
+  dockerDeletionPrompt,
+  dockerKeptNotice,
+  dockerRulesLeaveAny,
+} from "../dockerDeletionPrompt";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import {
   readArchivedProject,
@@ -375,6 +383,12 @@ export function useThreadActions() {
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
     reportFailure: false,
   });
+  const previewDockerDeletion = useAtomCommand(dockerEnvironment.previewThreadDeletion, {
+    reportFailure: false,
+  });
+  const scheduleDockerRemoval = useAtomCommand(dockerEnvironment.scheduleRemoval, {
+    reportFailure: false,
+  });
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const confirmThreadUnpin = useClientSettings((settings) => settings.confirmThreadUnpin);
@@ -701,6 +715,45 @@ export function useThreadActions() {
       shouldDeleteWorktree = confirmationResult.value;
     }
 
+    // With a Docker deletion rule off, ask after the worktree prompt and like it. Every other
+    // deletion path moves those resources to the project without asking.
+    let dockerLeft: DockerThreadDeletionPreview | null = null;
+    let removeDocker = false;
+    const dockerRules = environmentSettings
+      ? resolveDockerCleanup(environmentSettings, thread.projectId)
+      : null;
+    if (
+      localApi &&
+      dockerRules !== null &&
+      dockerRulesLeaveAny(dockerRules) &&
+      environmentConfig?.environment.capabilities.docker === true &&
+      readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
+    ) {
+      const preview = await previewDockerDeletion({
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId },
+      });
+      if (preview._tag === "Success" && preview.value.items.length > 0) {
+        dockerLeft = preview.value;
+        const prompt = dockerDeletionPrompt({
+          preview: preview.value,
+          threadTitle: thread.title,
+          projectTitle: threadProject?.title ?? m(msg("the project")),
+        });
+        const confirmationResult = await settlePromise(() =>
+          localApi.dialogs.confirm(prompt.message, {
+            variant: "destructive",
+            confirmLabel: prompt.confirmLabel,
+            cancelLabel: prompt.cancelLabel,
+          }),
+        );
+        if (confirmationResult._tag === "Failure") {
+          return confirmationResult;
+        }
+        removeDocker = confirmationResult.value;
+      }
+    }
+
     if (thread.runtime !== null) {
       await stopThreadSession({
         environmentId: threadRef.environmentId,
@@ -735,6 +788,43 @@ export function useThreadActions() {
       return deleteResult;
     }
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
+    if (dockerLeft !== null) {
+      const projectTitle = threadProject?.title ?? m(msg("the project"));
+      const scheduled =
+        removeDocker && dockerLeft.engineId !== null
+          ? await scheduleDockerRemoval({
+              environmentId: threadRef.environmentId,
+              input: {
+                engineId: dockerLeft.engineId,
+                threadId: threadRef.threadId,
+                projectId: thread.projectId,
+                resources: dockerLeft.items.map(({ kind, id, createdAtMs }) => ({
+                  kind,
+                  id,
+                  createdAtMs,
+                })),
+              },
+            })
+          : null;
+      if (scheduled?._tag === "Failure") {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Docker resources were kept")),
+            description: m(
+              msg`They moved to ${{ project: projectTitle }}; remove them from Docker settings.`,
+            ),
+          }),
+        );
+      } else if (!removeDocker) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: dockerKeptNotice({ preview: dockerLeft, projectTitle }),
+          }),
+        );
+      }
+    }
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);
     clearComposerDraftForThread(threadRef);

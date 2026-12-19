@@ -144,11 +144,46 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
+  // Docker reads: what is on this machine's engine, as a thread's own state is.
+  [WS_METHODS.dockerList]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerRefreshDiskUse]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeDockerResources]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeDockerStats]: AuthOrchestrationReadScope,
+  // Like answering a secret request: a held Docker call runs as a terminal could.
+  [WS_METHODS.dockerAnswerApproval]: AuthTerminalOperateScope,
+  // Moving, pinning and revoking decide what agents may do with a root-equivalent socket.
+  [WS_METHODS.dockerPreviewAdopt]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerAdopt]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerRelease]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerSetKeep]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerPreviewRevoke]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerRevokeAccess]: AuthTerminalOperateScope,
+  // Stopping and removing what agents made, as a terminal could.
+  [WS_METHODS.dockerStop]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerStart]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerRestart]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerRemove]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerStopLane]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerStartLane]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerScheduleRemoval]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerPreviewThreadDeletion]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerPreviewProjectRemoval]: AuthOrchestrationReadScope,
+  // A plan token is the cleanup's authority, so previewing needs the scope applying does.
+  [WS_METHODS.dockerPreviewCleanup]: AuthSettingsWriteScope,
+  [WS_METHODS.dockerApplyCleanup]: AuthSettingsWriteScope,
+  // Logs and volumes can hold secrets; a terminal could read them, or run the same command, anyway.
+  [WS_METHODS.subscribeDockerLogs]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerListVolumeFiles]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerReadVolumeFile]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerCloseVolumeFiles]: AuthTerminalOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
+
+const dockerAnswer = (input: unknown): unknown =>
+  typeof input === "object" && input !== null && "answer" in input ? input.answer : undefined;
 
 const linkAnswerType = (input: unknown): unknown =>
   typeof input === "object" &&
@@ -183,6 +218,10 @@ export function clientRpcRequiredScopes(
     if (type === "decline") return [AuthOrchestrationOperateScope];
     // Full control, which chat only lacks. The server also takes the target from the connection.
     if (type === "link-controller") return [AuthOrchestrationOperateScope, AuthSettingsWriteScope];
+  }
+  // Always for this project widens the project's Docker policy.
+  if (method === WS_METHODS.dockerAnswerApproval && dockerAnswer(input) === "allowProject") {
+    return [AuthTerminalOperateScope, AuthAccessWriteScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {

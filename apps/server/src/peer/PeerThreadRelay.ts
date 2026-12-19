@@ -1,4 +1,6 @@
 import {
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  DOCKER_APPROVALS_CAPABILITY,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadStreamItem,
@@ -175,7 +177,12 @@ const make = Effect.gen(function* () {
       return yield* fromStatus(404, undefined, label);
     }
     const timeout = PeerLinks.probeTimeout(resolved.url);
-    const query = new URLSearchParams({ thread: input.threadId, ...params });
+    // This server decodes Docker approvals and hides them from a client that cannot.
+    const query = new URLSearchParams({
+      thread: input.threadId,
+      [CLIENT_CAPABILITIES_QUERY_PARAM]: DOCKER_APPROVALS_CAPABILITY,
+      ...params,
+    });
     const response = yield* HttpClient.withScope(httpClient)
       .execute(
         HttpClientRequest.get(`${resolved.url}${route}?${query}`).pipe(

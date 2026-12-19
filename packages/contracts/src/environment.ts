@@ -23,6 +23,11 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+/**
+ * Docker approvals (`requestKind: "docker"`, `responseCapability: { type: "server" }`): a client
+ * without it never receives them and sees a system notice in their place.
+ */
+export const DOCKER_APPROVALS_CAPABILITY = "dockerApprovals";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",
@@ -136,6 +141,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadStats: Schema.optionalKey(Schema.Boolean),
   /** Serves `hostMetrics.subscribe`. */
   hostMetrics: Schema.optionalKey(Schema.Boolean),
+  /** Serves `docker.*` and `subscribeDockerResources` for this machine's Docker engine. */
+  docker: Schema.optionalKey(Schema.Boolean),
+  /** Serves `subscribeDockerStats`: live CPU, memory and network of agents' containers. */
+  dockerStats: Schema.optionalKey(Schema.Boolean),
+  /** Serves browsing a thread's or project's Docker volume, read-only. */
+  dockerVolumeFiles: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
   threadVisitedTracking: Schema.optionalKey(Schema.Boolean),

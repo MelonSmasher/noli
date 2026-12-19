@@ -20,6 +20,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as DockerApprovalsWire from "../orchestration-v2/dockerApprovalsWire.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
@@ -103,6 +104,7 @@ const streamRoute = HttpRouter.add(
       ...(admitted.params.get("compactTurnItems") === "1" ? { acceptCompactTurnItems: true } : {}),
       ...(admitted.params.get("dedupeBodies") === "1" ? { acceptDedupedBodies: true } : {}),
       ...(admitted.params.get("compactIds") === "1" ? { acceptCompactIds: true } : {}),
+      dockerApprovals: DockerApprovalsWire.acceptsDockerApprovals(admitted.params),
     }).pipe(Effect.option);
     if (items._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
@@ -129,7 +131,11 @@ const historyRoute = HttpRouter.add(
     if (!cursor) return refusal(400, "invalid_request");
     const threads = yield* ThreadManagement.ThreadManagementService;
     const compactIds = admitted.params.get("compactIds") === "1";
+    const dockerApprovals = DockerApprovalsWire.acceptsDockerApprovals(admitted.params);
     const body = yield* threads.getThreadHistoryPage(admitted.threadId, cursor).pipe(
+      Effect.map((page) =>
+        dockerApprovals ? page : DockerApprovalsWire.hideDockerApprovalsInItems(page),
+      ),
       Effect.map((page) => (compactIds ? { ...page, idTable: true as const } : page)),
       Effect.flatMap(encodeHistoryPage),
       Effect.option,
@@ -151,9 +157,18 @@ const itemRoute = HttpRouter.add(
     const itemId = admitted.params.get("item");
     if (!itemId) return refusal(400, "invalid_request");
     const threads = yield* ThreadManagement.ThreadManagementService;
+    const dockerApprovals = DockerApprovalsWire.acceptsDockerApprovals(admitted.params);
     const body = yield* threads
       .getTurnItem({ threadId: admitted.threadId, itemId: TurnItemId.make(itemId) })
-      .pipe(Effect.flatMap(encodeItem), Effect.option);
+      .pipe(
+        Effect.map((result) =>
+          dockerApprovals || result.item === null
+            ? result
+            : { item: DockerApprovalsWire.hideDockerApprovalTurnItem(result.item) },
+        ),
+        Effect.flatMap(encodeItem),
+        Effect.option,
+      );
     if (body._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
       HttpServerResponse.jsonUnsafe(body.value, { headers: NO_STORE }),

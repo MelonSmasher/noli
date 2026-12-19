@@ -60,7 +60,7 @@ import {
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
-  ProviderRequestKind,
+  OrchestrationV2ApprovalRequestKind,
   type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
@@ -715,7 +715,7 @@ function endsTaskWait(result: OrchestratorMcpDelegateTaskResult): boolean {
   );
 }
 
-const isApprovalRequestKind = Schema.is(ProviderRequestKind);
+const isApprovalRequestKind = Schema.is(OrchestrationV2ApprovalRequestKind);
 
 function pendingTaskApproval(
   child: Pick<OrchestrationV2ThreadProjection, "runs" | "nodes" | "runtimeRequests">,
@@ -736,19 +736,16 @@ function pendingTaskApproval(
   let approval: OrchestratorMcpDelegateTaskResult["pendingApproval"] = null;
   let oldestCreatedAt = Infinity;
   for (const request of child.runtimeRequests) {
-    if (
-      request.status !== "pending" ||
-      request.responseCapability.type !== "live" ||
-      !isApprovalRequestKind(request.kind)
-    ) {
-      continue;
-    }
-    const runId = child.nodes.find((node) => node.id === request.nodeId)?.runId;
-    if (runId === undefined || runId === null || !taskRunIds.has(runId)) continue;
+    if (request.status !== "pending" || !isApprovalRequestKind(request.kind)) continue;
+    // One the server holds (a Docker call) has no run: every task waiting on the child sees it.
+    const server = request.responseCapability.type === "server";
+    if (!server && request.responseCapability.type !== "live") continue;
+    const runId = server ? null : child.nodes.find((node) => node.id === request.nodeId)?.runId;
+    if (!server && (runId == null || !taskRunIds.has(runId))) continue;
     const createdAt = DateTime.toEpochMillis(request.createdAt);
     if (createdAt < oldestCreatedAt) {
       oldestCreatedAt = createdAt;
-      approval = { requestId: request.id, kind: request.kind, runId };
+      approval = { requestId: request.id, kind: request.kind, runId: runId ?? null };
     }
   }
   return approval;
@@ -4251,7 +4248,10 @@ const make = Effect.gen(function* () {
       const wakesCaller =
         ownedTask &&
         !childRequests.some(
-          (request) => request.status === "pending" && request.responseCapability.type === "live",
+          (request) =>
+            request.status === "pending" &&
+            (request.responseCapability.type === "live" ||
+              request.responseCapability.type === "server"),
         );
       return {
         threadId: input.threadId,

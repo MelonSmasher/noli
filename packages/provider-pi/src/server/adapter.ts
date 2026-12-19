@@ -49,6 +49,7 @@ import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import { providerMessageTextWithAttachmentPaths } from "@noli/provider-core/server/attachmentPrompt";
 import { mcpToolPresentation } from "@noli/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import { makeAgentThreadEnvironment } from "@noli/provider-core/server/AgentThreadEnvironment";
 import { parsePiCompactCommand, type PiCompactCommand } from "./commands.ts";
 import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
@@ -493,6 +494,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const agentThreadEnvironment = yield* makeAgentThreadEnvironment;
   const { continuationRequests } = options;
 
   const protocolError = (detail: string, payload?: unknown) =>
@@ -517,6 +519,11 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       if (input.runtimePolicy.interactionMode === "plan")
         return yield* protocolError("Pi does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
+      // One Pi per thread: the session holds the thread's Docker socket while it is open.
+      const threadEnvironment = yield* agentThreadEnvironment(
+        input.threadId,
+        `session:${input.providerSessionId}`,
+      );
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
       const mcpSession = yield* mcpSessions.read(input.threadId);
       const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
@@ -566,8 +573,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         return yield* Effect.gen(function* () {
           const launch = buildPiRpcLaunch({
             launchArgs: resolvedLaunchArgs.args,
-            // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            environment: { ...options.environment, NOLI_THREAD_ID: input.threadId },
+            environment: { ...options.environment, ...threadEnvironment },
             mcpSession,
             extensionPath,
             sessionPath,

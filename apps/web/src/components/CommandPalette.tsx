@@ -254,6 +254,7 @@ import {
   remoteProjectSourceIcon,
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
+import { DockerPaletteShortcuts, useCommandPaletteDockerItems } from "./CommandPaletteDockerItems";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { useCommandPaletteRoleActions } from "../roles/commandPaletteRoleActions";
 import {
@@ -349,6 +350,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   return (
     <ComposerHandleContext value={composerHandleRef}>
       <ThreadContextDragGhost />
+      <DockerPaletteShortcuts />
       <CommandDialog
         open={state.open}
         onOpenChange={(open, eventDetails) => {
@@ -614,6 +616,10 @@ function OpenCommandPaletteDialog(props: {
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
     query: deferredQuery,
+  });
+  const dockerItems = useCommandPaletteDockerItems({
+    activeThread: activeThread ?? null,
+    primaryEnvironmentId,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
@@ -1727,6 +1733,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+  actionItems.push(...dockerItems);
 
   if (activeThreadReferenceCopyTarget !== null) {
     actionItems.push({

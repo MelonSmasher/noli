@@ -235,6 +235,7 @@ import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryCl
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { makeAgentThreadEnvironment } from "@noli/provider-core/server/AgentThreadEnvironment";
 import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import { claudeManagedHome } from "../../provider/managedHomes.ts";
 import { spawnAndCollect } from "@noli/provider-core/server/snapshotProbe";
@@ -1090,6 +1091,8 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly untracked?: true;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
+  /** The thread's variables (its id, its Docker socket); its id alone when absent. */
+  readonly threadEnvironment?: Readonly<Record<string, string>>;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
   /** Reports the step the CLI is on before the turn can start, such as `mcp`; `undefined` ends it. */
   readonly onStartupPhase?: (phase: string | undefined) => Effect.Effect<void>;
@@ -2259,7 +2262,7 @@ export const layerQueryRunner: Layer.Layer<
                 CLAUDE_CODE_RESUME_REASON: "user_resume",
               }
             : {}),
-          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
+          ...(input.threadEnvironment ?? { [PortScanner.AGENT_THREAD_ENV]: input.threadId }),
           // Claude keys task lists by session, so /clear would start an empty one.
           CLAUDE_CODE_TASK_LIST_ID: claudeTaskListId(
             sdkOptions.env ?? hostEnvironment,
@@ -7084,6 +7087,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const agentThreadEnvironment = yield* makeAgentThreadEnvironment;
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -7336,6 +7340,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const sessionScope = yield* Effect.scope;
         // openSession's own mapError wraps this once, so "not installed" stays its direct cause.
         if (adapterOptions.leaseExecutable !== undefined) yield* adapterOptions.leaseExecutable;
+        // One CLI per thread: the session holds the thread's Docker socket while it is open.
+        const threadEnvironment = yield* agentThreadEnvironment(
+          input.threadId,
+          `session:${input.providerSessionId}`,
+        );
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -15870,6 +15879,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               queryRunner
                 .open({
                   threadId: turnInput.threadId,
+                  ...(turnInput.threadId === input.threadId ? { threadEnvironment } : {}),
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
                   ...(turnInput.resume ? { resume: true } : {}),

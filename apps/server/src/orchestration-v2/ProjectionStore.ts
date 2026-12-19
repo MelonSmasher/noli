@@ -2064,6 +2064,7 @@ function pendingRuntimeRequestSummary(
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    ...(request.responseCapability.type === "server" ? { userOnly: true } : {}),
   };
 }
 

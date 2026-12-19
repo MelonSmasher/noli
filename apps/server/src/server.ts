@@ -45,6 +45,7 @@ import * as Ws from "./ws.ts";
 import * as MeshHttp from "./mesh/http.ts";
 import * as MeshIngress from "./mesh/MeshIngress.ts";
 import * as NoliServerLayers from "./noliServerLayers.ts";
+import * as DockerService from "./docker/DockerService.ts";
 import * as ThreadThroughput from "./threadStats/ThreadThroughput.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -372,6 +373,20 @@ const layerPlatformServices = DocumentText.layer.pipe(
 
 const layerPersistence = Layer.empty.pipe(Layer.provideMerge(SqlitePersistence.layerConfig));
 
+// Below the terminals and provider hydration: their agents and terminals reach a thread's Docker
+// socket through it. What it reads from above them comes from the same, memoized, layers.
+const layerDocker = DockerService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      RuntimeLayer.layerEventSink,
+      IdAllocator.layer,
+      ProjectionStoreV2.layer,
+      ProjectStore.layer,
+    ),
+  ),
+  Layer.provide(Layer.merge(layerServerSettings, layerPersistence)),
+);
+
 const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer));
 
 const layerSourceControlProviderRegistry = SourceControlProviderRegistry.layer.pipe(
@@ -694,6 +709,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ProviderInstanceRegistryHydration.layer.pipe(
       Layer.provide(SqlitePersistence.layerConfig),
       Layer.provide(layerNativeTelemetry),
+      Layer.provideMerge(layerDocker),
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by

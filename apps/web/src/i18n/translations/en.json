@@ -5524,6 +5524,170 @@
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Ask anything. @ files, $ skills, / commands",
   "33d049d4935616a6": "Context menu",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " container"],
+        "other": [["count"], " containers"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " network"],
+        "other": [["count"], " networks"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume"],
+        "other": [["count"], " volumes"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image"],
+        "other": [["count"], " images"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["Container removal is off for ", ["project"], "."],
+  "9cf5d15a338df139": ["Network removal is off for ", ["project"], "."],
+  "0848c0b205a58af1": ["Volume removal is off for ", ["project"], "."],
+  "40ec744da8b568d8": ["Image removal is off for ", ["project"], "."],
+  "f190368138f50c71": [
+    ["name"],
+    ", whose ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " anonymous volume goes"],
+        "other": [["count"], " anonymous volumes go"]
+      }
+    ],
+    " with it"
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove this thread's Docker volume too?",
+        "other": "Remove this thread's Docker volumes too?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "Remove this thread's Docker resources too?",
+  "de011bb1c09e1e54": ["“", ["title"], "” has ", ["counts"], ": ", ["list"], "."],
+  "330e98bf543961c5": ["And ", ["more"], " more."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "If you keep it, it moves to the project and shows in Docker cleanup.",
+        "other": "If you keep them, they move to the project and show in Docker cleanup."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove volume",
+        "other": "Remove volumes"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove it",
+        "other": "Remove them"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["Keep in ", ["project"]],
+  "df1b72d825982c24": ["Thread deleted: ", ["counts"], " kept in ", ["project"]],
+  "3daa1ef7a6133e16": ["Docker: ", ["counts"], " are removed with it."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kept Docker resource stays on the machine as yours."],
+        "other": [["count"], " kept Docker resources stay on the machine as yours."]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove the project's Docker volume too?",
+        "other": "Remove the project's Docker volumes too?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " and its threads have ", ["counts"], ": ", ["names"], "."],
+  "e3befec5b67a537d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Removing takes the first ",
+          ["removable"],
+          "; the other one stays on the machine as yours."
+        ],
+        "other": [
+          "Removing takes the first ",
+          ["removable"],
+          "; the other ",
+          ["count"],
+          " stay on the machine as yours."
+        ]
+      }
+    ]
+  ],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "If you keep it, it stays on the machine as yours.",
+        "other": "If you keep them, they stay on the machine as yours."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Keep volume",
+        "other": "Keep volumes"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Editor",
   "9cabf6351248fa9d": "Open in editor",
   "e24e37b097fc521a": ["Open in ", ["editor"]],
@@ -6217,6 +6381,24 @@
   "50582c6b45965a9f": "Navigate",
   "9db16884c1c9d324": "Back",
   "480646ceb98c7163": "Close",
+  "13f66322d59bf7f0": "Docker: show this thread's resources",
+  "a98b132a62ee1a6e": "Docker: stop this thread's containers",
+  "c3f3df68289cd8b5": "Nothing of this thread's is running in Docker",
+  "bb16dfd9afe0ec78": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stopping ", ["count"], " container"],
+        "other": ["Stopping ", ["count"], " containers"]
+      }
+    ]
+  ],
+  "221afef7bf04e294": "Docker could not stop them.",
+  "14181878a4199bcd": "Could not stop containers",
+  "c51f0c94596abccc": "Docker: prune…",
+  "c7b28b01cc51acd4": "Docker: clean up…",
+  "f1ba980ecf7d3ebe": "Open Docker settings",
   "28084be4401eb99b": "Local",
   "d5fd2016193915a0": [["label"], " (Local)"],
   "d475af445162f952": ["Forwarded port ", ["port"]],
@@ -8192,6 +8374,9 @@
   "e7948a6f2bea1555": "Failed to undo archive",
   "99a1e8b0fadf39c2": "This thread is the only one linked to this worktree:",
   "82c8341b89d7abbf": "Delete the worktree too?",
+  "347b078ab81da55d": "the project",
+  "75c0d06d2a6f7b74": "Docker resources were kept",
+  "e80aaf881f9c8fd6": ["They moved to ", ["project"], "; remove them from Docker settings."],
   "0ee960d023f87dd9": "This connection can no longer remove worktrees.",
   "e0cbb5c79ac6b295": "Failed to delete worktree",
   "3599d3336a5a308f": "Worktree deleted, but Git status refresh failed",
@@ -9485,6 +9670,34 @@
   "5c40f1cc9782862d": "Click to reveal account",
   "e8077c880effb48e": "Click to hide account",
   "6df4c22a9ae17336": "Manage usage",
+  "47e42d183b693f86": "Allow once",
+  "4222a1f88e11aacb": "Always for this project",
+  "53ba69bbc26f9ad6": "Allow for this thread",
+  "173c8f4c7ea2e6c9": "Always for Docker in this project",
+  "af3ccec767786267": "Docker request",
+  "4ab63dac213f3c11": [
+    "Codex's sandbox blocks Docker. Run",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "outside it? Noli checks what it sends through this thread's Docker socket, but outside the sandbox it can also write files outside the workspace (",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "docker cp"
+    },
+    ", ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "build -o"
+    },
+    ")."
+  ],
+  "a2bf0a2fd737c8ab": "Answering Docker requests needs terminal access to this machine.",
   "348af08b0abfeedd": "Add a project",
   "4c363d865e9f082e": "Choose a project",
   "3054a3b9fe618eeb": ["In group ", ["name"]],
@@ -10707,6 +10920,7 @@
   "77dfbefcf82a7a2e": "Permission request",
   "d59f43c16eeb635a": "App access approval",
   "bc19acf16bc1916c": "App access request",
+  "e7afa80cd7612584": "Docker approval",
   "b7419ed1c775db7e": "Provider process is gone. Interrupt or restart the run to respond.",
   "d7dd8bda8962c48f": "Pasted text",
   "799ec087e40f686e": "File",
@@ -11172,6 +11386,7 @@
   "4a5b2fa42b4f00e5": "Branch and pull request",
   "aa3c0b142e86e0b7": "Changes",
   "89b47ad6c14843e3": "Servers",
+  "f7964ca448526a7f": "Docker",
   "bc3eb65b3b8e1dd9": "Lineage",
   "ae019410a77801db": "Agent tasks",
   "8adb8d5bf0dd8021": "Machine load",
@@ -11709,6 +11924,246 @@
   "da8a86d407f89058": "Expand all folders",
   "7e23a7462deca63c": "Removed",
   "9aea542ec6a53fc9": "Added",
+  "7706e18fb1120c40": ["Remove the container ", ["name"], "? Its anonymous volumes stay."],
+  "faf7a6ca805c5262": ["Remove the volume ", ["name"], "? Its data goes with it."],
+  "795f6b613f378165": "Remove",
+  "bba3252b2b943b5d": ["Could not remove ", ["name"]],
+  "2ad3b92f76019900": ["Could not stop ", ["name"]],
+  "96d7afe3cc320bd9": ["Could not start ", ["name"]],
+  "6a1323cbea5ef6d3": ["Could not restart ", ["name"]],
+  "3289765303275a29": "Keep could not be changed",
+  "002fa9aeaea0f947": ["Could not release ", ["name"]],
+  "263a68303cccdf1c": ["Actions for ", ["name"]],
+  "0823aa5e0fc3bac6": ["Clean up ", ["name"], "…"],
+  "e00ea039fe18b1f3": [
+    "Logs of",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "265217596628b2a3": "The newest lines; earlier output is left out. New lines appear while this is open.",
+  "c19d13e76d29daea": "New lines appear while this is open.",
+  "6cf49ec93b6c6fe1": "Waiting for output…",
+  "7f41545dc72a20ff": "Logs",
+  "0be6b2546df12f66": "Stop",
+  "7a4e5e17bc86fd03": "Start",
+  "bd90fd96c98e9c6f": "Restart",
+  "2e2d7c6d8cc2b171": "Unkeep",
+  "f81370897dcc6703": "Keep",
+  "c568c4bc228879f4": "Release to yours",
+  "b9c3a5637be6f951": "Remove…",
+  "4136d5945bff7040": "Clean up…",
+  "54da6e3aecb976b5": "Could not read what Adopt would move.",
+  "379181f49e7c8234": "Adopt failed.",
+  "8c1e8bcda51c2ab7": "Could not read what Revoke would stop.",
+  "28d76a4a84d1f3be": "Revoke failed.",
+  "2dbf2703ed071cc2": ["Revoke access to ", ["name"]],
+  "7a2388859c34fd10": "Revoke all",
+  "c3634a39f8c033a6": "Revoke",
+  "c69c8abfde775710": [
+    "Adopt into",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "8be29db5870442f7": "Adopt into this project?",
+  "1ad813991ba3f6d3": "Its agents can then manage these like their own, and the deletion rules apply to them. They were made outside Noli, so nothing checked them against the Docker rules.",
+  "c5c9da63fcdf713e": "Reading…",
+  "f9b2947a9d7f77ec": [
+    "Under the Docker rules it would ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "dddd8d2f404ffb9d": "Adopt",
+  "889c1f4f2e461ba3": [
+    "Revoke",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "’s access?"
+  ],
+  "86b2c6ef41030258": "The thread loses access at once and its open logs and shells on them close. None of its own containers use them.",
+  "dd2e369eb6955533": [
+    "The thread loses access at once and its open logs and shells on them close. These containers of its own use them and are stopped:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "e0415fbdba7d514c": "removing",
+  "781c63cc39c5694b": [
+    "removes in ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
+  "f57e0ce1e6ea57b6": ["Browse files in ", ["name"]],
+  "1bce0f7d43d55820": ["also on ", ["networks"]],
+  "566c5a175ac7e1f1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Show ", ["count"], " more container"],
+        "other": ["Show ", ["count"], " more containers"]
+      }
+    ]
+  ],
+  "d40944c294657f50": "no network",
+  "2ed249ed32b51a7b": "shared",
+  "42936f4f20eeba61": "running",
+  "58196a38a2aa6223": "paused",
+  "edb6cbfa9818abed": "created",
+  "c1b8447a44760005": "exited",
+  "9573c89ced78b9e0": "dead",
+  "499f5b6994ee7e6e": "kept",
+  "c0882526f0e54d9d": "Could not read more.",
+  "5dd0ec63bc5ec858": "Deleted thread",
+  "fcec2af28d2309e2": [["count"], " running"],
+  "aa62fd15a33011d9": ["deleted, ", ["counts"], " waiting"],
+  "abac7d9942e55507": "project, kept or left by a rule that was off",
+  "2a7dee8e5c0b7d03": "archived",
+  "7f49a40f808485ca": "stopped",
+  "2f18914c8b07a0c2": ["disk ", ["bytes"]],
+  "4078a564e0e04343": "Adopt stack into thread",
+  "1dce4e54b13aec45": "Adopt into thread",
+  "02f68c2ea99ae35e": [
+    "and ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more container"],
+        "other": [["count"], " more containers"]
+      }
+    ]
+  ],
+  "d2b3edfa3d5fa305": "Nothing here.",
+  "65a1d6eb0c79f9eb": "The map returns when the engine answers.",
+  "135eb1da2336e604": [["count"], " more lanes than one view can hold"],
+  "4d76c55c33a91e34": [["count"], " more"],
+  "d746bd4a6bfba293": [["sampled"], " of ", ["running"], " sampled"],
+  "7bc43c90eacc0916": ["cpu ", ["percent"]],
+  "ace3070cbeb32e31": "Show fewer",
+  "39803c8dc8ede626": [
+    "Found in a worktree of",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "93dd081b6577f3cc": [
+    "Compose stack",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "has no Noli labels. It stays yours, and no rule touches it, until you adopt it."
+  ],
+  "48845e4eae6a02d6": "These have no Noli labels. They stay yours, and no rule touches them, until you adopt them.",
+  "60c9fbd18ac29311": [
+    "access:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9c53ce96f283d197": "Yours",
+  "853e0d9e538ac6b2": "agents see names, images, state and ports, nothing more",
+  "d0f4a89c5579b5db": "live network",
+  "99a3c22086ba1974": "idle",
+  "30e1b038fe560a7b": "volume",
+  "2a730ba0e65685ea": "Stack map",
+  "1d1c1917c99d3ce9": "cpu",
+  "13287cdf7cb157be": "mem",
+  "4df703c3094a6105": "net",
+  "f6f0277e722cf8cf": "idle",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
+  "25c4920378885d31": "No agent containers running",
+  "679e633b89b19741": "agents’ cpu",
+  "3f01dd869788a5b5": [
+    ["percent"],
+    " of ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " core"],
+        "other": [["count"], " cores"]
+      }
+    ]
+  ],
+  "941485feaba6e4c8": "memory",
+  "37b3e3c4a9b6f2c8": [["used"], " of ", ["total"]],
+  "ec2930325d79956d": ["sampled: ", ["sampled"], " of ", ["running"], " running"],
+  "cf50136a8e879a33": "rebuilt",
+  "9bfb06fb47f757bb": ["and ", ["count"], " more"],
+  "2c113312f00d1880": "this thread",
+  "728fadc57397d9ce": "Docker",
+  "9b10335c28249d44": "Access to yours",
+  "fed6ae5d55c7ba7a": "A Docker request waits for your answer in the thread.",
+  "fa94240acdc13887": "Refused",
+  "99c6f52eecfcaacf": "Open map",
+  "60332a57e0a1a3fd": "Could not read this folder.",
+  "083d5ea0ddfdc86c": "Could not read this file.",
+  "3b89afbe41e33667": "Folder path",
+  "720ab134a8b5cc80": [
+    "Files in",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "17001a105351bbef": "Read-only. Noli reads the volume through a helper container that is never started, and removes it when this closes.",
+  "afb8bba375e0ff0e": "Copy path",
+  "5c2fb23b3b75e0da": "Cut short: Noli stops reading a folder after 500 entries or 2 seconds, so entries after a large subfolder may be missing.",
+  "a0c4addf5643904e": "This folder changed while Noli read it; the list may be incomplete.",
+  "7b05d792ad825483": "This folder is empty.",
+  "079525238cb74c57": "Choose a file to preview it.",
+  "a5e78433734a81b3": [
+    "A binary file of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Only text is previewed."
+  ],
+  "055ed4af7333e528": "This file changed while Noli read it. Open it again to read it as it is now.",
+  "877720abe5bfad0b": "Showing the first 256 KB.",
   "3f2254956e8df58c": "Show Mermaid source",
   "c7734d64c9da374f": "Show rendered diagram",
   "2677b2dcc81ecb76": "Show source",
@@ -11756,7 +12211,6 @@
   "21ef54c9ca91c869": ["Retry ", ["name"]],
   "f1b86aebe2e914c8": "This file took too long to preview. Close it and try again.",
   "2b332e4dfe7a1c02": "Could not load the file viewer. Close it and try again.",
-  "083d5ea0ddfdc86c": "Could not read this file.",
   "c04fb5fe630921bd": "Only UTF-8 text and images can be opened inside an archive.",
   "2bee8f4618e777e8": "Back to archive",
   "f22992613247c387": "Parent folder",
@@ -11803,7 +12257,6 @@
   "8962eefd148dc310": "Name",
   "af79dd554d8d9fc9": "Size",
   "d2e25f6c4e18e214": "Modified",
-  "7b05d792ad825483": "This folder is empty.",
   "0a698dff05246810": "This table is empty.",
   "a52678523d189f7b": "This database has no readable tables.",
   "848822d3afa775b2": "Decrease reading size",
@@ -15140,7 +15593,6 @@
   "4c036a30f07c7caf": ["Last connected at ", ["time"]],
   "3590f38baae16865": "Not connected yet.",
   "3d9febf0b185622d": "Client scopes",
-  "c3634a39f8c033a6": "Revoke",
   "568aae4a722512f5": "Granted scopes",
   "415be9664d98e332": "This device",
   "61918b75e76d6335": "Balanced",
@@ -15794,6 +16246,365 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Message",
   "e638ba944fde98c2": "Trace",
+  "ee90000292605004": "Privileged containers",
+  "7fd59b397a48bd10": "Every capability and this machine's devices, close to root on the host.",
+  "611d998c117eaa91": "Added capabilities",
+  "c966483d6e22ff3b": "Linux capabilities beyond Docker's defaults.",
+  "301db1894f6ede5a": "Unconfined security options",
+  "b1cc78747db0ddb6": "Turning off seccomp, AppArmor or SELinux for a container.",
+  "34e81337176dd68b": "Host devices",
+  "c89bfc65f58022ff": "Devices from this machine passed into a container.",
+  "70b5ff5237d2ed4d": "GPUs",
+  "41ccd344bb2a3680": "GPUs passed into a container.",
+  "39a5c7e5569215fb": "Kernel parameters",
+  "e9678c93f5032815": "Sysctls set on a container.",
+  "e00d2e601a872543": "Host namespaces",
+  "ad041dce522b6a18": "Sharing this machine's network, processes, IPC, users, host name or cgroups.",
+  "f8d9da320173303e": "Folders outside the project",
+  "47eb07cc4ded29c3": "Bind mounts from outside the thread's worktree and the project's folder.",
+  "23c500343b83b354": "Volume drivers and options",
+  "552be3f172ce4e95": "Volumes with a driver other than local, or with driver options, which can mount any folder on this machine.",
+  "8723a19185052240": "Ports open to the network",
+  "caff14bd167fa011": "Ports published on an address other than loopback, on a machine other hosts can reach.",
+  "e98484c7155827ed": "Ask",
+  "3db86d7bcededfc4": "Allow",
+  "a5cc02fc77ea11d3": "Refuse",
+  "82de7ad0041378e0": "Docker access could not be saved. The previous rules still apply.",
+  "3e43261ab9a15409": ["Like this machine: ", ["mode"]],
+  "44bfdf0d403f4e7e": "Projects with their own Docker access",
+  "4c5231970192bf78": "Open a project to see or remove what it allows.",
+  "23916907e1ab3d3c": "rules",
+  "44c60408592b7305": "folders",
+  "0af2f22b4fedb433": "project resources",
+  "d7db00b88a8f515e": "What Noli does when an agent's Docker request goes beyond an ordinary container: ask you in the thread, allow it, or refuse it.",
+  "7ba961a8bcf86540": "This project's rules. One left on Like this machine follows the machine's.",
+  "61889506d422e1de": "Give agents a Docker socket",
+  "799f7071680a1214": "Each thread gets its own socket, which checks what it asks for against these rules. Off: no agent gets a socket from Noli.",
+  "fd380e2ee0ae2ae5": "Agents may act on this project's resources",
+  "111fefa903f0c83a": "Not only their own thread's: containers, volumes and networks the project keeps.",
+  "64b3ef6d02317c8a": "Folders agents may mount",
+  "3f35976e300255ad": "Allowed for this project besides its folder and each thread's worktree. A Refuse rule above still wins.",
+  "11857db14efae8eb": ["Remove ", ["folder"]],
+  "dc67b74a66a68e76": "Codex: Always for Docker in this project",
+  "910572ea96f869c1": "Noli lets this project's Codex threads run Docker commands outside Codex's sandbox without asking, in Auto-accept edits. Each still goes through the thread's Docker socket.",
+  "6c0dc29b3e8963ad": "Remove Codex: Always for Docker in this project",
+  "115c69de3202f664": "Open",
+  "fc0044675f8c903d": "Changing Docker access needs full access to this machine; change it on that machine.",
+  "c4bb72dccd606c6e": "Agents get no Docker socket on this machine. Turn it on with All projects selected.",
+  "111a44209dc6e701": "Remove",
+  "be50d58befb8d988": ["Docker cleanup on ", ["machine"], " is still running"],
+  "d1657569c87b1e91": ["Docker cleanup on ", ["machine"], " freed ", ["bytes"]],
+  "8bfe5b22163b4342": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Removed ", ["count"], " resource."],
+        "other": ["Removed ", ["count"], " resources."]
+      }
+    ]
+  ],
+  "ae84c675c3f7da3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " skipped: it changed since the preview, or Docker refused it."],
+        "other": [["count"], " skipped: they changed since the preview, or Docker refused them."]
+      }
+    ]
+  ],
+  "9c51b04b46ecde57": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Removing ", ["count"], " Docker resource on ", ["machine"]],
+        "other": ["Removing ", ["count"], " Docker resources on ", ["machine"]]
+      }
+    ]
+  ],
+  "20156e2145f15bc1": ["About ", ["bytes"], ". Each is checked again first."],
+  "c2580c509ce4ff88": "Yours, not removed",
+  "ed0e83be5c4c238b": "Show",
+  "0b1e1966f05ac46b": "Could not read what a cleanup would remove.",
+  "e44b8eb79fd50b03": "The cleanup could not start.",
+  "ee738bf0b1a07711": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Prune ", ["count"], " resource"],
+        "other": ["Prune ", ["count"], " resources"]
+      }
+    ]
+  ],
+  "4df9c5d5b8af0696": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Remove ", ["count"], " resource"],
+        "other": ["Remove ", ["count"], " resources"]
+      }
+    ]
+  ],
+  "ed589cce1aa1c1d4": "Removing now",
+  "4365f7aae3ba113d": [
+    "Removes in ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
+  "db1d69b105ad8c12": "Stopped, yours",
+  "366878841c379ece": "No container attached",
+  "83a1ffc88c0458dd": "Unused",
+  "09aeb890a8a684a3": "Dangling",
+  "a1684498bdc8ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " stopped container"],
+        "other": [["count"], " stopped containers"]
+      }
+    ]
+  ],
+  "ba4ddf4824acbc95": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unused network"],
+        "other": [["count"], " unused networks"]
+      }
+    ]
+  ],
+  "cb89720c6e73adc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dangling image"],
+        "other": [["count"], " dangling images"]
+      }
+    ]
+  ],
+  "d0f79ecdf9b5b156": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unused image"],
+        "other": [["count"], " unused images"]
+      }
+    ]
+  ],
+  "65546451453f8713": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " unused volume"],
+        "other": [["count"], " unused volumes"]
+      }
+    ]
+  ],
+  "2d410de48d28346b": "Stopped containers",
+  "99e84a4fe763b620": "Unused networks",
+  "b7c9b33c93cec757": "Dangling images",
+  "a2996c3c2f44104f": "Unused images",
+  "3562b992d9d8f2fc": "Unused volumes",
+  "2c8c27296aafbcab": "Exited, in a thread",
+  "96fda8b384d5b8c3": "Untagged images a thread built",
+  "9b85477619dc8941": "Tagged, from one thread; nothing uses them",
+  "62205a1a3cfef36b": "Can hold data you want, so never ticked for you",
+  "01a4d7a4c86266aa": [["what"], " marked Keep"],
+  "2738660db0e099d1": [["what"], " already waiting to be removed"],
+  "650b1958f3ae48b4": [["what"], " another thread also uses"],
+  "fa142c6df133228e": [["what"], " with tags no thread made"],
+  "0d6a631ff262c23a": [["what"], " still in use"],
+  "4177c05df59aa08c": [
+    "Thread ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5c1d1c0d0a3aa0d2": [
+    "Project ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7958d20337521715": "Yours, not removed",
+  "fa51c92e3f4c281f": [
+    "And ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more"
+  ],
+  "001131ef0d383ac2": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Yours, not included:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "c047b195cd473c8c": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Build cache, not included:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " that Docker shares between your builds and agents’, so Noli can’t tell whose it is."
+  ],
+  "59154cba386e4363": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Project resources, not included:"
+    },
+    " ",
+    "kept, or left by a rule that was off. Clean up removes them."
+  ],
+  "fb14a746d68fce1f": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Skipped:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d1a46b9e8ea81c59": "Nothing here can be removed: every resource is in use, kept or yours.",
+  "368f3d21bc69ca17": [
+    "And ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more of yours"
+  ],
+  "aa3bec8687f83548": [
+    "Skipped: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5d0ded1cd4e26628": "Prune…",
+  "0249510ff93b73f6": [
+    "Prune agent resources on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f478648497be357d": [
+    "Clean up Docker on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8fed0a516d471abc": "Removes what threads made that nothing uses any more. Your own resources are never included.",
+  "16b24aae60525658": "A preview. Nothing is removed until you confirm, and anything that changes before then is skipped.",
+  "b0fbd8fe22381b82": "Counting disk use and reading what can go…",
+  "987179363c432d25": [
+    "Frees about ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "feb9b47422d773ef": "Anything marked Keep",
+  "52c08cbf954bdd2b": "Removed on delete",
+  "194c4a3f58811f3e": "Moves to project",
+  "bb45f1f3e73b1a88": "Mixed",
+  "322ac4ef68a717f0": "Mixed across selected machines",
+  "b72714a162df75d7": "When a thread is deleted",
+  "24336fa645696548": "Update the selected machines to set Docker deletion rules.",
+  "6fa78f03c6234a10": "Docker cleanup",
+  "d3dad0bdd7613ac8": "Every Docker resource of a deleted thread moves to this project, and archiving stops nothing.",
+  "aefb897336d83a00": "Use these rules for this project.",
+  "164767b86981acae": "Use each machine's Docker deletion rules.",
+  "efc2eb36edee473b": "Inherit",
+  "a11352ac52199199": "Off",
+  "9a1a555d47f803a4": "Remove containers",
+  "a62bf75b3e87b69c": "A compose stack's containers are removed together.",
+  "e6c641eae64294ac": "Remove networks",
+  "225c491fc352e7a5": "Once no container uses them.",
+  "e329469deeb616b9": "Remove volumes",
+  "e85c676ecdf81584": "Volumes can hold data you want. Waiting gives you time to mark one Keep.",
+  "3bd42d69fffd52db": "Remove images",
+  "910cb3f803a44fde": "Only images the thread built or pulled, and only if nothing else uses them.",
+  "755df8cdd5d23267": "Stop containers when a thread is archived",
+  "0288cb8e04e6d0e0": "Unarchiving starts the same containers again.",
+  "976608f077d0449e": "Containers",
+  "f238023949775432": "Networks",
+  "1194418cd2569a83": "Volumes",
+  "4188ef53a7b02ef1": "Images",
+  "5558452323257b22": "Right away",
+  "a83a4abb7f0fc974": ["After ", ["days"], " days"],
+  "9e2be427e443b069": "Inherit",
+  "d292627e33bc2cc2": "Custom",
+  "8cccdd816828c82c": "Yours",
+  "09a0b781cb169691": "Build cache",
+  "f6e72f9bac870c49": "Docker engine",
+  "d5eacfca9bdfa62b": "Find automatically",
+  "767b5cc6ad883a10": "No Docker engine found",
+  "8850363266c40570": [
+    "Disk counted ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1e664e145cb6c840": "Find automatically",
+  "d752047e3a45e9ec": "connecting",
+  "c3e52c0352a1ba27": "connected",
+  "37ae64287b15e986": "not answering",
+  "77a793c16e71a326": [
+    "Noli looks at ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", the current Docker context, and the sockets that Docker, rootless Docker, Docker Desktop, Colima and OrbStack create."
+  ],
+  "54b6a804776e4a6e": "Disk use is counted when you refresh",
+  "23aff293278e078b": "Choose one machine to see its Docker engine, resources and agent access.",
+  "0cffa622d8f58534": "This machine’s Noli does not serve Docker. Update it to see its engine here.",
   "b7081d2139dc9690": ["Signed in as ", ["account"], " with the access token saved here."],
   "093313bf5d058a1a": ["Signed in as ", ["account"], " with EXPO_TOKEN on the server."],
   "3c13e8661fe5ee4c": ["Signed in as ", ["account"], " with the server's eas login."],
@@ -16213,6 +17024,11 @@
   "9885c51393e9dc11": "Chat: Find",
   "5e8bbccb58ddd7fe": "Chat: Cite Selection",
   "8d71d280ab32e12a": "Editor: Open Favorite",
+  "b775d4076c08aeab": "Docker: Show This Thread's Resources",
+  "714a7bde425bbe30": "Docker: Stop This Thread's Containers",
+  "2269823fe7c2de4b": "Docker: Prune",
+  "e8ed8dd11d4d4f3f": "Docker: Clean Up",
+  "9e6857afe3c8ded8": "Docker: Open Settings",
   "7966c09e415a4f70": "Model Picker: Toggle",
   "3f1877579ffd92cf": "Model Picker: Previous Provider",
   "b378cb91ae2cc187": "Model Picker: Next Provider",
@@ -16301,7 +17117,6 @@
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
   "a8db80235fa5f820": "Reset skipped runs kept to default",
   "b02798098387a77e": "Skipped runs kept",
-  "bb45f1f3e73b1a88": "Mixed",
   "bfe8496c33b2169d": "Background compaction",
   "32e8a8f65f6d7695": "Agents reach HTTP MCP servers through Noli, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
   "889c35cc22f62748": "MCP gateway",
@@ -16398,7 +17213,6 @@
   "2f73fb93ee16e015": "Token",
   "1fbca0e492eb2a3e": "Pin for this project",
   "edd8ca5013fd6d87": "Remove this profile and its saved credentials?",
-  "795f6b613f378165": "Remove",
   "edcdb47065be1ad6": "Atlassian email for API tokens only",
   "53c5fd2b14cd927a": "This profile becomes the default on this machine.",
   "b4c21cd0873807ff": "Save this profile, sign in, then choose Use profile to make it the default.",
@@ -16550,7 +17364,6 @@
   "4da9ab93c5161448": "Pause recording",
   "69ec1271f1d3fabd": "Play recording",
   "ff2669e4562b9ec4": "Recording playback position",
-  "0be6b2546df12f66": "Stop",
   "7dbd7e8943e8931f": "Opening microphone…",
   "efa31f38b611e912": "Could not play this recording. Try recording again.",
   "4d8e39af5dac3ee2": "All languages",
@@ -16736,7 +17549,6 @@
   "ef0e6fc93fbefb08": ["Add ", ["name"], " to the project"],
   "6d08f0285e2bbf34": "Add folder",
   "b7820a37d8ff1918": "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.",
-  "111a44209dc6e701": "Remove",
   "daafb41c2b3c066f": "In workspace file",
   "7e4d1ce9725c2327": "Track a repository or folder anywhere on this project's machine.",
   "477d4252dc7c3df4": "Folder path",
@@ -17816,9 +18628,7 @@
   "f9f3f5a213e56730": "Never",
   "747a2a601e144c99": "Text generation model",
   "a0eb7688cfcce321": "Source control writer model",
-  "efc2eb36edee473b": "Inherit",
   "2cceb4a0925c8b62": "On",
-  "a11352ac52199199": "Off",
   "999562c318a5feab": [
     [
       "count",
@@ -19000,11 +19810,9 @@
   "13d078f8b571281a": "Delete now",
   "658e08b27c9e0eeb": "Last run",
   "4b2f52e1b5de48cb": "Update the selected environments to use storage cleanup, or choose a machine that supports it.",
-  "322ac4ef68a717f0": "Mixed across selected machines",
   "5fbcb53641bf6fa4": "Update the selected machines to configure project worktree cleanup.",
   "ad35914203cbbcf8": "Automatic worktree cleanup",
   "a086e2c3cf2cb8b4": "Keep this project's worktrees until you delete them manually.",
-  "aefb897336d83a00": "Use these rules for this project.",
   "4b79ca149209a529": "Use each machine's worktree cleanup settings.",
   "152b32038c047f5d": "Delete worktrees with deleted threads",
   "b56e53355a6f79d5": "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.",
@@ -19036,8 +19844,6 @@
     },
     ": Nothing needed cleanup."
   ],
-  "9e2be427e443b069": "Inherit",
-  "d292627e33bc2cc2": "Custom",
   "a899361f5deb3476": "Any local files",
   "8c92f29a2b29adb5": "Uncommitted changes",
   "deb572d6e83f3818": "Edited tracked files",
@@ -20032,6 +20838,14 @@
   "d619bbb1d51bb16b": "Use devices",
   "3b5beae9541e613b": "device hub simulator emulator ios android install start version",
   "1b2f5a8deec6762f": "simulator support xcode android studio sdk avd runtime",
+  "43071075a2e892da": "Docker engine and disk use",
+  "a0e308f4810f140c": "docker engine socket context colima orbstack desktop rootless disk space refresh",
+  "8010e7a5248180ed": "Docker stack map",
+  "7e6950546ea1eb5f": "containers images volumes networks compose yours lanes logs stop start prune clean up",
+  "4cabe8bb55f612b3": "Docker deletion rules",
+  "f73ccd1886abbbfe": "delete thread archive unarchive stop containers networks volumes images remove keep days project cleanup",
+  "ebfa0be528ad4d0d": "Docker agent access",
+  "1ba7d8f5b5ae4ce1": "agents socket privileged capabilities devices gpu bind mounts folders ports ask allow refuse codex sandbox approval",
   "57f4ae0cbcf14d19": "Browser profiles",
   "dde823a184dc8596": "Default browser profile",
   "a271d28a9b70a68d": "preview size width height device desktop mobile rotate",
@@ -20930,7 +21744,6 @@
   "e5f0a740f34abf81": "open run",
   "b64bad46b0393fcc": "read the run",
   "8779da9f65deb1b4": "filter",
-  "115c69de3202f664": "Open",
   "a7cada74ffde72c4": [
     [
       "count",
@@ -20970,7 +21783,6 @@
   "16001dc86b606203": "What happened",
   "7ac83c5d3de4625e": [["names"], " and ", ["count"], " more"],
   "2b2b26d531b9208f": [["count"], " in parallel"],
-  "fcec2af28d2309e2": [["count"], " running"],
   "d705a8ecb8581a52": "Asks you",
   "59242bf7656eda70": "Paused",
   "8abb35a2b7c99f0a": "Steps so far",

@@ -47,6 +47,7 @@ import {
   type TerminalSummary,
   type TerminalWriteInput,
   ProviderInstanceId,
+  ThreadId,
 } from "@noli/contracts";
 import { makeKeyedCoalescingWorker } from "@noli/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@noli/shared/KeyedLock";
@@ -92,6 +93,7 @@ import {
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
+import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
 import { expandHomeVariable } from "@noli/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
@@ -1934,7 +1936,7 @@ function createTerminalSpawnEnv(
   runtimeEnv: Record<string, string> | null | undefined,
   platform: NodeJS.Platform,
   home: string,
-  threadId: string,
+  threadEnvironment: Readonly<Record<string, string>>,
 ): NodeJS.ProcessEnv {
   const spawnEnv: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
@@ -1963,7 +1965,7 @@ function createTerminalSpawnEnv(
       );
     }
   }
-  spawnEnv[PortScanner.AGENT_THREAD_ENV] = threadId;
+  Object.assign(spawnEnv, threadEnvironment);
   // launchd starts the background service with no locale; shells in the C locale mismeasure non-ASCII prompts.
   if (platform === "darwin" && !spawnEnv.LC_ALL && !spawnEnv.LC_CTYPE && !spawnEnv.LANG) {
     spawnEnv.LC_CTYPE = "en_US.UTF-8";
@@ -2025,6 +2027,11 @@ interface TerminalManagerOptions {
     readonly threadId: string;
     readonly terminalId: string;
   }) => Effect.Effect<void>;
+  /** The thread's own variables, held for the terminal until `unregisterTerminal`. */
+  threadEnvironment?: (input: {
+    readonly threadId: string;
+    readonly terminalId: string;
+  }) => Effect.Effect<Readonly<Record<string, string>>>;
   profileSessions?: ServerSettings.CredentialState["profileSessions"];
   notifyMachineLogin?: ServerSettings.ServerSettingsService["Service"]["notifyMachineLogin"];
   notifySourceControlLogin?: ((id: string) => Effect.Effect<void>) | undefined;
@@ -2085,6 +2092,8 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const agentThreadEnvironment = yield* AgentThreadEnvironment.AgentThreadEnvironment;
+  const terminalHolder = (terminalId: string) => `terminal:${terminalId}`;
   const { profileSessions } = yield* serverSettings.credentialState;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
@@ -2117,7 +2126,20 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       path.join(currentToolDirectory(baseDir, "cafe"), "package"),
     ],
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
-    unregisterTerminal: portDiscovery.unregisterTerminal,
+    // Every way a terminal's shell ends comes through here, so it lets go of the thread's socket.
+    unregisterTerminal: (input) =>
+      portDiscovery
+        .unregisterTerminal(input)
+        .pipe(
+          Effect.andThen(
+            agentThreadEnvironment.release(
+              ThreadId.make(input.threadId),
+              terminalHolder(input.terminalId),
+            ),
+          ),
+        ),
+    threadEnvironment: (input) =>
+      agentThreadEnvironment.hold(ThreadId.make(input.threadId), terminalHolder(input.terminalId)),
     resolveProviderInstanceEnvironment,
     profileSessions,
     notifyMachineLogin: serverSettings.notifyMachineLogin,
@@ -2356,6 +2378,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     options.maxRetainedInactiveSessions ?? DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS;
   const registerTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
   const unregisterTerminal = options.unregisterTerminal ?? (() => Effect.void);
+  const threadEnvironment =
+    options.threadEnvironment ??
+    ((input: { readonly threadId: string }) =>
+      Effect.succeed({ [PortScanner.AGENT_THREAD_ENV]: input.threadId }));
 
   yield* fileSystem.makeDirectory(logsDir, { recursive: true }).pipe(Effect.orDie);
 
@@ -3541,7 +3567,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 session.runtimeEnv,
                 platform,
                 yield* HostProcess.HomeDirectory,
-                session.threadId,
+                yield* threadEnvironment(session),
               ),
             );
             // Append managed install directories so agent commands resolve without shadowing user/system tools.

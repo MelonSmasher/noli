@@ -1,0 +1,335 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import { DockerEngineId, EnvironmentId, ProjectId, ThreadId } from "@noli/contracts";
+import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
+import * as HostProcess from "@noli/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as DockerApprovals from "./DockerApprovals.ts";
+import * as DockerEngine from "./DockerEngine.ts";
+import * as DockerInventory from "./DockerInventory.ts";
+import {
+  DockerProxy,
+  classicBuildSteps,
+  dockerAgentEnvironment,
+  dockerLogText,
+  layer as layerDockerProxy,
+  layerAgentThreadEnvironment,
+  normalizeImageReference,
+} from "./DockerProxy.ts";
+import * as DockerResources from "./DockerResources.ts";
+import * as DockerVolumeFiles from "./DockerVolumeFiles.ts";
+
+describe("classicBuildSteps", () => {
+  it("counts only the step images a classic build made, not its base or cache hits", () => {
+    const steps = classicBuildSteps();
+    for (const stream of [
+      "Step 1/4 : FROM alpine:3.20\n",
+      " ---> d9e853e87e55\n",
+      "Step 2/4 : LABEL a=b\n",
+      " ---> Using cache\n ---> e240dc1cf7a1\n",
+      "Step 3/4 : RUN echo one > /one\n",
+      " ---> Running in d3c31dabb383\n",
+      " ---> Removed intermediate container d3c31dabb383\n",
+      " ---> 49c1d1ce9ad3\n",
+      "Step 4/4 : RUN echo two > /two\n ---> Running in f6796975f032\n ---> c3b32df5f65b\n",
+      "Successfully built c3b32df5f65b\n",
+    ]) {
+      steps.read(stream);
+    }
+    expect([...steps.made]).toEqual(["49c1d1ce9ad3", "c3b32df5f65b"]);
+  });
+});
+
+describe("normalizeImageReference", () => {
+  it.each([
+    // The CLI sends every spelling of `alpine` this way; Testcontainers sends names as written.
+    ["docker.io/library/alpine", "latest", "alpine:latest"],
+    ["alpine:3.20", "", "alpine:3.20"],
+    ["testcontainers/ryuk", "0.14.0", "testcontainers/ryuk:0.14.0"],
+    ["tianon/true:latest", "oci", "tianon/true:oci"],
+    ["ghcr.io/org/app", "1", "ghcr.io/org/app:1"],
+    ["localhost:5000/app", "dev", "localhost:5000/app:dev"],
+    ["docker.io/tianon/sleeping-beauty", "sha256:1b19", "tianon/sleeping-beauty@sha256:1b19"],
+    // Neither a tag nor a digest: every tag, which can't be keyed before Docker applies them.
+    ["docker.io/tianon/true", "", null],
+  ] as const)("%s + %s", (fromImage, tag, expected) => {
+    expect(normalizeImageReference(fromImage, tag)).toBe(expected);
+  });
+});
+
+describe("dockerAgentEnvironment", () => {
+  it("gives Ryuk the thread's socket where the engine forwards it, and turns it off elsewhere", () => {
+    expect(dockerAgentEnvironment("linux", "/run/t.sock")).toEqual({
+      DOCKER_HOST: "unix:///run/t.sock",
+      TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE: "/run/t.sock",
+      TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED: "false",
+    });
+    expect(dockerAgentEnvironment("orbstack", "/tmp/t.sock")).toEqual({
+      DOCKER_HOST: "unix:///tmp/t.sock",
+      TESTCONTAINERS_RYUK_DISABLED: "true",
+    });
+  });
+});
+
+describe("dockerLogText", () => {
+  const frame = (stream: 1 | 2, text: string) => {
+    const payload = Buffer.from(text);
+    const header = Buffer.alloc(8);
+    header[0] = stream;
+    header.writeUInt32BE(payload.length, 4);
+    return Buffer.concat([header, payload]);
+  };
+
+  it("joins stdout and stderr frames in order, and keeps a TTY's bytes as they are", () => {
+    const framed = Buffer.concat([
+      frame(1, "ready\n"),
+      frame(2, "warn: slow\n"),
+      frame(1, "done\n"),
+    ]);
+    expect(dockerLogText(framed, false, { lines: 200, bytes: 65536 })).toEqual({
+      logs: "ready\nwarn: slow\ndone\n",
+      truncated: false,
+    });
+    expect(dockerLogText(Buffer.from("a\r\nb\r\n"), true, { lines: 200, bytes: 65536 }).logs).toBe(
+      "a\r\nb\r\n",
+    );
+  });
+
+  it("keeps the last lines, then the last bytes from a line start", () => {
+    const text = "one\ntwo\nthree\nfour\n";
+    expect(dockerLogText(Buffer.from(text), true, { lines: 2, bytes: 65536 })).toEqual({
+      logs: "three\nfour\n",
+      truncated: true,
+    });
+    expect(dockerLogText(Buffer.from(text), true, { lines: 200, bytes: 10 })).toEqual({
+      logs: "four\n",
+      truncated: true,
+    });
+  });
+});
+
+type EngineSend = DockerEngine.DockerConnection["send"];
+
+/** An engine with nothing listed, which never emits an event; `send` answers what a test asks. */
+const fakeEngine = (send: EngineSend = () => Effect.die("unused")) => {
+  const endpoint = { socketPath: "/var/run/docker.sock", source: "known" as const };
+  return DockerEngine.DockerEngine.of({
+    discover: () => Effect.succeed({ candidates: [endpoint], selected: endpoint }),
+    connect: () =>
+      Effect.succeed({
+        endpoint,
+        info: {
+          id: DockerEngineId.make("engine-1"),
+          name: "host",
+          product: "linux",
+          operatingSystem: "Ubuntu",
+          architecture: "x86_64",
+          serverVersion: "29.10.2",
+          apiVersion: "1.47",
+        },
+        machine: { cpus: 8, memoryBytes: 16 * 1024 ** 3 },
+        rootless: false,
+        get: (_operation, path) =>
+          Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
+        send,
+        call: () => Effect.die("unused"),
+        read: () => Effect.die("unused"),
+        openStream: () => Effect.die("unused"),
+        openEvents: () => Effect.succeed(Stream.never),
+      }),
+  });
+};
+
+const projectId = ProjectId.make("project-1");
+const knownThread = ThreadId.make("thread-1");
+
+/** Only the reads binding makes: the thread's project and its roots. */
+const threadStores = Layer.mergeAll(
+  Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+    getThreadShell: (threadId: ThreadId) =>
+      Effect.succeed(threadId === knownThread ? { projectId, worktreePath: null } : null),
+  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+  Layer.succeed(ProjectStore.ProjectStoreV2, {
+    get: () => Effect.succeedNone,
+  } as unknown as ProjectStore.ProjectStoreV2["Service"]),
+);
+
+const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>, engine = fakeEngine()) =>
+  Layer.build(
+    layerAgentThreadEnvironment.pipe(
+      Layer.provideMerge(layerDockerProxy),
+      Layer.provide(
+        Layer.succeed(
+          DockerApprovals.DockerApprovals,
+          DockerApprovals.DockerApprovals.of({
+            ask: () => Effect.die("unused"),
+            askCodex: () => Effect.die("unused"),
+            answer: () => Effect.die("unused"),
+            closeThread: (threadId) => Effect.sync(() => void closedThreads.push(threadId)),
+            notice: () => Effect.void,
+          }),
+        ),
+      ),
+      Layer.provideMerge(DockerVolumeFiles.layer),
+      Layer.provideMerge(DockerInventory.layer),
+      Layer.provideMerge(DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+      Layer.provide(Layer.succeed(DockerEngine.DockerEngine, engine)),
+      Layer.provide(threadStores),
+      Layer.provide(
+        Layer.succeed(
+          ServerEnvironment.ServerEnvironment,
+          ServerEnvironment.ServerEnvironment.of({
+            getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-1")),
+            getDescriptor: Effect.die("unused"),
+          }),
+        ),
+      ),
+      Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+    ),
+  ).pipe(Effect.provideService(HostProcess.Environment, { XDG_RUNTIME_DIR: runtimeDir }));
+
+it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
+  it.effect("a thread's socket stays bound until its last session or terminal lets go", () =>
+    Effect.gen(function* () {
+      const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "noli-docker-proxy-",
+      });
+      const closedThreads: Array<ThreadId> = [];
+      const context = yield* buildProxy(runtimeDir, closedThreads);
+      const proxy = Context.get(context, DockerProxy);
+      const environment = Context.get(context, AgentThreadEnvironment.AgentThreadEnvironment);
+      const path = proxy.socketPath(knownThread);
+
+      // Composed for every agent and terminal: the thread's id beside its socket.
+      expect(yield* environment.hold(knownThread, "session:a")).toEqual({
+        NOLI_THREAD_ID: knownThread,
+        ...dockerAgentEnvironment("linux", path),
+      });
+      expect(yield* proxy.hold(knownThread, "terminal:1")).toEqual({
+        socketPath: path,
+        environment: dockerAgentEnvironment("linux", path),
+      });
+      // Holding again for the same holder counts once.
+      yield* proxy.hold(knownThread, "session:a");
+
+      yield* proxy.release(knownThread, "session:a");
+      expect(proxy.boundSocket(knownThread)).toBe(path);
+      expect(closedThreads).toEqual([]);
+
+      yield* proxy.release(knownThread, "terminal:1");
+      expect(proxy.boundSocket(knownThread)).toBeNull();
+      // Unbinding cancels what the thread's requests were waiting on.
+      expect(closedThreads).toEqual([knownThread]);
+
+      // Archive and delete unbind whatever still holds the socket; a late release is a no-op.
+      yield* proxy.hold(knownThread, "session:b");
+      yield* proxy.unbind(knownThread);
+      expect(proxy.boundSocket(knownThread)).toBeNull();
+      yield* proxy.release(knownThread, "session:b");
+      expect(closedThreads).toEqual([knownThread, knownThread]);
+
+      // A terminal that belongs to no thread gets no socket, and neither does anyone once
+      // "Give agents a Docker socket" is off.
+      expect(yield* proxy.hold(ThreadId.make("sign-in"), "terminal:2")).toBeNull();
+      yield* Context.get(context, ServerSettings.ServerSettingsService).updateDockerPolicy(
+        (policy) => ({ ...policy, agentSockets: false }),
+      );
+      expect(yield* environment.hold(knownThread, "session:c")).toEqual({
+        NOLI_THREAD_ID: knownThread,
+      });
+      expect(proxy.boundSocket(knownThread)).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a cleanup leaves a container that started since its preview, and a failed inspect keeps the row",
+    () =>
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const states: Record<string, { readonly status: number; readonly running?: boolean }> = {
+          started: { status: 200, running: true },
+          exited: { status: 200, running: false },
+          flaky: { status: 500 },
+        };
+        const sent: Array<string> = [];
+        const engine = fakeEngine((_operation, method, path) =>
+          Effect.sync(() => {
+            sent.push(`${method} ${path}`);
+            const inspect = /^\/containers\/([^/?]+)\/json$/.exec(path);
+            if (method === "GET" && inspect !== null) {
+              const state = states[inspect[1]!] ?? { status: 404 };
+              return {
+                status: state.status,
+                body:
+                  state.status === 200
+                    ? { Id: inspect[1], Name: `/${inspect[1]}`, State: { Running: state.running } }
+                    : { message: "engine trouble" },
+              };
+            }
+            return { status: method === "DELETE" ? 204 : 404, body: null };
+          }),
+        );
+        const context = yield* buildProxy(runtimeDir, [], engine);
+        const proxy = Context.get(context, DockerProxy);
+        const inventory = Context.get(context, DockerInventory.DockerInventory);
+        const resources = Context.get(context, DockerResources.DockerResources);
+        // Listed first, so the inventory's reconcile doesn't drop the rows written below.
+        yield* inventory.acquire;
+        yield* inventory.ready;
+
+        const row = (dockerId: string): DockerResources.DockerResourceRow => ({
+          engineId: "engine-1",
+          kind: "container",
+          dockerId,
+          createdAtMs: 0,
+          owner: { kind: "thread", threadId: knownThread, projectId },
+          origin: "agent",
+          adopted: false,
+          shared: false,
+          keep: null,
+          stoppedBy: null,
+          removeAfterMs: 1,
+          tags: [],
+          startChecked: false,
+          bindRoots: [],
+          intermediates: [],
+          updatedAtMs: 0,
+        });
+        for (const id of Object.keys(states)) yield* resources.record(row(id));
+
+        expect(yield* proxy.removePlanned(row("started"))).toEqual({
+          kind: "kept",
+          reason: "in use",
+        });
+        expect(yield* proxy.removePlanned(row("exited"))).toEqual({ kind: "removed" });
+        // Only a 404 means the container is gone; maintenance retries the rest later.
+        expect(yield* proxy.removeRecorded(row("flaky"), 2)).toEqual({ kind: "unavailable" });
+        expect(sent).toEqual([
+          "GET /containers/started/json",
+          "GET /containers/exited/json",
+          "DELETE /containers/exited?v=false&force=false",
+          "GET /containers/flaky/json",
+        ]);
+        // Deletion rules still stop before removing.
+        states.flaky = { status: 200, running: true };
+        expect(yield* proxy.removeRecorded(row("flaky"), 2)).toEqual({ kind: "removed" });
+        expect(sent.slice(4)).toEqual([
+          "GET /containers/flaky/json",
+          "POST /containers/flaky/stop",
+          "DELETE /containers/flaky?v=false&force=false",
+        ]);
+      }).pipe(Effect.scoped),
+  );
+});

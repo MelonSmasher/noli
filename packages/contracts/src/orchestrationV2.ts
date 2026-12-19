@@ -60,6 +60,7 @@ import {
   OrchestrationGetTurnDiffResult,
 } from "./checkpointDiff.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { DockerApprovalDetail } from "./docker.ts";
 import { ThreadIssueKey, ThreadIssueLink, ThreadIssueLinkSource } from "./issue.ts";
 import {
   ThreadLinkedPullRequest,
@@ -1649,13 +1650,20 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
+/** What an approval asks about: a provider's request, or a Docker call Noli holds itself. */
+export const OrchestrationV2ApprovalRequestKind = Schema.Union([
+  ProviderRequestKind,
+  Schema.Literal("docker"),
+]);
+export type OrchestrationV2ApprovalRequestKind = typeof OrchestrationV2ApprovalRequestKind.Type;
+
 export const OrchestrationV2RuntimeRequest = Schema.Struct({
   id: RuntimeRequestId,
   nodeId: NodeId,
   providerTurnId: Schema.NullOr(ProviderTurnId),
   nativeRequestRef: Schema.NullOr(OrchestrationV2ProviderRef),
   kind: Schema.Union([
-    ProviderRequestKind,
+    OrchestrationV2ApprovalRequestKind,
     Schema.Literals(["dynamic_tool_call", "user_input", "auth_refresh"]),
   ]),
   status: Schema.Literals(["pending", "resolved", "expired", "cancelled"]),
@@ -1667,6 +1675,11 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
     }),
     Schema.Struct({ type: Schema.Literal("message") }),
     Schema.Struct({ type: Schema.Literal("not_resumable"), reason: Schema.String }),
+    /**
+     * Held by the server itself (a Docker call), on a node with no run: answered through its own
+     * RPC, never a provider, and untouched by turns starting, ending or being interrupted.
+     */
+    Schema.Struct({ type: Schema.Literal("server") }),
   ]),
   createdAt: Schema.DateTimeUtc,
   resolvedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -2396,7 +2409,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("approval_request"),
     requestId: RuntimeRequestId,
-    requestKind: ProviderRequestKind,
+    requestKind: OrchestrationV2ApprovalRequestKind,
+    docker: Schema.optional(DockerApprovalDetail),
     prompt: Schema.optional(Schema.String),
     reason: Schema.optional(Schema.String),
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
@@ -3466,7 +3480,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("approval_request"),
     requestId: RuntimeRequestId,
-    requestKind: ProviderRequestKind,
+    requestKind: OrchestrationV2ApprovalRequestKind,
+    docker: Schema.optional(DockerApprovalDetail),
     prompt: Schema.optional(Schema.String),
     reason: Schema.optional(Schema.String),
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),

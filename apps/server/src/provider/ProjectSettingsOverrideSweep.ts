@@ -8,9 +8,17 @@ import * as Settings from "../serverSettings.ts";
 
 export function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | undefined) {
   // Keep cleanup policy for deleted threads; omitting providerInstances would preserve obsolete references in the merge.
-  return entry?.worktreeCleanup !== undefined
-    ? { worktreeCleanup: entry.worktreeCleanup, providerInstances: {} }
-    : null;
+  if (
+    entry === undefined ||
+    (entry.worktreeCleanup === undefined && entry.dockerCleanup === undefined)
+  ) {
+    return null;
+  }
+  return {
+    ...(entry.worktreeCleanup === undefined ? {} : { worktreeCleanup: entry.worktreeCleanup }),
+    ...(entry.dockerCleanup === undefined ? {} : { dockerCleanup: entry.dockerCleanup }),
+    providerInstances: {},
+  };
 }
 
 export const sweep = Effect.gen(function* () {
@@ -32,10 +40,18 @@ export const sweep = Effect.gen(function* () {
       return [[projectId, patch] as const];
     },
   );
-  if (overrides.length === 0) return;
+  // A deleted project's Docker allowances go with it; nothing reads them for deleted threads.
+  const dockerProjects = Object.entries(settings.dockerPolicy.projects).filter(
+    ([projectId]) => projectsById.get(projectId)?.deletedAt === null,
+  );
+  const dockerSwept = dockerProjects.length !== Object.keys(settings.dockerPolicy.projects).length;
+  if (overrides.length === 0 && !dockerSwept) return;
 
   yield* serverSettings.updateSettings({
-    projectSettingsOverrides: Object.fromEntries(overrides),
+    ...(overrides.length === 0 ? {} : { projectSettingsOverrides: Object.fromEntries(overrides) }),
+    ...(dockerSwept
+      ? { dockerPolicy: { ...settings.dockerPolicy, projects: Object.fromEntries(dockerProjects) } }
+      : {}),
   });
 }).pipe(
   Effect.asVoid,
