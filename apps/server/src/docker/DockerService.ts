@@ -19,6 +19,13 @@ import {
   type DockerRevokePreview,
   type DockerSetKeepInput,
   type DockerSummary,
+  type DockerToolInspectResult,
+  type DockerToolListResult,
+  type DockerToolLogsInput,
+  type DockerToolLogsResult,
+  type DockerToolTarget,
+  type DockerActionRefused,
+  type ThreadId,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -81,6 +88,43 @@ export class DockerService extends Context.Service<
     readonly revokeAccess: (
       input: DockerRevokeAccessInput,
     ) => Effect.Effect<DockerRevokePreview, DockerOwnershipError>;
+    /** The agent an MCP session issued for this thread acts as. */
+    readonly agentActor: (
+      threadId: ThreadId,
+    ) => Effect.Effect<DockerProxy.AgentActor, DockerActionRefused>;
+    /** An agent's own resources and yours it has access to (`docker_list`). */
+    readonly agentList: (
+      actor: DockerProxy.AgentActor,
+      scope: "thread" | "project",
+    ) => Effect.Effect<DockerToolListResult, DockerOwnershipError>;
+    /**
+     * Inspect, logs, stop, start, restart and remove check an agent's ownership the way its
+     * socket does, asking in the thread for a resource of yours; you may act on anything.
+     */
+    readonly inspect: (
+      target: DockerToolTarget,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<DockerToolInspectResult, DockerOwnershipError>;
+    readonly logs: (
+      input: DockerToolLogsInput,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<DockerToolLogsResult, DockerOwnershipError>;
+    readonly stop: (
+      container: string,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<string, DockerOwnershipError>;
+    readonly start: (
+      container: string,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<string, DockerOwnershipError>;
+    readonly restart: (
+      container: string,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<string, DockerOwnershipError>;
+    readonly remove: (
+      target: DockerToolTarget,
+      actor?: DockerProxy.DockerActor,
+    ) => Effect.Effect<string, DockerOwnershipError>;
     /** A bounded snapshot, then coalesced updates; the engine is watched while it is open. */
     readonly subscribeResources: (
       input: DockerResourcesSubscribeInput,
@@ -100,6 +144,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const approvals = yield* DockerApprovals.DockerApprovals;
   const proxy = yield* DockerProxy.DockerProxy;
+  const user: DockerProxy.DockerActor = { kind: "user" };
 
   const summaryOf = Effect.fnUntraced(function* (view: DockerInventory.DockerInventoryView) {
     const setting = yield* settings.getSettings.pipe(
@@ -205,7 +250,7 @@ const make = Effect.gen(function* () {
   });
   const setKeep = Effect.fn("DockerService.setKeep")(function* (
     input: DockerSetKeepInput,
-    actor: DockerProxy.DockerActor = { kind: "user" },
+    actor: DockerProxy.DockerActor = user,
   ) {
     yield* proxy.setKeep(input, actor);
   });
@@ -225,7 +270,61 @@ const make = Effect.gen(function* () {
     return yield* proxy.revokeAccess(input);
   });
 
+  const agentActor = Effect.fn("DockerService.agentActor")(function* (threadId: ThreadId) {
+    return yield* proxy.agentActor(threadId);
+  });
+  const agentList = Effect.fn("DockerService.agentList")(function* (
+    actor: DockerProxy.AgentActor,
+    scope: "thread" | "project",
+  ) {
+    return yield* proxy.agentList(actor, scope);
+  });
+  const inspect = Effect.fn("DockerService.inspect")(function* (
+    target: DockerToolTarget,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    return yield* proxy.inspect(target, actor);
+  });
+  const logs = Effect.fn("DockerService.logs")(function* (
+    input: DockerToolLogsInput,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    return yield* proxy.logs(input, actor);
+  });
+  const stop = Effect.fn("DockerService.stop")(function* (
+    container: string,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    return yield* proxy.containerAction("stop", container, actor);
+  });
+  const start = Effect.fn("DockerService.start")(function* (
+    container: string,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    return yield* proxy.containerAction("start", container, actor);
+  });
+  const restart = Effect.fn("DockerService.restart")(function* (
+    container: string,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    return yield* proxy.containerAction("restart", container, actor);
+  });
+  const remove = Effect.fn("DockerService.remove")(function* (
+    target: DockerToolTarget,
+    actor: DockerProxy.DockerActor = user,
+  ) {
+    return yield* proxy.remove(target, actor);
+  });
+
   return DockerService.of({
+    agentActor,
+    agentList,
+    inspect,
+    logs,
+    stop,
+    start,
+    restart,
+    remove,
     summary,
     list,
     refreshDiskUse,

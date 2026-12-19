@@ -64,7 +64,7 @@ export function toDockerResource(
 }
 
 /** Running containers first, then newest first; ties by ID so the order is stable. */
-function compareDockerEntries(left: DockerEntry, right: DockerEntry): number {
+export function compareDockerEntries(left: DockerEntry, right: DockerEntry): number {
   return (
     Number(right.state === "running") - Number(left.state === "running") ||
     right.createdAtMs - left.createdAtMs ||

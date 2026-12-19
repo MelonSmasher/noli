@@ -20,6 +20,7 @@ import * as DockerInventory from "./DockerInventory.ts";
 import {
   DockerProxy,
   dockerAgentEnvironment,
+  dockerLogText,
   layer as layerDockerProxy,
   layerAgentThreadEnvironment,
   normalizeImageReference,
@@ -57,6 +58,43 @@ describe("dockerAgentEnvironment", () => {
   });
 });
 
+describe("dockerLogText", () => {
+  const frame = (stream: 1 | 2, text: string) => {
+    const payload = Buffer.from(text);
+    const header = Buffer.alloc(8);
+    header[0] = stream;
+    header.writeUInt32BE(payload.length, 4);
+    return Buffer.concat([header, payload]);
+  };
+
+  it("joins stdout and stderr frames in order, and keeps a TTY's bytes as they are", () => {
+    const framed = Buffer.concat([
+      frame(1, "ready\n"),
+      frame(2, "warn: slow\n"),
+      frame(1, "done\n"),
+    ]);
+    expect(dockerLogText(framed, false, { lines: 200, bytes: 65536 })).toEqual({
+      logs: "ready\nwarn: slow\ndone\n",
+      truncated: false,
+    });
+    expect(dockerLogText(Buffer.from("a\r\nb\r\n"), true, { lines: 200, bytes: 65536 }).logs).toBe(
+      "a\r\nb\r\n",
+    );
+  });
+
+  it("keeps the last lines, then the last bytes from a line start", () => {
+    const text = "one\ntwo\nthree\nfour\n";
+    expect(dockerLogText(Buffer.from(text), true, { lines: 2, bytes: 65536 })).toEqual({
+      logs: "three\nfour\n",
+      truncated: true,
+    });
+    expect(dockerLogText(Buffer.from(text), true, { lines: 200, bytes: 10 })).toEqual({
+      logs: "four\n",
+      truncated: true,
+    });
+  });
+});
+
 /** An engine with nothing on it, which never emits an event. */
 const emptyEngine = (() => {
   const endpoint = { socketPath: "/var/run/docker.sock", source: "known" as const };
@@ -77,6 +115,7 @@ const emptyEngine = (() => {
         get: (_operation, path) =>
           Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
         send: () => Effect.die("unused"),
+        read: () => Effect.die("unused"),
         openEvents: () => Effect.succeed(Stream.never),
       }),
   });

@@ -51,6 +51,11 @@ export interface DockerConnection {
     path: string,
     body?: unknown,
   ) => Effect.Effect<{ readonly status: number; readonly body: unknown }, DockerEngineUnavailable>;
+  /** A GET answering Docker's status and the body's bytes as they came (logs are not JSON). */
+  readonly read: (
+    operation: string,
+    path: string,
+  ) => Effect.Effect<{ readonly status: number; readonly bytes: Buffer }, DockerEngineUnavailable>;
   /** Opens `/events` and resolves once the daemon has answered, so nothing after it is missed. */
   readonly openEvents: (
     types: ReadonlyArray<string>,
@@ -287,7 +292,21 @@ const make = Effect.gen(function* () {
     });
 
   const exchange = (socketPath: string, method: string, path: string, body: unknown) =>
-    Effect.callback<{ readonly status: number; readonly body: unknown }, DockerEngineUnavailable>(
+    exchangeBytes(socketPath, method, path, body).pipe(
+      Effect.map(({ status, bytes }) => {
+        let parsed: unknown = null;
+        try {
+          const raw = bytes.toString("utf8");
+          parsed = raw === "" ? null : JSON.parse(raw);
+        } catch {
+          parsed = null;
+        }
+        return { status, body: parsed };
+      }),
+    );
+
+  const exchangeBytes = (socketPath: string, method: string, path: string, body: unknown) =>
+    Effect.callback<{ readonly status: number; readonly bytes: Buffer }, DockerEngineUnavailable>(
       (resume) => {
         const payload = body === undefined ? undefined : jsonPayload(body);
         const outgoing = NodeHttp.request(
@@ -319,16 +338,9 @@ const make = Effect.gen(function* () {
             response.once("error", () =>
               resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
             );
-            response.once("end", () => {
-              let parsed: unknown = null;
-              try {
-                const raw = Buffer.concat(chunks).toString("utf8");
-                parsed = raw === "" ? null : JSON.parse(raw);
-              } catch {
-                parsed = null;
-              }
-              resume(Effect.succeed({ status, body: parsed }));
-            });
+            response.once("end", () =>
+              resume(Effect.succeed({ status, bytes: Buffer.concat(chunks) })),
+            );
           },
         );
         outgoing.once("timeout", () => outgoing.destroy());
@@ -412,6 +424,10 @@ const make = Effect.gen(function* () {
       send: (operation, method, path, body) =>
         exchange(socketPath, method, `${prefix}${path}`, body).pipe(
           Effect.withSpan("DockerEngine.send", { attributes: { operation } }),
+        ),
+      read: (operation, path) =>
+        exchangeBytes(socketPath, "GET", `${prefix}${path}`, undefined).pipe(
+          Effect.withSpan("DockerEngine.read", { attributes: { operation } }),
         ),
       openEvents: (types) =>
         openEventsAt(

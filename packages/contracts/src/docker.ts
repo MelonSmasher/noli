@@ -537,3 +537,83 @@ export const DockerRevokePreview = Schema.Struct({
   stops: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
 });
 export type DockerRevokePreview = typeof DockerRevokePreview.Type;
+
+/** Agent tools (MCP): what a thread sees of its own resources and those it was given access to. */
+export const DOCKER_TOOL_LIST_MAX = 100;
+export const DOCKER_TOOL_LOG_LINES_MAX = 200;
+export const DOCKER_TOOL_OUTPUT_MAX_BYTES = 64 * 1024;
+
+/** A resource's ID, ID prefix or name, as the docker CLI takes them. */
+const DockerToolRef = TrimmedNonEmptyString;
+
+export const DockerToolListInput = Schema.Struct({
+  scope: Schema.optional(Schema.Literals(["thread", "project"])).annotate({
+    description:
+      "`thread` (default): this thread's. `project`: also the project's, when the user lets agents act on them.",
+  }),
+});
+export type DockerToolListInput = typeof DockerToolListInput.Type;
+
+export const DockerToolResource = Schema.Struct({
+  kind: DockerResourceKind,
+  /** Short ID; a volume's name. */
+  id: Schema.String,
+  name: Schema.String,
+  /** `access`: the user's, which this thread was given access to. */
+  owner: Schema.Literals(["thread", "project", "access"]),
+  state: Schema.optional(DockerContainerState),
+  image: Schema.optional(Schema.String),
+  ports: Schema.optional(Schema.Array(Schema.String)),
+  compose: Schema.optional(Schema.String),
+  keep: Schema.Boolean,
+});
+export type DockerToolResource = typeof DockerToolResource.Type;
+
+export const DockerToolListResult = Schema.Struct({
+  resources: Schema.Array(DockerToolResource),
+  /** Resources past `DOCKER_TOOL_LIST_MAX`, counted instead. */
+  more: NonNegativeInt,
+  /** What isn't listed: the user's and other threads' resources, by count. */
+  notShown: Schema.String,
+});
+export type DockerToolListResult = typeof DockerToolListResult.Type;
+
+export const DockerToolTarget = Schema.Struct({ kind: DockerResourceKind, id: DockerToolRef });
+export type DockerToolTarget = typeof DockerToolTarget.Type;
+
+export const DockerToolContainerInput = Schema.Struct({ container: DockerToolRef });
+export type DockerToolContainerInput = typeof DockerToolContainerInput.Type;
+
+export const DockerToolInspectResult = Schema.Struct({
+  /** Docker's inspect JSON; its text cut to 64 KB when `truncated`. */
+  inspect: Schema.Unknown,
+  truncated: Schema.Boolean,
+});
+export type DockerToolInspectResult = typeof DockerToolInspectResult.Type;
+
+export const DockerToolLogsInput = Schema.Struct({
+  container: DockerToolRef,
+  tail: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: DOCKER_TOOL_LOG_LINES_MAX })),
+  ).annotate({ description: "Last lines to read, at most 200 (default 100)." }),
+});
+export type DockerToolLogsInput = typeof DockerToolLogsInput.Type;
+
+export const DockerToolLogsResult = Schema.Struct({
+  logs: Schema.String,
+  /** Cut to the last 64 KB. */
+  truncated: Schema.Boolean,
+});
+export type DockerToolLogsResult = typeof DockerToolLogsResult.Type;
+
+export const DockerToolKeepInput = Schema.Struct({
+  kind: DockerResourceKind,
+  id: DockerToolRef,
+  keep: Schema.Boolean.annotate({
+    description: "true: kept when this thread is deleted (moved to the project). false: undo it.",
+  }),
+});
+export type DockerToolKeepInput = typeof DockerToolKeepInput.Type;
+
+export const DockerToolActionResult = Schema.Struct({ result: Schema.String });
+export type DockerToolActionResult = typeof DockerToolActionResult.Type;
