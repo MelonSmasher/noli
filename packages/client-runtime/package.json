@@ -561,6 +561,10 @@
       "types": "./src/state/hostMetrics.ts",
       "default": "./src/state/hostMetrics.ts"
     },
+    "./state/docker": {
+      "types": "./src/state/docker.ts",
+      "default": "./src/state/docker.ts"
+    },
     "./state/context-window": {
       "types": "./src/state/contextWindow.ts",
       "default": "./src/state/contextWindow.ts"

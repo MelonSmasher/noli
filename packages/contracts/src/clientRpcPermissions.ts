@@ -144,6 +144,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
+  // Docker reads: what is on this machine's engine, as a thread's own state is.
+  [WS_METHODS.dockerList]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerRefreshDiskUse]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeDockerResources]: AuthOrchestrationReadScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

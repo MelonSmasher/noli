@@ -1,0 +1,134 @@
+import {
+  WS_METHODS,
+  type DockerEngineStatus,
+  type DockerLane,
+  type DockerResource,
+  type DockerResourcesEvent,
+} from "@noli/contracts";
+import type * as DateTime from "effect/DateTime";
+import * as Stream from "effect/Stream";
+import type { Atom } from "effect/reactivity";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "./runtime.ts";
+
+/** Changed rows kept for pages a client loaded; past this the pages are read again instead. */
+const PATCHED_ROWS_MAX = 2_000;
+
+export const dockerResourceKey = (resource: Pick<DockerResource, "kind" | "id">) =>
+  `${resource.kind}:${resource.id}`;
+
+/** One machine's Docker lanes as the subscription has built them. */
+export interface DockerResourcesState {
+  readonly engine: DockerEngineStatus;
+  /** In the order first seen: a lane keeps its place while the page is open. */
+  readonly lanes: ReadonlyArray<DockerLane>;
+  readonly moreLanes: number;
+  readonly diskCountedAt: DateTime.Utc | null;
+  /**
+   * Rows that changed since `pagesEpoch` began, for pages loaded with `docker.list`; null marks a
+   * removal. A new epoch means those pages must be read again.
+   */
+  readonly patchedRows: ReadonlyMap<string, DockerResource | null>;
+  readonly pagesEpoch: number;
+}
+
+const laneGroup = (lane: DockerLane) =>
+  lane.owner.kind === "thread" ? 0 : lane.owner.kind === "project" ? 1 : 2;
+
+/** Unchanged lanes keep their identity, so a change re-renders only the lane it touched. */
+export function applyDockerResourcesEvent(
+  state: DockerResourcesState | null,
+  event: DockerResourcesEvent,
+): DockerResourcesState {
+  if (event.type === "snapshot" || state === null) {
+    return {
+      engine: event.type === "snapshot" ? event.engine : { status: "none" },
+      lanes: event.lanes,
+      moreLanes: event.moreLanes,
+      diskCountedAt: event.diskCountedAt,
+      patchedRows: new Map(),
+      pagesEpoch: (state?.pagesEpoch ?? 0) + 1,
+    };
+  }
+  const removed = new Set(event.removedLanes);
+  const changed = new Map(event.lanes.map((lane) => [lane.id, lane]));
+  const lanes: Array<DockerLane> = [];
+  for (const lane of state.lanes) {
+    if (removed.has(lane.id)) continue;
+    lanes.push(changed.get(lane.id) ?? lane);
+    changed.delete(lane.id);
+  }
+  // A new lane joins the end of its group: threads, then projects, then yours.
+  for (const lane of changed.values()) {
+    const after = lanes.findLastIndex((existing) => laneGroup(existing) <= laneGroup(lane));
+    lanes.splice(after + 1, 0, lane);
+  }
+  let patchedRows = state.patchedRows;
+  let pagesEpoch = state.pagesEpoch;
+  if (event.resync) {
+    patchedRows = new Map();
+    pagesEpoch += 1;
+  } else if (event.rows.length > 0 || event.removedRows.length > 0) {
+    const next = new Map(patchedRows);
+    for (const row of event.rows) next.set(dockerResourceKey(row), row);
+    for (const key of event.removedRows) next.set(dockerResourceKey(key), null);
+    if (next.size > PATCHED_ROWS_MAX) {
+      patchedRows = new Map();
+      pagesEpoch += 1;
+    } else {
+      patchedRows = next;
+    }
+  }
+  return {
+    engine: state.engine,
+    lanes,
+    moreLanes: event.moreLanes,
+    diskCountedAt: event.diskCountedAt,
+    patchedRows,
+    pagesEpoch,
+  };
+}
+
+/** One machine's Docker: the summary read on open, the live lanes, pages and the disk count. */
+export function createDockerEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  return {
+    summary: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:docker:summary",
+      tag: WS_METHODS.dockerSummary,
+      idleTtlMs: 0,
+      staleTimeMs: 0,
+    }),
+    /** Subscribed only while the page shows it; hidden surfaces drop it. */
+    resources: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:docker:resources",
+      tag: WS_METHODS.subscribeDockerResources,
+      idleTtlMs: 0,
+      transform: (events) =>
+        events.pipe(
+          Stream.mapAccum(
+            (): DockerResourcesState | null => null,
+            (state, event) => {
+              const next = applyDockerResourcesEvent(state, event);
+              return [next, [next]] as const;
+            },
+          ),
+        ),
+    }),
+    list: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:list",
+      tag: WS_METHODS.dockerList,
+    }),
+    refreshDiskUse: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:refresh-disk-use",
+      tag: WS_METHODS.dockerRefreshDiskUse,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+  };
+}

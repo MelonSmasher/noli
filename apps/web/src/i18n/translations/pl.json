@@ -17338,6 +17338,58 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Wiadomość",
   "e638ba944fde98c2": "Trace",
+  "8cccdd816828c82c": "Twoje",
+  "09a0b781cb169691": "Pamięć podręczna buildów",
+  "f6e72f9bac870c49": "Silnik Dockera",
+  "d5eacfca9bdfa62b": "Znajdź automatycznie",
+  "767b5cc6ad883a10": "Nie znaleziono silnika Dockera",
+  "976608f077d0449e": "Kontenery",
+  "1194418cd2569a83": "Wolumeny",
+  "f238023949775432": "Sieci",
+  "4188ef53a7b02ef1": "Obrazy",
+  "82599ed907683dd4": ["Pokaż ", ["count"]],
+  "b9d6733cf907cc78": "Zasoby",
+  "7e38ff333cc376c7": "Co jest na tym silniku. Agenci nie utworzyli jeszcze niczego przez Noli, więc wszystko jest Twoje.",
+  "d2b3edfa3d5fa305": "Nic tu nie ma.",
+  "c4ea91aa6243351e": "Lista wróci, gdy silnik odpowie.",
+  "f4f001a4c7ec3d19": "sieć",
+  "8850363266c40570": [
+    "Dysk policzony: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1e664e145cb6c840": "Znajdź automatycznie",
+  "d752047e3a45e9ec": "łączenie",
+  "c3e52c0352a1ba27": "połączono",
+  "37ae64287b15e986": "nie odpowiada",
+  "77a793c16e71a326": [
+    "Noli sprawdza ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", bieżący kontekst Dockera oraz gniazda tworzone przez Dockera, Dockera rootless, Docker Desktop, Colimę i OrbStack."
+  ],
+  "54b6a804776e4a6e": "Użycie dysku jest liczone przy odświeżeniu",
+  "75f16d657263dc00": [
+    "Uruchomione: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd3386b20bcef1b8": [
+    "Jeszcze ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5b953bf05b020594": "Wybierz jedną maszynę, aby zobaczyć jej silnik Dockera.",
+  "0cffa622d8f58534": "Noli na tej maszynie nie obsługuje Dockera. Zaktualizuj go, aby zobaczyć tu jego silnik.",
   "b7081d2139dc9690": ["Zalogowano jako ", ["account"], " z tokenem dostępu zapisanym tutaj."],
   "093313bf5d058a1a": ["Zalogowano jako ", ["account"], " z EXPO_TOKEN na serwerze."],
   "3c13e8661fe5ee4c": ["Zalogowano jako ", ["account"], " z loginem eas serwera."],
@@ -21741,6 +21793,10 @@
   "d619bbb1d51bb16b": "Używanie urządzeń",
   "3b5beae9541e613b": "centrum urządzeń symulator emulator ios android instalacja start wersja",
   "1b2f5a8deec6762f": "wsparcie symulatora xcode android studio sdk avd środowisko uruchomieniowe",
+  "43071075a2e892da": "Silnik Dockera i użycie dysku",
+  "a0e308f4810f140c": "docker silnik engine gniazdo socket kontekst colima orbstack desktop rootless dysk miejsce odśwież",
+  "3269f1a829ed4342": "Zasoby Dockera",
+  "b41a716d9578e9e7": "kontenery obrazy wolumeny sieci compose twoje",
   "57f4ae0cbcf14d19": "Profile przeglądarki",
   "dde823a184dc8596": "Domyślny profil przeglądarki",
   "a271d28a9b70a68d": "podgląd rozmiar szerokość wysokość urządzenie pulpit mobilne obróć",

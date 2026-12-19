@@ -1,0 +1,110 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  DOCKER_LANES_PER_KIND,
+  DOCKER_SNAPSHOT_BUDGET_BYTES,
+  DockerEngineId,
+  DockerResourcesEvent,
+  ProjectId,
+  ThreadId,
+  dockerLaneId,
+} from "@noli/contracts";
+import * as Schema from "effect/Schema";
+
+import type { DockerEntry, DockerInventoryView } from "./DockerInventory.ts";
+import { nextDockerResourcesEvent } from "./DockerLanes.ts";
+
+const encodeEvent = Schema.encodeSync(Schema.toCodecJson(DockerResourcesEvent));
+const long = (prefix: string, index: number) => `${prefix}-${index}-${"x".repeat(240)}`;
+
+/** A daemon far past anything real: thousands of threads' containers at the field caps. */
+function hugeDaemon(): DockerInventoryView {
+  const entries = new Map<string, DockerEntry>();
+  const add = (entry: DockerEntry) => entries.set(`${entry.kind}:${entry.id}`, entry);
+  for (let index = 0; index < 4_000; index += 1) {
+    const thread = index % 1_000;
+    const owner =
+      index % 10 === 0
+        ? { kind: "user" as const }
+        : index % 10 === 1
+          ? { kind: "project" as const, projectId: ProjectId.make(`project-${thread}`) }
+          : {
+              kind: "thread" as const,
+              threadId: ThreadId.make(`thread-${thread}`),
+              projectId: ProjectId.make(`project-${thread % 7}`),
+            };
+    const volumes = Array.from({ length: 16 }, (_, volume) => long(`vol-${index}`, volume));
+    const networks = Array.from({ length: 16 }, (_, network) =>
+      `${index}-${network}`.padEnd(64, "f"),
+    );
+    for (const name of volumes) {
+      add({ kind: "volume", id: name, name, createdAtMs: index, owner, rev: 1 });
+    }
+    for (const id of networks) {
+      add({ kind: "network", id, name: long("net", index), createdAtMs: index, owner, rev: 1 });
+    }
+    add({
+      kind: "container",
+      id: `${index}`.padEnd(64, "c"),
+      name: long("container", index),
+      createdAtMs: index,
+      owner,
+      state: index % 3 === 0 ? "running" : "exited",
+      image: long("registry.example/image", index),
+      networks,
+      mounts: volumes,
+      ports: Array.from({ length: 16 }, (_, port) => `[::1]:${40_000 + port}->${port}/tcp`),
+      compose: { project: long("project", index), service: long("service", index) },
+      rev: 1,
+    });
+  }
+  return {
+    state: {
+      engine: {
+        status: "connected",
+        endpoint: { socketPath: "/var/run/docker.sock", source: "known" },
+        engine: {
+          id: DockerEngineId.make("engine-1"),
+          name: "host",
+          product: "linux",
+          operatingSystem: "Ubuntu",
+          architecture: "x86_64",
+          serverVersion: "29.10.2",
+          apiVersion: "1.47",
+        },
+      },
+      listed: true,
+      revision: 1,
+      diskUse: null,
+    },
+    entries,
+    sizes: new Map(),
+    removedSince: () => [],
+  };
+}
+
+describe("Docker resource lanes", () => {
+  it("keeps the first message under 64 KB whatever the daemon holds", () => {
+    const view = hugeDaemon();
+    const otherLanes = new Set(
+      [...view.entries.values()]
+        .filter((entry) => entry.owner.kind !== "user")
+        .map((entry) => dockerLaneId(entry.owner)),
+    );
+    for (const laneLimit of [undefined, 200]) {
+      const result = nextDockerResourcesEvent(view, { scope: { kind: "all" }, laneLimit }, null);
+      const event = result?.event;
+      expect(event?.type).toBe("snapshot");
+      if (event?.type !== "snapshot") return;
+      const bytes = JSON.stringify(encodeEvent(event)).length;
+      expect(bytes).toBeLessThan(DOCKER_SNAPSHOT_BUDGET_BYTES);
+      // Lanes are cut to fit, and what was cut is counted rather than dropped.
+      const sent = event.lanes.filter((lane) => lane.owner.kind !== "user").length;
+      expect(sent + event.moreLanes).toBe(otherLanes.size);
+      expect(event.lanes.at(-1)?.owner.kind).toBe("user");
+    }
+    const first = nextDockerResourcesEvent(view, { scope: { kind: "all" } }, null);
+    expect(first?.event?.type === "snapshot" && first.event.lanes.length).toBeLessThanOrEqual(
+      DOCKER_LANES_PER_KIND * 2 + 1,
+    );
+  });
+});

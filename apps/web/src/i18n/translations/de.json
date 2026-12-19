@@ -16020,6 +16020,58 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Nachricht",
   "e638ba944fde98c2": "Trace",
+  "8cccdd816828c82c": "Deine",
+  "09a0b781cb169691": "Build-Cache",
+  "f6e72f9bac870c49": "Docker-Engine",
+  "d5eacfca9bdfa62b": "Automatisch finden",
+  "767b5cc6ad883a10": "Keine Docker-Engine gefunden",
+  "976608f077d0449e": "Container",
+  "1194418cd2569a83": "Volumes",
+  "f238023949775432": "Netzwerke",
+  "4188ef53a7b02ef1": "Images",
+  "82599ed907683dd4": [["count"], " anzeigen"],
+  "b9d6733cf907cc78": "Ressourcen",
+  "7e38ff333cc376c7": "Was auf dieser Engine liegt. Agents haben noch nichts über Noli erstellt, also gehört alles dir.",
+  "d2b3edfa3d5fa305": "Hier ist nichts.",
+  "c4ea91aa6243351e": "Die Liste kommt zurück, sobald die Engine antwortet.",
+  "f4f001a4c7ec3d19": "Netzwerk",
+  "8850363266c40570": [
+    "Speicher gezählt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1e664e145cb6c840": "Automatisch finden",
+  "d752047e3a45e9ec": "verbindet",
+  "c3e52c0352a1ba27": "verbunden",
+  "37ae64287b15e986": "antwortet nicht",
+  "77a793c16e71a326": [
+    "Noli sucht in ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", im aktuellen Docker-Kontext und nach den Sockets, die Docker, rootless Docker, Docker Desktop, Colima und OrbStack anlegen."
+  ],
+  "54b6a804776e4a6e": "Der Speicherplatz wird beim Aktualisieren gezählt",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " laufen"
+  ],
+  "bd3386b20bcef1b8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " weitere"
+  ],
+  "5b953bf05b020594": "Wähle einen Rechner, um seine Docker-Engine zu sehen.",
+  "0cffa622d8f58534": "Noli auf diesem Rechner bietet Docker nicht an. Aktualisiere es, um seine Engine hier zu sehen.",
   "b7081d2139dc9690": [
     "Angemeldet als ",
     ["account"],
@@ -20293,6 +20345,10 @@
   "d619bbb1d51bb16b": "Geräte nutzen",
   "3b5beae9541e613b": "geräte-hub simulator emulator ios android installieren starten version",
   "1b2f5a8deec6762f": "simulator unterstützung xcode android studio sdk avd laufzeit",
+  "43071075a2e892da": "Docker-Engine und Speicherplatz",
+  "a0e308f4810f140c": "docker engine socket kontext colima orbstack desktop rootless speicherplatz festplatte aktualisieren",
+  "3269f1a829ed4342": "Docker-Ressourcen",
+  "b41a716d9578e9e7": "container images volumes netzwerke compose deine",
   "57f4ae0cbcf14d19": "Browser-Profile",
   "dde823a184dc8596": "Standard-Browserprofil",
   "a271d28a9b70a68d": "vorschau größe breite höhe gerät desktop mobil drehen",

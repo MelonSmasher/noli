@@ -84,7 +84,7 @@ describe("searchSettings", () => {
 
   it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
+      const navPaths = settingsNavGroups(false, enabled, false).flatMap((group) => group.paths);
       const searchPaths = searchSettings(
         "mcp",
         filterAvailableSettingsSearchItems({
@@ -98,6 +98,25 @@ describe("searchSettings", () => {
       ).map((item) => item.to);
       expect(navPaths.includes("/settings/tools")).toBe(enabled);
       expect(searchPaths.includes("/settings/tools")).toBe(enabled);
+    }
+  });
+
+  it("shows the Docker page in nav and search only when a connected machine serves Docker", () => {
+    for (const enabled of [false, true]) {
+      const navPaths = settingsNavGroups(false, false, enabled).flatMap((group) => group.paths);
+      const searchPaths = searchSettings(
+        "docker",
+        filterAvailableSettingsSearchItems({
+          hasEnvironment: true,
+          hasProviderSettingsEnvironment: true,
+          canManageLocalBackend: false,
+          isWslSettingsRowVisible: false,
+          hasThreadAutoSettlement: false,
+          hasDockerEnvironment: enabled,
+        }),
+      ).map((item) => item.to);
+      expect(navPaths.includes("/settings/docker")).toBe(enabled);
+      expect(searchPaths.includes("/settings/docker")).toBe(enabled);
     }
   });
 

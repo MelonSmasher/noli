@@ -13,6 +13,7 @@ import type { RpcGroup } from "effect/rpc";
 import * as AccountStore from "./accounts/AccountStore.ts";
 import { accountsViewChanges } from "./accounts/accountsView.ts";
 import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as DockerService from "./docker/DockerService.ts";
 import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
@@ -33,8 +34,8 @@ const legacyTools = (state: ManagedToolsState) => ({
   tools: state.tools.filter(({ tool }) => !isProfileCliTool(tool)),
 });
 
-// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics, host metrics and thread reference RPC
-// handlers, which ws.ts spreads into its handler object.
+// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics, host metrics,
+// Docker and thread reference RPC handlers, which ws.ts spreads into its handler object.
 export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
 ) {
@@ -53,6 +54,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const ledgerUsage = yield* LedgerUsage.LedgerUsage;
   const threadStats = yield* ThreadStats.ThreadStats;
   const hostMetrics = yield* HostMetrics.HostMetrics;
+  const docker = yield* DockerService.DockerService;
   // A grant names the controller that asked for it, so re-pairing that controller revokes it.
   const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
   return {
@@ -127,6 +129,10 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.usageLedgerOverview]: (input) => ledgerUsage.overview(input),
     [WS_METHODS.threadStatsSubscribe]: ({ threadId }) => threadStats.subscribe(threadId),
     [WS_METHODS.hostMetricsSubscribe]: (_input) => hostMetrics.samples,
+    [WS_METHODS.dockerSummary]: (_input) => docker.summary,
+    [WS_METHODS.dockerList]: (input) => docker.list(input),
+    [WS_METHODS.dockerRefreshDiskUse]: (_input) => docker.refreshDiskUse,
+    [WS_METHODS.subscribeDockerResources]: (input) => docker.subscribeResources(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>
       MeshPresence.snapshots(meshPresence, mesh.statusChanges),

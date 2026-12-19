@@ -1,0 +1,326 @@
+import * as Schema from "effect/Schema";
+
+import { NonNegativeInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+/**
+ * Docker on an environment's own machine: what each thread made there, kept current from the
+ * engine's event stream. Each environment serves its own engine; a paired client reaches it over
+ * Mesh like any other RPC.
+ */
+
+/** The daemon's `ID` from `/info`. */
+export const DockerEngineId = TrimmedNonEmptyString.pipe(Schema.brand("DockerEngineId"));
+export type DockerEngineId = typeof DockerEngineId.Type;
+
+/**
+ * What runs the engine, from `/info`. `linux` is a Linux host whose `/info` names no VM product;
+ * an engine Noli does not identify (Docker Desktop for Linux included) is `unknown`.
+ */
+export const DockerEngineProduct = Schema.Literals([
+  "linux",
+  "desktop",
+  "colima",
+  "orbstack",
+  "unknown",
+]);
+export type DockerEngineProduct = typeof DockerEngineProduct.Type;
+
+/** Where a socket came from: the server setting, `DOCKER_HOST`, the current context, or a known path. */
+export const DockerEndpointSource = Schema.Literals(["setting", "env", "context", "known"]);
+export type DockerEndpointSource = typeof DockerEndpointSource.Type;
+
+/** A local Unix socket. TCP and SSH endpoints are never used, so Docker is never a remote route. */
+export const DockerEndpoint = Schema.Struct({
+  socketPath: Schema.String,
+  source: DockerEndpointSource,
+});
+export type DockerEndpoint = typeof DockerEndpoint.Type;
+
+export const DockerEngineInfo = Schema.Struct({
+  id: DockerEngineId,
+  /** The daemon's host name. */
+  name: Schema.String,
+  product: DockerEngineProduct,
+  operatingSystem: Schema.String,
+  /** As `/info` reports it, e.g. `x86_64` or `aarch64`. */
+  architecture: Schema.String,
+  serverVersion: Schema.String,
+  /** The API version Noli speaks to it, negotiated from `/version`. */
+  apiVersion: Schema.String,
+});
+export type DockerEngineInfo = typeof DockerEngineInfo.Type;
+
+export const DockerEngineStatus = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("connected"),
+    endpoint: DockerEndpoint,
+    engine: DockerEngineInfo,
+  }),
+  /** A socket was chosen but the daemon behind it does not answer. */
+  Schema.Struct({ status: Schema.Literal("unavailable"), endpoint: DockerEndpoint }),
+  /** No socket was found on this machine. */
+  Schema.Struct({ status: Schema.Literal("none") }),
+]);
+export type DockerEngineStatus = typeof DockerEngineStatus.Type;
+
+export const DockerOwner = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId, projectId: ProjectId }),
+  Schema.Struct({ kind: Schema.Literal("project"), projectId: ProjectId }),
+  /** Yours. `foreignEnvironment` names another Noli environment's label, for display only. */
+  Schema.Struct({
+    kind: Schema.Literal("user"),
+    foreignEnvironment: Schema.optional(Schema.String),
+  }),
+]);
+export type DockerOwner = typeof DockerOwner.Type;
+export type DockerOwnerKind = DockerOwner["kind"];
+
+export const DockerAttribution = Schema.Literals(["proxy", "adopted", "inferred", "none"]);
+export type DockerAttribution = typeof DockerAttribution.Type;
+
+export const DockerResourceKind = Schema.Literals(["container", "image", "volume", "network"]);
+export type DockerResourceKind = typeof DockerResourceKind.Type;
+
+export const DockerContainerState = Schema.Literals([
+  "running",
+  "paused",
+  "exited",
+  "created",
+  "dead",
+]);
+export type DockerContainerState = typeof DockerContainerState.Type;
+
+export const DockerResource = Schema.Struct({
+  engineId: DockerEngineId,
+  kind: DockerResourceKind,
+  /** The full Docker ID; a volume has only its name (its identity adds `createdAt`). */
+  id: Schema.String,
+  name: Schema.String,
+  owner: DockerOwner,
+  attribution: DockerAttribution,
+  inferredThreadId: Schema.optional(ThreadId),
+  state: Schema.optional(DockerContainerState),
+  /** Containers: the image reference they run. */
+  image: Schema.optional(Schema.String),
+  /** Containers: the IDs of the networks they are on, so the map can draw rails. */
+  networks: Schema.optional(Schema.Array(Schema.String)),
+  /** Containers: the names of the volumes they mount. */
+  mounts: Schema.optional(Schema.Array(Schema.String)),
+  /** Containers: published ports, e.g. `127.0.0.1:5433->5432/tcp`. */
+  ports: Schema.optional(Schema.Array(Schema.String)),
+  /** A pending removal. */
+  removeAfter: Schema.optional(Schema.DateTimeUtc),
+  keep: Schema.Boolean,
+  /** From the last disk count. */
+  sizeBytes: Schema.optional(NonNegativeInt),
+  createdAt: Schema.DateTimeUtc,
+  compose: Schema.optional(Schema.Struct({ project: Schema.String, service: Schema.String })),
+  /** Yours: the threads given access. */
+  access: Schema.optional(Schema.Array(ThreadId)),
+});
+export type DockerResource = typeof DockerResource.Type;
+
+export const DockerResourceKey = Schema.Struct({ kind: DockerResourceKind, id: Schema.String });
+export type DockerResourceKey = typeof DockerResourceKey.Type;
+
+/** Each create rule, per machine and per project. */
+export const DockerRuleMode = Schema.Literals(["ask", "allow", "refuse"]);
+export type DockerRuleMode = typeof DockerRuleMode.Type;
+
+/** The `docker` field of a thread's `approval_request` item. */
+export const DockerApprovalDetail = Schema.Struct({
+  operation: Schema.String,
+  resource: Schema.String,
+  rule: Schema.optional(Schema.String),
+  breaks: Schema.Array(Schema.String),
+});
+export type DockerApprovalDetail = typeof DockerApprovalDetail.Type;
+
+export class DockerNotOwned extends Schema.TaggedError<DockerNotOwned>()("DockerNotOwned", {
+  resource: Schema.String,
+  owner: DockerOwner,
+}) {
+  override get message(): string {
+    const owner =
+      this.owner.kind === "thread"
+        ? `thread ${this.owner.threadId}`
+        : this.owner.kind === "project"
+          ? `project ${this.owner.projectId}`
+          : "the user";
+    return `Noli: ${this.resource} belongs to ${owner}.`;
+  }
+}
+
+export class DockerPolicyRefusal extends Schema.TaggedError<DockerPolicyRefusal>()(
+  "DockerPolicyRefusal",
+  { rule: Schema.String, detail: Schema.String },
+) {
+  override get message(): string {
+    return `Noli: ${this.detail}`;
+  }
+}
+
+/** `endpoint` is null when no socket was found at all. */
+export class DockerEngineUnavailable extends Schema.TaggedError<DockerEngineUnavailable>()(
+  "DockerEngineUnavailable",
+  { endpoint: Schema.NullOr(Schema.String) },
+) {
+  override get message(): string {
+    return this.endpoint === null
+      ? "No Docker engine was found on this machine."
+      : `The Docker engine at ${this.endpoint} is not answering.`;
+  }
+}
+
+/** The engine answered a request Noli made with an error status. */
+export class DockerRequestError extends Schema.TaggedError<DockerRequestError>()(
+  "DockerRequestError",
+  { operation: Schema.String, status: NonNegativeInt },
+) {
+  override get message(): string {
+    return `Docker refused ${this.operation} (HTTP ${this.status}).`;
+  }
+}
+
+export const DockerError = Schema.Union([DockerEngineUnavailable, DockerRequestError]);
+export type DockerError = typeof DockerError.Type;
+
+export const DockerResourceCounts = Schema.Struct({
+  containers: NonNegativeInt,
+  running: NonNegativeInt,
+  images: NonNegativeInt,
+  volumes: NonNegativeInt,
+  networks: NonNegativeInt,
+});
+export type DockerResourceCounts = typeof DockerResourceCounts.Type;
+
+/**
+ * Disk use from `/system/df`, counted only on Refresh. Image layers shared between owners count
+ * once: each owner's image bytes are its share of the layer total.
+ */
+export const DockerDiskUse = Schema.Struct({
+  countedAt: Schema.DateTimeUtc,
+  totalBytes: NonNegativeInt,
+  threadBytes: NonNegativeInt,
+  projectBytes: NonNegativeInt,
+  userBytes: NonNegativeInt,
+  /** Not attributable to a thread, so counted and left alone. */
+  buildCacheBytes: NonNegativeInt,
+});
+export type DockerDiskUse = typeof DockerDiskUse.Type;
+
+/** Discovered sockets the engine setting may name; at most this many. */
+export const DOCKER_ENDPOINT_CANDIDATES_MAX = 8;
+
+/** One read when the Docker page opens. Stays under 2 KB. */
+export const DockerSummary = Schema.Struct({
+  engine: DockerEngineStatus,
+  candidates: Schema.Array(DockerEndpoint),
+  /** Per owner; null until the engine has been listed. */
+  counts: Schema.NullOr(
+    Schema.Struct({
+      thread: DockerResourceCounts,
+      project: DockerResourceCounts,
+      user: DockerResourceCounts,
+    }),
+  ),
+  diskUse: Schema.NullOr(DockerDiskUse),
+});
+export type DockerSummary = typeof DockerSummary.Type;
+
+export const DockerResourceScope = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("all") }),
+  Schema.Struct({ kind: Schema.Literal("project"), projectId: ProjectId }),
+  Schema.Struct({ kind: Schema.Literal("thread"), threadId: ThreadId }),
+]);
+export type DockerResourceScope = typeof DockerResourceScope.Type;
+
+/** `user`, `thread:<id>` or `project:<id>`: one lane per owner. */
+export const DockerLaneId = Schema.String;
+export type DockerLaneId = typeof DockerLaneId.Type;
+
+export const dockerLaneId = (owner: DockerOwner): DockerLaneId =>
+  owner.kind === "thread"
+    ? `thread:${owner.threadId}`
+    : owner.kind === "project"
+      ? `project:${owner.projectId}`
+      : "user";
+
+/** Lanes of each kind (thread, project) in a snapshot; the rest are counted behind "N more". */
+export const DOCKER_LANES_PER_KIND = 6;
+/** Containers drawn per lane, with their volumes and networks; the rest arrive by page. */
+export const DOCKER_MODULES_PER_LANE = 6;
+export const DOCKER_LIST_PAGE_MAX = 200;
+/** A snapshot stays under this many bytes of JSON whatever the daemon holds. */
+export const DOCKER_SNAPSHOT_BUDGET_BYTES = 64 * 1024;
+/** Live updates are coalesced to one message per this window. */
+export const DOCKER_UPDATE_COALESCE_MS = 250;
+
+export const DockerLane = Schema.Struct({
+  id: DockerLaneId,
+  owner: DockerOwner,
+  counts: DockerResourceCounts,
+  /** From the last disk count; null before any. */
+  bytes: Schema.NullOr(NonNegativeInt),
+  /** The rows the lane draws: its first containers, then the volumes and networks they use. */
+  rows: Schema.Array(DockerResource),
+  /** Resources in the lane not in `rows`. */
+  moreRows: NonNegativeInt,
+});
+export type DockerLane = typeof DockerLane.Type;
+
+export const DockerResourcesSubscribeInput = Schema.Struct({
+  scope: DockerResourceScope,
+  /** Lanes of each kind to send; `DOCKER_LANES_PER_KIND` unless "N more" was expanded. */
+  laneLimit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+});
+export type DockerResourcesSubscribeInput = typeof DockerResourcesSubscribeInput.Type;
+
+export const DockerResourcesEvent = Schema.Union([
+  /** First, and again whenever the engine changes or the client must start over. */
+  Schema.Struct({
+    type: Schema.Literal("snapshot"),
+    engine: DockerEngineStatus,
+    lanes: Schema.Array(DockerLane),
+    /** Lanes in scope not sent, behind "N more". */
+    moreLanes: NonNegativeInt,
+    diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
+  }),
+  /** What changed since the last message, coalesced. */
+  Schema.Struct({
+    type: Schema.Literal("update"),
+    /** Lanes whose header or drawn rows changed, whole. */
+    lanes: Schema.Array(DockerLane),
+    removedLanes: Schema.Array(DockerLaneId),
+    moreLanes: NonNegativeInt,
+    /** Other changed resources in scope, for rows a client loaded by page. */
+    rows: Schema.Array(DockerResource),
+    removedRows: Schema.Array(DockerResourceKey),
+    /** Too much changed to list: pages loaded with `docker.list` must be read again. */
+    resync: Schema.Boolean,
+    diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
+  }),
+]);
+export type DockerResourcesEvent = typeof DockerResourcesEvent.Type;
+
+export const DockerSummaryInput = Schema.Struct({});
+export type DockerSummaryInput = typeof DockerSummaryInput.Type;
+
+export const DockerRefreshDiskUseInput = Schema.Struct({});
+export type DockerRefreshDiskUseInput = typeof DockerRefreshDiskUseInput.Type;
+
+/** One page of a lane's resources of one kind, newest first (running containers first). */
+export const DockerListInput = Schema.Struct({
+  scope: DockerResourceScope,
+  lane: DockerLaneId,
+  kind: DockerResourceKind,
+  offset: NonNegativeInt,
+  limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: DOCKER_LIST_PAGE_MAX })),
+});
+export type DockerListInput = typeof DockerListInput.Type;
+
+export const DockerListResult = Schema.Struct({
+  rows: Schema.Array(DockerResource),
+  total: NonNegativeInt,
+});
+export type DockerListResult = typeof DockerListResult.Type;

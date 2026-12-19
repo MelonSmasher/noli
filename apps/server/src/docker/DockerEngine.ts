@@ -1,0 +1,359 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Docker answers HTTP over a Unix socket, which needs node:http; a context name is hashed and discovery joins paths synchronously.
+import {
+  DOCKER_ENDPOINT_CANDIDATES_MAX,
+  DockerEngineId,
+  DockerEngineUnavailable,
+  DockerRequestError,
+  type DockerEndpoint,
+  type DockerEngineInfo,
+  type DockerEngineProduct,
+} from "@noli/contracts";
+import * as HostProcess from "@noli/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as NodeCrypto from "node:crypto";
+import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+
+/** The newest API whose shapes Noli reads; an older daemon is spoken to in its own version. */
+const DOCKER_CLIENT_API_VERSION = "1.47";
+const REQUEST_TIMEOUT_MS = 30_000;
+/** A list of tens of thousands of resources stays well under this. */
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+
+/** One line of `/events`. Only container events carry labels in `Actor.Attributes`. */
+export interface DockerEvent {
+  readonly type: string;
+  readonly action: string;
+  readonly actorId: string;
+  readonly attributes: Readonly<Record<string, string>>;
+}
+
+export interface DockerConnection {
+  readonly endpoint: DockerEndpoint;
+  readonly info: DockerEngineInfo;
+  /** A JSON read; a status of 300 or more fails with `DockerRequestError`. */
+  readonly get: (
+    operation: string,
+    path: string,
+  ) => Effect.Effect<unknown, DockerEngineUnavailable | DockerRequestError>;
+  /** Opens `/events` and resolves once the daemon has answered, so nothing after it is missed. */
+  readonly openEvents: (
+    types: ReadonlyArray<string>,
+  ) => Effect.Effect<
+    Stream.Stream<DockerEvent, DockerEngineUnavailable>,
+    DockerEngineUnavailable | DockerRequestError,
+    Scope.Scope
+  >;
+}
+
+export interface DockerDiscovery {
+  /** Sockets found, in discovery order; the engine setting may name one of them. */
+  readonly candidates: ReadonlyArray<DockerEndpoint>;
+  readonly selected: DockerEndpoint | null;
+}
+
+export class DockerEngine extends Context.Service<
+  DockerEngine,
+  {
+    /** `setting` is the server's `dockerEngine`; empty picks the first socket found. */
+    readonly discover: (setting: string) => Effect.Effect<DockerDiscovery>;
+    readonly connect: (
+      endpoint: DockerEndpoint,
+    ) => Effect.Effect<DockerConnection, DockerEngineUnavailable | DockerRequestError>;
+  }
+>()("noli/docker/DockerEngine") {}
+
+const unixSocketPath = (host: string | undefined): string | null => {
+  const match = host === undefined ? null : /^unix:\/\/(\/.+)$/.exec(host.trim());
+  return match?.[1] ?? null;
+};
+
+/**
+ * Where to look, in order: `DOCKER_HOST`, the current context's endpoint, then the sockets that
+ * Docker, rootless Docker, Docker Desktop, Colima and OrbStack create. Only Unix sockets count.
+ */
+export function dockerEndpointCandidates(input: {
+  readonly dockerHost: string | undefined;
+  readonly contextHost: string | undefined;
+  readonly home: string;
+  readonly xdgRuntimeDir: string | undefined;
+}): ReadonlyArray<DockerEndpoint> {
+  const env = unixSocketPath(input.dockerHost);
+  const context = unixSocketPath(input.contextHost);
+  const known = [
+    "/var/run/docker.sock",
+    ...(input.xdgRuntimeDir ? [NodePath.join(input.xdgRuntimeDir, "docker.sock")] : []),
+    NodePath.join(input.home, ".docker/run/docker.sock"),
+    NodePath.join(input.home, ".colima/default/docker.sock"),
+    NodePath.join(input.home, ".orbstack/run/docker.sock"),
+  ];
+  const all: Array<DockerEndpoint> = [
+    ...(env === null ? [] : [{ socketPath: env, source: "env" as const }]),
+    ...(context === null ? [] : [{ socketPath: context, source: "context" as const }]),
+    ...known.map((socketPath) => ({ socketPath, source: "known" as const })),
+  ];
+  const seen = new Set<string>();
+  return all.filter(({ socketPath }) => !seen.has(socketPath) && seen.add(socketPath));
+}
+
+/** The setting wins even when its socket is missing, so a chosen engine never silently changes. */
+export function selectDockerEndpoint(
+  setting: string,
+  found: ReadonlyArray<DockerEndpoint>,
+): DockerEndpoint | null {
+  if (setting !== "") {
+    return (
+      found.find(({ socketPath }) => socketPath === setting) ?? {
+        socketPath: setting,
+        source: "setting",
+      }
+    );
+  }
+  return found[0] ?? null;
+}
+
+/** Docker Desktop is identified only on a Mac; on Linux it is untested, so unknown. */
+export function dockerEngineProduct(
+  info: { readonly operatingSystem: string; readonly name: string; readonly osType: string },
+  hostPlatform: NodeJS.Platform,
+): DockerEngineProduct {
+  if (info.operatingSystem === "Docker Desktop") {
+    return hostPlatform === "darwin" ? "desktop" : "unknown";
+  }
+  if (info.operatingSystem === "OrbStack") return "orbstack";
+  if (info.name === "colima" || info.name.startsWith("colima-")) return "colima";
+  return hostPlatform === "linux" && info.osType === "linux" ? "linux" : "unknown";
+}
+
+const versionParts = (version: string) => version.split(".").map((part) => Number(part) || 0);
+const compareVersions = (left: string, right: string) => {
+  const [a = 0, b = 0] = versionParts(left);
+  const [c = 0, d = 0] = versionParts(right);
+  return a - c || b - d;
+};
+
+/** Ours, lowered to the daemon's newest, raised to its oldest. */
+export function negotiateApiVersion(daemon: {
+  readonly apiVersion: string;
+  readonly minApiVersion: string;
+}): string {
+  if (daemon.apiVersion !== "" && compareVersions(daemon.apiVersion, DOCKER_CLIENT_API_VERSION) < 0)
+    return daemon.apiVersion;
+  if (
+    daemon.minApiVersion !== "" &&
+    compareVersions(daemon.minApiVersion, DOCKER_CLIENT_API_VERSION) > 0
+  )
+    return daemon.minApiVersion;
+  return DOCKER_CLIENT_API_VERSION;
+}
+
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+function parseDockerEvent(line: string): DockerEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  const event = record(value);
+  const actor = record(event.Actor);
+  const attributes: Record<string, string> = {};
+  for (const [key, attribute] of Object.entries(record(actor.Attributes))) {
+    if (typeof attribute === "string") attributes[key] = attribute;
+  }
+  const type = text(event.Type);
+  const action = text(event.Action);
+  const actorId = text(actor.ID);
+  return type === "" || action === "" ? null : { type, action, actorId, attributes };
+}
+
+const make = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  // Reused for every short request; idle sockets close after the timeout, so none stay at rest.
+  const agent = yield* Effect.acquireRelease(
+    Effect.sync(() => new NodeHttp.Agent({ keepAlive: true, maxSockets: 4, timeout: 10_000 })),
+    (agent) => Effect.sync(() => agent.destroy()),
+  );
+
+  const readJsonFile = (path: string) =>
+    fileSystem.readFileString(path).pipe(
+      Effect.map((raw): unknown => JSON.parse(raw)),
+      Effect.orElseSucceed((): unknown => null),
+    );
+
+  const isSocket = (path: string) =>
+    fileSystem.stat(path).pipe(
+      Effect.map((info) => info.type === "Socket"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  /** The current context's Docker endpoint, as the CLI resolves it. */
+  const contextHost = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv, home: string) {
+    const configDir = env.DOCKER_CONFIG?.trim() || NodePath.join(home, ".docker");
+    const name =
+      env.DOCKER_CONTEXT?.trim() ||
+      text(record(yield* readJsonFile(NodePath.join(configDir, "config.json"))).currentContext);
+    if (name === "" || name === "default") return undefined;
+    const digest = NodeCrypto.createHash("sha256").update(name).digest("hex");
+    const meta = record(
+      yield* readJsonFile(NodePath.join(configDir, "contexts/meta", digest, "meta.json")),
+    );
+    return text(record(record(meta.Endpoints).docker).Host) || undefined;
+  });
+
+  const discover = Effect.fn("DockerEngine.discover")(function* (setting: string) {
+    const env = yield* HostProcess.Environment;
+    const home = yield* HostProcess.HomeDirectory;
+    const all = dockerEndpointCandidates({
+      dockerHost: env.DOCKER_HOST,
+      contextHost: yield* contextHost(env, home),
+      home,
+      xdgRuntimeDir: env.XDG_RUNTIME_DIR,
+    });
+    const present = yield* Effect.forEach(all, ({ socketPath }) => isSocket(socketPath), {
+      concurrency: "unbounded",
+    });
+    const candidates = all
+      .filter((_, index) => present[index])
+      .slice(0, DOCKER_ENDPOINT_CANDIDATES_MAX);
+    return { candidates, selected: selectDockerEndpoint(setting, candidates) };
+  });
+
+  const request = (socketPath: string, operation: string, path: string) =>
+    Effect.callback<unknown, DockerEngineUnavailable | DockerRequestError>((resume) => {
+      const unreadable = () =>
+        resume(Effect.fail(new DockerRequestError({ operation, status: 0 })));
+      const outgoing = NodeHttp.request(
+        {
+          socketPath,
+          path,
+          method: "GET",
+          agent,
+          timeout: REQUEST_TIMEOUT_MS,
+          headers: { host: "docker" },
+        },
+        (response) => {
+          const status = response.statusCode ?? 0;
+          const chunks: Array<Buffer> = [];
+          let bytes = 0;
+          response.on("data", (chunk: Buffer) => {
+            bytes += chunk.length;
+            if (bytes > MAX_RESPONSE_BYTES) {
+              outgoing.destroy();
+              unreadable();
+              return;
+            }
+            chunks.push(chunk);
+          });
+          response.once("error", unreadable);
+          response.once("end", () => {
+            if (status >= 300) {
+              resume(Effect.fail(new DockerRequestError({ operation, status })));
+              return;
+            }
+            try {
+              resume(Effect.succeed(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+            } catch {
+              unreadable();
+            }
+          });
+        },
+      );
+      outgoing.once("timeout", () => outgoing.destroy());
+      outgoing.once("error", () =>
+        resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
+      );
+      outgoing.end();
+      return Effect.sync(() => outgoing.destroy());
+    });
+
+  const openEventsAt = (socketPath: string, path: string) =>
+    Effect.acquireRelease(
+      Effect.callback<NodeHttp.IncomingMessage, DockerEngineUnavailable | DockerRequestError>(
+        (resume) => {
+          // A stream that lives as long as the watcher, so it never holds a pooled socket.
+          const outgoing = NodeHttp.request(
+            { socketPath, path, method: "GET", agent: false, headers: { host: "docker" } },
+            (response) => {
+              const status = response.statusCode ?? 0;
+              if (status >= 300) {
+                response.resume();
+                outgoing.destroy();
+                resume(Effect.fail(new DockerRequestError({ operation: "events", status })));
+                return;
+              }
+              resume(Effect.succeed(response));
+            },
+          );
+          outgoing.once("error", () =>
+            resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
+          );
+          outgoing.end();
+          return Effect.sync(() => outgoing.destroy());
+        },
+      ),
+      (response) => Effect.sync(() => response.destroy()),
+    ).pipe(
+      Effect.map((response) =>
+        Stream.fromAsyncIterable(
+          response as AsyncIterable<Uint8Array>,
+          () => new DockerEngineUnavailable({ endpoint: socketPath }),
+        ).pipe(
+          Stream.decodeText,
+          Stream.splitLines,
+          Stream.map(parseDockerEvent),
+          Stream.filter((event): event is DockerEvent => event !== null),
+        ),
+      ),
+    );
+
+  const connect = Effect.fn("DockerEngine.connect")(function* (endpoint: DockerEndpoint) {
+    const { socketPath } = endpoint;
+    const version = record(yield* request(socketPath, "version", "/version"));
+    const apiVersion = negotiateApiVersion({
+      apiVersion: text(version.ApiVersion),
+      minApiVersion: text(version.MinAPIVersion),
+    });
+    const prefix = `/v${apiVersion}`;
+    const info = record(yield* request(socketPath, "info", `${prefix}/info`));
+    const id = text(info.ID).trim();
+    if (id === "") return yield* new DockerRequestError({ operation: "info", status: 0 });
+    const name = text(info.Name);
+    const operatingSystem = text(info.OperatingSystem);
+    const engine: DockerEngineInfo = {
+      id: DockerEngineId.make(id),
+      name,
+      product: dockerEngineProduct(
+        { operatingSystem, name, osType: text(info.OSType) },
+        yield* HostProcess.Platform,
+      ),
+      operatingSystem,
+      architecture: text(info.Architecture),
+      serverVersion: text(info.ServerVersion) || text(version.Version),
+      apiVersion,
+    };
+    const connection: DockerConnection = {
+      endpoint,
+      info: engine,
+      get: (operation, path) => request(socketPath, operation, `${prefix}${path}`),
+      openEvents: (types) =>
+        openEventsAt(
+          socketPath,
+          `${prefix}/events?filters=${encodeURIComponent(JSON.stringify({ type: types }))}`,
+        ),
+    };
+    return connection;
+  });
+
+  return DockerEngine.of({ discover, connect });
+});
+
+export const layer = Layer.effect(DockerEngine, make);

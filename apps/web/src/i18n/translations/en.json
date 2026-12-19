@@ -15794,6 +15794,58 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Message",
   "e638ba944fde98c2": "Trace",
+  "8cccdd816828c82c": "Yours",
+  "09a0b781cb169691": "Build cache",
+  "f6e72f9bac870c49": "Docker engine",
+  "d5eacfca9bdfa62b": "Find automatically",
+  "767b5cc6ad883a10": "No Docker engine found",
+  "976608f077d0449e": "Containers",
+  "1194418cd2569a83": "Volumes",
+  "f238023949775432": "Networks",
+  "4188ef53a7b02ef1": "Images",
+  "82599ed907683dd4": ["Show ", ["count"]],
+  "b9d6733cf907cc78": "Resources",
+  "7e38ff333cc376c7": "What is on this engine. Agents have not made anything through Noli yet, so all of it is yours.",
+  "d2b3edfa3d5fa305": "Nothing here.",
+  "c4ea91aa6243351e": "The list returns when the engine answers.",
+  "f4f001a4c7ec3d19": "network",
+  "8850363266c40570": [
+    "Disk counted ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1e664e145cb6c840": "Find automatically",
+  "d752047e3a45e9ec": "connecting",
+  "c3e52c0352a1ba27": "connected",
+  "37ae64287b15e986": "not answering",
+  "77a793c16e71a326": [
+    "Noli looks at ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", the current Docker context, and the sockets that Docker, rootless Docker, Docker Desktop, Colima and OrbStack create."
+  ],
+  "54b6a804776e4a6e": "Disk use is counted when you refresh",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " running"
+  ],
+  "bd3386b20bcef1b8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " more"
+  ],
+  "5b953bf05b020594": "Choose one machine to see its Docker engine.",
+  "0cffa622d8f58534": "This machine’s Noli does not serve Docker. Update it to see its engine here.",
   "b7081d2139dc9690": ["Signed in as ", ["account"], " with the access token saved here."],
   "093313bf5d058a1a": ["Signed in as ", ["account"], " with EXPO_TOKEN on the server."],
   "3c13e8661fe5ee4c": ["Signed in as ", ["account"], " with the server's eas login."],
@@ -20032,6 +20084,10 @@
   "d619bbb1d51bb16b": "Use devices",
   "3b5beae9541e613b": "device hub simulator emulator ios android install start version",
   "1b2f5a8deec6762f": "simulator support xcode android studio sdk avd runtime",
+  "43071075a2e892da": "Docker engine and disk use",
+  "a0e308f4810f140c": "docker engine socket context colima orbstack desktop rootless disk space refresh",
+  "3269f1a829ed4342": "Docker resources",
+  "b41a716d9578e9e7": "containers images volumes networks compose yours",
   "57f4ae0cbcf14d19": "Browser profiles",
   "dde823a184dc8596": "Default browser profile",
   "a271d28a9b70a68d": "preview size width height device desktop mobile rotate",

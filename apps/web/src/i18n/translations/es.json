@@ -15966,6 +15966,58 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Mensaje",
   "e638ba944fde98c2": "Traza",
+  "8cccdd816828c82c": "Tuyos",
+  "09a0b781cb169691": "Caché de compilación",
+  "f6e72f9bac870c49": "Motor de Docker",
+  "d5eacfca9bdfa62b": "Buscar automáticamente",
+  "767b5cc6ad883a10": "No se encontró ningún motor de Docker",
+  "976608f077d0449e": "Contenedores",
+  "1194418cd2569a83": "Volúmenes",
+  "f238023949775432": "Redes",
+  "4188ef53a7b02ef1": "Imágenes",
+  "82599ed907683dd4": ["Mostrar ", ["count"]],
+  "b9d6733cf907cc78": "Recursos",
+  "7e38ff333cc376c7": "Lo que hay en este motor. Los agentes aún no han creado nada a través de Noli, así que todo es tuyo.",
+  "d2b3edfa3d5fa305": "No hay nada aquí.",
+  "c4ea91aa6243351e": "La lista vuelve cuando el motor responda.",
+  "f4f001a4c7ec3d19": "red",
+  "8850363266c40570": [
+    "Disco contado: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1e664e145cb6c840": "Buscar automáticamente",
+  "d752047e3a45e9ec": "conectando",
+  "c3e52c0352a1ba27": "conectado",
+  "37ae64287b15e986": "no responde",
+  "77a793c16e71a326": [
+    "Noli busca en ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", en el contexto actual de Docker y en los sockets que crean Docker, Docker rootless, Docker Desktop, Colima y OrbStack."
+  ],
+  "54b6a804776e4a6e": "El uso de disco se cuenta al actualizar",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en ejecución"
+  ],
+  "bd3386b20bcef1b8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " más"
+  ],
+  "5b953bf05b020594": "Elige una máquina para ver su motor de Docker.",
+  "0cffa622d8f58534": "Noli en esta máquina no ofrece Docker. Actualízalo para ver aquí su motor.",
   "b7081d2139dc9690": [
     "Sesión iniciada como ",
     ["account"],
@@ -20236,6 +20288,10 @@
   "d619bbb1d51bb16b": "Usar dispositivos",
   "3b5beae9541e613b": "hub de dispositivos simulador emulador ios android instalar iniciar versión",
   "1b2f5a8deec6762f": "simulador compatibilidad xcode android studio sdk avd runtime",
+  "43071075a2e892da": "Motor de Docker y uso de disco",
+  "a0e308f4810f140c": "docker motor engine socket contexto colima orbstack desktop rootless disco espacio actualizar",
+  "3269f1a829ed4342": "Recursos de Docker",
+  "b41a716d9578e9e7": "contenedores imágenes volúmenes redes compose tuyos",
   "57f4ae0cbcf14d19": "Perfiles del navegador",
   "dde823a184dc8596": "Perfil predeterminado del navegador",
   "a271d28a9b70a68d": "vista previa tamaño ancho alto dispositivo escritorio móvil girar",

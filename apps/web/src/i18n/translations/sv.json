@@ -15900,6 +15900,58 @@
   "90bdd3b254b5264a": "Spann",
   "6b3e8bc1f3ded083": "Meddelande",
   "e638ba944fde98c2": "Spårning",
+  "8cccdd816828c82c": "Dina",
+  "09a0b781cb169691": "Byggcache",
+  "f6e72f9bac870c49": "Docker-motor",
+  "d5eacfca9bdfa62b": "Hitta automatiskt",
+  "767b5cc6ad883a10": "Ingen Docker-motor hittades",
+  "976608f077d0449e": "Containrar",
+  "1194418cd2569a83": "Volymer",
+  "f238023949775432": "Nätverk",
+  "4188ef53a7b02ef1": "Avbilder",
+  "82599ed907683dd4": ["Visa ", ["count"]],
+  "b9d6733cf907cc78": "Resurser",
+  "7e38ff333cc376c7": "Det som finns på den här motorn. Agenter har inte skapat något via Noli än, så allt är ditt.",
+  "d2b3edfa3d5fa305": "Här finns inget.",
+  "c4ea91aa6243351e": "Listan kommer tillbaka när motorn svarar.",
+  "f4f001a4c7ec3d19": "nätverk",
+  "8850363266c40570": [
+    "Disk räknad: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1e664e145cb6c840": "Hitta automatiskt",
+  "d752047e3a45e9ec": "ansluter",
+  "c3e52c0352a1ba27": "ansluten",
+  "37ae64287b15e986": "svarar inte",
+  "77a793c16e71a326": [
+    "Noli tittar i ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", den aktuella Docker-kontexten och de sockets som Docker, rootless Docker, Docker Desktop, Colima och OrbStack skapar."
+  ],
+  "54b6a804776e4a6e": "Diskanvändningen räknas när du uppdaterar",
+  "75f16d657263dc00": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " körs"
+  ],
+  "bd3386b20bcef1b8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " till"
+  ],
+  "5b953bf05b020594": "Välj en dator för att se dess Docker-motor.",
+  "0cffa622d8f58534": "Noli på den här datorn har inte stöd för Docker. Uppdatera det för att se motorn här.",
   "b7081d2139dc9690": ["Inloggad som ", ["account"], " med åtkomsttoken som sparats här."],
   "093313bf5d058a1a": ["Inloggad som ", ["account"], " med EXPO_TOKEN på servern."],
   "3c13e8661fe5ee4c": ["Inloggad som ", ["account"], " med serverns eas login."],
@@ -20164,6 +20216,10 @@
   "d619bbb1d51bb16b": "Använd enheter",
   "3b5beae9541e613b": "enhetshubb simulator emulator ios android installera starta version",
   "1b2f5a8deec6762f": "simulatorstöd xcode android studio sdk avd körmiljö",
+  "43071075a2e892da": "Docker-motor och diskanvändning",
+  "a0e308f4810f140c": "docker motor engine socket kontext colima orbstack desktop rootless disk utrymme uppdatera",
+  "3269f1a829ed4342": "Docker-resurser",
+  "b41a716d9578e9e7": "containrar avbilder volymer nätverk compose dina",
   "57f4ae0cbcf14d19": "Webbläsarprofiler",
   "dde823a184dc8596": "Standardprofil för webbläsaren",
   "a271d28a9b70a68d": "förhandsvisning storlek bredd höjd enhet skrivbord mobil rotera",

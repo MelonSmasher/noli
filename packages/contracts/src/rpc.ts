@@ -524,6 +524,16 @@ import { FleetUsageError, FleetUsageOverview, FleetUsageQuery } from "./fleetUsa
 import { ThreadStats, ThreadStatsError, ThreadStatsSubscribeInput } from "./threadStats.ts";
 import { HostMetricsSample, HostMetricsSubscribeInput } from "./hostMetrics.ts";
 import {
+  DockerError,
+  DockerListInput,
+  DockerListResult,
+  DockerRefreshDiskUseInput,
+  DockerResourcesEvent,
+  DockerResourcesSubscribeInput,
+  DockerSummary,
+  DockerSummaryInput,
+} from "./docker.ts";
+import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -640,6 +650,10 @@ export const WS_METHODS = {
   deviceShutdown: "device.shutdown",
   deviceDetail: "device.detail",
   deviceAction: "device.action",
+
+  dockerSummary: "docker.summary",
+  dockerList: "docker.list",
+  dockerRefreshDiskUse: "docker.refreshDiskUse",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -831,6 +845,7 @@ export const WS_METHODS = {
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
+  subscribeDockerResources: "subscribeDockerResources",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -2507,6 +2522,35 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   stream: true,
 });
 
+/** The engine, counts per owner and the last disk count: one read when the Docker page opens. */
+const WsDockerSummaryRpc = Rpc.make(WS_METHODS.dockerSummary, {
+  payload: DockerSummaryInput,
+  success: DockerSummary,
+  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+});
+
+/** A page of one lane's resources of one kind, for a lane or "+N" the client expanded. */
+const WsDockerListRpc = Rpc.make(WS_METHODS.dockerList, {
+  payload: DockerListInput,
+  success: DockerListResult,
+  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+});
+
+/** Counts disk use with `/system/df`, which is slow on large stores, and answers the new summary. */
+const WsDockerRefreshDiskUseRpc = Rpc.make(WS_METHODS.dockerRefreshDiskUse, {
+  payload: DockerRefreshDiskUseInput,
+  success: DockerSummary,
+  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+});
+
+/** The map's lanes: a bounded snapshot, then coalesced updates while subscribed. */
+const WsSubscribeDockerResourcesRpc = Rpc.make(WS_METHODS.subscribeDockerResources, {
+  payload: DockerResourcesSubscribeInput,
+  success: DockerResourcesEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -3163,6 +3207,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceDetailRpc,
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
+  WsDockerSummaryRpc,
+  WsDockerListRpc,
+  WsDockerRefreshDiskUseRpc,
+  WsSubscribeDockerResourcesRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
