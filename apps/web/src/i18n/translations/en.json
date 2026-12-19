@@ -5524,6 +5524,150 @@
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Ask anything. @ files, $ skills, / commands",
   "33d049d4935616a6": "Context menu",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " container"],
+        "other": [["count"], " containers"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " network"],
+        "other": [["count"], " networks"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume"],
+        "other": [["count"], " volumes"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image"],
+        "other": [["count"], " images"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["Container removal is off for ", ["project"], "."],
+  "9cf5d15a338df139": ["Network removal is off for ", ["project"], "."],
+  "0848c0b205a58af1": ["Volume removal is off for ", ["project"], "."],
+  "40ec744da8b568d8": ["Image removal is off for ", ["project"], "."],
+  "f190368138f50c71": [
+    ["name"],
+    ", whose ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " anonymous volume goes"],
+        "other": [["count"], " anonymous volumes go"]
+      }
+    ],
+    " with it"
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove this thread's Docker volume too?",
+        "other": "Remove this thread's Docker volumes too?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "Remove this thread's Docker resources too?",
+  "de011bb1c09e1e54": ["“", ["title"], "” has ", ["counts"], ": ", ["list"], "."],
+  "330e98bf543961c5": ["And ", ["more"], " more."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "If you keep it, it moves to the project and shows in Docker cleanup.",
+        "other": "If you keep them, they move to the project and show in Docker cleanup."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove volume",
+        "other": "Remove volumes"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove it",
+        "other": "Remove them"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["Keep in ", ["project"]],
+  "df1b72d825982c24": ["Thread deleted: ", ["counts"], " kept in ", ["project"]],
+  "3daa1ef7a6133e16": ["Docker: ", ["counts"], " are removed with it."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kept Docker resource stays on the machine as yours."],
+        "other": [["count"], " kept Docker resources stay on the machine as yours."]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remove the project's Docker volume too?",
+        "other": "Remove the project's Docker volumes too?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " and its threads have ", ["counts"], ": ", ["names"], "."],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "If you keep it, it stays on the machine as yours.",
+        "other": "If you keep them, they stay on the machine as yours."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Keep volume",
+        "other": "Keep volumes"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Editor",
   "9cabf6351248fa9d": "Open in editor",
   "e24e37b097fc521a": ["Open in ", ["editor"]],
@@ -8192,6 +8336,9 @@
   "e7948a6f2bea1555": "Failed to undo archive",
   "99a1e8b0fadf39c2": "This thread is the only one linked to this worktree:",
   "82c8341b89d7abbf": "Delete the worktree too?",
+  "347b078ab81da55d": "the project",
+  "75c0d06d2a6f7b74": "Docker resources were kept",
+  "e80aaf881f9c8fd6": ["They moved to ", ["project"], "; remove them from Docker settings."],
   "0ee960d023f87dd9": "This connection can no longer remove worktrees.",
   "e0cbb5c79ac6b295": "Failed to delete worktree",
   "3599d3336a5a308f": "Worktree deleted, but Git status refresh failed",
@@ -15869,6 +16016,37 @@
   "fc0044675f8c903d": "Changing Docker access needs full access to this machine; change it on that machine.",
   "c4bb72dccd606c6e": "Agents get no Docker socket on this machine. Turn it on with All projects selected.",
   "111a44209dc6e701": "Remove",
+  "feb9b47422d773ef": "Anything marked Keep",
+  "52c08cbf954bdd2b": "Removed on delete",
+  "194c4a3f58811f3e": "Moves to project",
+  "bb45f1f3e73b1a88": "Mixed",
+  "322ac4ef68a717f0": "Mixed across selected machines",
+  "b72714a162df75d7": "When a thread is deleted",
+  "24336fa645696548": "Update the selected machines to set Docker deletion rules.",
+  "6fa78f03c6234a10": "Docker cleanup",
+  "d3dad0bdd7613ac8": "Every Docker resource of a deleted thread moves to this project, and archiving stops nothing.",
+  "aefb897336d83a00": "Use these rules for this project.",
+  "164767b86981acae": "Use each machine's Docker deletion rules.",
+  "efc2eb36edee473b": "Inherit",
+  "a11352ac52199199": "Off",
+  "9a1a555d47f803a4": "Remove containers",
+  "a62bf75b3e87b69c": "A compose stack's containers are removed together.",
+  "e6c641eae64294ac": "Remove networks",
+  "225c491fc352e7a5": "Once no container uses them.",
+  "e329469deeb616b9": "Remove volumes",
+  "e85c676ecdf81584": "Volumes can hold data you want. Waiting gives you time to mark one Keep.",
+  "3bd42d69fffd52db": "Remove images",
+  "910cb3f803a44fde": "Only images the thread built or pulled, and only if nothing else uses them.",
+  "755df8cdd5d23267": "Stop containers when a thread is archived",
+  "0288cb8e04e6d0e0": "Unarchiving starts the same containers again.",
+  "976608f077d0449e": "Containers",
+  "f238023949775432": "Networks",
+  "1194418cd2569a83": "Volumes",
+  "4188ef53a7b02ef1": "Images",
+  "5558452323257b22": "Right away",
+  "a83a4abb7f0fc974": ["After ", ["days"], " days"],
+  "9e2be427e443b069": "Inherit",
+  "d292627e33bc2cc2": "Custom",
   "54da6e3aecb976b5": "Could not read what Adopt would move.",
   "379181f49e7c8234": "Adopt failed.",
   "4078a564e0e04343": "Adopt stack into thread",
@@ -15938,13 +16116,21 @@
   "f6e72f9bac870c49": "Docker engine",
   "d5eacfca9bdfa62b": "Find automatically",
   "767b5cc6ad883a10": "No Docker engine found",
+  "bb83d16f0aa72f6c": "Removing",
+  "c364f71cb094fd1f": [
+    "Removed in ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " day"],
+        "other": [["count"], " days"]
+      }
+    ]
+  ],
   "9be4e06860a073e2": "Inferred",
   "1415d99f868ee9c3": ["Access: ", ["count"]],
   "04d01774687ef70c": "Kept",
-  "976608f077d0449e": "Containers",
-  "1194418cd2569a83": "Volumes",
-  "f238023949775432": "Networks",
-  "4188ef53a7b02ef1": "Images",
   "82599ed907683dd4": ["Show ", ["count"]],
   "b9d6733cf907cc78": "Resources",
   "b3015cf84d5cd896": "What is on this engine, by owner. Adopt gives something of yours to a thread or project; Keep holds a thread's resource when the thread is deleted.",
@@ -15979,7 +16165,7 @@
     },
     " running"
   ],
-  "5b953bf05b020594": "Choose one machine to see its Docker engine.",
+  "23aff293278e078b": "Choose one machine to see its Docker engine, resources and agent access.",
   "0cffa622d8f58534": "This machine’s Noli does not serve Docker. Update it to see its engine here.",
   "b7081d2139dc9690": ["Signed in as ", ["account"], " with the access token saved here."],
   "093313bf5d058a1a": ["Signed in as ", ["account"], " with EXPO_TOKEN on the server."],
@@ -16488,7 +16674,6 @@
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
   "a8db80235fa5f820": "Reset skipped runs kept to default",
   "b02798098387a77e": "Skipped runs kept",
-  "bb45f1f3e73b1a88": "Mixed",
   "bfe8496c33b2169d": "Background compaction",
   "32e8a8f65f6d7695": "Agents reach HTTP MCP servers through Noli, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
   "889c35cc22f62748": "MCP gateway",
@@ -18002,9 +18187,7 @@
   "f9f3f5a213e56730": "Never",
   "747a2a601e144c99": "Text generation model",
   "a0eb7688cfcce321": "Source control writer model",
-  "efc2eb36edee473b": "Inherit",
   "2cceb4a0925c8b62": "On",
-  "a11352ac52199199": "Off",
   "999562c318a5feab": [
     [
       "count",
@@ -19186,11 +19369,9 @@
   "13d078f8b571281a": "Delete now",
   "658e08b27c9e0eeb": "Last run",
   "4b2f52e1b5de48cb": "Update the selected environments to use storage cleanup, or choose a machine that supports it.",
-  "322ac4ef68a717f0": "Mixed across selected machines",
   "5fbcb53641bf6fa4": "Update the selected machines to configure project worktree cleanup.",
   "ad35914203cbbcf8": "Automatic worktree cleanup",
   "a086e2c3cf2cb8b4": "Keep this project's worktrees until you delete them manually.",
-  "aefb897336d83a00": "Use these rules for this project.",
   "4b79ca149209a529": "Use each machine's worktree cleanup settings.",
   "152b32038c047f5d": "Delete worktrees with deleted threads",
   "b56e53355a6f79d5": "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.",
@@ -19222,8 +19403,6 @@
     },
     ": Nothing needed cleanup."
   ],
-  "9e2be427e443b069": "Inherit",
-  "d292627e33bc2cc2": "Custom",
   "a899361f5deb3476": "Any local files",
   "8c92f29a2b29adb5": "Uncommitted changes",
   "deb572d6e83f3818": "Edited tracked files",
@@ -20222,6 +20401,8 @@
   "a0e308f4810f140c": "docker engine socket context colima orbstack desktop rootless disk space refresh",
   "3269f1a829ed4342": "Docker resources",
   "b41a716d9578e9e7": "containers images volumes networks compose yours",
+  "4cabe8bb55f612b3": "Docker deletion rules",
+  "f73ccd1886abbbfe": "delete thread archive unarchive stop containers networks volumes images remove keep days project cleanup",
   "ebfa0be528ad4d0d": "Docker agent access",
   "1ba7d8f5b5ae4ce1": "agents socket privileged capabilities devices gpu bind mounts folders ports ask allow refuse codex sandbox approval",
   "57f4ae0cbcf14d19": "Browser profiles",

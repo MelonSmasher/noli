@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the proxy listens on Unix sockets, hashes names for their paths, resolves bind sources through symlinks and reads the machine's interfaces.
 import {
   DOCKER_ACCESS_LIST_MAX,
+  DOCKER_DELETION_PREVIEW_MAX,
   DOCKER_TOOL_LIST_MAX,
   DOCKER_TOOL_LOG_LINES_MAX,
   DOCKER_TOOL_OUTPUT_MAX_BYTES,
@@ -15,6 +16,10 @@ import {
   type DockerAdoptInput,
   type DockerAdoptPreview,
   type DockerAdoptTarget,
+  type DockerCleanupRules,
+  type DockerProjectRemovalPreview,
+  type DockerResourceKey,
+  type DockerThreadDeletionPreview,
   type DockerEngineProduct,
   type DockerListAccessInput,
   type DockerOwner,
@@ -220,8 +225,65 @@ export class DockerProxy extends Context.Service<
       target: DockerToolTarget,
       actor: DockerActor,
     ) => Effect.Effect<string, DockerOwnershipError>;
+    /** A due removal, rechecked first; `kept` says why it stays (it then moves to the project). */
+    readonly removeRecorded: (
+      row: DockerResources.DockerResourceRow,
+      nowMs: number,
+    ) => Effect.Effect<DockerRemovalOutcome, DockerEngineUnavailable>;
+    /** Stops the thread's running containers for an archive, recording `stopped_by`. */
+    readonly suspendThread: (
+      rows: ReadonlyArray<DockerResources.DockerResourceRow>,
+    ) => Effect.Effect<
+      { readonly stopped: ReadonlyArray<string>; readonly removedByDocker: ReadonlyArray<string> },
+      DockerEngineUnavailable
+    >;
+    /** Starts what archive stopped; answers the starts that failed, in words. */
+    readonly resumeThread: (
+      rows: ReadonlyArray<DockerResources.DockerResourceRow>,
+    ) => Effect.Effect<ReadonlyArray<string>, DockerEngineUnavailable>;
+    readonly previewThreadDeletion: (
+      threadId: ThreadId,
+      rules: DockerCleanupRules,
+    ) => Effect.Effect<DockerThreadDeletionPreview, DockerOwnershipError>;
+    readonly previewProjectRemoval: (
+      projectId: ProjectId,
+    ) => Effect.Effect<DockerProjectRemovalPreview, DockerOwnershipError>;
+    readonly scheduleRemoval: (
+      keys: ReadonlyArray<DockerResourceKey>,
+    ) => Effect.Effect<void, DockerOwnershipError>;
   }
 >()("noli/docker/DockerProxy") {}
+
+export type DockerRemovalOutcome =
+  | { readonly kind: "removed" | "gone" | "skipped" | "unavailable" }
+  | { readonly kind: "kept"; readonly reason: string };
+
+/** A thread's row its deletion leaves to the project: a rule off for its kind. */
+export function dockerCleanupLeaves(
+  row: DockerResources.DockerResourceRow,
+  rules: DockerCleanupRules,
+): boolean {
+  if (row.kind === "tag" || row.keep !== null || row.removeAfterMs !== null) return false;
+  if (row.kind === "image" && row.shared) return false;
+  return dockerRemovalDelayDays(row.kind, rules) === null;
+}
+
+/** Days a deleted thread's resource of this kind waits: null when its rule is off. */
+export function dockerRemovalDelayDays(
+  kind: DockerResourceKind,
+  rules: DockerCleanupRules,
+): number | null {
+  switch (kind) {
+    case "container":
+      return rules.containersOnDelete ? 0 : null;
+    case "network":
+      return rules.networksOnDelete ? 0 : null;
+    case "volume":
+      return rules.volumesOnDelete;
+    case "image":
+      return rules.imagesOnDelete;
+  }
+}
 
 /**
  * A container's log as text: Docker frames stdout and stderr unless it has a TTY. The last
@@ -332,6 +394,9 @@ const SOCKET_THREAD_HASH = 12;
 const JSON_BODY_MAX_BYTES = 1024 * 1024;
 /** A request that arrives before the engine is listed waits this long for it. */
 const ENGINE_WAIT = Duration.seconds(10);
+/** Docker's stop waits up to 10 s per container; archive stops a few at once. */
+const SUSPEND_CONCURRENCY = 4;
+const PROJECT_REMOVAL_VOLUMES_MAX = 20;
 /** Binding waits at most this long to learn the engine's product. */
 const BIND_ENGINE_WAIT = Duration.seconds(3);
 const BUILT_IN_NETWORKS = new Set(["bridge", "none"]);
@@ -992,14 +1057,33 @@ const make = Effect.gen(function* () {
     return { body: parsed as Json } as const;
   });
 
+  /**
+   * A row landing after its thread's socket was unbound may come after the thread's deletion ran
+   * (a create still in flight): it goes to the project, or stays yours once the project is gone,
+   * and a tag-only row is dropped.
+   */
+  const landedRow = Effect.fnUntraced(function* (row: DockerResources.DockerResourceRow) {
+    if (row.owner.kind !== "thread" || bound.has(row.owner.threadId)) return row;
+    const thread = yield* projections
+      .findThread(row.owner.threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (thread !== null && thread.deletedAt === null) return row;
+    if (row.kind === "tag") return null;
+    const project = yield* projects
+      .get(row.owner.projectId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    return Option.isNone(project)
+      ? null
+      : { ...row, owner: { kind: "project", projectId: row.owner.projectId } as const };
+  });
+
   const writeRow = (row: DockerResources.DockerResourceRow) =>
-    resources
-      .record(row)
-      .pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Could not record a Docker resource; it stays the user's.", cause),
-        ),
-      );
+    landedRow(row).pipe(
+      Effect.flatMap((landed) => (landed === null ? Effect.void : resources.record(landed))),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not record a Docker resource; it stays the user's.", cause),
+      ),
+    );
 
   const newRow = (
     session: Session,
@@ -3348,14 +3432,26 @@ const make = Effect.gen(function* () {
       return;
     }
     const pin = actor.kind === "user" ? "user" : "agent";
-    if (row.keep === pin || row.keep === "user") return;
+    if ((row.keep === pin || row.keep === "user") && row.removeAfterMs === null) return;
     if (yield* removesItself(state, input.kind, id)) {
       return yield* new DockerActionRefused({
         reason: `${entry.name} removes itself when it stops, so it can't be kept.`,
       });
     }
+    // Keep on a pending removal (its thread was deleted) moves it to the project instead.
     yield* resources
-      .update(state.engineId, input.kind, id, { keep: pin })
+      .update(
+        state.engineId,
+        input.kind,
+        id,
+        row.removeAfterMs === null
+          ? { keep: pin }
+          : {
+              keep: row.keep ?? pin,
+              removeAfterMs: null,
+              owner: { kind: "project", projectId: row.owner.projectId },
+            },
+      )
       .pipe(Effect.catch(unrecorded));
   }, Effect.scoped);
 
@@ -3850,6 +3946,272 @@ const make = Effect.gen(function* () {
     return `Removed ${label}.`;
   }, Effect.scoped);
 
+  const ancestorFilter = (imageId: string) =>
+    encodeURIComponent(JSON.stringify({ ancestor: [imageId] }));
+
+  /**
+   * Removes a thread's or project's resource whose removal is due, rechecking it first: still
+   * recorded and due, not kept, the same resource. Containers are stopped first, then removed
+   * with `v=false`; an image only with every tag it has recorded and no container using it.
+   */
+  const removeRecorded = Effect.fn("DockerProxy.removeRecorded")(function* (
+    due: DockerResources.DockerResourceRow,
+    nowMs: number,
+  ) {
+    const state = yield* engineState();
+    if (state.engineId !== due.engineId) return { kind: "unavailable" } as const;
+    const row = state.rows.get(DockerResources.dockerRowKey(due.kind, due.dockerId));
+    if (row === undefined) return { kind: "gone" } as const;
+    if (row.removeAfterMs === null || row.removeAfterMs > nowMs)
+      return { kind: "skipped" } as const;
+    if (row.kind === "tag") return { kind: "gone" } as const;
+    if (row.keep !== null) return { kind: "kept", reason: "kept" } as const;
+    const found = yield* resolve(state, row.kind, row.dockerId);
+    if (found === null || found.id !== row.dockerId) return { kind: "gone" } as const;
+    if (row.kind === "volume" && found.createdAtMs !== row.createdAtMs) {
+      return { kind: "gone" } as const;
+    }
+    const outcome = (answer: { readonly status: number; readonly body: unknown }) =>
+      answer.status === 200 || answer.status === 204
+        ? ({ kind: "removed" } as const)
+        : answer.status === 404
+          ? ({ kind: "gone" } as const)
+          : ({
+              kind: "kept",
+              reason: text(record(answer.body).message) || `HTTP ${answer.status}`,
+            } as const);
+    switch (row.kind) {
+      case "container": {
+        const stopped = yield* state.docker.send(
+          "stop container",
+          "POST",
+          `/containers/${found.id}/stop`,
+        );
+        if (stopped.status === 404) return { kind: "gone" } as const;
+        const removed = yield* state.docker.send(
+          "remove container",
+          "DELETE",
+          `/containers/${found.id}?v=false&force=false`,
+        );
+        // A `--rm` container is already being removed by Docker once it stopped.
+        if (removed.status === 409 && record(record(found.json).HostConfig).AutoRemove === true) {
+          return { kind: "gone" } as const;
+        }
+        return outcome(removed);
+      }
+      case "network":
+      case "volume":
+        return outcome(
+          yield* state.docker.send(
+            `remove ${row.kind}`,
+            "DELETE",
+            INSPECT_PATHS[row.kind](found.id),
+          ),
+        );
+      case "image": {
+        if (row.shared) return { kind: "kept", reason: "shared with another thread" } as const;
+        const repoTags = (Array.isArray(found.json.RepoTags) ? found.json.RepoTags : [])
+          .map(text)
+          .filter((tag) => tag !== "" && tag !== "<none>:<none>");
+        const foreign = repoTags.filter((tag) => !row.tags.includes(tag));
+        if (foreign.length > 0) {
+          return { kind: "kept", reason: `has other tags (${foreign.join(", ")})` } as const;
+        }
+        // Checked first: removing by ID untags its other names before Docker could refuse.
+        const users = yield* state.docker.send(
+          "list containers",
+          "GET",
+          `/containers/json?all=1&filters=${ancestorFilter(found.id)}`,
+        );
+        if (users.status !== 200 || !Array.isArray(users.body) || users.body.length > 0) {
+          return { kind: "kept", reason: "in use" } as const;
+        }
+        const removed = yield* removeImage(state, null, found, found.id, (id, query) =>
+          state.docker
+            .send("remove image", "DELETE", `/images/${id ?? found.id}?${query}`)
+            .pipe(Effect.orElseSucceed(() => ({ status: 0, body: null }))),
+        );
+        return "refusal" in removed
+          ? ({ kind: "kept", reason: removed.refusal } as const)
+          : outcome(removed.done);
+      }
+    }
+  }, Effect.scoped);
+
+  /** Stops the thread's running containers for an archive; unarchive starts the same ones. */
+  const suspendThread = Effect.fn("DockerProxy.suspendThread")(function* (
+    rows: ReadonlyArray<DockerResources.DockerResourceRow>,
+  ) {
+    const state = yield* engineState();
+    const running = rows.filter(
+      (row) =>
+        row.kind === "container" &&
+        row.engineId === state.engineId &&
+        state.view.entries.get(DockerInventory.dockerEntryKey("container", row.dockerId))?.state ===
+          "running",
+    );
+    const stopped: Array<string> = [];
+    const removedByDocker: Array<string> = [];
+    yield* Effect.forEach(
+      running,
+      Effect.fnUntraced(function* (row) {
+        const found = yield* resolve(state, "container", row.dockerId);
+        if (found === null) return;
+        const answer = yield* state.docker.send(
+          "stop container",
+          "POST",
+          `/containers/${found.id}/stop`,
+        );
+        if (answer.status !== 204) return;
+        if (record(found.json.HostConfig).AutoRemove === true) {
+          removedByDocker.push(found.name);
+          return;
+        }
+        stopped.push(found.name);
+        yield* resources
+          .update(row.engineId, "container", row.dockerId, { stoppedBy: "archive" })
+          .pipe(Effect.ignore);
+      }),
+      { concurrency: SUSPEND_CONCURRENCY, discard: true },
+    );
+    return { stopped, removedByDocker };
+  }, Effect.scoped);
+
+  /** Starts what archive stopped, each start rechecking its bind sources; answers what failed. */
+  const resumeThread = Effect.fn("DockerProxy.resumeThread")(function* (
+    rows: ReadonlyArray<DockerResources.DockerResourceRow>,
+  ) {
+    const state = yield* engineState();
+    const failed: Array<string> = [];
+    yield* Effect.forEach(
+      rows.filter((row) => row.stoppedBy === "archive" && row.engineId === state.engineId),
+      (row) =>
+        containerAction("start", row.dockerId, { kind: "user" }).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              // A container that is gone has nothing to start.
+              if (!error.message.startsWith("Noli: there is no ")) failed.push(error.message);
+            }),
+          ),
+          Effect.andThen(
+            resources
+              .update(row.engineId, "container", row.dockerId, { stoppedBy: null })
+              .pipe(Effect.ignore),
+          ),
+        ),
+      { concurrency: SUSPEND_CONCURRENCY, discard: true },
+    );
+    return failed;
+  }, Effect.scoped);
+
+  const entryOf = (state: EngineState, row: DockerResources.DockerResourceRow) =>
+    row.kind === "tag"
+      ? undefined
+      : state.view.entries.get(DockerInventory.dockerEntryKey(row.kind, row.dockerId));
+  const sizeOf = (state: EngineState, row: DockerResources.DockerResourceRow) =>
+    row.kind === "tag"
+      ? undefined
+      : state.view.sizes.get(DockerInventory.dockerEntryKey(row.kind, row.dockerId));
+
+  /**
+   * What deleting the thread leaves to its project because a rule is off. A `--rm` container's
+   * anonymous volumes go with it, so they are listed under it, or not at all when it is removed.
+   */
+  const previewThreadDeletion = Effect.fn("DockerProxy.previewThreadDeletion")(function* (
+    threadId: ThreadId,
+    rules: DockerCleanupRules,
+  ) {
+    const state = yield* engineState();
+    const rows = (yield* resources.threadRows(threadId).pipe(Effect.catch(unrecorded))).filter(
+      (row) => row.engineId === state.engineId && row.owner.kind === "thread",
+    );
+    const left = rows.filter(
+      (row) => dockerCleanupLeaves(row, rules) && entryOf(state, row) !== undefined,
+    );
+    if (left.length === 0) return { items: [], more: 0 } satisfies DockerThreadDeletionPreview;
+    const volumes = new Set(rows.filter((row) => row.kind === "volume").map((row) => row.dockerId));
+    const containers = rows.filter(
+      (row) =>
+        row.kind === "container" &&
+        (left.includes(row) ||
+          entryOf(state, row)?.mounts?.some((name) => volumes.has(name)) === true),
+    );
+    // A `--rm` container's anonymous volumes, by container.
+    const removedWith = new Map<string, ReadonlyArray<string>>();
+    yield* Effect.forEach(
+      containers,
+      Effect.fnUntraced(function* (row) {
+        const found = yield* resolve(state, "container", row.dockerId);
+        if (found === null || record(found.json.HostConfig).AutoRemove !== true) return;
+        const anonymous = (Array.isArray(found.json.Mounts) ? found.json.Mounts : [])
+          .map(record)
+          .filter((mount) => mount.Type === "volume" && volumes.has(text(mount.Name)))
+          .map((mount) => text(mount.Name));
+        removedWith.set(row.dockerId, anonymous);
+      }),
+      { concurrency: SUSPEND_CONCURRENCY, discard: true },
+    );
+    const goesWithContainer = new Set([...removedWith.values()].flat());
+    const items = left
+      .filter((row) => !(row.kind === "volume" && goesWithContainer.has(row.dockerId)))
+      .map((row) => {
+        const entry = entryOf(state, row)!;
+        const size = sizeOf(state, row);
+        const withIt = removedWith.get(row.dockerId);
+        return {
+          kind: entry.kind,
+          id: entry.id,
+          name: entry.name,
+          ...(size === undefined ? {} : { sizeBytes: size }),
+          ...(withIt === undefined || withIt.length === 0 ? {} : { removedWith: withIt }),
+        };
+      });
+    return {
+      items: items.slice(0, DOCKER_DELETION_PREVIEW_MAX),
+      more: Math.max(0, items.length - DOCKER_DELETION_PREVIEW_MAX),
+    } satisfies DockerThreadDeletionPreview;
+  }, Effect.scoped);
+
+  /** What removing a project removes: its threads' and its own resources, volumes when asked. */
+  const previewProjectRemoval = Effect.fn("DockerProxy.previewProjectRemoval")(function* (
+    projectId: ProjectId,
+  ) {
+    const state = yield* engineState();
+    const rows = (yield* resources.projectRows(projectId).pipe(Effect.catch(unrecorded))).filter(
+      (row) => row.engineId === state.engineId && entryOf(state, row) !== undefined,
+    );
+    const counts = { containers: 0, networks: 0, images: 0, kept: 0 };
+    const volumes: Array<{ readonly name: string; readonly sizeBytes?: number }> = [];
+    for (const row of rows) {
+      if (row.kind === "tag") continue;
+      if (row.keep !== null || (row.kind === "image" && row.shared)) counts.kept += 1;
+      else if (row.kind === "volume") {
+        const size = sizeOf(state, row);
+        volumes.push({ name: row.dockerId, ...(size === undefined ? {} : { sizeBytes: size }) });
+      } else counts[`${row.kind}s`] += 1;
+    }
+    return {
+      ...counts,
+      volumes: volumes.slice(0, PROJECT_REMOVAL_VOLUMES_MAX),
+      moreVolumes: Math.max(0, volumes.length - PROJECT_REMOVAL_VOLUMES_MAX),
+    } satisfies DockerProjectRemovalPreview;
+  }, Effect.scoped);
+
+  /** The delete prompt's Remove: these thread or project resources are due now. */
+  const scheduleRemoval = Effect.fn("DockerProxy.scheduleRemoval")(function* (
+    keys: ReadonlyArray<DockerResourceKey>,
+  ) {
+    const state = yield* engineState();
+    const nowMs = yield* Clock.currentTimeMillis;
+    const due: Array<DockerResources.DockerResourceRow> = [];
+    for (const key of keys) {
+      const row = state.rows.get(DockerResources.dockerRowKey(key.kind, key.id));
+      if (row === undefined || row.keep !== null) continue;
+      due.push({ ...row, removeAfterMs: nowMs, updatedAtMs: nowMs });
+    }
+    yield* resources.apply({ write: due, remove: [] }).pipe(Effect.catch(unrecorded));
+  }, Effect.scoped);
+
   yield* inventory.startsToCheck.pipe(
     Stream.runForEach((start) =>
       recheckStart(start).pipe(
@@ -3900,6 +4262,12 @@ const make = Effect.gen(function* () {
     logs,
     containerAction,
     remove: removeResource,
+    removeRecorded,
+    suspendThread,
+    resumeThread,
+    previewThreadDeletion,
+    previewProjectRemoval,
+    scheduleRemoval,
   });
 });
 

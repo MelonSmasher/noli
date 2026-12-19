@@ -14,10 +14,11 @@ import {
   type EnvironmentId,
 } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
-import { T, useGT, useMessages, Var } from "gt-react";
-import { ContainerIcon, HardDriveIcon, LayersIcon, NetworkIcon } from "lucide-react";
+import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { ClockIcon, ContainerIcon, HardDriveIcon, LayersIcon, NetworkIcon } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { formatBytes } from "../../lib/formatBytes";
@@ -34,6 +35,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { DockerAccessSettings } from "./DockerAccessSettings";
+import { DockerCleanupSettings } from "./DockerCleanupSettings";
 import { DockerAccessHeld, DockerResourceActions } from "./DockerOwnershipActions";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
@@ -327,6 +329,23 @@ function resourceDetail(resource: DockerResource, gt: ReturnType<typeof useGT>):
   }
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A deleted thread's resource waiting out its rule's delay; Keep moves it to the project. */
+function PendingRemoval({ removeAfter }: { readonly removeAfter: DateTime.Utc }) {
+  const gt = useGT();
+  const now = Date.parse(useNowMinute());
+  const days = Math.ceil((DateTime.toEpochMillis(removeAfter) - now) / DAY_MS);
+  return (
+    <Badge size="sm" variant="warning" title={DateTime.formatIso(removeAfter)}>
+      <ClockIcon aria-hidden className="size-3" />
+      {days <= 0
+        ? gt`Removing`
+        : gt`Removed in ${plural({ count: days }, { one: part`${{ count: days }} day`, other: part`${{ count: days }} days` })}`}
+    </Badge>
+  );
+}
+
 function ResourceRow({
   environmentId,
   scope,
@@ -371,6 +390,9 @@ function ResourceRow({
         </Badge>
       ) : null}
       {resource.keep ? <Badge size="sm" variant="outline">{gt`Kept`}</Badge> : null}
+      {resource.removeAfter !== undefined ? (
+        <PendingRemoval removeAfter={resource.removeAfter} />
+      ) : null}
       <Badge size="sm" variant="outline">
         {resource.owner.kind === "user"
           ? gt`Yours`
@@ -606,6 +628,7 @@ function DockerMachine({
         error={resources.error}
       />
       <DockerAccessHeld environmentId={environmentId} />
+      <DockerCleanupSettings />
       <DockerAccessSettings
         environmentId={environmentId}
         projectId={scope.kind === "project" ? scope.projectId : null}
@@ -623,9 +646,13 @@ export function DockerSettingsPanel() {
   return (
     <SettingsPageContainer width="expanded">
       {target === null ? (
-        <p className="text-sm text-muted-foreground">
-          <T>Choose one machine to see its Docker engine.</T>
-        </p>
+        <>
+          <p className="text-sm text-muted-foreground">
+            <T>Choose one machine to see its Docker engine, resources and agent access.</T>
+          </p>
+          {/* Deletion rules apply across machines, like worktree cleanup. */}
+          {scope.kind === "unavailable" ? null : <DockerCleanupSettings />}
+        </>
       ) : !serves ? (
         <p className="text-sm text-muted-foreground">
           <T>This machine’s Noli does not serve Docker. Update it to see its engine here.</T>

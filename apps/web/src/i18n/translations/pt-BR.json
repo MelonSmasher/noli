@@ -5629,6 +5629,149 @@
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Pergunte qualquer coisa. @ arquivos, $ skills, / comandos",
   "33d049d4935616a6": "Menu de contexto",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " contêiner"],
+        "other": [["count"], " contêineres"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rede"],
+        "other": [["count"], " redes"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume"],
+        "other": [["count"], " volumes"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagem"],
+        "other": [["count"], " imagens"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["A remoção de contêineres está desativada para ", ["project"], "."],
+  "9cf5d15a338df139": ["A remoção de redes está desativada para ", ["project"], "."],
+  "0848c0b205a58af1": ["A remoção de volumes está desativada para ", ["project"], "."],
+  "40ec744da8b568d8": ["A remoção de imagens está desativada para ", ["project"], "."],
+  "f190368138f50c71": [
+    ["name"],
+    ", com ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume anônimo que é removido junto"],
+        "other": [["count"], " volumes anônimos que são removidos junto"]
+      }
+    ]
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remover também o volume do Docker desta thread?",
+        "other": "Remover também os volumes do Docker desta thread?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "Remover também os recursos do Docker desta thread?",
+  "de011bb1c09e1e54": ["“", ["title"], "” tem ", ["counts"], ": ", ["list"], "."],
+  "330e98bf543961c5": ["E mais ", ["more"], "."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Se você o mantiver, ele passa para o projeto e aparece em Limpeza do Docker.",
+        "other": "Se você os mantiver, eles passam para o projeto e aparecem em Limpeza do Docker."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remover volume",
+        "other": "Remover volumes"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Removê-lo",
+        "other": "Removê-los"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["Manter em ", ["project"]],
+  "df1b72d825982c24": ["Thread excluída: ", ["counts"], " mantidos em ", ["project"]],
+  "3daa1ef7a6133e16": ["Docker: ", ["counts"], " são removidos junto."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " recurso do Docker mantido continua na máquina como seu."],
+        "other": [["count"], " recursos do Docker mantidos continuam na máquina como seus."]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Remover também o volume do Docker do projeto?",
+        "other": "Remover também os volumes do Docker do projeto?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " e suas threads têm ", ["counts"], ": ", ["names"], "."],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Se você o mantiver, ele continua na máquina como seu.",
+        "other": "Se você os mantiver, eles continuam na máquina como seus."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Manter volume",
+        "other": "Manter volumes"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Editor",
   "9cabf6351248fa9d": "Abrir no editor",
   "e24e37b097fc521a": ["Abrir no ", ["editor"]],
@@ -8354,6 +8497,13 @@
   "e7948a6f2bea1555": "Falha ao desfazer o arquivamento",
   "99a1e8b0fadf39c2": "Esta é a única thread vinculada a este worktree:",
   "82c8341b89d7abbf": "Excluir o worktree também?",
+  "347b078ab81da55d": "seu projeto",
+  "75c0d06d2a6f7b74": "Recursos do Docker foram mantidos",
+  "e80aaf881f9c8fd6": [
+    "Eles foram movidos para ",
+    ["project"],
+    "; remova-os nas configurações do Docker."
+  ],
   "0ee960d023f87dd9": "Esta conexão não pode mais remover worktrees.",
   "e0cbb5c79ac6b295": "Falha ao excluir o worktree",
   "3599d3336a5a308f": "Worktree excluído, mas a atualização do status do Git falhou",
@@ -16080,6 +16230,37 @@
   "fc0044675f8c903d": "Alterar o acesso ao Docker exige acesso total a esta máquina; altere-o nessa máquina.",
   "c4bb72dccd606c6e": "Os agentes não recebem um socket do Docker nesta máquina. Ative-o com Todos os projetos selecionado.",
   "111a44209dc6e701": "Remover",
+  "feb9b47422d773ef": "Tudo marcado como Manter",
+  "52c08cbf954bdd2b": "Removido ao excluir",
+  "194c4a3f58811f3e": "Passa para o projeto",
+  "bb45f1f3e73b1a88": "Misto",
+  "322ac4ef68a717f0": "Misto entre as máquinas selecionadas",
+  "b72714a162df75d7": "Quando uma thread é excluída",
+  "24336fa645696548": "Atualize as máquinas selecionadas para definir regras de exclusão do Docker.",
+  "6fa78f03c6234a10": "Limpeza do Docker",
+  "d3dad0bdd7613ac8": "Todo recurso do Docker de uma thread excluída passa para este projeto, e arquivar não para nada.",
+  "aefb897336d83a00": "Usa estas regras neste projeto.",
+  "164767b86981acae": "Usar as regras de exclusão do Docker de cada máquina.",
+  "efc2eb36edee473b": "Herdar",
+  "a11352ac52199199": "Desativado",
+  "9a1a555d47f803a4": "Remover contêineres",
+  "a62bf75b3e87b69c": "Os contêineres de uma stack do compose são removidos juntos.",
+  "e6c641eae64294ac": "Remover redes",
+  "225c491fc352e7a5": "Quando nenhum contêiner as usa.",
+  "e329469deeb616b9": "Remover volumes",
+  "e85c676ecdf81584": "Volumes podem guardar dados que você quer. Esperar dá tempo para marcar um como Manter.",
+  "3bd42d69fffd52db": "Remover imagens",
+  "910cb3f803a44fde": "Somente imagens que a thread construiu ou baixou, e somente se nada mais as usar.",
+  "755df8cdd5d23267": "Parar contêineres quando uma thread for arquivada",
+  "0288cb8e04e6d0e0": "Desarquivar inicia os mesmos contêineres de novo.",
+  "976608f077d0449e": "Contêineres",
+  "f238023949775432": "Redes",
+  "1194418cd2569a83": "Volumes",
+  "4188ef53a7b02ef1": "Imagens",
+  "5558452323257b22": "Imediatamente",
+  "a83a4abb7f0fc974": ["Após ", ["days"], " dias"],
+  "9e2be427e443b069": "Herdar",
+  "d292627e33bc2cc2": "Personalizado",
   "54da6e3aecb976b5": "Não foi possível ler o que Adotar moveria.",
   "379181f49e7c8234": "Falha ao adotar.",
   "4078a564e0e04343": "Adotar stack no thread",
@@ -16146,13 +16327,21 @@
   "f6e72f9bac870c49": "Engine do Docker",
   "d5eacfca9bdfa62b": "Encontrar automaticamente",
   "767b5cc6ad883a10": "Nenhuma engine do Docker encontrada",
+  "bb83d16f0aa72f6c": "Removendo",
+  "c364f71cb094fd1f": [
+    "Removido em ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dia"],
+        "other": [["count"], " dias"]
+      }
+    ]
+  ],
   "9be4e06860a073e2": "Inferido",
   "1415d99f868ee9c3": ["Acesso: ", ["count"]],
   "04d01774687ef70c": "Mantido",
-  "976608f077d0449e": "Contêineres",
-  "1194418cd2569a83": "Volumes",
-  "f238023949775432": "Redes",
-  "4188ef53a7b02ef1": "Imagens",
   "82599ed907683dd4": ["Mostrar ", ["count"]],
   "b9d6733cf907cc78": "Recursos",
   "b3015cf84d5cd896": "O que há neste mecanismo, por dono. Adotar entrega algo seu a um thread ou projeto; Manter guarda o recurso de um thread quando ele é excluído.",
@@ -16187,7 +16376,7 @@
     },
     " em execução"
   ],
-  "5b953bf05b020594": "Escolha uma máquina para ver a engine do Docker dela.",
+  "23aff293278e078b": "Escolha uma máquina para ver o mecanismo do Docker, os recursos e o acesso dos agentes.",
   "0cffa622d8f58534": "O Noli desta máquina não oferece Docker. Atualize-o para ver a engine aqui.",
   "b7081d2139dc9690": ["Conectado como ", ["account"], " com o token de acesso salvo aqui."],
   "093313bf5d058a1a": ["Conectado como ", ["account"], " com o EXPO_TOKEN do servidor."],
@@ -16696,7 +16885,6 @@
   "1740c3938dd7faa9": "Quantas execuções ignoradas cada workflow mantém no histórico. Execuções ignoradas mais antigas são excluídas; execuções que fizeram algo são sempre mantidas.",
   "a8db80235fa5f820": "Redefinir execuções ignoradas mantidas para o padrão",
   "b02798098387a77e": "Execuções ignoradas mantidas",
-  "bb45f1f3e73b1a88": "Misto",
   "bfe8496c33b2169d": "Compactação em segundo plano",
   "32e8a8f65f6d7695": "Os agentes acessam servidores MCP HTTP pelo Noli, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "889c35cc22f62748": "Gateway MCP",
@@ -18212,9 +18400,7 @@
   "f9f3f5a213e56730": "Nunca",
   "747a2a601e144c99": "Modelo de geração de texto",
   "a0eb7688cfcce321": "Modelo de escrita para controle de versão",
-  "efc2eb36edee473b": "Herdar",
   "2cceb4a0925c8b62": "Ativado",
-  "a11352ac52199199": "Desativado",
   "999562c318a5feab": [
     [
       "count",
@@ -19403,11 +19589,9 @@
   "13d078f8b571281a": "Excluir agora",
   "658e08b27c9e0eeb": "Última execução",
   "4b2f52e1b5de48cb": "Atualize os ambientes selecionados para usar a limpeza de armazenamento ou escolha uma máquina que a suporte.",
-  "322ac4ef68a717f0": "Misto entre as máquinas selecionadas",
   "5fbcb53641bf6fa4": "Atualize as máquinas selecionadas para configurar a limpeza de worktrees do projeto.",
   "ad35914203cbbcf8": "Limpeza automática de worktrees",
   "a086e2c3cf2cb8b4": "Mantém os worktrees deste projeto até você excluí-los manualmente.",
-  "aefb897336d83a00": "Usa estas regras neste projeto.",
   "4b79ca149209a529": "Usa as configurações de limpeza de worktrees de cada máquina.",
   "152b32038c047f5d": "Excluir worktrees de threads excluídas",
   "b56e53355a6f79d5": "Remove worktrees sem uso quando threads ativas ou arquivadas são excluídas. Worktrees com alterações locais são mantidos.",
@@ -19439,8 +19623,6 @@
     },
     ": nada precisava de limpeza."
   ],
-  "9e2be427e443b069": "Herdar",
-  "d292627e33bc2cc2": "Personalizado",
   "a899361f5deb3476": "Quaisquer arquivos locais",
   "8c92f29a2b29adb5": "Alterações sem commit",
   "deb572d6e83f3818": "Arquivos rastreados editados",
@@ -20460,6 +20642,8 @@
   "a0e308f4810f140c": "docker engine motor socket contexto colima orbstack desktop rootless disco espaço atualizar",
   "3269f1a829ed4342": "Recursos do Docker",
   "b41a716d9578e9e7": "contêineres imagens volumes redes compose seus",
+  "4cabe8bb55f612b3": "Regras de exclusão do Docker",
+  "f73ccd1886abbbfe": "excluir thread arquivar desarquivar parar contêineres redes volumes imagens remover manter dias projeto limpeza",
   "ebfa0be528ad4d0d": "Acesso dos agentes ao Docker",
   "1ba7d8f5b5ae4ce1": "agentes socket privilegiado capacidades dispositivos gpu montagens bind pastas portas perguntar permitir recusar codex sandbox aprovação",
   "57f4ae0cbcf14d19": "Perfis do navegador",

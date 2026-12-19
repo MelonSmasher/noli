@@ -61,6 +61,7 @@ export const projectMutationOperation = Effect.fn("projectMutationOperation")(fu
         commandId: mutation.commandId,
         projectId: mutation.projectId,
         ...(mutation.force === undefined ? {} : { force: mutation.force }),
+        ...(mutation.dockerVolumes === undefined ? {} : { dockerVolumes: mutation.dockerVolumes }),
       });
   }
 });

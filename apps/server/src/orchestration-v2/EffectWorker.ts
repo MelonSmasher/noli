@@ -696,6 +696,14 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          // Each rechecks the thread's state first and logs rather than fails: Docker work never
+          // holds the thread's later effects in retries.
+          case "docker.suspend":
+            return resourceCleanup.suspendDocker(effect.threadId);
+          case "docker.resume":
+            return resourceCleanup.resumeDocker(effect.threadId);
+          case "docker.cleanup":
+            return resourceCleanup.cleanupDocker(effect.threadId, effect.request.rules);
           case "preview.cleanup":
             return resourceCleanup.cleanupPreviews(effect.threadId).pipe(
               Effect.mapError(

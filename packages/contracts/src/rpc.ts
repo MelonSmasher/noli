@@ -525,6 +525,14 @@ import { ThreadStats, ThreadStatsError, ThreadStatsSubscribeInput } from "./thre
 import { HostMetricsSample, HostMetricsSubscribeInput } from "./hostMetrics.ts";
 import {
   DockerAccessList,
+  DockerActionResult,
+  DockerContainerActionInput,
+  DockerProjectRemovalInput,
+  DockerProjectRemovalPreview,
+  DockerRemoveInput,
+  DockerScheduleRemovalInput,
+  DockerThreadDeletionInput,
+  DockerThreadDeletionPreview,
   DockerAdoptInput,
   DockerAdoptPreview,
   DockerAnswerApprovalInput,
@@ -673,6 +681,13 @@ export const WS_METHODS = {
   dockerListAccess: "docker.listAccess",
   dockerPreviewRevoke: "docker.previewRevoke",
   dockerRevokeAccess: "docker.revokeAccess",
+  dockerStop: "docker.stop",
+  dockerStart: "docker.start",
+  dockerRestart: "docker.restart",
+  dockerRemove: "docker.remove",
+  dockerScheduleRemoval: "docker.scheduleRemoval",
+  dockerPreviewThreadDeletion: "docker.previewThreadDeletion",
+  dockerPreviewProjectRemoval: "docker.previewProjectRemoval",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2616,6 +2631,50 @@ const WsDockerRevokeAccessRpc = Rpc.make(WS_METHODS.dockerRevokeAccess, {
   error: dockerOwnershipError,
 });
 
+/** Your stop, start and restart of a container; start rechecks its bind sources. */
+const WsDockerStopRpc = Rpc.make(WS_METHODS.dockerStop, {
+  payload: DockerContainerActionInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+const WsDockerStartRpc = Rpc.make(WS_METHODS.dockerStart, {
+  payload: DockerContainerActionInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+const WsDockerRestartRpc = Rpc.make(WS_METHODS.dockerRestart, {
+  payload: DockerContainerActionInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+
+/** Your removal of one resource; an image follows the tag rule. */
+const WsDockerRemoveRpc = Rpc.make(WS_METHODS.dockerRemove, {
+  payload: DockerRemoveInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+
+/** Thread or project resources removed by Noli's maintenance now, in order, each rechecked. */
+const WsDockerScheduleRemovalRpc = Rpc.make(WS_METHODS.dockerScheduleRemoval, {
+  payload: DockerScheduleRemovalInput,
+  error: dockerOwnershipError,
+});
+
+/** What deleting a thread would leave to its project, for the delete prompt. */
+const WsDockerPreviewThreadDeletionRpc = Rpc.make(WS_METHODS.dockerPreviewThreadDeletion, {
+  payload: DockerThreadDeletionInput,
+  success: DockerThreadDeletionPreview,
+  error: dockerOwnershipError,
+});
+
+/** What removing a project removes, and its volumes, which it removes only when asked. */
+const WsDockerPreviewProjectRemovalRpc = Rpc.make(WS_METHODS.dockerPreviewProjectRemoval, {
+  payload: DockerProjectRemovalInput,
+  success: DockerProjectRemovalPreview,
+  error: dockerOwnershipError,
+});
+
 /** The map's lanes: a bounded snapshot, then coalesced updates while subscribed. */
 const WsSubscribeDockerResourcesRpc = Rpc.make(WS_METHODS.subscribeDockerResources, {
   payload: DockerResourcesSubscribeInput,
@@ -3291,6 +3350,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsDockerListAccessRpc,
   WsDockerPreviewRevokeRpc,
   WsDockerRevokeAccessRpc,
+  WsDockerStopRpc,
+  WsDockerStartRpc,
+  WsDockerRestartRpc,
+  WsDockerRemoveRpc,
+  WsDockerScheduleRemovalRpc,
+  WsDockerPreviewThreadDeletionRpc,
+  WsDockerPreviewProjectRemovalRpc,
   WsSubscribeDockerResourcesRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,

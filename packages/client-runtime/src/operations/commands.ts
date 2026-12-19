@@ -93,6 +93,8 @@ export interface UpdateProjectInput extends CommandMetadata {
 export interface DeleteProjectInput extends CommandMetadata {
   readonly projectId: ProjectId;
   readonly force?: boolean;
+  /** Also remove the project's Docker volumes; otherwise they become the user's. */
+  readonly dockerVolumes?: boolean;
 }
 
 export interface CreateThreadInput extends CommandMetadata {
@@ -569,6 +571,7 @@ export const deleteProject = Effect.fn("EnvironmentCommands.deleteProject")(func
     commandId: yield* allocateCommandId(input),
     projectId: input.projectId,
     ...(input.force === undefined ? {} : { force: input.force }),
+    ...(input.dockerVolumes === undefined ? {} : { dockerVolumes: input.dockerVolumes }),
   });
 });
 

@@ -6331,6 +6331,161 @@
   "d09775b3946ffc98": "Asembler",
   "2e90146a23faa738": "Zapytaj o cokolwiek. @ pliki, $ umiejętności, / polecenia",
   "33d049d4935616a6": "Menu kontekstowe",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " kontener"],
+        "few": [["count"], " kontenery"],
+        "many": [["count"], " kontenerów"],
+        "other": [["count"], " kontenera"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sieć"],
+        "few": [["count"], " sieci"],
+        "many": [["count"], " sieci"],
+        "other": [["count"], " sieci"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wolumen"],
+        "few": [["count"], " wolumeny"],
+        "many": [["count"], " wolumenów"],
+        "other": [["count"], " wolumenu"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " obraz"],
+        "few": [["count"], " obrazy"],
+        "many": [["count"], " obrazów"],
+        "other": [["count"], " obrazu"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["Usuwanie kontenerów jest wyłączone dla ", ["project"], "."],
+  "9cf5d15a338df139": ["Usuwanie sieci jest wyłączone dla ", ["project"], "."],
+  "0848c0b205a58af1": ["Usuwanie wolumenów jest wyłączone dla ", ["project"], "."],
+  "40ec744da8b568d8": ["Usuwanie obrazów jest wyłączone dla ", ["project"], "."],
+  "f190368138f50c71": [
+    ["name"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " anonimowy wolumen jest usuwany razem z nim"],
+        "few": [["count"], " anonimowe wolumeny są usuwane razem z nim"],
+        "many": [["count"], " anonimowych wolumenów jest usuwanych razem z nim"],
+        "other": [["count"], " anonimowego wolumenu jest usuwane razem z nim"]
+      }
+    ]
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Usunąć też wolumen Dockera tego wątku?",
+        "other": "Usunąć też wolumeny Dockera tego wątku?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "Usunąć też zasoby Dockera tego wątku?",
+  "de011bb1c09e1e54": ["„", ["title"], "” ma ", ["counts"], ": ", ["list"], "."],
+  "330e98bf543961c5": ["I jeszcze ", ["more"], "."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Jeśli go zachowasz, trafi do projektu i pojawi się w Czyszczeniu Dockera.",
+        "other": "Jeśli je zachowasz, trafią do projektu i pojawią się w Czyszczeniu Dockera."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Usuń wolumen",
+        "other": "Usuń wolumeny"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Usuń go",
+        "other": "Usuń je"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["Zachowaj w projekcie: ", ["project"]],
+  "df1b72d825982c24": ["Wątek usunięty: zachowano ", ["counts"], " w projekcie: ", ["project"]],
+  "3daa1ef7a6133e16": ["Docker: ", ["counts"], " zostaną usunięte razem z nim."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zachowany zasób Dockera zostaje na maszynie jako twój."],
+        "few": [["count"], " zachowane zasoby Dockera zostają na maszynie jako twoje."],
+        "many": [["count"], " zachowanych zasobów Dockera zostaje na maszynie jako twoje."],
+        "other": [["count"], " zachowanego zasobu Dockera zostaje na maszynie jako twoje."]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Usunąć też wolumen Dockera projektu?",
+        "other": "Usunąć też wolumeny Dockera projektu?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " i jego wątki mają ", ["counts"], ": ", ["names"], "."],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Jeśli go zachowasz, zostaje na maszynie jako twój.",
+        "other": "Jeśli je zachowasz, zostają na maszynie jako twoje."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Zachowaj wolumen",
+        "other": "Zachowaj wolumeny"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Edytor",
   "9cabf6351248fa9d": "Otwórz w edytorze",
   "e24e37b097fc521a": ["Otwórz w ", ["editor"]],
@@ -9237,6 +9392,9 @@
   "e7948a6f2bea1555": "Nie udało się cofnąć archiwizacji",
   "99a1e8b0fadf39c2": "Ten wątek jest jedynym powiązanym z tym worktree:",
   "82c8341b89d7abbf": "Usunąć również worktree?",
+  "347b078ab81da55d": "projekt",
+  "75c0d06d2a6f7b74": "Zasoby Dockera zostały zachowane",
+  "e80aaf881f9c8fd6": ["Teraz są w projekcie: ", ["project"], "; usuń je w ustawieniach Dockera."],
   "0ee960d023f87dd9": "To połączenie nie może już usuwać worktree.",
   "e0cbb5c79ac6b295": "Nie udało się usunąć worktree",
   "3599d3336a5a308f": "Worktree usunięty, ale odświeżenie statusu Gita nie powiodło się",
@@ -17411,6 +17569,37 @@
   "fc0044675f8c903d": "Zmiana dostępu do Dockera wymaga pełnego dostępu do tej maszyny; zmień go na tamtej maszynie.",
   "c4bb72dccd606c6e": "Agenci nie dostają gniazda Dockera na tej maszynie. Włącz je, wybierając Wszystkie projekty.",
   "111a44209dc6e701": "Usuń",
+  "feb9b47422d773ef": "Wszystko oznaczone jako Zachowaj",
+  "52c08cbf954bdd2b": "Usuwane przy usunięciu",
+  "194c4a3f58811f3e": "Przenoszone do projektu",
+  "bb45f1f3e73b1a88": "Mieszane",
+  "322ac4ef68a717f0": "Mieszane na wybranych komputerach",
+  "b72714a162df75d7": "Gdy wątek zostanie usunięty",
+  "24336fa645696548": "Zaktualizuj wybrane maszyny, aby ustawić reguły usuwania Dockera.",
+  "6fa78f03c6234a10": "Czyszczenie Dockera",
+  "d3dad0bdd7613ac8": "Każdy zasób Dockera usuniętego wątku trafia do tego projektu, a archiwizacja niczego nie zatrzymuje.",
+  "aefb897336d83a00": "Użyj tych reguł dla tego projektu.",
+  "164767b86981acae": "Używaj reguł usuwania Dockera każdej maszyny.",
+  "efc2eb36edee473b": "Dziedzicz",
+  "a11352ac52199199": "Wył.",
+  "9a1a555d47f803a4": "Usuwaj kontenery",
+  "a62bf75b3e87b69c": "Kontenery stosu compose są usuwane razem.",
+  "e6c641eae64294ac": "Usuwaj sieci",
+  "225c491fc352e7a5": "Gdy żaden kontener już z nich nie korzysta.",
+  "e329469deeb616b9": "Usuwaj wolumeny",
+  "e85c676ecdf81584": "Wolumeny mogą zawierać dane, których potrzebujesz. Czekanie daje czas, by oznaczyć któryś jako Zachowaj.",
+  "3bd42d69fffd52db": "Usuwaj obrazy",
+  "910cb3f803a44fde": "Tylko obrazy zbudowane lub pobrane przez wątek i tylko jeśli nic innego z nich nie korzysta.",
+  "755df8cdd5d23267": "Zatrzymuj kontenery po zarchiwizowaniu wątku",
+  "0288cb8e04e6d0e0": "Przywrócenie z archiwum uruchamia te same kontenery ponownie.",
+  "976608f077d0449e": "Kontenery",
+  "f238023949775432": "Sieci",
+  "1194418cd2569a83": "Wolumeny",
+  "4188ef53a7b02ef1": "Obrazy",
+  "5558452323257b22": "Natychmiast",
+  "a83a4abb7f0fc974": ["Po ", ["days"], " dniach"],
+  "9e2be427e443b069": "Dziedzicz",
+  "d292627e33bc2cc2": "Niestandardowe",
   "54da6e3aecb976b5": "Nie udało się odczytać, co przeniesie przejęcie.",
   "379181f49e7c8234": "Przejęcie nie powiodło się.",
   "4078a564e0e04343": "Przejmij stos do wątku",
@@ -17477,13 +17666,22 @@
   "f6e72f9bac870c49": "Silnik Dockera",
   "d5eacfca9bdfa62b": "Znajdź automatycznie",
   "767b5cc6ad883a10": "Nie znaleziono silnika Dockera",
+  "bb83d16f0aa72f6c": "Usuwanie",
+  "c364f71cb094fd1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunięcie za ", ["count"], " dzień"],
+        "few": ["Usunięcie za ", ["count"], " dni"],
+        "many": ["Usunięcie za ", ["count"], " dni"],
+        "other": ["Usunięcie za ", ["count"], " dnia"]
+      }
+    ]
+  ],
   "9be4e06860a073e2": "Wywnioskowany",
   "1415d99f868ee9c3": ["Dostęp: ", ["count"]],
   "04d01774687ef70c": "Zachowany",
-  "976608f077d0449e": "Kontenery",
-  "1194418cd2569a83": "Wolumeny",
-  "f238023949775432": "Sieci",
-  "4188ef53a7b02ef1": "Obrazy",
   "82599ed907683dd4": ["Pokaż ", ["count"]],
   "b9d6733cf907cc78": "Zasoby",
   "b3015cf84d5cd896": "Co jest na tym silniku, według właściciela. Przejęcie oddaje coś twojego wątkowi lub projektowi; Zachowaj zatrzymuje zasób wątku, gdy wątek zostanie usunięty.",
@@ -17518,7 +17716,7 @@
       "v": "v"
     }
   ],
-  "5b953bf05b020594": "Wybierz jedną maszynę, aby zobaczyć jej silnik Dockera.",
+  "23aff293278e078b": "Wybierz jedną maszynę, aby zobaczyć jej silnik Dockera, zasoby i dostęp agentów.",
   "0cffa622d8f58534": "Noli na tej maszynie nie obsługuje Dockera. Zaktualizuj go, aby zobaczyć tu jego silnik.",
   "b7081d2139dc9690": ["Zalogowano jako ", ["account"], " z tokenem dostępu zapisanym tutaj."],
   "093313bf5d058a1a": ["Zalogowano jako ", ["account"], " z EXPO_TOKEN na serwerze."],
@@ -18077,7 +18275,6 @@
   "1740c3938dd7faa9": "Ile pominiętych uruchomień każdy workflow przechowuje w swojej historii. Starsze pominięte uruchomienia są usuwane, a uruchomienia, które coś zrobiły, są zawsze przechowywane.",
   "a8db80235fa5f820": "Przywróć domyślną liczbę przechowywanych pominiętych uruchomień",
   "b02798098387a77e": "Przechowywane pominięte uruchomienia",
-  "bb45f1f3e73b1a88": "Mieszane",
   "bfe8496c33b2169d": "Kompaktowanie w tle",
   "32e8a8f65f6d7695": "Agenci łączą się z serwerami HTTP MCP przez Noli, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
   "889c35cc22f62748": "Brama MCP",
@@ -19611,9 +19808,7 @@
   "f9f3f5a213e56730": "Nigdy",
   "747a2a601e144c99": "Model generowania tekstu",
   "a0eb7688cfcce321": "Model agenta zapisu kontroli wersji",
-  "efc2eb36edee473b": "Dziedzicz",
   "2cceb4a0925c8b62": "Wł.",
-  "a11352ac52199199": "Wył.",
   "999562c318a5feab": [
     [
       "count",
@@ -20835,11 +21030,9 @@
   "13d078f8b571281a": "Usuń teraz",
   "658e08b27c9e0eeb": "Ostatnie uruchomienie",
   "4b2f52e1b5de48cb": "Zaktualizuj wybrane środowiska, aby używały czyszczenia pamięci, albo wybierz komputer, który je obsługuje.",
-  "322ac4ef68a717f0": "Mieszane na wybranych komputerach",
   "5fbcb53641bf6fa4": "Zaktualizuj wybrane komputery, aby skonfigurować czyszczenie worktree projektu.",
   "ad35914203cbbcf8": "Automatyczne czyszczenie worktree",
   "a086e2c3cf2cb8b4": "Zachowuj worktree tego projektu, dopóki nie usuniesz ich ręcznie.",
-  "aefb897336d83a00": "Użyj tych reguł dla tego projektu.",
   "4b79ca149209a529": "Użyj ustawień czyszczenia worktree każdego komputera.",
   "152b32038c047f5d": "Usuwaj worktree z usuniętymi wątkami",
   "b56e53355a6f79d5": "Usuwaj nieużywane worktree po usunięciu aktywnych lub zarchiwizowanych wątków. Worktree z lokalnymi zmianami są zachowywane.",
@@ -20871,8 +21064,6 @@
     },
     ": nic nie wymagało czyszczenia."
   ],
-  "9e2be427e443b069": "Dziedzicz",
-  "d292627e33bc2cc2": "Niestandardowe",
   "a899361f5deb3476": "Dowolne lokalne pliki",
   "8c92f29a2b29adb5": "Niezacommitowane zmiany",
   "deb572d6e83f3818": "Edytowane pliki śledzone",
@@ -21926,6 +22117,8 @@
   "a0e308f4810f140c": "docker silnik engine gniazdo socket kontekst colima orbstack desktop rootless dysk miejsce odśwież",
   "3269f1a829ed4342": "Zasoby Dockera",
   "b41a716d9578e9e7": "kontenery obrazy wolumeny sieci compose twoje",
+  "4cabe8bb55f612b3": "Reguły usuwania Dockera",
+  "f73ccd1886abbbfe": "usuń wątek archiwizuj przywróć z archiwum zatrzymaj kontenery sieci wolumeny obrazy zachowaj dni projekt czyszczenie",
   "ebfa0be528ad4d0d": "Dostęp agentów do Dockera",
   "1ba7d8f5b5ae4ce1": "agenci gniazdo uprzywilejowany uprawnienia urządzenia gpu montowanie bind foldery porty pytaj zezwalaj odmawiaj codex piaskownica zatwierdzenie",
   "57f4ae0cbcf14d19": "Profile przeglądarki",

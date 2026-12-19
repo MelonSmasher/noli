@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_DOCKER_CLEANUP_RULES,
   CommandId,
   EventId,
   MessageId,
@@ -187,6 +188,7 @@ it.effect("cancels active work without reviving a run while disposing delegated 
       attachmentIds: projection.messages.flatMap((message) =>
         message.attachments.map((attachment) => attachment.id),
       ),
+      dockerCleanup: null,
       now: deletedAt,
       idAllocator: yield* IdAllocator.IdAllocatorV2,
     });
@@ -274,6 +276,7 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
       attachmentIds: projection.messages.flatMap((message) =>
         message.attachments.map((attachment) => attachment.id),
       ),
+      dockerCleanup: DEFAULT_DOCKER_CLEANUP_RULES,
       now: deletedAt,
       idAllocator: yield* IdAllocator.IdAllocatorV2,
     });
@@ -300,6 +303,7 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
         },
         { type: "scheduled-tasks.cleanup" },
         { type: "terminal.cleanup" },
+        { type: "docker.cleanup", rules: DEFAULT_DOCKER_CLEANUP_RULES },
         { type: "preview.cleanup" },
         { type: "attachment.cleanup", attachmentIds: ["shared_file"] },
         { type: "thread-content.purge" },

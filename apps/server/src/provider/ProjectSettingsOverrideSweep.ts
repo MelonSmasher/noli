@@ -8,9 +8,17 @@ import * as Settings from "../serverSettings.ts";
 
 export function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | undefined) {
   // Keep cleanup policy for deleted threads; omitting providerInstances would preserve obsolete references in the merge.
-  return entry?.worktreeCleanup !== undefined
-    ? { worktreeCleanup: entry.worktreeCleanup, providerInstances: {} }
-    : null;
+  if (
+    entry === undefined ||
+    (entry.worktreeCleanup === undefined && entry.dockerCleanup === undefined)
+  ) {
+    return null;
+  }
+  return {
+    ...(entry.worktreeCleanup === undefined ? {} : { worktreeCleanup: entry.worktreeCleanup }),
+    ...(entry.dockerCleanup === undefined ? {} : { dockerCleanup: entry.dockerCleanup }),
+    providerInstances: {},
+  };
 }
 
 export const sweep = Effect.gen(function* () {

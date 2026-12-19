@@ -1353,6 +1353,17 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("containers images volumes networks compose yours")],
   },
   {
+    id: "docker-cleanup",
+    title: msg("Docker deletion rules"),
+    to: "/settings/docker",
+    dockerOnly: true,
+    searchTerms: [
+      msg(
+        "delete thread archive unarchive stop containers networks volumes images remove keep days project cleanup",
+      ),
+    ],
+  },
+  {
     id: "docker-access",
     title: msg("Docker agent access"),
     to: "/settings/docker",

@@ -5662,6 +5662,149 @@
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Frag einfach. @ Dateien, $ Skills, / Befehle",
   "33d049d4935616a6": "Kontextmenü",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Container"],
+        "other": [["count"], " Container"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Netzwerk"],
+        "other": [["count"], " Netzwerke"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Volume"],
+        "other": [["count"], " Volumes"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Image"],
+        "other": [["count"], " Images"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["Das Entfernen von Containern ist für ", ["project"], " deaktiviert."],
+  "9cf5d15a338df139": ["Das Entfernen von Netzwerken ist für ", ["project"], " deaktiviert."],
+  "0848c0b205a58af1": ["Das Entfernen von Volumes ist für ", ["project"], " deaktiviert."],
+  "40ec744da8b568d8": ["Das Entfernen von Images ist für ", ["project"], " deaktiviert."],
+  "f190368138f50c71": [
+    ["name"],
+    " samt ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " anonymem Volume"],
+        "other": [["count"], " anonymen Volumes"]
+      }
+    ]
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Das Docker-Volume dieses Threads ebenfalls entfernen?",
+        "other": "Die Docker-Volumes dieses Threads ebenfalls entfernen?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "Die Docker-Ressourcen dieses Threads ebenfalls entfernen?",
+  "de011bb1c09e1e54": ["„", ["title"], "“ hat ", ["counts"], ": ", ["list"], "."],
+  "330e98bf543961c5": ["Und ", ["more"], " weitere."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Wenn du es behältst, wird es dem Projekt zugeordnet und erscheint unter Docker-Bereinigung.",
+        "other": "Wenn du sie behältst, werden sie dem Projekt zugeordnet und erscheinen unter Docker-Bereinigung."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Volume entfernen",
+        "other": "Volumes entfernen"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Es entfernen",
+        "other": "Sie entfernen"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["In ", ["project"], " behalten"],
+  "df1b72d825982c24": ["Thread gelöscht: ", ["counts"], " in ", ["project"], " behalten"],
+  "3daa1ef7a6133e16": ["Docker: ", ["counts"], " werden mit entfernt."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " behaltene Docker-Ressource bleibt als deine auf dem Rechner."],
+        "other": [["count"], " behaltene Docker-Ressourcen bleiben als deine auf dem Rechner."]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Auch das Docker-Volume des Projekts entfernen?",
+        "other": "Auch die Docker-Volumes des Projekts entfernen?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " und seine Threads haben ", ["counts"], ": ", ["names"], "."],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Wenn du es behältst, bleibt es als deine Ressource auf dem Rechner.",
+        "other": "Wenn du sie behältst, bleiben sie als deine Ressourcen auf dem Rechner."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Volume behalten",
+        "other": "Volumes behalten"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Editor",
   "9cabf6351248fa9d": "Im Editor öffnen",
   "e24e37b097fc521a": ["In ", ["editor"], " öffnen"],
@@ -8361,6 +8504,13 @@
   "e7948a6f2bea1555": "Archivieren konnte nicht rückgängig gemacht werden",
   "99a1e8b0fadf39c2": "Dieser Thread ist der einzige, der mit diesem Worktree verknüpft ist:",
   "82c8341b89d7abbf": "Den Worktree auch löschen?",
+  "347b078ab81da55d": "dem Projekt",
+  "75c0d06d2a6f7b74": "Docker-Ressourcen wurden behalten",
+  "e80aaf881f9c8fd6": [
+    "Sie wurden in ",
+    ["project"],
+    " verschoben; entferne sie in den Docker-Einstellungen."
+  ],
   "0ee960d023f87dd9": "Diese Verbindung kann keine Worktrees mehr entfernen.",
   "e0cbb5c79ac6b295": "Worktree konnte nicht gelöscht werden",
   "3599d3336a5a308f": "Worktree gelöscht, aber der Git-Status konnte nicht aktualisiert werden",
@@ -16093,6 +16243,37 @@
   "fc0044675f8c903d": "Zum Ändern des Docker-Zugriffs ist Vollzugriff auf diesen Rechner nötig; ändere ihn auf diesem Rechner.",
   "c4bb72dccd606c6e": "Agenten bekommen auf diesem Rechner keinen Docker-Socket. Schalte ihn mit „Alle Projekte“ ausgewählt ein.",
   "111a44209dc6e701": "Entfernen",
+  "feb9b47422d773ef": "Alles mit Markierung „Behalten“",
+  "52c08cbf954bdd2b": "Beim Löschen entfernt",
+  "194c4a3f58811f3e": "Wird ins Projekt verschoben",
+  "bb45f1f3e73b1a88": "Gemischt",
+  "322ac4ef68a717f0": "Unterschiedlich auf den ausgewählten Rechnern",
+  "b72714a162df75d7": "Wenn ein Thread gelöscht wird",
+  "24336fa645696548": "Aktualisiere die ausgewählten Rechner, um Docker-Löschregeln festzulegen.",
+  "6fa78f03c6234a10": "Docker-Bereinigung",
+  "d3dad0bdd7613ac8": "Jede Docker-Ressource eines gelöschten Threads wird in dieses Projekt verschoben, und Archivieren stoppt nichts.",
+  "aefb897336d83a00": "Diese Regeln für dieses Projekt verwenden.",
+  "164767b86981acae": "Die Docker-Löschregeln jedes Rechners verwenden.",
+  "efc2eb36edee473b": "Übernehmen",
+  "a11352ac52199199": "Aus",
+  "9a1a555d47f803a4": "Container entfernen",
+  "a62bf75b3e87b69c": "Die Container eines Compose-Stacks werden zusammen entfernt.",
+  "e6c641eae64294ac": "Netzwerke entfernen",
+  "225c491fc352e7a5": "Sobald kein Container sie mehr nutzt.",
+  "e329469deeb616b9": "Volumes entfernen",
+  "e85c676ecdf81584": "Volumes können Daten enthalten, die du brauchst. Mit Warten hast du Zeit, eines auf „Behalten“ zu setzen.",
+  "3bd42d69fffd52db": "Images entfernen",
+  "910cb3f803a44fde": "Nur Images, die der Thread gebaut oder gepullt hat, und nur wenn nichts anderes sie nutzt.",
+  "755df8cdd5d23267": "Container stoppen, wenn ein Thread archiviert wird",
+  "0288cb8e04e6d0e0": "Beim Zurückholen aus dem Archiv werden dieselben Container wieder gestartet.",
+  "976608f077d0449e": "Container",
+  "f238023949775432": "Netzwerke",
+  "1194418cd2569a83": "Volumes",
+  "4188ef53a7b02ef1": "Images",
+  "5558452323257b22": "Sofort",
+  "a83a4abb7f0fc974": ["Nach ", ["days"], " Tagen"],
+  "9e2be427e443b069": "Übernehmen",
+  "d292627e33bc2cc2": "Benutzerdefiniert",
   "54da6e3aecb976b5": "Konnte nicht lesen, was „Übernehmen“ verschieben würde.",
   "379181f49e7c8234": "Übernehmen fehlgeschlagen.",
   "4078a564e0e04343": "Stack in den Thread übernehmen",
@@ -16159,13 +16340,21 @@
   "f6e72f9bac870c49": "Docker-Engine",
   "d5eacfca9bdfa62b": "Automatisch finden",
   "767b5cc6ad883a10": "Keine Docker-Engine gefunden",
+  "bb83d16f0aa72f6c": "Wird entfernt",
+  "c364f71cb094fd1f": [
+    "Entfernung in ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Tag"],
+        "other": [["count"], " Tagen"]
+      }
+    ]
+  ],
   "9be4e06860a073e2": "Vermutet",
   "1415d99f868ee9c3": ["Zugriff: ", ["count"]],
   "04d01774687ef70c": "Behalten",
-  "976608f077d0449e": "Container",
-  "1194418cd2569a83": "Volumes",
-  "f238023949775432": "Netzwerke",
-  "4188ef53a7b02ef1": "Images",
   "82599ed907683dd4": [["count"], " anzeigen"],
   "b9d6733cf907cc78": "Ressourcen",
   "b3015cf84d5cd896": "Was auf dieser Engine liegt, nach Besitzer. „Übernehmen“ gibt etwas von dir an einen Thread oder ein Projekt; „Behalten“ hält die Ressource eines Threads, wenn der Thread gelöscht wird.",
@@ -16200,7 +16389,7 @@
     },
     " laufen"
   ],
-  "5b953bf05b020594": "Wähle einen Rechner, um seine Docker-Engine zu sehen.",
+  "23aff293278e078b": "Wähle einen Rechner, um seine Docker-Engine, Ressourcen und den Agentenzugriff zu sehen.",
   "0cffa622d8f58534": "Noli auf diesem Rechner bietet Docker nicht an. Aktualisiere es, um seine Engine hier zu sehen.",
   "b7081d2139dc9690": [
     "Angemeldet als ",
@@ -16713,7 +16902,6 @@
   "1740c3938dd7faa9": "Wie viele übersprungene Läufe jeder Workflow in seinem Verlauf behält. Ältere übersprungene Läufe werden gelöscht; Läufe, die etwas getan haben, bleiben immer erhalten.",
   "a8db80235fa5f820": "Behaltene übersprungene Läufe auf Standard zurücksetzen",
   "b02798098387a77e": "Behaltene übersprungene Läufe",
-  "bb45f1f3e73b1a88": "Gemischt",
   "bfe8496c33b2169d": "Komprimierung im Hintergrund",
   "32e8a8f65f6d7695": "Agenten erreichen HTTP-MCP-Server über Noli, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
   "889c35cc22f62748": "MCP-Gateway",
@@ -18222,9 +18410,7 @@
   "f9f3f5a213e56730": "Nie",
   "747a2a601e144c99": "Modell für Textgenerierung",
   "a0eb7688cfcce321": "Modell für Versionskontrolltexte",
-  "efc2eb36edee473b": "Übernehmen",
   "2cceb4a0925c8b62": "An",
-  "a11352ac52199199": "Aus",
   "999562c318a5feab": [
     [
       "count",
@@ -19416,11 +19602,9 @@
   "13d078f8b571281a": "Jetzt löschen",
   "658e08b27c9e0eeb": "Letzte Ausführung",
   "4b2f52e1b5de48cb": "Aktualisiere die ausgewählten Umgebungen, um die Speicherbereinigung zu nutzen, oder wähle einen Rechner, der sie unterstützt.",
-  "322ac4ef68a717f0": "Unterschiedlich auf den ausgewählten Rechnern",
   "5fbcb53641bf6fa4": "Aktualisiere die ausgewählten Rechner, um die Worktree-Bereinigung für Projekte zu konfigurieren.",
   "ad35914203cbbcf8": "Automatische Worktree-Bereinigung",
   "a086e2c3cf2cb8b4": "Die Worktrees dieses Projekts behalten, bis du sie manuell löschst.",
-  "aefb897336d83a00": "Diese Regeln für dieses Projekt verwenden.",
   "4b79ca149209a529": "Die Worktree-Bereinigungseinstellungen jedes Rechners verwenden.",
   "152b32038c047f5d": "Worktrees gelöschter Threads löschen",
   "b56e53355a6f79d5": "Ungenutzte Worktrees entfernen, wenn aktive oder archivierte Threads gelöscht werden. Worktrees mit lokalen Änderungen bleiben erhalten.",
@@ -19452,8 +19636,6 @@
     },
     ": Nichts musste bereinigt werden."
   ],
-  "9e2be427e443b069": "Übernehmen",
-  "d292627e33bc2cc2": "Benutzerdefiniert",
   "a899361f5deb3476": "Beliebige lokale Dateien",
   "8c92f29a2b29adb5": "Nicht committete Änderungen",
   "deb572d6e83f3818": "Bearbeitete versionierte Dateien",
@@ -20478,6 +20660,8 @@
   "a0e308f4810f140c": "docker engine socket kontext colima orbstack desktop rootless speicherplatz festplatte aktualisieren",
   "3269f1a829ed4342": "Docker-Ressourcen",
   "b41a716d9578e9e7": "container images volumes netzwerke compose deine",
+  "4cabe8bb55f612b3": "Docker-Löschregeln",
+  "f73ccd1886abbbfe": "löschen Thread archivieren aus dem Archiv holen stoppen Container Netzwerke Volumes Images entfernen behalten Tage Projekt Bereinigung",
   "ebfa0be528ad4d0d": "Docker-Zugriff für Agenten",
   "1ba7d8f5b5ae4ce1": "Agenten Socket privilegiert Capabilities Geräte GPU Bind-Mounts Ordner Ports fragen erlauben ablehnen Codex Sandbox Genehmigung",
   "57f4ae0cbcf14d19": "Browser-Profile",

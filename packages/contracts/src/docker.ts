@@ -207,6 +207,55 @@ export const DockerPolicy = Schema.Struct({
 });
 export type DockerPolicy = typeof DockerPolicy.Type;
 
+/** Days a thread's resource waits after the thread is deleted: null off, 0 right away. */
+export const DockerRemovalDelayDays = Schema.NullOr(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 365 })),
+);
+export type DockerRemovalDelayDays = typeof DockerRemovalDelayDays.Type;
+
+/** What happens to a thread's Docker resources when it is deleted or archived. */
+export const DockerCleanupRules = Schema.Struct({
+  /** A compose stack's containers go together. */
+  containersOnDelete: Schema.Boolean,
+  /** Once no container uses them. */
+  networksOnDelete: Schema.Boolean,
+  volumesOnDelete: DockerRemovalDelayDays,
+  /** Only images the thread built or pulled, and only when nothing else uses them. */
+  imagesOnDelete: DockerRemovalDelayDays,
+  /** Unarchiving starts the same containers again. */
+  stopOnArchive: Schema.Boolean,
+});
+export type DockerCleanupRules = typeof DockerCleanupRules.Type;
+
+export const DEFAULT_DOCKER_CLEANUP_RULES: DockerCleanupRules = {
+  containersOnDelete: true,
+  networksOnDelete: true,
+  volumesOnDelete: 7,
+  imagesOnDelete: 7,
+  stopOnArchive: true,
+};
+
+/** Off leaves every resource to the project and nothing stopped on archive. */
+export const DOCKER_CLEANUP_OFF: DockerCleanupRules = {
+  containersOnDelete: false,
+  networksOnDelete: false,
+  volumesOnDelete: null,
+  imagesOnDelete: null,
+  stopOnArchive: false,
+};
+
+/**
+ * The `dockerCleanup` setting, shaped like worktree cleanup: null keeps the machine's rules (the
+ * defaults on the machine itself), and a project may turn them off or set its own.
+ */
+export const DockerCleanup = Schema.NullOr(
+  Schema.Union([
+    Schema.Struct({ mode: Schema.Literal("off") }),
+    Schema.Struct({ mode: Schema.Literal("custom"), rules: DockerCleanupRules }),
+  ]),
+);
+export type DockerCleanup = typeof DockerCleanup.Type;
+
 /**
  * An answer to a Docker approval. `allowProject` is a policy write: the rules it broke set to Allow
  * on the project (a bind mount's directory added to `allowedBindRoots`), or, for Codex, its Docker
@@ -617,3 +666,65 @@ export type DockerToolKeepInput = typeof DockerToolKeepInput.Type;
 
 export const DockerToolActionResult = Schema.Struct({ result: Schema.String });
 export type DockerToolActionResult = typeof DockerToolActionResult.Type;
+
+/** A user's stop, start or restart of one container (by ID or name). */
+export const DockerContainerActionInput = Schema.Struct({ container: TrimmedNonEmptyString });
+export type DockerContainerActionInput = typeof DockerContainerActionInput.Type;
+
+export const DockerRemoveInput = Schema.Struct({
+  kind: DockerResourceKind,
+  id: TrimmedNonEmptyString,
+});
+export type DockerRemoveInput = typeof DockerRemoveInput.Type;
+
+export const DockerActionResult = Schema.Struct({ result: Schema.String });
+export type DockerActionResult = typeof DockerActionResult.Type;
+
+/** Items a preview lists past this many are counted instead. */
+export const DOCKER_DELETION_PREVIEW_MAX = 100;
+
+/** A resource a thread deletion would leave to the project, because its rule is off. */
+export const DockerDeletionItem = Schema.Struct({
+  kind: DockerResourceKind,
+  id: Schema.String,
+  name: Schema.String,
+  sizeBytes: Schema.optional(NonNegativeInt),
+  /** A `--rm` container's anonymous volumes: removed with it, never a separate choice. */
+  removedWith: Schema.optional(Schema.Array(Schema.String)),
+});
+export type DockerDeletionItem = typeof DockerDeletionItem.Type;
+
+export const DockerThreadDeletionInput = Schema.Struct({ threadId: ThreadId });
+export type DockerThreadDeletionInput = typeof DockerThreadDeletionInput.Type;
+
+/** What deleting the thread would move to its project under the rules that are off. */
+export const DockerThreadDeletionPreview = Schema.Struct({
+  items: Schema.Array(DockerDeletionItem),
+  more: NonNegativeInt,
+});
+export type DockerThreadDeletionPreview = typeof DockerThreadDeletionPreview.Type;
+
+/** Removes thread or project resources on Noli's own schedule, now: the delete prompt's Remove. */
+export const DockerScheduleRemovalInput = Schema.Struct({
+  resources: Schema.Array(DockerResourceKey).check(Schema.isMaxLength(DOCKER_DELETION_PREVIEW_MAX)),
+});
+export type DockerScheduleRemovalInput = typeof DockerScheduleRemovalInput.Type;
+
+export const DockerProjectRemovalInput = Schema.Struct({ projectId: ProjectId });
+export type DockerProjectRemovalInput = typeof DockerProjectRemovalInput.Type;
+
+/**
+ * Removing a project removes its threads' and its own containers, networks and images; its
+ * volumes only when asked. Kept items, and volumes left, become yours.
+ */
+export const DockerProjectRemovalPreview = Schema.Struct({
+  containers: NonNegativeInt,
+  networks: NonNegativeInt,
+  images: NonNegativeInt,
+  kept: NonNegativeInt,
+  volumes: Schema.Array(
+    Schema.Struct({ name: Schema.String, sizeBytes: Schema.optional(NonNegativeInt) }),
+  ),
+  moreVolumes: NonNegativeInt,
+});
+export type DockerProjectRemovalPreview = typeof DockerProjectRemovalPreview.Type;

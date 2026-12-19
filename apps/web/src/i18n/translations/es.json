@@ -5629,6 +5629,149 @@
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Pregunta lo que quieras. @ archivos, $ skills, / comandos",
   "33d049d4935616a6": "Menú contextual",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " contenedor"],
+        "other": [["count"], " contenedores"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " red"],
+        "other": [["count"], " redes"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volumen"],
+        "other": [["count"], " volúmenes"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " imagen"],
+        "other": [["count"], " imágenes"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["La eliminación de contenedores está desactivada para ", ["project"], "."],
+  "9cf5d15a338df139": ["La eliminación de redes está desactivada para ", ["project"], "."],
+  "0848c0b205a58af1": ["La eliminación de volúmenes está desactivada para ", ["project"], "."],
+  "40ec744da8b568d8": ["La eliminación de imágenes está desactivada para ", ["project"], "."],
+  "f190368138f50c71": [
+    ["name"],
+    ", con ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volumen anónimo que se elimina con él"],
+        "other": [["count"], " volúmenes anónimos que se eliminan con él"]
+      }
+    ]
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "¿Eliminar también el volumen de Docker de este hilo?",
+        "other": "¿Eliminar también los volúmenes de Docker de este hilo?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "¿Eliminar también los recursos de Docker de este hilo?",
+  "de011bb1c09e1e54": ["“", ["title"], "” tiene ", ["counts"], ": ", ["list"], "."],
+  "330e98bf543961c5": ["Y ", ["more"], " más."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Si lo conservas, pasa al proyecto y aparece en Limpieza de Docker.",
+        "other": "Si los conservas, pasan al proyecto y aparecen en Limpieza de Docker."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Eliminar volumen",
+        "other": "Eliminar volúmenes"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Eliminarlo",
+        "other": "Eliminarlos"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["Conservar en ", ["project"]],
+  "df1b72d825982c24": ["Hilo eliminado; conservados en ", ["project"], ": ", ["counts"]],
+  "3daa1ef7a6133e16": ["Docker: ", ["counts"], " se eliminan con él."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " recurso de Docker conservado sigue en la máquina como tuyo."],
+        "other": [["count"], " recursos de Docker conservados siguen en la máquina como tuyos."]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "¿Eliminar también el volumen de Docker del proyecto?",
+        "other": "¿Eliminar también los volúmenes de Docker del proyecto?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " y sus hilos tienen ", ["counts"], ": ", ["names"], "."],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Si lo conservas, sigue en la máquina como tuyo.",
+        "other": "Si los conservas, siguen en la máquina como tuyos."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Conservar volumen",
+        "other": "Conservar volúmenes"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Editor",
   "9cabf6351248fa9d": "Abrir en el editor",
   "e24e37b097fc521a": ["Abrir en ", ["editor"]],
@@ -8308,6 +8451,9 @@
   "e7948a6f2bea1555": "No se pudo deshacer el archivado",
   "99a1e8b0fadf39c2": "Este hilo es el único vinculado a este worktree:",
   "82c8341b89d7abbf": "¿Eliminar también el worktree?",
+  "347b078ab81da55d": "tu proyecto",
+  "75c0d06d2a6f7b74": "Se conservaron recursos de Docker",
+  "e80aaf881f9c8fd6": ["Ahora están en ", ["project"], "; elimínalos desde los ajustes de Docker."],
   "0ee960d023f87dd9": "Esta conexión ya no puede quitar worktrees.",
   "e0cbb5c79ac6b295": "No se pudo eliminar el worktree",
   "3599d3336a5a308f": "Worktree eliminado, pero falló la actualización del estado de Git",
@@ -16039,6 +16185,37 @@
   "fc0044675f8c903d": "Cambiar el acceso a Docker requiere acceso completo a esta máquina; cámbialo en esa máquina.",
   "c4bb72dccd606c6e": "Los agentes no reciben un socket de Docker en esta máquina. Actívalo con Todos los proyectos seleccionado.",
   "111a44209dc6e701": "Quitar",
+  "feb9b47422d773ef": "Todo lo marcado como Conservar",
+  "52c08cbf954bdd2b": "Se elimina al borrar",
+  "194c4a3f58811f3e": "Pasa al proyecto",
+  "bb45f1f3e73b1a88": "Mixto",
+  "322ac4ef68a717f0": "Varía entre las máquinas seleccionadas",
+  "b72714a162df75d7": "Cuando se elimina un hilo",
+  "24336fa645696548": "Actualiza las máquinas seleccionadas para definir reglas de eliminación de Docker.",
+  "6fa78f03c6234a10": "Limpieza de Docker",
+  "d3dad0bdd7613ac8": "Todos los recursos de Docker de un hilo eliminado pasan a este proyecto, y archivar no detiene nada.",
+  "aefb897336d83a00": "Usa estas reglas para este proyecto.",
+  "164767b86981acae": "Usar las reglas de eliminación de Docker de cada máquina.",
+  "efc2eb36edee473b": "Heredar",
+  "a11352ac52199199": "Desactivado",
+  "9a1a555d47f803a4": "Eliminar contenedores",
+  "a62bf75b3e87b69c": "Los contenedores de una pila de compose se eliminan juntos.",
+  "e6c641eae64294ac": "Eliminar redes",
+  "225c491fc352e7a5": "Cuando ningún contenedor las usa.",
+  "e329469deeb616b9": "Eliminar volúmenes",
+  "e85c676ecdf81584": "Los volúmenes pueden guardar datos que quieres. Esperar te da tiempo para marcar uno como Conservar.",
+  "3bd42d69fffd52db": "Eliminar imágenes",
+  "910cb3f803a44fde": "Solo las imágenes que el hilo creó o descargó, y solo si nada más las usa.",
+  "755df8cdd5d23267": "Detener contenedores al archivar un hilo",
+  "0288cb8e04e6d0e0": "Al desarchivar, se inician de nuevo los mismos contenedores.",
+  "976608f077d0449e": "Contenedores",
+  "f238023949775432": "Redes",
+  "1194418cd2569a83": "Volúmenes",
+  "4188ef53a7b02ef1": "Imágenes",
+  "5558452323257b22": "De inmediato",
+  "a83a4abb7f0fc974": ["Después de ", ["days"], " días"],
+  "9e2be427e443b069": "Heredar",
+  "d292627e33bc2cc2": "Personalizado",
   "54da6e3aecb976b5": "No se pudo leer qué movería Adoptar.",
   "379181f49e7c8234": "No se pudo adoptar.",
   "4078a564e0e04343": "Adoptar stack en el hilo",
@@ -16105,13 +16282,21 @@
   "f6e72f9bac870c49": "Motor de Docker",
   "d5eacfca9bdfa62b": "Buscar automáticamente",
   "767b5cc6ad883a10": "No se encontró ningún motor de Docker",
+  "bb83d16f0aa72f6c": "Eliminando",
+  "c364f71cb094fd1f": [
+    "Se elimina en ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " día"],
+        "other": [["count"], " días"]
+      }
+    ]
+  ],
   "9be4e06860a073e2": "Inferido",
   "1415d99f868ee9c3": ["Acceso: ", ["count"]],
   "04d01774687ef70c": "Conservado",
-  "976608f077d0449e": "Contenedores",
-  "1194418cd2569a83": "Volúmenes",
-  "f238023949775432": "Redes",
-  "4188ef53a7b02ef1": "Imágenes",
   "82599ed907683dd4": ["Mostrar ", ["count"]],
   "b9d6733cf907cc78": "Recursos",
   "b3015cf84d5cd896": "Lo que hay en este motor, por propietario. Adoptar da algo tuyo a un hilo o proyecto; Conservar retiene un recurso de un hilo cuando se borra el hilo.",
@@ -16146,7 +16331,7 @@
     },
     " en ejecución"
   ],
-  "5b953bf05b020594": "Elige una máquina para ver su motor de Docker.",
+  "23aff293278e078b": "Elige una máquina para ver su motor de Docker, sus recursos y el acceso de los agentes.",
   "0cffa622d8f58534": "Noli en esta máquina no ofrece Docker. Actualízalo para ver aquí su motor.",
   "b7081d2139dc9690": [
     "Sesión iniciada como ",
@@ -16659,7 +16844,6 @@
   "1740c3938dd7faa9": "Cuántas ejecuciones omitidas conserva cada flujo de trabajo en su historial. Las ejecuciones omitidas más antiguas se eliminan; las que hicieron algo se conservan siempre.",
   "a8db80235fa5f820": "Restablecer las ejecuciones omitidas conservadas al valor predeterminado",
   "b02798098387a77e": "Ejecuciones omitidas conservadas",
-  "bb45f1f3e73b1a88": "Mixto",
   "bfe8496c33b2169d": "Compactación en segundo plano",
   "32e8a8f65f6d7695": "Los agentes acceden a los servidores MCP HTTP a través de Noli, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
   "889c35cc22f62748": "Pasarela MCP",
@@ -18185,9 +18369,7 @@
   "f9f3f5a213e56730": "Nunca",
   "747a2a601e144c99": "Modelo de generación de texto",
   "a0eb7688cfcce321": "Modelo de escritura para el control de versiones",
-  "efc2eb36edee473b": "Heredar",
   "2cceb4a0925c8b62": "Activado",
-  "a11352ac52199199": "Desactivado",
   "999562c318a5feab": [
     [
       "count",
@@ -19373,11 +19555,9 @@
   "13d078f8b571281a": "Eliminar ahora",
   "658e08b27c9e0eeb": "Última ejecución",
   "4b2f52e1b5de48cb": "Actualiza los entornos seleccionados para usar la limpieza de almacenamiento, o elige una máquina que la admita.",
-  "322ac4ef68a717f0": "Varía entre las máquinas seleccionadas",
   "5fbcb53641bf6fa4": "Actualiza las máquinas seleccionadas para configurar la limpieza de worktrees del proyecto.",
   "ad35914203cbbcf8": "Limpieza automática de worktrees",
   "a086e2c3cf2cb8b4": "Conserva los worktrees de este proyecto hasta que los elimines manualmente.",
-  "aefb897336d83a00": "Usa estas reglas para este proyecto.",
   "4b79ca149209a529": "Usa los ajustes de limpieza de worktrees de cada máquina.",
   "152b32038c047f5d": "Eliminar los worktrees de hilos eliminados",
   "b56e53355a6f79d5": "Quita los worktrees sin uso cuando se eliminan hilos activos o archivados. Se conservan los worktrees con cambios locales.",
@@ -19409,8 +19589,6 @@
     },
     ": no había nada que limpiar."
   ],
-  "9e2be427e443b069": "Heredar",
-  "d292627e33bc2cc2": "Personalizado",
   "a899361f5deb3476": "Cualquier archivo local",
   "8c92f29a2b29adb5": "Cambios sin commit",
   "deb572d6e83f3818": "Archivos con seguimiento editados",
@@ -20421,6 +20599,8 @@
   "a0e308f4810f140c": "docker motor engine socket contexto colima orbstack desktop rootless disco espacio actualizar",
   "3269f1a829ed4342": "Recursos de Docker",
   "b41a716d9578e9e7": "contenedores imágenes volúmenes redes compose tuyos",
+  "4cabe8bb55f612b3": "Reglas de eliminación de Docker",
+  "f73ccd1886abbbfe": "eliminar hilo archivar desarchivar detener contenedores redes volúmenes imágenes quitar conservar días proyecto limpieza",
   "ebfa0be528ad4d0d": "Acceso de agentes a Docker",
   "1ba7d8f5b5ae4ce1": "agentes socket privilegiado capacidades dispositivos gpu montajes bind carpetas puertos preguntar permitir rechazar codex sandbox aprobación",
   "57f4ae0cbcf14d19": "Perfiles del navegador",

@@ -140,6 +140,19 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.dockerListAccess]: (input) => docker.listAccess(input),
     [WS_METHODS.dockerPreviewRevoke]: (input) => docker.previewRevoke(input),
     [WS_METHODS.dockerRevokeAccess]: (input) => docker.revokeAccess(input),
+    [WS_METHODS.dockerStop]: ({ container }) =>
+      docker.stop(container).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerStart]: ({ container }) =>
+      docker.start(container).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerRestart]: ({ container }) =>
+      docker.restart(container).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerRemove]: (input) =>
+      docker.remove(input).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerScheduleRemoval]: ({ resources }) => docker.scheduleRemoval(resources),
+    [WS_METHODS.dockerPreviewThreadDeletion]: ({ threadId }) =>
+      docker.previewThreadDeletion(threadId),
+    [WS_METHODS.dockerPreviewProjectRemoval]: ({ projectId }) =>
+      docker.previewProjectRemoval(projectId),
     [WS_METHODS.subscribeDockerResources]: (input) => docker.subscribeResources(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>

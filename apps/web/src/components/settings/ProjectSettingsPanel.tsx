@@ -2,8 +2,15 @@ import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope } from "@noli/contracts";
-import { useEnvironmentsWithScope } from "../../state/session";
+import {
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  type DockerProjectRemovalPreview,
+} from "@noli/contracts";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { dockerProjectRemovalPrompt } from "../../dockerDeletionPrompt";
+import { dockerEnvironment } from "../../state/docker";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { mapAtomCommandResult, settlePromise } from "@noli/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
 import { planProjectRemoval } from "@noli/client-runtime/state/projects";
@@ -291,6 +298,9 @@ function ProjectDetail({
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
     reportFailure: false,
   });
+  const previewDockerRemoval = useAtomCommand(dockerEnvironment.previewProjectRemoval, {
+    reportFailure: false,
+  });
   const projectNameEditedRef = useRef(false);
 
   const faviconPath = group.faviconPath ?? null;
@@ -374,11 +384,55 @@ function ProjectDetail({
       },
       resolveMessage,
     );
+    // Its threads' and its own Docker resources go with it; volumes only when asked.
+    const dockerPreviews = new Map<SidebarProjectGroupMember, DockerProjectRemovalPreview>();
+    for (const member of members) {
+      if (
+        environmentById.get(member.environmentId)?.serverConfig?.environment.capabilities.docker !==
+        true
+      ) {
+        continue;
+      }
+      const preview = await previewDockerRemoval({
+        environmentId: member.environmentId,
+        input: { projectId: member.id },
+      });
+      if (preview._tag === "Success") dockerPreviews.set(member, preview.value);
+    }
+    const dockerPrompts = [...dockerPreviews].map(
+      ([member, preview]) =>
+        [member, dockerProjectRemovalPrompt({ preview, projectTitle: member.title })] as const,
+    );
+    const dockerNotes = dockerPrompts.flatMap(([, prompt]) =>
+      prompt.note === null ? [] : [prompt.note],
+    );
     const confirmed = await settlePromise(() =>
-      api.dialogs.confirm(confirmationMessage, { variant: "destructive" }),
+      api.dialogs.confirm(
+        dockerNotes.length === 0
+          ? confirmationMessage
+          : [confirmationMessage, "", ...dockerNotes].join("\n"),
+        { variant: "destructive" },
+      ),
     );
     if (confirmed._tag === "Failure" || !confirmed.value) return;
     if (checkProjectAccess(members, gt`Failed to remove project`)) return;
+    const removeDockerVolumes = new Set<SidebarProjectGroupMember>();
+    for (const [member, { volumes }] of dockerPrompts) {
+      if (
+        volumes === null ||
+        !readEnvironmentScope(member.environmentId, AuthTerminalOperateScope)
+      ) {
+        continue;
+      }
+      const answer = await settlePromise(() =>
+        api.dialogs.confirm(volumes.message, {
+          variant: "destructive",
+          confirmLabel: volumes.confirmLabel,
+          cancelLabel: volumes.cancelLabel,
+        }),
+      );
+      if (answer._tag === "Success" && answer.value) removeDockerVolumes.add(member);
+    }
 
     const draftStore = useComposerDraftStore.getState();
     const remainingMember = allMembers.find(
@@ -399,6 +453,7 @@ function ProjectDetail({
           input: {
             projectId: member.id,
             force: true,
+            ...(removeDockerVolumes.has(member) ? { dockerVolumes: true } : {}),
           },
         }),
         () => undefined,

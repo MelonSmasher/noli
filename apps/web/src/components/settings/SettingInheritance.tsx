@@ -127,7 +127,7 @@ function formatValue(
     }
     if ("model" in value && typeof value.model === "string") return value.model;
     if ("mode" in value && typeof value.mode === "string") {
-      if (key === "worktreeCleanup") {
+      if (key === "worktreeCleanup" || key === "dockerCleanup") {
         return value.mode === "off"
           ? resolve(msg({ context: "setting value" })`Off`)
           : resolve(msg({ context: "setting value" })`Custom`);

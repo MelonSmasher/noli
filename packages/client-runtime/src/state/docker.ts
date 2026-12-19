@@ -166,6 +166,37 @@ export function createDockerEnvironmentAtoms<R, E>(
       label: "environment-data:docker:revoke-access",
       tag: WS_METHODS.dockerRevokeAccess,
     }),
+    stop: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:stop",
+      tag: WS_METHODS.dockerStop,
+    }),
+    start: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:start",
+      tag: WS_METHODS.dockerStart,
+    }),
+    restart: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:restart",
+      tag: WS_METHODS.dockerRestart,
+    }),
+    remove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:remove",
+      tag: WS_METHODS.dockerRemove,
+    }),
+    /** The delete prompt's Remove: Noli's maintenance removes them now, in order. */
+    scheduleRemoval: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:schedule-removal",
+      tag: WS_METHODS.dockerScheduleRemoval,
+    }),
+    /** What deleting a thread leaves to its project, for the delete prompt. */
+    previewThreadDeletion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:preview-thread-deletion",
+      tag: WS_METHODS.dockerPreviewThreadDeletion,
+    }),
+    /** What removing a project removes, and its volumes, removed only when asked. */
+    previewProjectRemoval: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:preview-project-removal",
+      tag: WS_METHODS.dockerPreviewProjectRemoval,
+    }),
     answerApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:answer-approval",
       tag: WS_METHODS.dockerAnswerApproval,

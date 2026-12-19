@@ -105,6 +105,7 @@ import {
   managedRuntimeModeCeilingMessage,
 } from "@noli/contracts";
 import * as KeyedLock from "@noli/shared/KeyedLock";
+import { resolveDockerCleanup } from "@noli/shared/projectSettings";
 import { threadToolOverridesEqual } from "@noli/shared/agentTools";
 import { modelSelectionsEqual } from "@noli/shared/model";
 import { expandAssistantCitationsForProvider } from "@noli/shared/assistantCitations";
@@ -6649,6 +6650,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     if (command.type === "thread.archive") {
+      // Resolved now, like a deletion's rules, so the effect does what the settings said.
+      const stopContainers = resolveDockerCleanup(
+        yield* serverSettings.getSettings.pipe(Effect.orDie),
+        thread.projectId,
+      ).stopOnArchive;
       yield* Ref.update(effects, (existing) => [
         ...existing,
         {
@@ -6656,6 +6662,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           threadId: command.threadId,
           request: { type: "terminal.cleanup" },
+        } satisfies PendingOrchestrationEffectV2,
+        ...(stopContainers
+          ? [
+              {
+                id: `effect:${command.commandId}:docker.suspend`,
+                commandId: command.commandId,
+                threadId: command.threadId,
+                request: { type: "docker.suspend" },
+              } satisfies PendingOrchestrationEffectV2,
+            ]
+          : []),
+      ]);
+    }
+    if (command.type === "thread.unarchive") {
+      yield* Ref.update(effects, (existing) => [
+        ...existing,
+        {
+          id: `effect:${command.commandId}:docker.resume`,
+          commandId: command.commandId,
+          threadId: command.threadId,
+          request: { type: "docker.resume" },
         } satisfies PendingOrchestrationEffectV2,
       ]);
     }
@@ -18447,6 +18474,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       case "thread.delete": {
         const now = yield* DateTime.now;
+        // Resolved once, here: the effect carries them, so a later settings change can't alter it.
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         const planDeletion = Effect.fn("Orchestrator.planDeletion")(function* (
           deletion: typeof command,
         ) {
@@ -18466,6 +18495,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             planThreadDeletion({
               command: deletion,
               projection,
+              dockerCleanup: resolveDockerCleanup(settings, projection.thread.projectId),
               attachmentIds: yield* projectionStore
                 .getThreadAttachmentIds(deletion.threadId)
                 .pipe(mapDispatchError(command)),

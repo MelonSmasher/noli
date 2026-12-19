@@ -5636,6 +5636,152 @@
   "d09775b3946ffc98": "Assembleur",
   "2e90146a23faa738": "Demandez ce que vous voulez. @ fichiers, $ skills, / commandes",
   "33d049d4935616a6": "Menu contextuel",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conteneur"],
+        "other": [["count"], " conteneurs"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " réseau"],
+        "other": [["count"], " réseaux"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume"],
+        "other": [["count"], " volumes"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image"],
+        "other": [["count"], " images"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["La suppression des conteneurs est désactivée pour ", ["project"], "."],
+  "9cf5d15a338df139": ["La suppression des réseaux est désactivée pour ", ["project"], "."],
+  "0848c0b205a58af1": ["La suppression des volumes est désactivée pour ", ["project"], "."],
+  "40ec744da8b568d8": ["La suppression des images est désactivée pour ", ["project"], "."],
+  "f190368138f50c71": [
+    ["name"],
+    ", dont ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volume anonyme est supprimé avec lui"],
+        "other": [["count"], " volumes anonymes sont supprimés avec lui"]
+      }
+    ]
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Supprimer aussi le volume Docker de ce fil ?",
+        "other": "Supprimer aussi les volumes Docker de ce fil ?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "Supprimer aussi les ressources Docker de ce fil ?",
+  "de011bb1c09e1e54": ["« ", ["title"], " » a ", ["counts"], " : ", ["list"], "."],
+  "330e98bf543961c5": ["Et ", ["more"], " de plus."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Si vous le conservez, il passe dans le projet et apparaît dans Nettoyage Docker.",
+        "other": "Si vous les conservez, ils passent dans le projet et apparaissent dans Nettoyage Docker."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Supprimer le volume",
+        "other": "Supprimer les volumes"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Le supprimer",
+        "other": "Les supprimer"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["Conserver dans ", ["project"]],
+  "df1b72d825982c24": ["Fil supprimé : ", ["counts"], " conservés dans ", ["project"]],
+  "3daa1ef7a6133e16": ["Docker : ", ["counts"], " sont supprimés avec lui."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ressource Docker conservée reste sur la machine comme la vôtre."],
+        "other": [
+          ["count"],
+          " ressources Docker conservées restent sur la machine comme les vôtres."
+        ]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Supprimer aussi le volume Docker du projet ?",
+        "other": "Supprimer aussi les volumes Docker du projet ?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " et ses fils ont ", ["counts"], " : ", ["names"], "."],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Si vous le conservez, il reste sur la machine comme le vôtre.",
+        "other": "Si vous les conservez, ils restent sur la machine comme les vôtres."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Conserver le volume",
+        "other": "Conserver les volumes"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Éditeur",
   "9cabf6351248fa9d": "Ouvrir dans l’éditeur",
   "e24e37b097fc521a": ["Ouvrir dans ", ["editor"]],
@@ -8341,6 +8487,13 @@
   "e7948a6f2bea1555": "Échec de l’annulation de l’archivage",
   "99a1e8b0fadf39c2": "Ce fil est le seul associé à ce worktree :",
   "82c8341b89d7abbf": "Supprimer aussi le worktree ?",
+  "347b078ab81da55d": "le projet",
+  "75c0d06d2a6f7b74": "Des ressources Docker ont été conservées",
+  "e80aaf881f9c8fd6": [
+    "Elles sont passées dans ",
+    ["project"],
+    " ; supprimez-les depuis les réglages Docker."
+  ],
   "0ee960d023f87dd9": "Cette connexion ne peut plus supprimer de worktrees.",
   "e0cbb5c79ac6b295": "Échec de la suppression du worktree",
   "3599d3336a5a308f": "Worktree supprimé, mais l’actualisation du statut Git a échoué",
@@ -16116,6 +16269,37 @@
   "fc0044675f8c903d": "Modifier l’accès Docker nécessite un accès complet à cette machine ; modifiez-le sur cette machine.",
   "c4bb72dccd606c6e": "Les agents ne reçoivent pas de socket Docker sur cette machine. Activez-le avec Tous les projets sélectionné.",
   "111a44209dc6e701": "Supprimer",
+  "feb9b47422d773ef": "Tout ce qui est marqué Conserver",
+  "52c08cbf954bdd2b": "Supprimé à la suppression",
+  "194c4a3f58811f3e": "Passe dans le projet",
+  "bb45f1f3e73b1a88": "Mixte",
+  "322ac4ef68a717f0": "Varie selon les machines sélectionnées",
+  "b72714a162df75d7": "Quand un fil est supprimé",
+  "24336fa645696548": "Mettez à jour les machines sélectionnées pour définir les règles de suppression Docker.",
+  "6fa78f03c6234a10": "Nettoyage Docker",
+  "d3dad0bdd7613ac8": "Toutes les ressources Docker d’un fil supprimé passent dans ce projet, et l’archivage n’arrête rien.",
+  "aefb897336d83a00": "Utilise ces règles pour ce projet.",
+  "164767b86981acae": "Utiliser les règles de suppression Docker de chaque machine.",
+  "efc2eb36edee473b": "Hériter",
+  "a11352ac52199199": "Désactivé",
+  "9a1a555d47f803a4": "Supprimer les conteneurs",
+  "a62bf75b3e87b69c": "Les conteneurs d’une pile compose sont supprimés ensemble.",
+  "e6c641eae64294ac": "Supprimer les réseaux",
+  "225c491fc352e7a5": "Une fois qu’aucun conteneur ne les utilise.",
+  "e329469deeb616b9": "Supprimer les volumes",
+  "e85c676ecdf81584": "Les volumes peuvent contenir des données utiles. Attendre vous laisse le temps d’en marquer un Conserver.",
+  "3bd42d69fffd52db": "Supprimer les images",
+  "910cb3f803a44fde": "Uniquement les images que le fil a construites ou téléchargées, et seulement si rien d’autre ne les utilise.",
+  "755df8cdd5d23267": "Arrêter les conteneurs quand un fil est archivé",
+  "0288cb8e04e6d0e0": "Le désarchivage redémarre les mêmes conteneurs.",
+  "976608f077d0449e": "Conteneurs",
+  "f238023949775432": "Réseaux",
+  "1194418cd2569a83": "Volumes",
+  "4188ef53a7b02ef1": "Images",
+  "5558452323257b22": "Immédiatement",
+  "a83a4abb7f0fc974": ["Après ", ["days"], " jours"],
+  "9e2be427e443b069": "Hériter",
+  "d292627e33bc2cc2": "Personnalisé",
   "54da6e3aecb976b5": "Impossible de lire ce qu’Adopter déplacerait.",
   "379181f49e7c8234": "L’adoption a échoué.",
   "4078a564e0e04343": "Adopter la pile dans le fil",
@@ -16182,13 +16366,21 @@
   "f6e72f9bac870c49": "Moteur Docker",
   "d5eacfca9bdfa62b": "Trouver automatiquement",
   "767b5cc6ad883a10": "Aucun moteur Docker trouvé",
+  "bb83d16f0aa72f6c": "Suppression en cours",
+  "c364f71cb094fd1f": [
+    "Supprimé dans ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " jour"],
+        "other": [["count"], " jours"]
+      }
+    ]
+  ],
   "9be4e06860a073e2": "Déduit",
   "1415d99f868ee9c3": ["Accès : ", ["count"]],
   "04d01774687ef70c": "Conservé",
-  "976608f077d0449e": "Conteneurs",
-  "1194418cd2569a83": "Volumes",
-  "f238023949775432": "Réseaux",
-  "4188ef53a7b02ef1": "Images",
   "82599ed907683dd4": ["Afficher ", ["count"]],
   "b9d6733cf907cc78": "Ressources",
   "b3015cf84d5cd896": "Ce qui se trouve sur ce moteur, par propriétaire. Adopter donne une de vos ressources à un fil ou un projet ; Conserver garde la ressource d’un fil quand le fil est supprimé.",
@@ -16223,7 +16415,7 @@
     },
     " en cours"
   ],
-  "5b953bf05b020594": "Choisissez une machine pour voir son moteur Docker.",
+  "23aff293278e078b": "Choisissez une machine pour voir son moteur Docker, ses ressources et l’accès des agents.",
   "0cffa622d8f58534": "Noli sur cette machine ne propose pas Docker. Mettez-le à jour pour voir son moteur ici.",
   "b7081d2139dc9690": [
     "Connecté en tant que ",
@@ -16736,7 +16928,6 @@
   "1740c3938dd7faa9": "Nombre d’exécutions ignorées que chaque workflow conserve dans son historique. Les exécutions ignorées plus anciennes sont supprimées ; celles qui ont fait quelque chose sont toujours conservées.",
   "a8db80235fa5f820": "Rétablir la valeur par défaut des exécutions ignorées conservées",
   "b02798098387a77e": "Exécutions ignorées conservées",
-  "bb45f1f3e73b1a88": "Mixte",
   "bfe8496c33b2169d": "Compactage en arrière-plan",
   "32e8a8f65f6d7695": "Les agents accèdent aux serveurs MCP HTTP via Noli, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
   "889c35cc22f62748": "Passerelle MCP",
@@ -18267,9 +18458,7 @@
   "f9f3f5a213e56730": "Jamais",
   "747a2a601e144c99": "Modèle de génération de texte",
   "a0eb7688cfcce321": "Modèle de rédaction pour la gestion de versions",
-  "efc2eb36edee473b": "Hériter",
   "2cceb4a0925c8b62": "Activé",
-  "a11352ac52199199": "Désactivé",
   "999562c318a5feab": [
     [
       "count",
@@ -19458,11 +19647,9 @@
   "13d078f8b571281a": "Supprimer maintenant",
   "658e08b27c9e0eeb": "Dernière exécution",
   "4b2f52e1b5de48cb": "Mettez à jour les environnements sélectionnés pour utiliser le nettoyage du stockage, ou choisissez une machine qui le prend en charge.",
-  "322ac4ef68a717f0": "Varie selon les machines sélectionnées",
   "5fbcb53641bf6fa4": "Mettez à jour les machines sélectionnées pour configurer le nettoyage des worktrees du projet.",
   "ad35914203cbbcf8": "Nettoyage automatique des worktrees",
   "a086e2c3cf2cb8b4": "Conserve les worktrees de ce projet jusqu’à ce que vous les supprimiez manuellement.",
-  "aefb897336d83a00": "Utilise ces règles pour ce projet.",
   "4b79ca149209a529": "Utilise les paramètres de nettoyage des worktrees de chaque machine.",
   "152b32038c047f5d": "Supprimer les worktrees des fils supprimés",
   "b56e53355a6f79d5": "Supprime les worktrees inutilisés quand des fils actifs ou archivés sont supprimés. Les worktrees avec des modifications locales sont conservés.",
@@ -19494,8 +19681,6 @@
     },
     " : rien à nettoyer."
   ],
-  "9e2be427e443b069": "Hériter",
-  "d292627e33bc2cc2": "Personnalisé",
   "a899361f5deb3476": "Tous les fichiers locaux",
   "8c92f29a2b29adb5": "Modifications non commitées",
   "deb572d6e83f3818": "Fichiers suivis modifiés",
@@ -20533,6 +20718,8 @@
   "a0e308f4810f140c": "docker moteur engine socket contexte colima orbstack desktop rootless disque espace actualiser",
   "3269f1a829ed4342": "Ressources Docker",
   "b41a716d9578e9e7": "conteneurs images volumes réseaux compose les vôtres",
+  "4cabe8bb55f612b3": "Règles de suppression Docker",
+  "f73ccd1886abbbfe": "supprimer fil archiver désarchiver arrêter conteneurs réseaux volumes images retirer conserver jours projet nettoyage",
   "ebfa0be528ad4d0d": "Accès des agents à Docker",
   "1ba7d8f5b5ae4ce1": "agents socket privilégié capacités périphériques gpu montages bind dossiers ports demander autoriser refuser codex sandbox approbation",
   "57f4ae0cbcf14d19": "Profils du navigateur",

@@ -1,0 +1,120 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  DEFAULT_DOCKER_CLEANUP_RULES,
+  DOCKER_CLEANUP_OFF,
+  ProjectId,
+  ThreadId,
+} from "@noli/contracts";
+
+import {
+  orderDockerRemovals,
+  planDockerProjectRemoval,
+  planDockerThreadCleanup,
+} from "./DockerMaintenance.ts";
+import type { DockerResourceRow } from "./DockerResources.ts";
+
+const NOW = 1_000_000;
+const DAY = 24 * 60 * 60 * 1000;
+const project = ProjectId.make("project-a");
+const thread = ThreadId.make("thread-a");
+const other = ThreadId.make("thread-b");
+
+const row = (
+  kind: DockerResourceRow["kind"],
+  dockerId: string,
+  fields: Partial<DockerResourceRow> = {},
+): DockerResourceRow => ({
+  engineId: "engine",
+  kind,
+  dockerId,
+  createdAtMs: 1,
+  owner: { kind: "thread", threadId: thread, projectId: project },
+  origin: "agent",
+  adopted: false,
+  shared: false,
+  keep: null,
+  stoppedBy: null,
+  removeAfterMs: null,
+  tags: [],
+  startChecked: false,
+  bindRoots: [],
+  updatedAtMs: 1,
+  ...fields,
+});
+
+const outcome = (changes: ReturnType<typeof planDockerThreadCleanup>) =>
+  Object.fromEntries([
+    ...changes.write.map((written) => [
+      written.dockerId,
+      written.owner.kind === "project" ? "project" : (written.removeAfterMs! - NOW) / DAY,
+    ]),
+    ...changes.remove.map((key) => [key.dockerId, "dropped"]),
+  ]);
+
+describe("planDockerThreadCleanup", () => {
+  it("removes containers and networks now and waits a week for volumes and images", () => {
+    const rows = [
+      row("container", "c"),
+      row("network", "n"),
+      row("volume", "v"),
+      row("image", "i"),
+    ];
+    expect(
+      outcome(planDockerThreadCleanup(thread, rows, DEFAULT_DOCKER_CLEANUP_RULES, NOW)),
+    ).toEqual({ c: 0, n: 0, v: 7, i: 7 });
+  });
+
+  it("moves kept, shared and off-rule resources to the project and drops tag-only names", () => {
+    const rows = [
+      row("volume", "kept", { keep: "user" }),
+      row("image", "shared", { shared: true }),
+      row("container", "c"),
+      row("tag", "sha256:1 alpine:3"),
+      row("volume", "waiting", { removeAfterMs: NOW + DAY }),
+      row("volume", "theirs", { owner: { kind: "thread", threadId: other, projectId: project } }),
+    ];
+    const changes = planDockerThreadCleanup(thread, rows, DOCKER_CLEANUP_OFF, NOW);
+    expect(outcome(changes)).toEqual({
+      kept: "project",
+      shared: "project",
+      c: "project",
+      "sha256:1 alpine:3": "dropped",
+    });
+    expect(changes.write.find((written) => written.dockerId === "kept")?.keep).toBe("user");
+  });
+});
+
+describe("planDockerProjectRemoval", () => {
+  it("removes everything now but volumes unless asked; what stays becomes yours", () => {
+    const rows = [
+      row("container", "c"),
+      row("volume", "v", { owner: { kind: "project", projectId: project } }),
+      row("image", "kept", { keep: "agent" }),
+    ];
+    const kept = planDockerProjectRemoval(project, rows, false, NOW);
+    expect(kept.write.map((written) => [written.dockerId, written.removeAfterMs])).toEqual([
+      ["c", NOW],
+    ]);
+    expect(kept.remove.map((key) => key.dockerId)).toEqual(["v", "kept"]);
+    expect(
+      planDockerProjectRemoval(project, rows, true, NOW).write.map((written) => written.dockerId),
+    ).toEqual(["c", "v"]);
+  });
+});
+
+describe("orderDockerRemovals", () => {
+  it("takes containers before the networks and volumes they free, images last", () => {
+    const groups = orderDockerRemovals([
+      row("image", "i"),
+      row("volume", "v"),
+      row("container", "c"),
+      row("network", "n"),
+    ]);
+    expect(groups.map((group) => group[0]!.kind)).toEqual([
+      "container",
+      "network",
+      "volume",
+      "image",
+    ]);
+  });
+});

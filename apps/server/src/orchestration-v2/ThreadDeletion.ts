@@ -1,4 +1,5 @@
 import type {
+  DockerCleanupRules,
   OrchestrationV2Command,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjection,
@@ -21,6 +22,8 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     "thread" | "runs" | "attempts" | "nodes" | "runtimeRequests" | "subagents" | "providerSessions"
   >;
   readonly attachmentIds: ReadonlyArray<string>;
+  /** The Docker rules resolved for this deletion; null when project removal cleans up instead. */
+  readonly dockerCleanup: DockerCleanupRules | null;
   readonly now: DateTime.Utc;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
 }): Effect.fn.Return<ThreadDeletionPlan, IdAllocator.IdAllocatorV2Error> {
@@ -221,6 +224,15 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     threadId: command.threadId,
     request: { type: "terminal.cleanup" },
   });
+  // After terminal.cleanup, which unbinds the socket so no new Docker request is admitted.
+  if (input.dockerCleanup !== null) {
+    effects.push({
+      id: `effect:${command.commandId}:docker.cleanup`,
+      commandId: command.commandId,
+      threadId: command.threadId,
+      request: { type: "docker.cleanup", rules: input.dockerCleanup },
+    });
+  }
   effects.push({
     id: `effect:${command.commandId}:preview.cleanup`,
     commandId: command.commandId,

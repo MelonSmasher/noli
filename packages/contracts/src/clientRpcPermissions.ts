@@ -157,6 +157,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dockerSetKeep]: AuthTerminalOperateScope,
   [WS_METHODS.dockerPreviewRevoke]: AuthOrchestrationReadScope,
   [WS_METHODS.dockerRevokeAccess]: AuthTerminalOperateScope,
+  // Stopping and removing what agents made, as a terminal could.
+  [WS_METHODS.dockerStop]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerStart]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerRestart]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerRemove]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerScheduleRemoval]: AuthTerminalOperateScope,
+  [WS_METHODS.dockerPreviewThreadDeletion]: AuthOrchestrationReadScope,
+  [WS_METHODS.dockerPreviewProjectRemoval]: AuthOrchestrationReadScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

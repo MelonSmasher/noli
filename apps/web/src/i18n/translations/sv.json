@@ -5590,6 +5590,149 @@
   "d09775b3946ffc98": "Assembly",
   "2e90146a23faa738": "Fråga vad som helst. @ filer, $ färdigheter, / kommandon",
   "33d049d4935616a6": "Snabbmeny",
+  "c1a6e39cb4073356": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " container"],
+        "other": [["count"], " containrar"]
+      }
+    ]
+  ],
+  "25eb16f31ac39fd0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nätverk"],
+        "other": [["count"], " nätverk"]
+      }
+    ]
+  ],
+  "165aabc6b6091037": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " volym"],
+        "other": [["count"], " volymer"]
+      }
+    ]
+  ],
+  "9cf39f9ece21e855": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " avbild"],
+        "other": [["count"], " avbilder"]
+      }
+    ]
+  ],
+  "30319189784da34f": ["Borttagning av containrar är avstängd för ", ["project"], "."],
+  "9cf5d15a338df139": ["Borttagning av nätverk är avstängd för ", ["project"], "."],
+  "0848c0b205a58af1": ["Borttagning av volymer är avstängd för ", ["project"], "."],
+  "40ec744da8b568d8": ["Borttagning av avbilder är avstängd för ", ["project"], "."],
+  "f190368138f50c71": [
+    ["name"],
+    ", vars ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " anonyma volym tas bort med den"],
+        "other": [["count"], " anonyma volymer tas bort med den"]
+      }
+    ]
+  ],
+  "eda96a67f1e00e7e": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ta bort den här trådens Docker-volym också?",
+        "other": "Ta bort den här trådens Docker-volymer också?"
+      }
+    ]
+  ],
+  "3a2602f7572b21b8": "Ta bort den här trådens Docker-resurser också?",
+  "de011bb1c09e1e54": ["”", ["title"], "” har ", ["counts"], ": ", ["list"], "."],
+  "330e98bf543961c5": ["Och ", ["more"], " till."],
+  "c658d60a479ede50": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Om du behåller den flyttas den till projektet och visas i Docker-rensning.",
+        "other": "Om du behåller dem flyttas de till projektet och visas i Docker-rensning."
+      }
+    ]
+  ],
+  "78795c9c95498200": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ta bort volym",
+        "other": "Ta bort volymer"
+      }
+    ]
+  ],
+  "1f25c9c07a082bab": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ta bort den",
+        "other": "Ta bort dem"
+      }
+    ]
+  ],
+  "0c671d708cd521c9": ["Behåll i ", ["project"]],
+  "df1b72d825982c24": ["Tråd borttagen: ", ["counts"], " behölls i ", ["project"]],
+  "3daa1ef7a6133e16": ["Docker: ", ["counts"], " tas bort med den."],
+  "6423c0cc1dc9ef98": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " behållen Docker-resurs finns kvar på datorn som din."],
+        "other": [["count"], " behållna Docker-resurser finns kvar på datorn som dina."]
+      }
+    ]
+  ],
+  "8c8458d6ff78db64": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Ta bort projektets Docker-volym också?",
+        "other": "Ta bort projektets Docker-volymer också?"
+      }
+    ]
+  ],
+  "69c1daae8d684719": [["project"], " och dess trådar har ", ["counts"], ": ", ["names"], "."],
+  "c85a2038ab723df9": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Om du behåller den finns den kvar på datorn som din.",
+        "other": "Om du behåller dem finns de kvar på datorn som dina."
+      }
+    ]
+  ],
+  "8444b455be848ed7": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Behåll volym",
+        "other": "Behåll volymer"
+      }
+    ]
+  ],
   "e692e031f82cd6d3": "Redigerare",
   "9cabf6351248fa9d": "Öppna i redigerare",
   "e24e37b097fc521a": ["Öppna i ", ["editor"]],
@@ -8268,6 +8411,13 @@
   "e7948a6f2bea1555": "Det gick inte att ångra arkiveringen",
   "99a1e8b0fadf39c2": "Den här tråden är den enda som är länkad till den här worktree:n:",
   "82c8341b89d7abbf": "Ta bort worktree:n också?",
+  "347b078ab81da55d": "projektet",
+  "75c0d06d2a6f7b74": "Docker-resurser behölls",
+  "e80aaf881f9c8fd6": [
+    "De flyttades till ",
+    ["project"],
+    "; ta bort dem i Docker-inställningarna."
+  ],
   "0ee960d023f87dd9": "Den här anslutningen kan inte längre ta bort worktrees.",
   "e0cbb5c79ac6b295": "Det gick inte att ta bort worktree:n",
   "3599d3336a5a308f": "Worktree:n togs bort, men Git-statusen kunde inte uppdateras",
@@ -15973,6 +16123,37 @@
   "fc0044675f8c903d": "Att ändra Docker-åtkomsten kräver full åtkomst till den här datorn; ändra den på den datorn.",
   "c4bb72dccd606c6e": "Agenter får ingen Docker-socket på den här datorn. Slå på den med Alla projekt valt.",
   "111a44209dc6e701": "Ta bort",
+  "feb9b47422d773ef": "Allt som är markerat Behåll",
+  "52c08cbf954bdd2b": "Tas bort vid borttagning",
+  "194c4a3f58811f3e": "Flyttas till projektet",
+  "bb45f1f3e73b1a88": "Blandat",
+  "322ac4ef68a717f0": "Blandat bland valda datorer",
+  "b72714a162df75d7": "När en tråd tas bort",
+  "24336fa645696548": "Uppdatera de valda datorerna för att ställa in Docker-regler för borttagning.",
+  "6fa78f03c6234a10": "Docker-rensning",
+  "d3dad0bdd7613ac8": "Varje Docker-resurs från en borttagen tråd flyttas till det här projektet, och arkivering stoppar ingenting.",
+  "aefb897336d83a00": "Använd de här reglerna för projektet.",
+  "164767b86981acae": "Använd varje dators Docker-regler för borttagning.",
+  "efc2eb36edee473b": "Ärv",
+  "a11352ac52199199": "Av",
+  "9a1a555d47f803a4": "Ta bort containrar",
+  "a62bf75b3e87b69c": "Containrarna i en compose-stack tas bort tillsammans.",
+  "e6c641eae64294ac": "Ta bort nätverk",
+  "225c491fc352e7a5": "När ingen container använder dem.",
+  "e329469deeb616b9": "Ta bort volymer",
+  "e85c676ecdf81584": "Volymer kan innehålla data du vill ha. Genom att vänta får du tid att markera en som Behåll.",
+  "3bd42d69fffd52db": "Ta bort avbilder",
+  "910cb3f803a44fde": "Bara avbilder som tråden byggde eller hämtade, och bara om inget annat använder dem.",
+  "755df8cdd5d23267": "Stoppa containrar när en tråd arkiveras",
+  "0288cb8e04e6d0e0": "Vid avarkivering startar samma containrar igen.",
+  "976608f077d0449e": "Containrar",
+  "f238023949775432": "Nätverk",
+  "1194418cd2569a83": "Volymer",
+  "4188ef53a7b02ef1": "Avbilder",
+  "5558452323257b22": "Direkt",
+  "a83a4abb7f0fc974": ["Efter ", ["days"], " dagar"],
+  "9e2be427e443b069": "Ärv",
+  "d292627e33bc2cc2": "Anpassat",
   "54da6e3aecb976b5": "Kunde inte läsa vad Adoptera skulle flytta.",
   "379181f49e7c8234": "Adopteringen misslyckades.",
   "4078a564e0e04343": "Adoptera stacken till tråden",
@@ -16039,13 +16220,21 @@
   "f6e72f9bac870c49": "Docker-motor",
   "d5eacfca9bdfa62b": "Hitta automatiskt",
   "767b5cc6ad883a10": "Ingen Docker-motor hittades",
+  "bb83d16f0aa72f6c": "Tar bort",
+  "c364f71cb094fd1f": [
+    "Tas bort om ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dag"],
+        "other": [["count"], " dagar"]
+      }
+    ]
+  ],
   "9be4e06860a073e2": "Härledd",
   "1415d99f868ee9c3": ["Åtkomst: ", ["count"]],
   "04d01774687ef70c": "Behållen",
-  "976608f077d0449e": "Containrar",
-  "1194418cd2569a83": "Volymer",
-  "f238023949775432": "Nätverk",
-  "4188ef53a7b02ef1": "Avbilder",
   "82599ed907683dd4": ["Visa ", ["count"]],
   "b9d6733cf907cc78": "Resurser",
   "b3015cf84d5cd896": "Vad som finns på den här motorn, per ägare. Adoptera ger något av ditt till en tråd eller ett projekt; Behåll sparar en tråds resurs när tråden tas bort.",
@@ -16080,7 +16269,7 @@
     },
     " körs"
   ],
-  "5b953bf05b020594": "Välj en dator för att se dess Docker-motor.",
+  "23aff293278e078b": "Välj en dator för att se dess Docker-motor, resurser och agentåtkomst.",
   "0cffa622d8f58534": "Noli på den här datorn har inte stöd för Docker. Uppdatera det för att se motorn här.",
   "b7081d2139dc9690": ["Inloggad som ", ["account"], " med åtkomsttoken som sparats här."],
   "093313bf5d058a1a": ["Inloggad som ", ["account"], " med EXPO_TOKEN på servern."],
@@ -16589,7 +16778,6 @@
   "1740c3938dd7faa9": "Hur många överhoppade körningar varje arbetsflöde behåller i sin historik. Äldre överhoppade körningar tas bort; körningar som gjorde något behålls alltid.",
   "a8db80235fa5f820": "Återställ antal sparade överhoppade körningar till standard",
   "b02798098387a77e": "Sparade överhoppade körningar",
-  "bb45f1f3e73b1a88": "Blandat",
   "bfe8496c33b2169d": "Komprimering i bakgrunden",
   "32e8a8f65f6d7695": "Agenter når HTTP MCP-servrar via Noli, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
   "889c35cc22f62748": "MCP-gateway",
@@ -18099,9 +18287,7 @@
   "f9f3f5a213e56730": "Aldrig",
   "747a2a601e144c99": "Modell för textgenerering",
   "a0eb7688cfcce321": "Modell för versionshanteringstexter",
-  "efc2eb36edee473b": "Ärv",
   "2cceb4a0925c8b62": "På",
-  "a11352ac52199199": "Av",
   "999562c318a5feab": [
     [
       "count",
@@ -19290,11 +19476,9 @@
   "13d078f8b571281a": "Ta bort nu",
   "658e08b27c9e0eeb": "Senaste körning",
   "4b2f52e1b5de48cb": "Uppdatera de valda miljöerna för att använda lagringsrensning, eller välj en dator som stöder det.",
-  "322ac4ef68a717f0": "Blandat bland valda datorer",
   "5fbcb53641bf6fa4": "Uppdatera de valda datorerna för att konfigurera rensning av projektets worktrees.",
   "ad35914203cbbcf8": "Automatisk rensning av worktrees",
   "a086e2c3cf2cb8b4": "Behåll projektets worktrees tills du tar bort dem manuellt.",
-  "aefb897336d83a00": "Använd de här reglerna för projektet.",
   "4b79ca149209a529": "Använd varje dators inställningar för rensning av worktrees.",
   "152b32038c047f5d": "Ta bort worktrees med borttagna trådar",
   "b56e53355a6f79d5": "Ta bort oanvända worktrees när aktiva eller arkiverade trådar tas bort. Worktrees med lokala ändringar behålls.",
@@ -19326,8 +19510,6 @@
     },
     ": Inget behövde rensas."
   ],
-  "9e2be427e443b069": "Ärv",
-  "d292627e33bc2cc2": "Anpassat",
   "a899361f5deb3476": "Alla lokala filer",
   "8c92f29a2b29adb5": "Ej committade ändringar",
   "deb572d6e83f3818": "Redigerade spårade filer",
@@ -20349,6 +20531,8 @@
   "a0e308f4810f140c": "docker motor engine socket kontext colima orbstack desktop rootless disk utrymme uppdatera",
   "3269f1a829ed4342": "Docker-resurser",
   "b41a716d9578e9e7": "containrar avbilder volymer nätverk compose dina",
+  "4cabe8bb55f612b3": "Docker-regler för borttagning",
+  "f73ccd1886abbbfe": "ta bort tråd arkivera avarkivera stoppa containrar nätverk volymer avbilder behåll dagar projekt rensning",
   "ebfa0be528ad4d0d": "Agenters Docker-åtkomst",
   "1ba7d8f5b5ae4ce1": "agenter socket privilegierad capabilities enheter gpu bind-monteringar mappar portar fråga tillåt neka codex sandlåda godkännande",
   "57f4ae0cbcf14d19": "Webbläsarprofiler",

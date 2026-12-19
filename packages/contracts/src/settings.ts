@@ -2,6 +2,7 @@ import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   AuthAccessWriteScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
@@ -42,7 +43,7 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
-import { DockerPolicy } from "./docker.ts";
+import { DockerCleanup, DockerPolicy, DockerRemovalDelayDays } from "./docker.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
@@ -1253,6 +1254,7 @@ export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "worktreeCleanup",
+  "dockerCleanup",
   "defaultModelSelection",
   "defaultRuntimeMode",
   "defaultThreadEnvMode",
@@ -1293,6 +1295,7 @@ export type ProjectProviderInstanceOverride = typeof ProjectProviderInstanceOver
  * providerInstances overrides fields per instance; other keys replace the whole setting. */
 export const ProjectSettingsOverrides = Schema.Struct({
   worktreeCleanup: Schema.optionalKey(WorktreeCleanup),
+  dockerCleanup: Schema.optionalKey(DockerCleanup),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
@@ -1505,6 +1508,8 @@ export const ServerSettings = Schema.Struct({
   /** The Docker engine's Unix socket, one of the discovered ones; empty finds it automatically. */
   dockerEngine: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   dockerPolicy: DockerPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Docker deletion rules: null keeps the defaults; a project may override them. */
+  dockerCleanup: DockerCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
@@ -2330,6 +2335,24 @@ export const ServerSettingsPatch = Schema.Struct({
   dockerEngine: Schema.optionalKey(TrimmedString),
   /** Replaced whole. */
   dockerPolicy: Schema.optionalKey(DockerPolicy),
+  /** Custom rules are merged over the current ones. */
+  dockerCleanup: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Union([
+        Schema.Struct({ mode: Schema.Literal("off") }),
+        Schema.Struct({
+          mode: Schema.Literal("custom"),
+          rules: Schema.Struct({
+            containersOnDelete: Schema.optionalKey(Schema.Boolean),
+            networksOnDelete: Schema.optionalKey(Schema.Boolean),
+            volumesOnDelete: Schema.optionalKey(DockerRemovalDelayDays),
+            imagesOnDelete: Schema.optionalKey(DockerRemovalDelayDays),
+            stopOnArchive: Schema.optionalKey(Schema.Boolean),
+          }),
+        }),
+      ]),
+    ),
+  ),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
@@ -2573,9 +2596,13 @@ export function requiredScopesForServerSettingsPatch(
 export function requiredScopesForProjectMutation(
   mutation: ProjectMutation,
 ): ReadonlyArray<AuthEnvironmentScope> {
-  if (mutation.type === "project.delete" || mutation.scripts === undefined) {
-    return [AuthOrchestrationOperateScope];
+  // Removing the project's Docker volumes is a removal, which takes the terminal scope.
+  if (mutation.type === "project.delete") {
+    return mutation.dockerVolumes === true
+      ? [AuthOrchestrationOperateScope, AuthTerminalOperateScope]
+      : [AuthOrchestrationOperateScope];
   }
+  if (mutation.scripts === undefined) return [AuthOrchestrationOperateScope];
   return [
     ...new Set([
       AuthOrchestrationOperateScope,

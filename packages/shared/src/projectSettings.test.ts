@@ -1,4 +1,6 @@
 import {
+  DEFAULT_DOCKER_CLEANUP_RULES,
+  DOCKER_CLEANUP_OFF,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
@@ -10,6 +12,7 @@ import {
   clearProjectSettingsOverrides,
   hasProjectSettingsOverrides,
   resolveNewThreadEnvMode,
+  resolveDockerCleanup,
   resolveProjectSettings,
   resolveSendEnvMode,
   resolveWorktreeCleanup,
@@ -363,5 +366,34 @@ describe("resolveWorktreeCleanup", () => {
       resolveWorktreeCleanup(applyServerSettingsPatch(edited, { worktreeCleanup: null }), null)
         .worktreeAfterDays,
     ).toBe(8);
+  });
+});
+
+describe("resolveDockerCleanup", () => {
+  it("completes partial machine rules, and a project inherits, turns them off or sets its own", () => {
+    const machine = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      dockerCleanup: { mode: "custom", rules: { volumesOnDelete: null } },
+    });
+    expect(resolveDockerCleanup(DEFAULT_SERVER_SETTINGS, projectId)).toEqual(
+      DEFAULT_DOCKER_CLEANUP_RULES,
+    );
+    expect(resolveDockerCleanup(machine, projectId)).toEqual({
+      ...DEFAULT_DOCKER_CLEANUP_RULES,
+      volumesOnDelete: null,
+    });
+    const projects = applyServerSettingsPatch(machine, {
+      projectSettingsOverrides: {
+        [projectId]: { dockerCleanup: { mode: "off" } },
+        [otherProjectId]: {
+          dockerCleanup: {
+            mode: "custom",
+            rules: { ...DEFAULT_DOCKER_CLEANUP_RULES, imagesOnDelete: 0 },
+          },
+        },
+      },
+    });
+    expect(resolveDockerCleanup(projects, projectId)).toEqual(DOCKER_CLEANUP_OFF);
+    expect(resolveDockerCleanup(projects, otherProjectId).imagesOnDelete).toBe(0);
+    expect(resolveDockerCleanup(projects, null).volumesOnDelete).toBeNull();
   });
 });

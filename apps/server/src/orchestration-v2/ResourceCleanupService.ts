@@ -1,4 +1,4 @@
-import { ThreadId } from "@noli/contracts";
+import { type DockerCleanupRules, ThreadId } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -11,6 +11,7 @@ import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../atta
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as DockerProxy from "../docker/DockerProxy.ts";
+import * as DockerService from "../docker/DockerService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -33,6 +34,12 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupDevices: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
   /** Unbinds the thread's Docker socket whatever still holds it, cancelling its held requests. */
   readonly unbindDocker: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Archive: stops the thread's running containers. Never fails the effect. */
+  readonly suspendDocker: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Unarchive: starts the containers archive stopped. Never fails the effect. */
+  readonly resumeDocker: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Delete: applies the deletion's Docker rules to the thread's rows. Never fails the effect. */
+  readonly cleanupDocker: (threadId: ThreadId, rules: DockerCleanupRules) => Effect.Effect<void>;
   readonly cleanupAttachments: (
     attachmentIds: ReadonlyArray<string>,
   ) => Effect.Effect<void, ResourceCleanupError>;
@@ -43,6 +50,9 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
     unbindDocker: () => Effect.void,
+    suspendDocker: () => Effect.void,
+    resumeDocker: () => Effect.void,
+    cleanupDocker: () => Effect.void,
     cleanupAttachments: () => Effect.void,
   }),
 }) {}
@@ -58,6 +68,7 @@ export const layer = Layer.effect(
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     // Optional only so tests can build cleanup without Docker; the server always provides it.
     const docker = yield* Effect.serviceOption(DockerProxy.DockerProxy);
+    const dockerService = yield* Effect.serviceOption(DockerService.DockerService);
     return {
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
@@ -112,6 +123,24 @@ export const layer = Layer.effect(
         threadId: ThreadId,
       ) {
         if (Option.isSome(docker)) yield* docker.value.unbind(threadId);
+      }),
+      suspendDocker: Effect.fn("ResourceCleanupService.suspendDocker")(function* (
+        threadId: ThreadId,
+      ) {
+        if (Option.isSome(dockerService)) yield* dockerService.value.suspendForArchive(threadId);
+      }),
+      resumeDocker: Effect.fn("ResourceCleanupService.resumeDocker")(function* (
+        threadId: ThreadId,
+      ) {
+        if (Option.isSome(dockerService)) yield* dockerService.value.resumeForUnarchive(threadId);
+      }),
+      cleanupDocker: Effect.fn("ResourceCleanupService.cleanupDocker")(function* (
+        threadId: ThreadId,
+        rules: DockerCleanupRules,
+      ) {
+        if (Option.isSome(dockerService)) {
+          yield* dockerService.value.cleanupForThread(threadId, rules);
+        }
       }),
       cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function (
         attachmentIds: ReadonlyArray<string>,

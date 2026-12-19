@@ -161,6 +161,26 @@ export class DockerResources extends Context.Service<
         readonly dockerId: string;
       }>,
     ) => Effect.Effect<ReadonlyArray<DockerAccessRow>, PersistenceSqlError>;
+    /** A thread's rows on every engine, read from the database. */
+    readonly threadRows: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<DockerResourceRow>, PersistenceSqlError>;
+    /** A project's rows on every engine, its threads' included. */
+    readonly projectRows: (
+      projectId: ProjectId,
+    ) => Effect.Effect<ReadonlyArray<DockerResourceRow>, PersistenceSqlError>;
+    /** The earliest pending removal on any engine, or null when nothing waits. */
+    readonly nextRemovalAt: Effect.Effect<number | null, PersistenceSqlError>;
+    /** Rows whose removal is due, oldest first, at most `limit`. */
+    readonly dueRows: (
+      nowMs: number,
+      limit: number,
+    ) => Effect.Effect<ReadonlyArray<DockerResourceRow>, PersistenceSqlError>;
+    /** Writes and deletes rows on any engines in one transaction; unchanged writes are skipped. */
+    readonly apply: (input: {
+      readonly write: ReadonlyArray<DockerResourceRow>;
+      readonly remove: ReadonlyArray<DockerRowChange>;
+    }) => Effect.Effect<void, PersistenceSqlError>;
     /** Any engine has a row whose starts must be checked, so the watcher has to run. */
     readonly anyStartChecked: Effect.Effect<boolean, PersistenceSqlError>;
     /**
@@ -507,10 +527,11 @@ const make = Effect.gen(function* () {
         ),
       )
       .pipe(Effect.mapError(sqlError("removeDockerResources")));
-    for (const { kind, dockerId } of present) {
-      mirror.delete(dockerRowKey(kind, dockerId));
-      yield* publish({ engineId, kind, dockerId });
-    }
+    for (const { kind, dockerId } of present) mirror.delete(dockerRowKey(kind, dockerId));
+    yield* PubSub.publishAll(
+      changes,
+      present.map(({ kind, dockerId }) => ({ engineId, kind, dockerId })),
+    );
   });
 
   const endAccess = Effect.fn("DockerResources.endAccess")(function* (
@@ -568,6 +589,82 @@ const make = Effect.gen(function* () {
       yield* publish({ engineId: row.engineId, kind: row.kind, dockerId: row.dockerId });
     }
     return ended;
+  });
+
+  const threadRows = Effect.fn("DockerResources.threadRows")(function* (threadId: ThreadId) {
+    const found = yield* sql<DbRow>`
+      SELECT * FROM docker_resources WHERE thread_id = ${threadId}
+    `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readThreadDockerResources")));
+    return found.map(fromDb);
+  });
+
+  const projectRows = Effect.fn("DockerResources.projectRows")(function* (projectId: ProjectId) {
+    const found = yield* sql<DbRow>`
+      SELECT * FROM docker_resources WHERE project_id = ${projectId}
+    `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readProjectDockerResources")));
+    return found.map(fromDb);
+  });
+
+  const nextRemovalAt = sql<{ readonly at: number | null }>`
+    SELECT MIN(remove_after) AS at FROM docker_resources WHERE remove_after IS NOT NULL
+  `.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.map((found) => (found[0]?.at == null ? null : Number(found[0].at))),
+    Effect.mapError(sqlError("findNextDockerRemoval")),
+    Effect.withSpan("DockerResources.nextRemovalAt"),
+  );
+
+  const dueRows = Effect.fn("DockerResources.dueRows")(function* (nowMs: number, limit: number) {
+    const found = yield* sql<DbRow>`
+      SELECT * FROM docker_resources
+      WHERE remove_after IS NOT NULL AND remove_after <= ${nowMs}
+      ORDER BY remove_after
+      LIMIT ${limit}
+    `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readDueDockerRemovals")));
+    return found.map(fromDb);
+  });
+
+  const apply = Effect.fn("DockerResources.apply")(function* (input: {
+    readonly write: ReadonlyArray<DockerResourceRow>;
+    readonly remove: ReadonlyArray<DockerRowChange>;
+  }) {
+    const writes: Array<DockerResourceRow> = [];
+    for (const row of input.write) {
+      const existing = (yield* rows(row.engineId)).get(dockerRowKey(row.kind, row.dockerId));
+      if (existing === undefined || !sameRow(existing, row)) writes.push(row);
+    }
+    if (writes.length === 0 && input.remove.length === 0) return;
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          for (const row of writes) yield* write(row);
+          for (const key of input.remove) {
+            yield* sql`
+              DELETE FROM docker_resources
+              WHERE engine_id = ${key.engineId} AND kind = ${key.kind}
+                AND docker_id = ${key.dockerId}
+            `;
+          }
+        }),
+      )
+      .pipe(Effect.mapError(sqlError("applyDockerResources")));
+    // The mirror takes the whole change before anyone hears of it: a reader woken by the first
+    // change must not find the rest of the transaction missing.
+    for (const row of writes) {
+      ((yield* rows(row.engineId)) as Map<string, DockerResourceRow>).set(
+        dockerRowKey(row.kind, row.dockerId),
+        row,
+      );
+    }
+    for (const key of input.remove) {
+      ((yield* rows(key.engineId)) as Map<string, DockerResourceRow>).delete(
+        dockerRowKey(key.kind, key.dockerId),
+      );
+    }
+    yield* PubSub.publishAll(changes, [
+      ...writes.map((row) => ({ engineId: row.engineId, kind: row.kind, dockerId: row.dockerId })),
+      ...input.remove,
+    ]);
   });
 
   const anyStartChecked = sql<{ readonly found: number }>`
@@ -644,6 +741,11 @@ const make = Effect.gen(function* () {
     updateAccess,
     removeAccess,
     endAccess,
+    threadRows,
+    projectRows,
+    nextRemovalAt,
+    dueRows,
+    apply,
     subscribeChanges: PubSub.subscribe(changes),
     anyStartChecked,
     withTurns,

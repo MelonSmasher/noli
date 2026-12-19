@@ -151,6 +151,7 @@ import Migration0136 from "./Migrations/136_UsageSettlementQueue.ts";
 import Migration0137 from "./Migrations/137_DockerResources.ts";
 import Migration0138 from "./Migrations/138_DockerApprovalRequests.ts";
 import Migration0139 from "./Migrations/139_DockerAccess.ts";
+import Migration0140 from "./Migrations/140_DockerLifecycle.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -293,6 +294,7 @@ const migrationEntries = [
   [137, "DockerResources", Migration0137],
   [138, "DockerApprovalRequests", Migration0138],
   [139, "DockerAccess", Migration0139],
+  [140, "DockerLifecycle", Migration0140],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
