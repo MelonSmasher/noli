@@ -199,8 +199,8 @@ export const layer = Layer.effectDiscard(
     }, Effect.scoped);
 
     /**
-     * Answers when an engine other than `engineId` connects, or any engine after none answered:
-     * its due rows can go now. Only a new connection counts, not the state at the time of asking.
+     * Answers when an engine other than `engineId` is connected, or a new connection after none
+     * answered (then the state at the time of asking doesn't count): its due rows can go now.
      */
     const engineChanged = (engineId: string | null) =>
       inventory.changes.pipe(
@@ -208,7 +208,7 @@ export const layer = Layer.effectDiscard(
           state.engine?.status === "connected" ? state.engine.engine.id : null,
         ),
         Stream.changes,
-        Stream.drop(1),
+        Stream.drop(engineId === null ? 1 : 0),
         Stream.filter((id) => id !== null && id !== engineId),
         Stream.runHead,
       );
