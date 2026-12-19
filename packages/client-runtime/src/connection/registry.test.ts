@@ -32,6 +32,7 @@ import * as Connectivity from "./connectivity.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionDriver from "./driver.ts";
 import type { RouteCheck } from "./driver.ts";
+import { meshConnectionId } from "./mesh.ts";
 import { connectionRouteId } from "./routes.ts";
 import {
   ConnectionTransientError,
@@ -1197,6 +1198,52 @@ describe("EnvironmentRegistry", () => {
 
         yield* registry.reconcilePlatform([registration]);
         expect(yield* permissions.get(entry)).toBe("off");
+      }).pipe(
+        Effect.provide(harness.layer),
+        Effect.provideService(PullRequestRoutingPermissions, permissions),
+        Effect.scoped,
+      );
+    }),
+  );
+
+  it.effect("a Mesh environment keeps its pull request routing permission on a new port", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([]);
+      const permissions = yield* makePullRequestRoutingPermissions({
+        read: Effect.succeed([]),
+        write: () => Effect.void,
+      });
+      const target = new BearerConnectionTarget({
+        ...BEARER_TARGET,
+        connectionId: meshConnectionId("paired-machine"),
+      });
+      // The loopback forward is bound again, on a new port, whenever this machine restarts.
+      const registration = (port: number) =>
+        new BearerConnectionRegistration({
+          target,
+          profile: new BearerConnectionProfile({
+            ...BEARER_PROFILE,
+            connectionId: target.connectionId,
+            httpBaseUrl: `http://127.0.0.1:${port}`,
+            wsBaseUrl: `ws://127.0.0.1:${port}`,
+          }),
+          credential: BEARER_CREDENTIAL,
+        });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const current = () =>
+          Effect.map(SubscriptionRef.get(registry.entries), (entries) => {
+            const value = entries.get(target.environmentId);
+            if (value === undefined) throw new Error("the Mesh environment is not registered");
+            return value;
+          });
+        yield* registry.reconcilePlatform([registration(4010)]);
+        yield* permissions.set(yield* current(), "read-write");
+
+        yield* registry.reconcilePlatform([registration(4011)]);
+        const moved = yield* current();
+        expect(Option.getOrUndefined(moved.profile)?.httpBaseUrl).toBe("http://127.0.0.1:4011");
+        expect(yield* permissions.get(moved)).toBe("read-write");
       }).pipe(
         Effect.provide(harness.layer),
         Effect.provideService(PullRequestRoutingPermissions, permissions),
