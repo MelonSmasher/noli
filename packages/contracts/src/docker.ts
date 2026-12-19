@@ -464,7 +464,7 @@ export const DockerLane = Schema.Struct({
   /** An inferred lane: the thread whose worktree its stack points at. */
   inferredThreadId: Schema.optional(ThreadId),
   counts: DockerResourceCounts,
-  /** From the last disk count; null before any. */
+  /** From the last disk count; null before any, or when none of the lane's resources were in it. */
   bytes: Schema.NullOr(NonNegativeInt),
   /**
    * The rows the lane draws: its first containers, the volumes and networks they use, then

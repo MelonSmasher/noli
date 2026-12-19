@@ -229,9 +229,11 @@ function buildLane(
     .slice(0, modules);
   for (const volume of loose) draw(dockerEntryKey(volume.kind, volume.id));
   const ownRows = rows.filter((entry) => dockerEntryLaneId(entry) === group.id).length;
-  let bytes = 0;
+  // Null when none of the lane was in the last count (made after it): 0 B would be a guess.
+  let bytes: number | null = null;
   for (const entry of group.entries) {
-    bytes += input.sizes.get(dockerEntryKey(entry.kind, entry.id)) ?? 0;
+    const size = input.sizes.get(dockerEntryKey(entry.kind, entry.id));
+    if (size !== undefined) bytes = (bytes ?? 0) + size;
   }
   const lane: DockerLane = {
     id: group.id,
