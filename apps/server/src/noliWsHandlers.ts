@@ -150,7 +150,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.dockerStartLane]: ({ owner }) => docker.laneAction("start", owner),
     [WS_METHODS.dockerRemove]: (input) =>
       docker.remove(input).pipe(Effect.map((result) => ({ result }))),
-    [WS_METHODS.dockerScheduleRemoval]: ({ resources }) => docker.scheduleRemoval(resources),
+    [WS_METHODS.dockerScheduleRemoval]: (input) => docker.scheduleRemoval(input),
     [WS_METHODS.dockerPreviewThreadDeletion]: ({ threadId }) =>
       docker.previewThreadDeletion(threadId),
     [WS_METHODS.dockerPreviewProjectRemoval]: ({ projectId }) =>

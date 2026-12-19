@@ -790,14 +790,22 @@ export function useThreadActions() {
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
     if (dockerLeft !== null) {
       const projectTitle = threadProject?.title ?? m(msg("the project"));
-      const scheduled = removeDocker
-        ? await scheduleDockerRemoval({
-            environmentId: threadRef.environmentId,
-            input: {
-              resources: dockerLeft.items.map((item) => ({ kind: item.kind, id: item.id })),
-            },
-          })
-        : null;
+      const scheduled =
+        removeDocker && dockerLeft.engineId !== null
+          ? await scheduleDockerRemoval({
+              environmentId: threadRef.environmentId,
+              input: {
+                engineId: dockerLeft.engineId,
+                threadId: threadRef.threadId,
+                projectId: thread.projectId,
+                resources: dockerLeft.items.map(({ kind, id, createdAtMs }) => ({
+                  kind,
+                  id,
+                  createdAtMs,
+                })),
+              },
+            })
+          : null;
       if (scheduled?._tag === "Failure") {
         toastManager.add(
           stackedThreadToast({

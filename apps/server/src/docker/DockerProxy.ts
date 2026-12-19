@@ -19,7 +19,6 @@ import {
   type DockerAdoptTarget,
   type DockerCleanupRules,
   type DockerProjectRemovalPreview,
-  type DockerResourceKey,
   type DockerThreadDeletionPreview,
   type DockerEngineProduct,
   type DockerListAccessInput,
@@ -273,9 +272,6 @@ export class DockerProxy extends Context.Service<
     readonly previewProjectRemoval: (
       projectId: ProjectId,
     ) => Effect.Effect<DockerProjectRemovalPreview, DockerOwnershipError>;
-    readonly scheduleRemoval: (
-      keys: ReadonlyArray<DockerResourceKey>,
-    ) => Effect.Effect<void, DockerOwnershipError>;
   }
 >()("noli/docker/DockerProxy") {}
 
@@ -4603,7 +4599,9 @@ const make = Effect.gen(function* () {
     const left = rows.filter(
       (row) => dockerCleanupLeaves(row, rules) && entryOf(state, row) !== undefined,
     );
-    if (left.length === 0) return { items: [], more: 0 } satisfies DockerThreadDeletionPreview;
+    if (left.length === 0) {
+      return { engineId: null, items: [], more: 0 } satisfies DockerThreadDeletionPreview;
+    }
     const volumes = new Set(rows.filter((row) => row.kind === "volume").map((row) => row.dockerId));
     const containers = rows.filter(
       (row) =>
@@ -4646,12 +4644,14 @@ const make = Effect.gen(function* () {
         return {
           kind: entry.kind,
           id: entry.id,
+          createdAtMs: row.createdAtMs,
           name: entry.name,
           ...(size === undefined ? {} : { sizeBytes: size }),
           ...(withIt === undefined || withIt.length === 0 ? {} : { removedWith: withIt }),
         };
       });
     return {
+      engineId: state.engineId,
       items: items.slice(0, DOCKER_DELETION_PREVIEW_MAX),
       more: Math.max(0, items.length - DOCKER_DELETION_PREVIEW_MAX),
     } satisfies DockerThreadDeletionPreview;
@@ -4685,21 +4685,6 @@ const make = Effect.gen(function* () {
       volumes: volumes.slice(0, DOCKER_PROJECT_REMOVAL_VOLUMES_MAX),
       moreVolumes: Math.max(0, volumes.length - DOCKER_PROJECT_REMOVAL_VOLUMES_MAX),
     } satisfies DockerProjectRemovalPreview;
-  }, Effect.scoped);
-
-  /** The delete prompt's Remove: these thread or project resources are due now. */
-  const scheduleRemoval = Effect.fn("DockerProxy.scheduleRemoval")(function* (
-    keys: ReadonlyArray<DockerResourceKey>,
-  ) {
-    const state = yield* engineState();
-    const nowMs = yield* Clock.currentTimeMillis;
-    const due: Array<DockerResources.DockerResourceRow> = [];
-    for (const key of keys) {
-      const row = state.rows.get(DockerResources.dockerRowKey(key.kind, key.id));
-      if (row === undefined || row.keep !== null) continue;
-      due.push({ ...row, removeAfterMs: nowMs, updatedAtMs: nowMs });
-    }
-    yield* resources.apply({ write: due, remove: [] }).pipe(Effect.catch(unrecorded));
   }, Effect.scoped);
 
   yield* inventory.startsToCheck.pipe(
@@ -4759,7 +4744,6 @@ const make = Effect.gen(function* () {
     resumeThread,
     previewThreadDeletion,
     previewProjectRemoval,
-    scheduleRemoval,
   });
 });
 

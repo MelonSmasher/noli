@@ -825,6 +825,8 @@ export const DOCKER_DELETION_PREVIEW_MAX = 100;
 export const DockerDeletionItem = Schema.Struct({
   kind: DockerResourceKind,
   id: Schema.String,
+  /** Docker's `CreatedAt`: a volume's name alone could be one made again since. */
+  createdAtMs: Schema.Number,
   name: Schema.String,
   sizeBytes: Schema.optional(NonNegativeInt),
   /** A `--rm` container's anonymous volumes: removed with it, never a separate choice. */
@@ -835,16 +837,28 @@ export type DockerDeletionItem = typeof DockerDeletionItem.Type;
 export const DockerThreadDeletionInput = Schema.Struct({ threadId: ThreadId });
 export type DockerThreadDeletionInput = typeof DockerThreadDeletionInput.Type;
 
-/** What deleting the thread would move to its project under the rules that are off. */
+/**
+ * What deleting the thread would move to its project under the rules that are off, on `engineId`,
+ * the engine connected when previewed (null with nothing to list).
+ */
 export const DockerThreadDeletionPreview = Schema.Struct({
+  engineId: Schema.NullOr(Schema.String),
   items: Schema.Array(DockerDeletionItem),
   more: NonNegativeInt,
 });
 export type DockerThreadDeletionPreview = typeof DockerThreadDeletionPreview.Type;
 
-/** Removes thread or project resources on Noli's own schedule, now: the delete prompt's Remove. */
+/**
+ * The delete prompt's Remove: Noli's own schedule removes these now. Only as the preview saw them:
+ * on its engine, the same resource, still the thread's or moved to its project.
+ */
 export const DockerScheduleRemovalInput = Schema.Struct({
-  resources: Schema.Array(DockerResourceKey).check(Schema.isMaxLength(DOCKER_DELETION_PREVIEW_MAX)),
+  engineId: Schema.String,
+  threadId: ThreadId,
+  projectId: ProjectId,
+  resources: Schema.Array(
+    Schema.Struct({ kind: DockerResourceKind, id: Schema.String, createdAtMs: Schema.Number }),
+  ).check(Schema.isMaxLength(DOCKER_DELETION_PREVIEW_MAX)),
 });
 export type DockerScheduleRemovalInput = typeof DockerScheduleRemovalInput.Type;
 

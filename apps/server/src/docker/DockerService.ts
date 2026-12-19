@@ -53,7 +53,7 @@ import {
   type DockerCleanupRules,
   type DockerProjectRemovalPreview,
   type DockerProjectVolumesRemoval,
-  type DockerResourceKey,
+  type DockerScheduleRemovalInput,
   type DockerThreadDeletionPreview,
   type ProjectId,
   type ThreadId,
@@ -181,7 +181,7 @@ export class DockerService extends Context.Service<
     ) => Effect.Effect<DockerThreadDeletionPreview, DockerOwnershipError>;
     /** Thread or project resources Noli's maintenance removes now (the delete prompt's Remove). */
     readonly scheduleRemoval: (
-      resources: ReadonlyArray<DockerResourceKey>,
+      input: DockerScheduleRemovalInput,
     ) => Effect.Effect<void, DockerOwnershipError>;
     readonly previewProjectRemoval: (
       projectId: ProjectId,
@@ -606,18 +606,33 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
   ) {
     const thread = yield* projections.findThread(threadId).pipe(Effect.orElseSucceed(() => null));
-    if (thread === null) return { items: [], more: 0 } satisfies DockerThreadDeletionPreview;
+    if (thread === null)
+      return { engineId: null, items: [], more: 0 } satisfies DockerThreadDeletionPreview;
     const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
-    if (current === null) return { items: [], more: 0 } satisfies DockerThreadDeletionPreview;
+    if (current === null)
+      return { engineId: null, items: [], more: 0 } satisfies DockerThreadDeletionPreview;
     return yield* proxy.previewThreadDeletion(
       threadId,
       resolveDockerCleanup(current, thread.projectId),
     );
   });
   const scheduleRemoval = Effect.fn("DockerService.scheduleRemoval")(function* (
-    keys: ReadonlyArray<DockerResourceKey>,
+    input: DockerScheduleRemovalInput,
   ) {
-    yield* proxy.scheduleRemoval(keys);
+    const nowMs = yield* Clock.currentTimeMillis;
+    // The engine the preview read, from its rows: connected or not.
+    yield* resources.rows(input.engineId).pipe(
+      Effect.flatMap((rows) =>
+        resources.apply(DockerMaintenance.planDockerScheduledRemoval(input, rows, nowMs)),
+      ),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not schedule Docker removals.", cause).pipe(
+          Effect.andThen(
+            Effect.fail(new DockerActionRefused({ reason: "Noli could not record that change." })),
+          ),
+        ),
+      ),
+    );
   });
   const previewProjectRemoval = Effect.fn("DockerService.previewProjectRemoval")(function* (
     projectId: ProjectId,

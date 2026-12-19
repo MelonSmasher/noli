@@ -1,6 +1,7 @@
 import type {
   DockerCleanupRules,
   DockerProjectVolumesRemoval,
+  DockerScheduleRemovalInput,
   ProjectId,
   ThreadId,
 } from "@noli/contracts";
@@ -109,6 +110,33 @@ export function planDockerProjectRemoval(
     else write.push({ ...row, removeAfterMs: nowMs, updatedAtMs: nowMs });
   }
   return { write, remove };
+}
+
+/**
+ * The delete prompt's Remove: each resource the preview listed is due now if it is still the same
+ * one (a volume's `CreatedAt`), not kept, and the thread's or moved to its project.
+ */
+export function planDockerScheduledRemoval(
+  input: DockerScheduleRemovalInput,
+  rows: ReadonlyMap<string, DockerResources.DockerResourceRow>,
+  nowMs: number,
+): DockerRowChanges {
+  const write: Array<DockerResources.DockerResourceRow> = [];
+  for (const key of input.resources) {
+    const row = rows.get(DockerResources.dockerRowKey(key.kind, key.id));
+    if (
+      row === undefined ||
+      row.engineId !== input.engineId ||
+      row.keep !== null ||
+      (row.kind === "volume" && row.createdAtMs !== key.createdAtMs) ||
+      row.owner.projectId !== input.projectId ||
+      (row.owner.kind === "thread" && row.owner.threadId !== input.threadId)
+    ) {
+      continue;
+    }
+    write.push({ ...row, removeAfterMs: nowMs, updatedAtMs: nowMs });
+  }
+  return { write, remove: [] };
 }
 
 /** Due removals in the order they can succeed: containers, networks, volumes, images. */

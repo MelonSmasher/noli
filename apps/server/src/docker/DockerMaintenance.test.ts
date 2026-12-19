@@ -15,10 +15,11 @@ import {
   dockerRowsChanged,
   orderDockerRemovals,
   planDockerProjectRemoval,
+  planDockerScheduledRemoval,
   planDockerThreadCleanup,
 } from "./DockerMaintenance.ts";
 import * as DockerResources from "./DockerResources.ts";
-import type { DockerResourceRow } from "./DockerResources.ts";
+import { dockerRowKey, type DockerResourceRow } from "./DockerResources.ts";
 
 const NOW = 1_000_000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -132,6 +133,33 @@ describe("planDockerProjectRemoval", () => {
     expect(changes.remove.map((key) => [key.engineId, key.dockerId])).toEqual([
       ["engine", "remade"],
       ["other", "listed"],
+    ]);
+  });
+});
+
+describe("planDockerScheduledRemoval", () => {
+  it("schedules only what the preview saw: same engine, same volume, still this thread's", () => {
+    const rows = new Map(
+      [
+        row("volume", "same"),
+        row("volume", "moved", { owner: { kind: "project", projectId: project } }),
+        row("volume", "remade", { createdAtMs: 2 }),
+        row("volume", "kept", { keep: "user" }),
+        row("volume", "theirs", { owner: { kind: "thread", threadId: other, projectId: project } }),
+        row("container", "elsewhere", { engineId: "other" }),
+      ].map((found) => [dockerRowKey(found.kind, found.dockerId), found]),
+    );
+    const resources = ["same", "moved", "remade", "kept", "theirs", "elsewhere", "missing"].map(
+      (id) => ({ kind: id === "elsewhere" ? "container" : "volume", id, createdAtMs: 1 }) as const,
+    );
+    const changes = planDockerScheduledRemoval(
+      { engineId: "engine", threadId: thread, projectId: project, resources },
+      rows,
+      NOW,
+    );
+    expect(changes.write.map((written) => [written.dockerId, written.removeAfterMs])).toEqual([
+      ["same", NOW],
+      ["moved", NOW],
     ]);
   });
 });
