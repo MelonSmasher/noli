@@ -1,7 +1,7 @@
 import { CALM_HOST_PRESSURE } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { HOST_NETWORK_TRACE_FLOOR_BYTES } from "~/brand/meter";
+import { HOST_NETWORK_TRACE_FLOOR_BYTES } from "@noli/shared/brand/meter";
 import {
   formatByteRateCompact,
   hostMetricsTier,

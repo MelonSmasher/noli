@@ -7,8 +7,11 @@ upstream code, an upstream merge or an older note disagrees with this page, this
 and behavior are a separate matter: they stay upstream's (see "What stays upstream's" below).
 
 The decisions here come from the owner (2026-12-14, issue #248). The code that carries them is in
-[`index.css`](../../apps/web/src/index.css), [`brand/`](../../apps/web/src/brand) and
-[`components/ui`](../../apps/web/src/components/ui).
+[`index.css`](../../apps/web/src/index.css), [`brand/`](../../apps/web/src/brand) (the motion
+stylesheet and its pins), [`components/ui`](../../apps/web/src/components/ui) and
+[`@noli/shared/brand`](../../packages/shared/src/brand). The last holds the glyph geometry and the
+motion constants as plain TypeScript, so the mobile app, built outside this repository, draws the
+same shapes on the same clock.
 
 ## Character
 
@@ -34,8 +37,9 @@ recognize it at a glance.
 ### 1. Braille is drawn as dots, never from a font
 
 Every braille shape is SVG dots on the shared cell in
-[`brand/braille.ts`](../../apps/web/src/brand/braille.ts): 10×18, columns at 2.5 and 7.5, rows at
-3, 7, 11 and 15. Font braille renders differently on every platform, and some fonts have none.
+[`brand/braille.ts`](../../packages/shared/src/brand/braille.ts): 10×18, columns at 2.5 and 7.5,
+rows at 3, 7, 11 and 15. Font braille renders differently on every platform, and some fonts have
+none.
 
 - Use `ICON_DOT_RADIUS` for glyphs; `BRAILLE_CELL.radius` is for dense strips (meters, spinner).
 - `BrailleGlyph` draws a pattern, `IdlePair` draws rest, and `BrailleSpinner` draws work.
@@ -43,8 +47,8 @@ Every braille shape is SVG dots on the shared cell in
   text label or an accessible name. A glyph is `aria-hidden`, and its parent names it: visible
   text, or `role="img"` with an `aria-label`.
 - The vocabulary (status glyphs, tool letters, idle pair) lives in
-  [`brand/glyphs.ts`](../../apps/web/src/brand/glyphs.ts). Every status has a distinct shape, and
-  no status repeats a tool letter. Add a state there, never inline.
+  [`brand/glyphs.ts`](../../packages/shared/src/brand/glyphs.ts). Every status has a distinct
+  shape, and no status repeats a tool letter. Add a state there, never inline.
 
 ### 2. Mono speaks for the machine, sans for people
 
@@ -144,7 +148,7 @@ own, and `index.css` when a look runs across many upstream components.
 - **Light and dark** both need checking. Glow is off in light, so a design must still read with
   `--glow: 0`.
 - **The boot splash** runs before the app's CSS and i18n. It draws the dot-matrix mark statically
-  from `--boot-*` colors; [`brand/dotMark.ts`](../../apps/web/src/brand/dotMark.ts) keeps its
+  from `--boot-*` colors; [`brand/dotMark.ts`](../../packages/shared/src/brand/dotMark.ts) keeps its
   copy equal to the app's.
 
 ## Checking new UI

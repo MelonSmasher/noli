@@ -1,4 +1,4 @@
-import { STATUS_GLYPHS } from "~/brand/glyphs";
+import { STATUS_GLYPHS } from "@noli/shared/brand/glyphs";
 import { NoliDotMark } from "../brand/NoliDotMark";
 import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { readAloudController } from "../../speech/readAloud";

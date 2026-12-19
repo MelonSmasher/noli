@@ -57,7 +57,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { WaitingIcon } from "../brand/WaitingIcon";
-import { STATUS_GLYPHS, type StatusGlyphName } from "~/brand/glyphs";
+import { STATUS_GLYPHS, type StatusGlyphName } from "@noli/shared/brand/glyphs";
 import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { BobbingGhostIcon } from "../motion/BobbingGhostIcon";
 import { BrailleSpinner } from "../motion/BrailleSpinner";

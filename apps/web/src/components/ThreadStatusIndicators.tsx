@@ -72,7 +72,7 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { BrailleSpinner } from "./motion/BrailleSpinner";
 import { BrailleGlyph } from "./motion/BrailleGlyph";
 import { WaitingIcon } from "./brand/WaitingIcon";
-import { STATUS_GLYPHS } from "~/brand/glyphs";
+import { STATUS_GLYPHS } from "@noli/shared/brand/glyphs";
 import {
   PULL_REQUEST_STATE_PRESENTATION,
   PullRequestGlyph,

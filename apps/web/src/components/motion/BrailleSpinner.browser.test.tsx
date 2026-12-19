@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { BRAILLE_DOTS, type LitDot } from "~/brand/braille";
-import { SPINNER_FRAMES } from "~/brand/spinner";
+import { BRAILLE_DOTS, type LitDot } from "@noli/shared/brand/braille";
+import { SPINNER_FRAMES } from "@noli/shared/brand/spinner";
 import { render } from "../../../test/render";
 import { Spinner } from "../ui/spinner";
 import { BrailleSpinner } from "./BrailleSpinner";

@@ -1,7 +1,7 @@
 /**
  * Noli's mark as a dot matrix: the wordmark path sampled on a 4-unit grid, every dot inside the
  * shape kept. The empty thread view and the boot splash (apps/web/index.html, which cannot import
- * it) draw these paths; brand.test.ts keeps the two copies equal.
+ * it) draw these paths; apps/web/src/brand/brand.test.ts keeps the two copies equal.
  */
 export const DOT_MARK = {
   viewBox: "-7.68 35.52 93.68 52.48",

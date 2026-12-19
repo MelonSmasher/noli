@@ -9,7 +9,7 @@ import {
   brailleDots,
   brailleFrameSvg,
   brailleSvg,
-} from "./braille";
+} from "@noli/shared/brand/braille";
 import {
   EFFORT_FILL,
   EFFORT_RAINBOW_COLORS,
@@ -19,9 +19,9 @@ import {
   EFFORT_TWINKLE,
   effortRankForLevels,
   effortRankForName,
-} from "./effort";
-import { DOT_MARK } from "./dotMark";
-import { IDLE_PAIR, STATUS_GLYPHS, TOOL_GLYPHS } from "./glyphs";
+} from "@noli/shared/brand/effort";
+import { DOT_MARK } from "@noli/shared/brand/dotMark";
+import { IDLE_PAIR, STATUS_GLYPHS, TOOL_GLYPHS } from "@noli/shared/brand/glyphs";
 import {
   EFFORT_METER_PATTERNS,
   diffStatSplit,
@@ -33,10 +33,10 @@ import {
   sparklineColumnCount,
   sparklineLevels,
   sparklinePeriods,
-} from "./meter";
-import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "./spinner";
-import { svgMarkup, type SvgNode } from "./svg";
-import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
+} from "@noli/shared/brand/meter";
+import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "@noli/shared/brand/spinner";
+import { svgMarkup, type SvgNode } from "@noli/shared/brand/svg";
+import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "@noli/shared/brand/taskGlyph";
 
 const slot = (dot: number) => BRAILLE_DOTS.findIndex((entry) => entry.dot === dot);
 

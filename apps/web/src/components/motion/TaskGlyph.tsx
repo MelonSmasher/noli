@@ -1,8 +1,8 @@
 import type { OrchestrationV2PlanStep } from "@noli/contracts";
 
 import "~/brand/motion.css";
-import { BRAILLE_CELL, BRAILLE_DOTS, brailleDots } from "~/brand/braille";
-import { TASK_GLYPH_FRAMES } from "~/brand/taskGlyph";
+import { BRAILLE_CELL, BRAILLE_DOTS, brailleDots } from "@noli/shared/brand/braille";
+import { TASK_GLYPH_FRAMES } from "@noli/shared/brand/taskGlyph";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
 /** A running step is the equalizer; pending and completed steps draw the full cell. */

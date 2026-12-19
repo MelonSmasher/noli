@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { BRAILLE_CELL, ICON_DOT_RADIUS } from "~/brand/braille";
+import { BRAILLE_CELL, ICON_DOT_RADIUS } from "@noli/shared/brand/braille";
 import {
   COLUMN_PITCH,
   meterShareColumns,
@@ -9,7 +9,7 @@ import {
   sparklineColumnCount,
   sparklineLevels,
   sparklinePeriods,
-} from "~/brand/meter";
+} from "@noli/shared/brand/meter";
 
 export interface SparklineSeries {
   readonly key: string;

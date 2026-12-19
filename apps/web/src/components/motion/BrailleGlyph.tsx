@@ -1,8 +1,13 @@
 import type * as React from "react";
 
 import "~/brand/motion.css";
-import { BRAILLE_CELL, BRAILLE_DOTS, ICON_DOT_RADIUS, brailleDots } from "~/brand/braille";
-import { IDLE_PAIR } from "~/brand/glyphs";
+import {
+  BRAILLE_CELL,
+  BRAILLE_DOTS,
+  ICON_DOT_RADIUS,
+  brailleDots,
+} from "@noli/shared/brand/braille";
+import { IDLE_PAIR } from "@noli/shared/brand/glyphs";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
 type SvgProps = Omit<React.ComponentPropsWithoutRef<"svg">, "children">;

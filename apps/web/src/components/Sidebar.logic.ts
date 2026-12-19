@@ -1,5 +1,5 @@
 import type { EnvironmentServerConfig } from "@noli/client-runtime/connection";
-import type { StatusGlyphName } from "~/brand/glyphs";
+import type { StatusGlyphName } from "@noli/shared/brand/glyphs";
 import { scopeThreadRef, scopedThreadKey } from "@noli/client-runtime/environment";
 import {
   resolveThreadConnectionStatus,

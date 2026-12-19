@@ -1,7 +1,16 @@
 import "~/brand/motion.css";
-import { BRAILLE_CELL, BRAILLE_DOTS, ICON_DOT_RADIUS, brailleDots } from "~/brand/braille";
-import { EFFORT_RAINBOW_COLORS, EFFORT_RAINBOW_RANK, type EffortRank } from "~/brand/effort";
-import { EFFORT_METER_PATTERNS, effortMeterStep } from "~/brand/meter";
+import {
+  BRAILLE_CELL,
+  BRAILLE_DOTS,
+  ICON_DOT_RADIUS,
+  brailleDots,
+} from "@noli/shared/brand/braille";
+import {
+  EFFORT_RAINBOW_COLORS,
+  EFFORT_RAINBOW_RANK,
+  type EffortRank,
+} from "@noli/shared/brand/effort";
+import { EFFORT_METER_PATTERNS, effortMeterStep } from "@noli/shared/brand/meter";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { cn } from "~/lib/utils";
 

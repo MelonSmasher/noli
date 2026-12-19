@@ -68,6 +68,42 @@
       "types": "./src/themePreview.ts",
       "import": "./src/themePreview.ts"
     },
+    "./brand/braille": {
+      "types": "./src/brand/braille.ts",
+      "import": "./src/brand/braille.ts"
+    },
+    "./brand/dotMark": {
+      "types": "./src/brand/dotMark.ts",
+      "import": "./src/brand/dotMark.ts"
+    },
+    "./brand/effort": {
+      "types": "./src/brand/effort.ts",
+      "import": "./src/brand/effort.ts"
+    },
+    "./brand/ghost": {
+      "types": "./src/brand/ghost.ts",
+      "import": "./src/brand/ghost.ts"
+    },
+    "./brand/glyphs": {
+      "types": "./src/brand/glyphs.ts",
+      "import": "./src/brand/glyphs.ts"
+    },
+    "./brand/meter": {
+      "types": "./src/brand/meter.ts",
+      "import": "./src/brand/meter.ts"
+    },
+    "./brand/spinner": {
+      "types": "./src/brand/spinner.ts",
+      "import": "./src/brand/spinner.ts"
+    },
+    "./brand/svg": {
+      "types": "./src/brand/svg.ts",
+      "import": "./src/brand/svg.ts"
+    },
+    "./brand/taskGlyph": {
+      "types": "./src/brand/taskGlyph.ts",
+      "import": "./src/brand/taskGlyph.ts"
+    },
     "./textDirection": {
       "types": "./src/textDirection.ts",
       "import": "./src/textDirection.ts"

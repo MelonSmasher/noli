@@ -31,7 +31,7 @@ import { Switch } from "../ui/switch";
 import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
-import type { EffortRank } from "~/brand/effort";
+import type { EffortRank } from "@noli/shared/brand/effort";
 import { EffortMeter } from "../motion/EffortMeter";
 import { EffortGlyph, FastBolt } from "./EffortGlyph";
 import { resolveEffortGlyph } from "./runEffort";

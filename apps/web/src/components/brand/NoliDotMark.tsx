@@ -1,6 +1,6 @@
 import type { SVGProps } from "react";
 
-import { DOT_MARK } from "~/brand/dotMark";
+import { DOT_MARK } from "@noli/shared/brand/dotMark";
 
 /** Noli's mark as a dot matrix: the body in the text colour, the trail dots lit. */
 export function NoliDotMark(props: SVGProps<SVGSVGElement>) {

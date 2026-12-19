@@ -17,7 +17,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { GhostIcon } from "../brand/GhostIcon";
-import { TOOL_GLYPHS } from "~/brand/glyphs";
+import { TOOL_GLYPHS } from "@noli/shared/brand/glyphs";
 import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { EffortBrain } from "../motion/EffortBrain";
 import { useAssetUrlState } from "../../assets/assetUrls";
