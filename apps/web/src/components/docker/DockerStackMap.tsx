@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@noli/client-runtime/environment";
 import {
   dockerLaneSchematic,
@@ -22,9 +21,10 @@ import { Fragment, memo, use, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { dockerEnvironment } from "../../state/docker";
 import { useProject, useQuietThreadShell } from "../../state/entities";
-import { formatEnvironmentQueryError } from "../../state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuerySelector } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { DockerCleanupActions } from "../settings/DockerCleanupDialog";
@@ -79,7 +79,6 @@ const selectEpoch = (result: AsyncResult.AsyncResult<DockerResourcesState, unkno
   AsyncResult.getOrElse(result, () => null)?.pagesEpoch ?? 0;
 const selectPatched = (result: AsyncResult.AsyncResult<DockerResourcesState, unknown>) =>
   AsyncResult.getOrElse(result, () => null)?.patchedRows ?? null;
-const selectNothing = () => null;
 
 interface LoadedContainers {
   readonly epoch: number;
@@ -89,7 +88,8 @@ interface LoadedContainers {
 
 /**
  * The containers a lane holds beyond what it draws, paged in when its "+N" is pressed. Only an
- * expanded lane follows the rows changed since, so other lanes don't render for them.
+ * expanded lane reads the subscription, so other lanes don't render for its changes and nothing
+ * here holds it once the page stops reading it.
  */
 function useLaneExtras(lane: DockerLane, resources: ResourcesAtom) {
   const gt = useGT();
@@ -99,8 +99,9 @@ function useLaneExtras(lane: DockerLane, resources: ResourcesAtom) {
   const [pages, setPages] = useState<LoadedContainers | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const epoch = useAtomValue(resources, selectEpoch);
-  const patched = useAtomValue(resources, pages === null ? selectNothing : selectPatched);
+  const followed = pages === null ? null : resources;
+  const epoch = useEnvironmentQuerySelector(followed, selectEpoch);
+  const patched = useEnvironmentQuerySelector(followed, selectPatched);
   // Pages read before the server said to start over may be stale, so they are dropped.
   const loaded = pages !== null && pages.epoch === epoch ? pages : null;
   const drawn = new Set(lane.rows.filter((row) => row.kind === "container").map((row) => row.id));
@@ -119,6 +120,7 @@ function useLaneExtras(lane: DockerLane, resources: ResourcesAtom) {
   const loadMore = async () => {
     setLoading(true);
     setError(null);
+    const pagesEpoch = loaded?.epoch ?? selectEpoch(appAtomRegistry.get(resources));
     const offset = loaded?.rows.length ?? 0;
     const result = await list({
       environmentId,
@@ -130,7 +132,7 @@ function useLaneExtras(lane: DockerLane, resources: ResourcesAtom) {
       return;
     }
     setPages({
-      epoch,
+      epoch: pagesEpoch,
       rows: [...(loaded?.rows ?? []), ...result.value.rows],
       total: result.value.total,
     });

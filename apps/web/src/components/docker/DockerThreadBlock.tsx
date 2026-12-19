@@ -121,13 +121,11 @@ function AccessList({
   threadId,
   entries,
   more,
-  onRevoked,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly entries: ReadonlyArray<DockerAccessEntry>;
   readonly more: number;
-  readonly onRevoked: () => void;
 }) {
   const gt = useGT();
   const { operate } = useDockerSurface();
@@ -142,12 +140,7 @@ function AccessList({
           <T>Access to yours</T>
         </h4>
         {operate && entries.length > 1 ? (
-          <RevokeButton
-            environmentId={environmentId}
-            threadId={threadId}
-            resources={null}
-            onRevoked={onRevoked}
-          />
+          <RevokeButton environmentId={environmentId} threadId={threadId} resources={null} />
         ) : null}
       </div>
       <ul className="flex flex-col gap-0.5">
@@ -169,7 +162,6 @@ function AccessList({
                   threadId={threadId}
                   resources={[{ kind: entry.kind, id: entry.id }]}
                   label={entry.name}
-                  onRevoked={onRevoked}
                 />
               ) : null}
             </li>
@@ -378,7 +370,6 @@ function DockerThreadBlockBody({
               threadId={threadId}
               entries={entries}
               more={access.data?.more ?? 0}
-              onRevoked={access.refresh}
             />
             <div className="flex justify-end">
               <Button size="xs" variant="ghost" onClick={() => openMap(environmentId, projectId)}>

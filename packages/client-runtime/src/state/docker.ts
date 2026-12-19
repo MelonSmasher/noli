@@ -7,10 +7,12 @@ import {
   type DockerLane,
   type DockerResource,
   type DockerResourcesEvent,
+  type EnvironmentId,
 } from "@noli/contracts";
 import type * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import type { Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { dockerStatsView } from "../docker/stats.ts";
@@ -132,6 +134,12 @@ export function applyDockerResourcesEvent(
 export function createDockerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
+  // Access lists are queries: whatever changes access here reads every open one again.
+  const accessChanged = Atom.family((_environmentId: EnvironmentId) => Atom.make(0));
+  const refreshAccess = (
+    { environmentId }: { readonly environmentId: EnvironmentId },
+    registry: AtomRegistry.AtomRegistry,
+  ) => Effect.sync(() => registry.update(accessChanged(environmentId), (count) => count + 1));
   return {
     summary: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:docker:summary",
@@ -199,6 +207,7 @@ export function createDockerEnvironmentAtoms<R, E>(
     adopt: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:adopt",
       tag: WS_METHODS.dockerAdopt,
+      onSuccess: refreshAccess,
     }),
     release: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:release",
@@ -208,12 +217,13 @@ export function createDockerEnvironmentAtoms<R, E>(
       label: "environment-data:docker:set-keep",
       tag: WS_METHODS.dockerSetKeep,
     }),
-    /** Access to yours, by thread (`threadId`) or for every thread; read again after Revoke. */
+    /** Access to yours, by thread (`threadId`) or for every thread; read again when it changes. */
     access: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:docker:access",
       tag: WS_METHODS.dockerListAccess,
       idleTtlMs: 0,
       staleTimeMs: 0,
+      refreshTrigger: ({ environmentId }) => accessChanged(environmentId),
     }),
     /** The thread's own containers Revoke would stop, for its confirmation. */
     previewRevoke: createEnvironmentRpcCommand(runtime, {
@@ -223,6 +233,7 @@ export function createDockerEnvironmentAtoms<R, E>(
     revokeAccess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:revoke-access",
       tag: WS_METHODS.dockerRevokeAccess,
+      onSuccess: refreshAccess,
     }),
     stop: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:stop",
@@ -294,6 +305,8 @@ export function createDockerEnvironmentAtoms<R, E>(
     answerApproval: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:docker:answer-approval",
       tag: WS_METHODS.dockerAnswerApproval,
+      onSuccess: (target, registry) =>
+        target.input.answer === "allowThread" ? refreshAccess(target, registry) : Effect.void,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.requestId]),

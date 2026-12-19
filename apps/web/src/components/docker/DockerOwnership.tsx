@@ -161,14 +161,12 @@ export function RevokeButton({
   threadId,
   resources,
   label,
-  onRevoked,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly resources: ReadonlyArray<DockerResourceKey> | null;
   /** Names the resource on the button, for a list of several. */
   readonly label?: string;
-  readonly onRevoked?: () => void;
 }) {
   const gt = useGT();
   const preview = useAtomCommand(dockerEnvironment.previewRevoke, { reportFailure: false });
@@ -199,7 +197,6 @@ export function RevokeButton({
       return;
     }
     setOpen(false);
-    onRevoked?.();
   };
 
   return (
