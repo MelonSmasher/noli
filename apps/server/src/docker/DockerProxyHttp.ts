@@ -1,4 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- byte-level HTTP/1.1 over Node sockets; an h2c upgrade hands them to Node's HTTP/2 as duplexes.
 import * as NodeNet from "node:net";
+import * as NodeStream from "node:stream";
 
 /**
  * Byte-level HTTP/1.1 for the Docker proxy: one client connection, one engine connection, requests
@@ -323,6 +325,38 @@ export function writeTo(socket: NodeNet.Socket, data: Buffer): Promise<void> {
   });
 }
 
+/**
+ * A socket as a duplex that first yields bytes already read from it: Node's HTTP/2 reads a
+ * socket's handle directly, so bytes put back with `unshift` would be lost.
+ */
+function socketDuplex(socket: NodeNet.Socket, leftover: Buffer): NodeStream.Duplex {
+  const duplex = new NodeStream.Duplex({
+    allowHalfOpen: true,
+    read() {
+      socket.resume();
+    },
+    write(chunk: Buffer, _encoding, callback) {
+      if (socket.write(chunk)) callback();
+      else socket.once("drain", () => callback());
+    },
+    final(callback) {
+      socket.end();
+      callback();
+    },
+    destroy(error, callback) {
+      socket.destroy();
+      callback(error);
+    },
+  });
+  if (leftover.length > 0) duplex.push(leftover);
+  socket.on("data", (chunk: Buffer) => {
+    if (!duplex.push(chunk)) socket.pause();
+  });
+  socket.on("end", () => duplex.push(null));
+  socket.on("close", () => duplex.destroy());
+  return duplex;
+}
+
 /** Splits a stream into lines, keeping a partial line for the next chunk. */
 class LineSplitter {
   private rest = "";
@@ -355,7 +389,15 @@ export type ResponseMode =
    */
   | { readonly kind: "lines"; readonly filter: (line: string) => string | null }
   /** A hijacked call: once Docker answers it, both connections become a raw byte pipe. */
-  | { readonly kind: "hijack" };
+  | { readonly kind: "hijack" }
+  /**
+   * An upgrade the proxy speaks itself (BuildKit's h2c `/grpc`): on Docker's 101 both
+   * connections, with any bytes read past their heads, go to `relay` until it settles.
+   */
+  | {
+      readonly kind: "upgrade";
+      readonly relay: (client: NodeStream.Duplex, engine: NodeStream.Duplex) => Promise<void>;
+    };
 
 export type RequestBody =
   | { readonly kind: "none" }
@@ -479,6 +521,19 @@ export class ProxyConnection {
     ) {
       await writeTo(this.clientSocket, serializeResponseHead(head));
       await this.pipeRaw(engine);
+      return { status: head.status, body: null, linesOpen: false, finished: true };
+    }
+
+    if (mode.kind === "upgrade" && head.status === 101) {
+      await writeTo(this.clientSocket, serializeResponseHead(head));
+      // The daemon sends its HTTP/2 SETTINGS in the same read as its 101.
+      const fromClient = this.client.release();
+      const fromEngine = engine.reader.release();
+      this.upstream = null;
+      await mode.relay(
+        socketDuplex(this.clientSocket, fromClient),
+        socketDuplex(engine.socket, fromEngine),
+      );
       return { status: head.status, body: null, linesOpen: false, finished: true };
     }
 

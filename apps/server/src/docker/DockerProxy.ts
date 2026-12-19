@@ -34,6 +34,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as DockerBuildKit from "./DockerBuildKit.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
 import * as DockerPolicy from "./DockerPolicy.ts";
@@ -280,6 +281,8 @@ const make = Effect.gen(function* () {
   const env = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const buildkit = new DockerBuildKit.BuildKitState();
   const notices = yield* PubSub.unbounded<DockerProxyNotice>();
   const binding = yield* Semaphore.make(1);
   const bound = new Map<ThreadId, BoundThread>();
@@ -416,6 +419,31 @@ const make = Effect.gen(function* () {
       message: `Noli: ${detail.operation} needs the user's approval to ${detail.breaks.join("; ")}. Asking in the thread isn't available yet, so it was refused.`,
     });
 
+  /** Decides a policy verdict, asking on Ask: null when allowed, else the refusal message. */
+  const decide = Effect.fnUntraced(function* (
+    session: Session,
+    verdict: DockerPolicy.DockerPolicyVerdict,
+    operation: string,
+    resource: string,
+  ) {
+    if (verdict.kind === "allow") return null;
+    const breaks = verdict.findings.map((finding) => finding.detail);
+    if (verdict.kind === "refuse") {
+      const [first] = verdict.findings;
+      return new DockerPolicyRefusal({
+        rule: first?.rule ?? "policy",
+        detail: `${operation} was refused by the Docker rules: it would ${breaks.join("; ")}.`,
+      }).message;
+    }
+    const answer = yield* ask(session, {
+      operation,
+      resource,
+      ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
+      breaks,
+    });
+    return answer.allowed ? null : answer.message;
+  });
+
   /** Settles a policy verdict: allowed, or the refusal already sent. */
   const settle = Effect.fnUntraced(function* (
     session: Session,
@@ -425,26 +453,8 @@ const make = Effect.gen(function* () {
     operation: string,
     resource: string,
   ) {
-    if (verdict.kind === "allow") return null;
-    const breaks = verdict.findings.map((finding) => finding.detail);
-    if (verdict.kind === "refuse") {
-      const [first] = verdict.findings;
-      return yield* refuse(
-        conn,
-        request,
-        new DockerPolicyRefusal({
-          rule: first?.rule ?? "policy",
-          detail: `${operation} was refused by the Docker rules: it would ${breaks.join("; ")}.`,
-        }).message,
-      );
-    }
-    const answer = yield* ask(session, {
-      operation,
-      resource,
-      ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
-      breaks,
-    });
-    return answer.allowed ? null : yield* refuse(conn, request, answer.message);
+    const refusal = yield* decide(session, verdict, operation, resource);
+    return refusal === null ? null : yield* refuse(conn, request, refusal);
   });
 
   const forward = (
@@ -1027,7 +1037,7 @@ const make = Effect.gen(function* () {
       return yield* refuse(
         conn,
         request,
-        "Noli: BuildKit builds aren't supported through this socket yet; set DOCKER_BUILDKIT=0 or use the classic builder.",
+        "Noli: BuildKit builds over /build aren't supported through this socket; build with docker buildx (the default) or the classic builder.",
       );
     }
     const { rules } = yield* policyFor(session.bound.projectId);
@@ -1406,6 +1416,130 @@ const make = Effect.gen(function* () {
     return outcomeOf(yield* forward(conn, request, { body: Buffer.from(toJsonText(read.body)) }));
   });
 
+  /** Once a passed `Solve` is built: its image's row, then its names by the tag rule. */
+  const finishSolve = Effect.fnUntraced(function* (
+    thread: BoundThread,
+    imageExporter: boolean,
+    names: ReadonlyArray<string>,
+    asked: ReadonlyArray<string>,
+    before: ReadonlySet<string>,
+    response: Readonly<Record<string, string>>,
+  ) {
+    const passed = {
+      kind: "pass",
+      add: asked.length > 0 ? { "image.name": asked.join(",") } : {},
+    } as const;
+    const refused = (message: string) => ({ kind: "refuse", message }) as const;
+    if (!imageExporter) return passed;
+    const session = yield* sessionFor(thread);
+    if (session === null) {
+      return names.length > 0
+        ? refused(
+            "Noli: the build finished, but the engine stopped answering before it was tagged.",
+          )
+        : passed;
+    }
+    // The image store's ID: the config digest with the classic store, the index's with containerd.
+    let image: Resolved | null = null;
+    for (const digest of [
+      response["containerimage.config.digest"],
+      response["containerimage.digest"],
+    ]) {
+      if (image === null && digest !== undefined && digest !== "") {
+        image = yield* resolve(session, "image", digest);
+      }
+    }
+    if (image === null) {
+      return names.length > 0
+        ? refused(`Noli: the build finished, but its image couldn't be found to tag it.`)
+        : passed;
+    }
+    yield* claimImage(session, image.id, before.has(image.id), []);
+    for (const name of names) {
+      const refusal = yield* applyTag(session, image.id, name);
+      if (refusal !== null) return refused(refusal);
+    }
+    return passed;
+  });
+
+  /** A BuildKit `Solve`, checked like `build`: its outputs, its names and its entitlements. */
+  const checkSolve = Effect.fnUntraced(function* (
+    thread: BoundThread,
+    solve: DockerBuildKit.BuildKitSolve,
+    message: Buffer,
+  ) {
+    const refused = (text: string) => ({ kind: "refuse", message: text }) as const;
+    const outputs = DockerBuildKit.solveOutputRefusal(solve);
+    if (outputs !== null) return refused(outputs);
+    const asked = DockerBuildKit.solveImageNames(solve);
+    const names: Array<string> = [];
+    for (const raw of asked) {
+      const name = tagName(raw);
+      if (name === null || name.includes("@")) {
+        return refused(`Noli: ${raw} isn't a tag a build can apply.`);
+      }
+      names.push(name);
+    }
+    const session = yield* sessionFor(thread);
+    if (session === null) return refused("Noli: the Docker engine isn't answering.");
+    const { rules } = yield* policyFor(thread.projectId);
+    const refusal = yield* decide(
+      session,
+      DockerPolicy.evaluateSolveEntitlements(solve.entitlements, rules),
+      "this build",
+      "build",
+    );
+    if (refusal !== null) return refused(refusal);
+    const before = imageIdsNow(session);
+    const imageExporter = DockerBuildKit.solveHasImageExporter(solve);
+    return {
+      kind: "pass",
+      // Names come off: Noli applies them itself once the build ends, by the tag rule.
+      message: names.length > 0 ? DockerBuildKit.solveWithoutImageNames(message) : message,
+      finish: (response: Readonly<Record<string, string>>) =>
+        runPromise(finishSolve(thread, imageExporter, names, asked, before, response)),
+    } as const;
+  });
+
+  /** BuildKit's `/grpc`: never piped unread; Noli speaks HTTP/2 to both sides. */
+  const grpc = (session: Session, conn: ProxyConnection, request: Request) =>
+    pass(conn, request, {
+      kind: "upgrade",
+      relay: (client, engine) =>
+        DockerBuildKit.relayGrpc(client, engine, {
+          threadId: session.bound.threadId,
+          state: buildkit,
+          checkSolve: (solve, message, signal) =>
+            runPromise(
+              checkSolve(session.bound, solve, message).pipe(
+                Effect.tapCause((cause) =>
+                  Effect.logWarning("Could not check a BuildKit build.", cause),
+                ),
+              ),
+              { signal },
+            ),
+        }),
+    });
+
+  /** BuildKit's `/session` (files, secrets, credentials from the client): piped as bytes. */
+  const buildSession = Effect.fnUntraced(function* (
+    session: Session,
+    conn: ProxyConnection,
+    request: Request,
+  ) {
+    const id =
+      request.head.headers.find(
+        ([name]) => name.toLowerCase() === "x-docker-expose-session-uuid",
+      )?.[1] ?? "";
+    if (id === "") return yield* refuse(conn, request, "Noli: a BuildKit session needs its ID.");
+    const close = () => conn.destroy();
+    const refusal = buildkit.openSession(session.bound.threadId, id, close);
+    if (refusal !== null) return yield* refuse(conn, request, refusal);
+    return yield* pass(conn, request, { kind: "hijack" }).pipe(
+      Effect.ensuring(Effect.sync(() => buildkit.closeSession(id, close))),
+    );
+  });
+
   const PRUNE =
     "Noli: prune isn't available through this socket; the docker_cleanup tool removes what this thread made.";
 
@@ -1424,13 +1558,8 @@ const make = Effect.gen(function* () {
       (typeof verb === "string" ? verb === method : verb.includes(method)) && pattern.test(path);
 
     if (/\/prune$/.test(path)) return yield* refuse(conn, request, PRUNE);
-    if (path === "/grpc" || path === "/session") {
-      return yield* refuse(
-        conn,
-        request,
-        "Noli: BuildKit isn't available through this socket yet; set DOCKER_BUILDKIT=0 to build with the classic builder.",
-      );
-    }
+    if (is("POST", /^\/grpc$/)) return yield* grpc(session, conn, request);
+    if (is("POST", /^\/session$/)) return yield* buildSession(session, conn, request);
 
     if (is("GET", /^\/containers\/json$/)) {
       return yield* pass(conn, request, {

@@ -13,8 +13,11 @@ import type {
 
 /** One thing a request asks for beyond an ordinary container, and how the rules answer it. */
 interface DockerPolicyFinding {
-  /** `engineSocket` is never a rule: a bind of an engine's socket is always refused. */
-  readonly rule: DockerPolicyRule | "engineSocket";
+  /**
+   * Not rules, always refused: `engineSocket`, a bind of an engine's socket; `entitlement`, a
+   * BuildKit entitlement no rule covers.
+   */
+  readonly rule: DockerPolicyRule | "engineSocket" | "entitlement";
   readonly mode: DockerRuleMode;
   readonly detail: string;
 }
@@ -325,6 +328,29 @@ export function evaluateBuild(
       : [],
     [],
   );
+}
+
+/**
+ * A BuildKit `Solve`'s entitlements; BuildKit enforces them on every step under it, so they are
+ * all a build can reach beyond its own containers.
+ */
+export function evaluateSolveEntitlements(
+  entitlements: ReadonlyArray<string>,
+  rules: DockerPolicyRules,
+): DockerPolicyVerdict {
+  const findings = [...new Set(entitlements)].map((entitlement): DockerPolicyFinding => {
+    if (entitlement === "network.host") {
+      return finding(rules, "hostNamespaces", "build with the host's network (network.host)");
+    }
+    if (entitlement === "security.insecure") {
+      return finding(rules, "privileged", "run build steps privileged (security.insecure)");
+    }
+    if (entitlement === "device" || entitlement.startsWith("device=")) {
+      return finding(rules, "devices", `give build steps host devices (${entitlement})`);
+    }
+    return { rule: "entitlement", mode: "refuse", detail: `use the ${entitlement} entitlement` };
+  });
+  return verdictOf(findings, []);
 }
 
 /** The `local` driver's options can bind any host path, so options ask too. */

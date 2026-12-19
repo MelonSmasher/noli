@@ -107,3 +107,21 @@ describe("DockerPolicy.resolveDockerPolicy", () => {
     ).toEqual([]);
   });
 });
+
+describe("DockerPolicy.evaluateSolveEntitlements", () => {
+  it("follows each entitlement's rule and refuses one no rule covers", () => {
+    expect(
+      DockerPolicy.evaluateSolveEntitlements(["network.host"], {
+        ...rules,
+        hostNamespaces: "allow",
+      }),
+    ).toEqual({ kind: "allow", bindRoots: [] });
+    expect(DockerPolicy.evaluateSolveEntitlements(["security.insecure"], rules)).toMatchObject({
+      kind: "ask",
+      findings: [{ rule: "privileged" }],
+    });
+    expect(
+      DockerPolicy.evaluateSolveEntitlements(["network.host", "some.future"], rules),
+    ).toMatchObject({ kind: "refuse", findings: [{ rule: "entitlement" }] });
+  });
+});
