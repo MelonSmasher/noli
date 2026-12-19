@@ -8615,7 +8615,7 @@
   "3a046338454e5d36": "Dateien",
   "7ba91ea251618dfa": "Ein Handy koppeln",
   "e6b2087a0f2e6be7": "Dieser Code ist abgelaufen. Zeige einen neuen an, um ein Handy zu koppeln.",
-  "dd2cf205c4c5b287": "Zeige einen Code an, den Noli Mobile beim Koppeln eines Rechners scannt. Er nennt nur diesen Rechner: Das Handy vergleicht trotzdem die Emoji mit ihm, und du bestätigst das Handy hier.",
+  "0af63aeefc05cf61": "Zeige einen Code an, den Noli Mobile beim Koppeln eines Rechners scannt. Er nennt nur diesen Rechner: Vergleiche die Emoji auf beiden Bildschirmen, bevor du das Handy hier bestätigst.",
   "cf1e695d1a670795": "Kopplungscode für Noli Mobile",
   "ab28cdb8ef12ba90": ["Gültig bis ", ["time"], "."],
   "bd7761f073eb5cc6": "Code ausblenden",

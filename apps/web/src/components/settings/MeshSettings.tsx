@@ -377,7 +377,11 @@ export function MeshSettings() {
         }
       />
       {status.state === "online" && status.instanceId !== "" && canManage ? (
-        <MeshPairingHintRow instanceId={status.instanceId} row={SettingsRow} />
+        <MeshPairingHintRow
+          key={status.instanceId}
+          instanceId={status.instanceId}
+          row={SettingsRow}
+        />
       ) : null}
       {status.servers.length + status.controllers.length === 0 ? null : (
         <SettingsRow

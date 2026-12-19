@@ -8529,7 +8529,7 @@
   "3a046338454e5d36": "Filer",
   "7ba91ea251618dfa": "Parkoppla en telefon",
   "e6b2087a0f2e6be7": "Koden har gått ut. Visa en ny för att parkoppla en telefon.",
-  "dd2cf205c4c5b287": "Visa en kod som Noli Mobile skannar när den parkopplar en dator. Den pekar bara ut den här datorn: telefonen jämför ändå emojin med den, och du godkänner telefonen här.",
+  "0af63aeefc05cf61": "Visa en kod som Noli Mobile skannar när den parkopplar en dator. Den pekar bara ut den här datorn: jämför emojin på båda skärmarna innan du godkänner telefonen här.",
   "cf1e695d1a670795": "Parkopplingskod för Noli Mobile",
   "ab28cdb8ef12ba90": ["Giltig till ", ["time"], "."],
   "bd7761f073eb5cc6": "Dölj koden",

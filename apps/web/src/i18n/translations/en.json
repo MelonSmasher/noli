@@ -8454,7 +8454,7 @@
   "3a046338454e5d36": "Files",
   "7ba91ea251618dfa": "Pair a phone",
   "e6b2087a0f2e6be7": "That code expired. Show a new one to pair a phone.",
-  "dd2cf205c4c5b287": "Show a code for Noli Mobile to scan when it pairs a machine. It only names this machine: the phone still compares emoji with it, and you approve the phone here.",
+  "0af63aeefc05cf61": "Show a code for Noli Mobile to scan when it pairs a machine. It only names this machine: compare the emoji on both screens before you approve the phone here.",
   "cf1e695d1a670795": "Pairing code for Noli Mobile",
   "ab28cdb8ef12ba90": ["Valid until ", ["time"], "."],
   "bd7761f073eb5cc6": "Hide code",

@@ -341,9 +341,9 @@ export function encodeMeshPairingHint(instanceId: string, nowMs: number): string
 }
 
 /**
- * Reads a scanned code at `nowMs`, strictly: exactly the three fields, so a code cannot carry an
- * address, key or command beside them. It only says which machine the code names; matching it
- * against discovery is the scanner's job, by instance id and never by name.
+ * Reads a scanned code at `nowMs`, strictly: only the encoder's exact text, so a code carries
+ * nothing beside its three fields, not even a repeated key. Matching it against discovery is the
+ * scanner's job, by instance id and never by name.
  */
 export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshPairingHint {
   const refuse = (problem: MeshPairingHintProblem): DecodedMeshPairingHint => ({
@@ -385,6 +385,13 @@ export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshP
     !PAIRING_HINT_INSTANCE_ID.test(instanceId) ||
     typeof expiresMs !== "number" ||
     !Number.isSafeInteger(expiresMs)
+  ) {
+    return refuse("malformed");
+  }
+  // JSON.parse keeps the last of a repeated key: only the canonical text is a hint.
+  if (
+    text !==
+    JSON.stringify({ noli_pairing_hint: version, instance_id: instanceId, expires_ms: expiresMs })
   ) {
     return refuse("malformed");
   }

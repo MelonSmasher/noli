@@ -8566,7 +8566,7 @@
   "3a046338454e5d36": "Archivos",
   "7ba91ea251618dfa": "Emparejar un teléfono",
   "e6b2087a0f2e6be7": "Ese código caducó. Muestra uno nuevo para emparejar un teléfono.",
-  "dd2cf205c4c5b287": "Muestra un código para que Noli Mobile lo escanee al emparejar una máquina. Solo identifica esta máquina: el teléfono sigue comparando los emoji con ella y tú apruebas el teléfono aquí.",
+  "0af63aeefc05cf61": "Muestra un código para que Noli Mobile lo escanee al emparejar una máquina. Solo identifica esta máquina: compara los emoji en ambas pantallas antes de aprobar el teléfono aquí.",
   "cf1e695d1a670795": "Código de emparejamiento para Noli Mobile",
   "ab28cdb8ef12ba90": ["Válido hasta las ", ["time"], "."],
   "bd7761f073eb5cc6": "Ocultar código",

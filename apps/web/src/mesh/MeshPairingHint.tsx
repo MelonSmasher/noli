@@ -29,11 +29,24 @@ export function MeshPairingHintRow({
   const [shown, setShown] = useState<ShownHint | null>(null);
   const [expired, setExpired] = useState(false);
 
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- one timer to the code's expiry, so an expired code never stays on screen
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- one timer to the code's expiry while the page is visible, so an expired code never stays on screen
   useEffect(() => {
     if (shown === null) return;
-    const timer = setTimeout(() => setExpired(true), Math.max(0, shown.expiresMs - Date.now()));
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const follow = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (document.visibilityState !== "visible") return;
+      const left = shown.expiresMs - Date.now();
+      if (left <= 0) setExpired(true);
+      else timer = setTimeout(follow, left);
+    };
+    follow();
+    document.addEventListener("visibilitychange", follow);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", follow);
+    };
   }, [shown]);
 
   const show = () => {
@@ -59,7 +72,7 @@ export function MeshPairingHintRow({
       description={
         expired
           ? gt`That code expired. Show a new one to pair a phone.`
-          : gt`Show a code for Noli Mobile to scan when it pairs a machine. It only names this machine: the phone still compares emoji with it, and you approve the phone here.`
+          : gt`Show a code for Noli Mobile to scan when it pairs a machine. It only names this machine: compare the emoji on both screens before you approve the phone here.`
       }
       control={
         visible ? (

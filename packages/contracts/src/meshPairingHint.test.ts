@@ -45,6 +45,13 @@ describe("the QR pairing hint", () => {
     expect(problem(hint({ instance_id: ID.toUpperCase() }))).toBe("malformed");
     expect(problem(hint({ expires_ms: NOW + 0.5 }))).toBe("malformed");
     expect(problem(" ".repeat(600))).toBe("oversized");
+    // A repeated key could carry anything in its first copy; JSON.parse would keep only the last.
+    expect(
+      problem(
+        `{"noli_pairing_hint":2,"instance_id":"anything","instance_id":"${ID}","expires_ms":${NOW + 60_000}}`,
+      ),
+    ).toBe("malformed");
+    expect(problem(` ${hint({})}`)).toBe("malformed");
   });
 
   it("refuses an expired code, and one valid for longer than any code lives", () => {

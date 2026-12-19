@@ -8602,7 +8602,7 @@
   "3a046338454e5d36": "Fichiers",
   "7ba91ea251618dfa": "Appairer un téléphone",
   "e6b2087a0f2e6be7": "Ce code a expiré. Affichez-en un nouveau pour appairer un téléphone.",
-  "dd2cf205c4c5b287": "Affichez un code que Noli Mobile scanne lorsqu’il appaire une machine. Il ne fait que désigner cette machine : le téléphone compare quand même les emoji avec elle, et vous approuvez le téléphone ici.",
+  "0af63aeefc05cf61": "Affichez un code que Noli Mobile scanne lorsqu’il appaire une machine. Il ne fait que désigner cette machine : comparez les emoji sur les deux écrans avant d’approuver le téléphone ici.",
   "cf1e695d1a670795": "Code d’appairage pour Noli Mobile",
   "ab28cdb8ef12ba90": ["Valable jusqu’à ", ["time"], "."],
   "bd7761f073eb5cc6": "Masquer le code",

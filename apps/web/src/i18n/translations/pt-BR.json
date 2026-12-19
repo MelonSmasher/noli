@@ -8615,7 +8615,7 @@
   "3a046338454e5d36": "Arquivos",
   "7ba91ea251618dfa": "Parear um celular",
   "e6b2087a0f2e6be7": "Esse código expirou. Mostre um novo para parear um celular.",
-  "dd2cf205c4c5b287": "Mostre um código para o Noli Mobile escanear ao parear uma máquina. Ele só identifica esta máquina: o celular ainda compara os emoji com ela, e você aprova o celular aqui.",
+  "0af63aeefc05cf61": "Mostre um código para o Noli Mobile escanear ao parear uma máquina. Ele só identifica esta máquina: compare os emoji nas duas telas antes de aprovar o celular aqui.",
   "cf1e695d1a670795": "Código de pareamento para o Noli Mobile",
   "ab28cdb8ef12ba90": ["Válido até ", ["time"], "."],
   "bd7761f073eb5cc6": "Ocultar código",
