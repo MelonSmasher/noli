@@ -7,6 +7,7 @@ import {
   MeshControllerRole,
   type MeshPairedServer,
   type MeshStatus,
+  isMeshPairingHintInstanceId,
   meshControllerOffersFleetSync,
 } from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -376,7 +377,7 @@ export function MeshSettings() {
           </div>
         }
       />
-      {status.state === "online" && status.instanceId !== "" && canManage ? (
+      {status.state === "online" && isMeshPairingHintInstanceId(status.instanceId) && canManage ? (
         <MeshPairingHintRow
           key={status.instanceId}
           instanceId={status.instanceId}

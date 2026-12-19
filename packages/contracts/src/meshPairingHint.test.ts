@@ -15,10 +15,11 @@ const hint = (fields: Record<string, unknown>) =>
 describe("the QR pairing hint", () => {
   it("is three fields in a fixed order, and reads back as the machine it names", () => {
     const payload = encodeMeshPairingHint(ID, NOW);
-    expect(payload).toBe(
-      `{"noli_pairing_hint":2,"instance_id":"${ID}","expires_ms":${NOW + MESH_PAIRING_HINT_LIFETIME_MS}}`,
-    );
-    expect(decodeMeshPairingHint(payload!, NOW)).toEqual({
+    expect(payload).toEqual({
+      text: `{"noli_pairing_hint":2,"instance_id":"${ID}","expires_ms":${NOW + MESH_PAIRING_HINT_LIFETIME_MS}}`,
+      expiresMs: NOW + MESH_PAIRING_HINT_LIFETIME_MS,
+    });
+    expect(decodeMeshPairingHint(payload!.text, NOW)).toEqual({
       ok: true,
       hint: { instanceId: ID, expiresMs: NOW + MESH_PAIRING_HINT_LIFETIME_MS },
     });
@@ -40,6 +41,12 @@ describe("the QR pairing hint", () => {
     expect(problem(hint({ noli_pairing_hint: 1, name: "studio" }))).toBe("outdated");
     expect(problem(hint({ noli_pairing_hint: 3 }))).toBe("unknown_version");
     expect(problem(hint({ noli_pairing_hint: "2" }))).toBe("malformed");
+    expect(problem(hint({ noli_pairing_hint: 0 }))).toBe("malformed");
+    expect(
+      problem(
+        `{"noli_pairing_hint":2,"instance_id":"${ID}","expires_ms":${NOW + 60_000},"__proto__":{}}`,
+      ),
+    ).toBe("malformed");
     expect(problem(hint({ name: "studio" }))).toBe("malformed");
     expect(problem(hint({ address: "100.64.0.1:443" }))).toBe("malformed");
     expect(problem(hint({ instance_id: ID.toUpperCase() }))).toBe("malformed");

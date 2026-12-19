@@ -298,7 +298,7 @@ export const meshUpdateRunning = (status: MeshUpdateStatus) =>
  * at pairing, so no fingerprint or name is carried. Version 1 was Noli 0.1's, with a name.
  */
 export const MESH_PAIRING_HINT_VERSION = 2;
-/** The largest payload a scanner accepts, in UTF-8 bytes. A valid hint is about 120. */
+/** The largest payload a scanner accepts. A valid hint is 131 characters, all ASCII. */
 export const MESH_PAIRING_HINT_MAX_BYTES = 512;
 export const MESH_PAIRING_HINT_LIFETIME_MS = 10 * 60 * 1000;
 /** How far the scanning device's clock may run behind the machine's. */
@@ -330,14 +330,23 @@ export type DecodedMeshPairingHint =
 const PAIRING_HINT_INSTANCE_ID = /^[0-9a-f]{64}$/;
 const PAIRING_HINT_FIELDS = "expires_ms,instance_id,noli_pairing_hint";
 
+/** Whether `instanceId` is one a hint can name: 64 lowercase hex, as Mesh Core reports it. */
+export const isMeshPairingHintInstanceId = (instanceId: string) =>
+  PAIRING_HINT_INSTANCE_ID.test(instanceId);
+
 /** The payload for this machine's instance id, valid from `nowMs`; null for an id Mesh Core never reports. */
-export function encodeMeshPairingHint(instanceId: string, nowMs: number): string | null {
-  if (!PAIRING_HINT_INSTANCE_ID.test(instanceId) || !Number.isSafeInteger(nowMs)) return null;
-  return JSON.stringify({
+export function encodeMeshPairingHint(
+  instanceId: string,
+  nowMs: number,
+): { readonly text: string; readonly expiresMs: number } | null {
+  if (!isMeshPairingHintInstanceId(instanceId) || !Number.isSafeInteger(nowMs)) return null;
+  const expiresMs = nowMs + MESH_PAIRING_HINT_LIFETIME_MS;
+  const text = JSON.stringify({
     noli_pairing_hint: MESH_PAIRING_HINT_VERSION,
     instance_id: instanceId,
-    expires_ms: nowMs + MESH_PAIRING_HINT_LIFETIME_MS,
+    expires_ms: expiresMs,
   });
+  return { text, expiresMs };
 }
 
 /**
@@ -350,13 +359,8 @@ export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshP
     ok: false,
     problem,
   });
-  // UTF-16 length never exceeds UTF-8 length, so this skips encoding huge input.
-  if (
-    text.length > MESH_PAIRING_HINT_MAX_BYTES ||
-    new TextEncoder().encode(text).length > MESH_PAIRING_HINT_MAX_BYTES
-  ) {
-    return refuse("oversized");
-  }
+  // A hint is ASCII, so its length bounds the parse; anything else fails the exact-text check.
+  if (text.length > MESH_PAIRING_HINT_MAX_BYTES) return refuse("oversized");
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -382,7 +386,7 @@ export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshP
   if (
     Object.keys(record).sort().join() !== PAIRING_HINT_FIELDS ||
     typeof instanceId !== "string" ||
-    !PAIRING_HINT_INSTANCE_ID.test(instanceId) ||
+    !isMeshPairingHintInstanceId(instanceId) ||
     typeof expiresMs !== "number" ||
     !Number.isSafeInteger(expiresMs)
   ) {

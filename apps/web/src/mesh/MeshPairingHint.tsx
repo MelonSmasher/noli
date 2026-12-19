@@ -1,4 +1,4 @@
-import { encodeMeshPairingHint, MESH_PAIRING_HINT_LIFETIME_MS } from "@noli/contracts";
+import { encodeMeshPairingHint } from "@noli/contracts";
 import { T, useGT } from "gt-react";
 import { type ComponentType, useEffect, useState } from "react";
 
@@ -31,7 +31,7 @@ export function MeshPairingHintRow({
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- one timer to the code's expiry while the page is visible, so an expired code never stays on screen
   useEffect(() => {
-    if (shown === null) return;
+    if (shown === null || expired) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const follow = () => {
       clearTimeout(timer);
@@ -47,14 +47,13 @@ export function MeshPairingHintRow({
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", follow);
     };
-  }, [shown]);
+  }, [shown, expired]);
 
   const show = () => {
-    const now = Date.now();
-    const payload = encodeMeshPairingHint(instanceId, now);
-    if (payload === null) return;
+    const hint = encodeMeshPairingHint(instanceId, Date.now());
+    if (hint === null) return;
     setExpired(false);
-    setShown({ payload, expiresMs: now + MESH_PAIRING_HINT_LIFETIME_MS });
+    setShown({ payload: hint.text, expiresMs: hint.expiresMs });
   };
   const hide = () => {
     setShown(null);
