@@ -110,6 +110,14 @@ export function orderDockerRemovals(
 }
 
 /**
+ * Every row change may schedule or cancel a removal; a burst wakes the loop once. `takeAll` alone:
+ * after a `take` it would wait for a second change.
+ */
+export const dockerRowsChanged = (
+  changes: PubSub.Subscription<DockerResources.DockerRowChange>,
+): Effect.Effect<void> => PubSub.takeAll(changes).pipe(Effect.asVoid);
+
+/**
  * One timer, armed for the earliest pending removal and none while nothing waits. Each due item is
  * rechecked before it is removed; what can't be removed (in use, kept, other tags) moves to the
  * project, or stays yours when its project is gone.
@@ -121,11 +129,7 @@ export const layer = Layer.effectDiscard(
     const inventory = yield* DockerInventory.DockerInventory;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const changes = yield* resources.subscribeChanges;
-    // Every row change may schedule or cancel a removal; a burst wakes the loop once.
-    const changed = PubSub.take(changes).pipe(
-      Effect.andThen(PubSub.takeAll(changes)),
-      Effect.asVoid,
-    );
+    const changed = dockerRowsChanged(changes);
 
     const settle = Effect.fnUntraced(function* (
       row: DockerResources.DockerResourceRow,

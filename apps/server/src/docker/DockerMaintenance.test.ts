@@ -5,12 +5,16 @@ import {
   ProjectId,
   ThreadId,
 } from "@noli/contracts";
+import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
 
 import {
+  dockerRowsChanged,
   orderDockerRemovals,
   planDockerProjectRemoval,
   planDockerThreadCleanup,
 } from "./DockerMaintenance.ts";
+import * as DockerResources from "./DockerResources.ts";
 import type { DockerResourceRow } from "./DockerResources.ts";
 
 const NOW = 1_000_000;
@@ -118,4 +122,19 @@ describe("orderDockerRemovals", () => {
       "image",
     ]);
   });
+});
+
+describe("dockerRowsChanged", () => {
+  it.effect("wakes on a single change and takes a burst at once", () =>
+    Effect.gen(function* () {
+      const changes = yield* PubSub.unbounded<DockerResources.DockerRowChange>();
+      const subscription = yield* PubSub.subscribe(changes);
+      const change = { engineId: "engine", kind: "volume", dockerId: "v" } as const;
+      yield* PubSub.publish(changes, change);
+      yield* dockerRowsChanged(subscription);
+      yield* PubSub.publishAll(changes, [change, change, change]);
+      yield* dockerRowsChanged(subscription);
+      expect(yield* PubSub.takeUpTo(subscription, 10)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
 });
