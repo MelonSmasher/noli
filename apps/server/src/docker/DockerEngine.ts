@@ -41,6 +41,16 @@ export interface DockerConnection {
     operation: string,
     path: string,
   ) => Effect.Effect<unknown, DockerEngineUnavailable | DockerRequestError>;
+  /**
+   * Any call with an optional JSON body, answering Docker's status and JSON (null when the body
+   * is empty or not JSON) whatever the status.
+   */
+  readonly send: (
+    operation: string,
+    method: string,
+    path: string,
+    body?: unknown,
+  ) => Effect.Effect<{ readonly status: number; readonly body: unknown }, DockerEngineUnavailable>;
   /** Opens `/events` and resolves once the daemon has answered, so nothing after it is missed. */
   readonly openEvents: (
     types: ReadonlyArray<string>,
@@ -152,6 +162,7 @@ export function negotiateApiVersion(daemon: {
   return DOCKER_CLIENT_API_VERSION;
 }
 
+const jsonPayload = (value: unknown) => Buffer.from(JSON.stringify(value) ?? "null");
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -275,6 +286,60 @@ const make = Effect.gen(function* () {
       return Effect.sync(() => outgoing.destroy());
     });
 
+  const exchange = (socketPath: string, method: string, path: string, body: unknown) =>
+    Effect.callback<{ readonly status: number; readonly body: unknown }, DockerEngineUnavailable>(
+      (resume) => {
+        const payload = body === undefined ? undefined : jsonPayload(body);
+        const outgoing = NodeHttp.request(
+          {
+            socketPath,
+            path,
+            method,
+            agent,
+            timeout: REQUEST_TIMEOUT_MS,
+            headers: {
+              host: "docker",
+              ...(payload === undefined
+                ? {}
+                : { "content-type": "application/json", "content-length": payload.length }),
+            },
+          },
+          (response) => {
+            const status = response.statusCode ?? 0;
+            const chunks: Array<Buffer> = [];
+            let bytes = 0;
+            response.on("data", (chunk: Buffer) => {
+              bytes += chunk.length;
+              if (bytes > MAX_RESPONSE_BYTES) {
+                outgoing.destroy();
+                return;
+              }
+              chunks.push(chunk);
+            });
+            response.once("error", () =>
+              resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
+            );
+            response.once("end", () => {
+              let parsed: unknown = null;
+              try {
+                const raw = Buffer.concat(chunks).toString("utf8");
+                parsed = raw === "" ? null : JSON.parse(raw);
+              } catch {
+                parsed = null;
+              }
+              resume(Effect.succeed({ status, body: parsed }));
+            });
+          },
+        );
+        outgoing.once("timeout", () => outgoing.destroy());
+        outgoing.once("error", () =>
+          resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
+        );
+        outgoing.end(payload);
+        return Effect.sync(() => outgoing.destroy());
+      },
+    );
+
   const openEventsAt = (socketPath: string, path: string) =>
     Effect.acquireRelease(
       Effect.callback<NodeHttp.IncomingMessage, DockerEngineUnavailable | DockerRequestError>(
@@ -344,6 +409,10 @@ const make = Effect.gen(function* () {
       endpoint,
       info: engine,
       get: (operation, path) => request(socketPath, operation, `${prefix}${path}`),
+      send: (operation, method, path, body) =>
+        exchange(socketPath, method, `${prefix}${path}`, body).pipe(
+          Effect.withSpan("DockerEngine.send", { attributes: { operation } }),
+        ),
       openEvents: (types) =>
         openEventsAt(
           socketPath,

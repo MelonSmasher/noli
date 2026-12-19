@@ -1,0 +1,389 @@
+import type {
+  DockerPolicy,
+  DockerPolicyRule,
+  DockerPolicyRules,
+  DockerRuleMode,
+  ProjectId,
+} from "@noli/contracts";
+
+/**
+ * Pure evaluation of what a create, exec, build or volume create asks for against the machine's
+ * and the project's rules. Paths arrive already resolved; the proxy does the filesystem work.
+ */
+
+/** One thing a request asks for beyond an ordinary container, and how the rules answer it. */
+interface DockerPolicyFinding {
+  /** `engineSocket` is never a rule: a bind of an engine's socket is always refused. */
+  readonly rule: DockerPolicyRule | "engineSocket";
+  readonly mode: DockerRuleMode;
+  readonly detail: string;
+}
+
+export type DockerPolicyVerdict =
+  | {
+      readonly kind: "allow";
+      /** The directories the request's bind mounts were allowed under. */
+      readonly bindRoots: ReadonlyArray<string>;
+    }
+  | { readonly kind: "ask"; readonly findings: ReadonlyArray<DockerPolicyFinding> }
+  | { readonly kind: "refuse"; readonly findings: ReadonlyArray<DockerPolicyFinding> };
+
+export interface DockerPolicyContext {
+  readonly rules: DockerPolicyRules;
+  /** Resolved: the thread's worktree, the project root, and the project's allowed bind roots. */
+  readonly allowedRoots: ReadonlyArray<string>;
+  /** The thread's own proxy socket, which Testcontainers mounts into Ryuk. */
+  readonly ownSocketPath: string;
+  /** Every engine socket, as written and resolved. */
+  readonly engineSockets: ReadonlySet<string>;
+  /** Each bind source as written, resolved through symlinks (the nearest existing parent). */
+  readonly resolvedPaths: ReadonlyMap<string, string>;
+  /** Some interface has an address other hosts can reach. */
+  readonly reachable: boolean;
+}
+
+/** The machine's rules with the project's on top; a project's Refuse also drops its bind roots. */
+export function resolveDockerPolicy(
+  policy: DockerPolicy,
+  projectId: ProjectId,
+): {
+  readonly rules: DockerPolicyRules;
+  readonly allowedBindRoots: ReadonlyArray<string>;
+  readonly agentProjectScope: boolean;
+} {
+  const project = policy.projects[projectId];
+  const rules = { ...policy.rules, ...project?.rules };
+  return {
+    rules,
+    allowedBindRoots: rules.bindMounts === "refuse" ? [] : (project?.allowedBindRoots ?? []),
+    agentProjectScope: project?.agentProjectScope ?? false,
+  };
+}
+
+/**
+ * Engine sockets that are never a bind source: they hand the container the whole engine (or, for
+ * containerd, everything under it). Mac paths cover Docker Desktop and OrbStack; the SSH agent
+ * socket is the Mac's own.
+ */
+export function dockerEngineSocketPaths(input: {
+  readonly home: string;
+  readonly endpointSocket: string | null;
+  readonly discovered: ReadonlyArray<string>;
+}): ReadonlyArray<string> {
+  return [
+    ...(input.endpointSocket === null ? [] : [input.endpointSocket]),
+    ...input.discovered,
+    "/var/run/docker.sock",
+    "/run/docker.sock",
+    "/run/docker.sock.real",
+    "/run/docker.raw.sock",
+    "/run/containerd/containerd.sock",
+    "/var/run/containerd/containerd.sock",
+    "/run/host-services/ssh-auth.sock",
+    `${input.home}/.docker/run/docker.sock`,
+    `${input.home}/.docker/run/docker-cli-api.sock`,
+    `${input.home}/.docker/run/docker-proxy.sock`,
+    `${input.home}/.orbstack/run/docker.sock`,
+    `${input.home}/.colima/default/docker.sock`,
+    `${input.home}/.colima/docker.sock`,
+  ];
+}
+
+type Json = Record<string, unknown>;
+const record = (value: unknown): Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : {};
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const strings = (value: unknown): ReadonlyArray<string> =>
+  Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+
+export const isWithin = (root: string, path: string) => {
+  const base = root.endsWith("/") ? root.slice(0, -1) : root;
+  return path === base || path.startsWith(`${base}/`);
+};
+
+const BUILT_IN_MODES = new Set(["", "default", "bridge", "none", "host", "private", "shareable"]);
+
+/** What a container create names, read from its JSON body (never from a query copy of it). */
+interface DockerCreateFacts {
+  /** Host paths mounted with `Binds` or a `bind` mount. */
+  readonly binds: ReadonlyArray<string>;
+  /** Named volumes it mounts; created implicitly by Docker when missing. */
+  readonly volumes: ReadonlyArray<string>;
+  /** Networks it joins by name or ID, besides the built-in modes. */
+  readonly networks: ReadonlyArray<string>;
+  /** Containers whose namespaces or volumes it shares (`container:<ref>`, `VolumesFrom`). */
+  readonly containers: ReadonlyArray<string>;
+  /** Docker restarts it on its own (a restart policy other than `no`). */
+  readonly restarts: boolean;
+}
+
+const NAMESPACE_FIELDS = [
+  "NetworkMode",
+  "PidMode",
+  "IpcMode",
+  "UsernsMode",
+  "UTSMode",
+  "CgroupnsMode",
+] as const;
+
+export function dockerCreateFacts(body: unknown): DockerCreateFacts {
+  const json = record(body);
+  const host = record(json.HostConfig);
+  const binds: Array<string> = [];
+  const volumes: Array<string> = [];
+  for (const bind of strings(host.Binds)) {
+    const [source = "", ...rest] = bind.split(":");
+    if (rest.length === 0) continue;
+    if (source.startsWith("/")) binds.push(source);
+    else if (source !== "") volumes.push(source);
+  }
+  for (const mount of Array.isArray(host.Mounts) ? host.Mounts.map(record) : []) {
+    const source = text(mount.Source);
+    if (mount.Type === "bind" && source !== "") binds.push(source);
+    if (mount.Type === "volume" && source !== "") volumes.push(source);
+  }
+  const networks = new Set<string>();
+  const mode = text(host.NetworkMode);
+  if (!BUILT_IN_MODES.has(mode) && !mode.startsWith("container:")) networks.add(mode);
+  for (const name of Object.keys(record(record(json.NetworkingConfig).EndpointsConfig))) {
+    if (!BUILT_IN_MODES.has(name)) networks.add(name);
+  }
+  const containers = new Set<string>();
+  for (const field of NAMESPACE_FIELDS) {
+    const value = text(host[field]);
+    if (value.startsWith("container:")) containers.add(value.slice("container:".length));
+  }
+  for (const from of strings(host.VolumesFrom)) {
+    const ref = from.split(":")[0] ?? "";
+    if (ref !== "") containers.add(ref);
+  }
+  const restart = text(record(host.RestartPolicy).Name);
+  return {
+    binds: [...new Set(binds)],
+    volumes: [...new Set(volumes)],
+    networks: [...networks],
+    containers: [...containers],
+    restarts: restart !== "" && restart !== "no",
+  };
+}
+
+const UNCONFINED = /^(?:(?:seccomp|apparmor|systempaths)[=:]unconfined|label[=:]disable)$/;
+const isLoopback = (address: string) =>
+  address === "::1" || address === "localhost" || /^127\./.test(address);
+
+function finding(
+  rules: DockerPolicyRules,
+  rule: DockerPolicyRule,
+  detail: string,
+): DockerPolicyFinding {
+  return { rule, mode: rules[rule], detail };
+}
+
+function verdictOf(
+  findings: ReadonlyArray<DockerPolicyFinding>,
+  bindRoots: ReadonlyArray<string>,
+): DockerPolicyVerdict {
+  const blocking = findings.filter((item) => item.mode !== "allow");
+  if (blocking.some((item) => item.mode === "refuse")) {
+    return { kind: "refuse", findings: blocking.filter((item) => item.mode === "refuse") };
+  }
+  if (blocking.length > 0) return { kind: "ask", findings: blocking };
+  return { kind: "allow", bindRoots: [...new Set(bindRoots)] };
+}
+
+/** Checks bind sources: engine sockets never, the thread's socket always, else the roots. */
+function bindFindings(
+  sources: ReadonlyArray<string>,
+  context: DockerPolicyContext,
+): {
+  readonly findings: ReadonlyArray<DockerPolicyFinding>;
+  readonly roots: ReadonlyArray<string>;
+} {
+  const findings: Array<DockerPolicyFinding> = [];
+  const roots: Array<string> = [];
+  for (const source of sources) {
+    const resolved = context.resolvedPaths.get(source) ?? source;
+    if (context.engineSockets.has(source) || context.engineSockets.has(resolved)) {
+      findings.push({
+        rule: "engineSocket",
+        mode: "refuse",
+        detail: `mount the Docker engine's socket ${source}`,
+      });
+      continue;
+    }
+    if (source === context.ownSocketPath || resolved === context.ownSocketPath) continue;
+    const root = context.allowedRoots.find((candidate) => isWithin(candidate, resolved));
+    if (root !== undefined) {
+      roots.push(root);
+      continue;
+    }
+    const item = finding(context.rules, "bindMounts", `mount ${source} from outside the project`);
+    findings.push(item);
+    if (item.mode === "allow") roots.push(resolved);
+  }
+  return { findings, roots };
+}
+
+/** The checks a container create's body needs, in the order they are worded. */
+export function evaluateContainerCreate(
+  body: unknown,
+  context: DockerPolicyContext,
+): DockerPolicyVerdict {
+  const json = record(body);
+  const host = record(json.HostConfig);
+  const { rules } = context;
+  const findings: Array<DockerPolicyFinding> = [];
+  if (host.Privileged === true) findings.push(finding(rules, "privileged", "run it privileged"));
+  const capabilities = strings(host.CapAdd);
+  if (capabilities.length > 0) {
+    findings.push(
+      finding(rules, "capabilities", `add the capabilities ${capabilities.join(", ")}`),
+    );
+  }
+  const unconfined = strings(host.SecurityOpt).filter((option) => UNCONFINED.test(option));
+  if (unconfined.length > 0) {
+    findings.push(finding(rules, "securityOptions", `run it with ${unconfined.join(", ")}`));
+  }
+  if (
+    (Array.isArray(host.Devices) && host.Devices.length > 0) ||
+    strings(host.DeviceCgroupRules).length > 0
+  ) {
+    findings.push(finding(rules, "devices", "give it host devices"));
+  }
+  if (Array.isArray(host.DeviceRequests) && host.DeviceRequests.length > 0) {
+    findings.push(finding(rules, "gpus", "give it GPUs"));
+  }
+  if (Object.keys(record(host.Sysctls)).length > 0) {
+    findings.push(finding(rules, "sysctls", "set kernel parameters (sysctls)"));
+  }
+  const shared = NAMESPACE_FIELDS.filter((field) => host[field] === "host");
+  if (shared.length > 0) {
+    findings.push(
+      finding(
+        rules,
+        "hostNamespaces",
+        `share the host's ${shared.map((field) => field.replace(/Mode$/, "").toLowerCase()).join(", ")} namespace`,
+      ),
+    );
+  }
+  const facts = dockerCreateFacts(json);
+  const binds = bindFindings(facts.binds, context);
+  findings.push(...binds.findings);
+  const volumeDriver = text(host.VolumeDriver);
+  const mountDrivers = (Array.isArray(host.Mounts) ? host.Mounts.map(record) : [])
+    .filter((mount) => mount.Type === "volume")
+    .map((mount) => record(record(mount.VolumeOptions).DriverConfig))
+    .filter(
+      (config) =>
+        (text(config.Name) !== "" && text(config.Name) !== "local") ||
+        Object.keys(record(config.Options)).length > 0,
+    );
+  if ((volumeDriver !== "" && volumeDriver !== "local") || mountDrivers.length > 0) {
+    findings.push(
+      finding(
+        rules,
+        "volumeDrivers",
+        "use a volume driver or driver options that can reach the host",
+      ),
+    );
+  }
+  if (context.reachable) {
+    if (host.PublishAllPorts === true) {
+      findings.push(finding(rules, "publishedPorts", "publish every port on every address"));
+    }
+    const open = Object.entries(record(host.PortBindings)).flatMap(([port, bindings]) =>
+      (Array.isArray(bindings) ? bindings.map(record) : [])
+        .map((binding) => text(binding.HostIp))
+        .filter((address) => address !== "" && !isLoopback(address))
+        .map((address) => `${address} (${port})`),
+    );
+    if (open.length > 0) {
+      findings.push(finding(rules, "publishedPorts", `publish ports on ${open.join(", ")}`));
+    }
+  }
+  return verdictOf(findings, binds.roots);
+}
+
+/** `exec` can raise privileges in a running container; nothing else in its body is a rule. */
+export function evaluateExecCreate(body: unknown, rules: DockerPolicyRules): DockerPolicyVerdict {
+  return verdictOf(
+    record(body).Privileged === true
+      ? [finding(rules, "privileged", "run a command privileged")]
+      : [],
+    [],
+  );
+}
+
+/** The classic builder's only reach beyond its container is the host network. */
+export function evaluateBuild(
+  query: URLSearchParams,
+  rules: DockerPolicyRules,
+): DockerPolicyVerdict {
+  return verdictOf(
+    query.get("networkmode") === "host"
+      ? [finding(rules, "hostNamespaces", "build with the host's network")]
+      : [],
+    [],
+  );
+}
+
+/** The `local` driver's options can bind any host path, so options ask too. */
+export function evaluateVolumeCreate(body: unknown, rules: DockerPolicyRules): DockerPolicyVerdict {
+  const json = record(body);
+  const driver = text(json.Driver);
+  return verdictOf(
+    (driver !== "" && driver !== "local") || Object.keys(record(json.DriverOpts)).length > 0
+      ? [finding(rules, "volumeDrivers", "create a volume with a driver or driver options")]
+      : [],
+    [],
+  );
+}
+
+/** The bind sources a created container's config names, for the recheck on every start. */
+export function dockerContainerBindSources(inspect: unknown): ReadonlyArray<string> {
+  const host = record(record(inspect).HostConfig);
+  return dockerCreateFacts({ HostConfig: { Binds: host.Binds, Mounts: host.Mounts } }).binds;
+}
+
+/** What a start would reach outside its allowed roots now, or an empty list. */
+export function recheckBinds(
+  sources: ReadonlyArray<string>,
+  context: Omit<DockerPolicyContext, "rules" | "reachable">,
+): ReadonlyArray<string> {
+  return sources.filter((source) => {
+    const resolved = context.resolvedPaths.get(source) ?? source;
+    if (context.engineSockets.has(source) || context.engineSockets.has(resolved)) return true;
+    if (source === context.ownSocketPath || resolved === context.ownSocketPath) return false;
+    return !context.allowedRoots.some((root) => isWithin(root, resolved));
+  });
+}
+
+/**
+ * A port published with no host address listens on every address; it is bound to loopback
+ * instead, and also to `::1` when it names a host port and the machine has an IPv6 loopback
+ * (with no host port, Docker Desktop would give the two addresses different ports).
+ */
+export function bindPortsToLoopback(body: unknown, ipv6Loopback: boolean): unknown {
+  const json = record(body);
+  const host = record(json.HostConfig);
+  const bindings = record(host.PortBindings);
+  if (Object.keys(bindings).length === 0) return body;
+  const next: Record<string, unknown> = {};
+  for (const [port, list] of Object.entries(bindings)) {
+    if (!Array.isArray(list)) {
+      next[port] = list;
+      continue;
+    }
+    next[port] = list.flatMap((value) => {
+      const binding = record(value);
+      if (text(binding.HostIp) !== "") return [value];
+      const hostPort = text(binding.HostPort);
+      const fixed = hostPort !== "" && hostPort !== "0";
+      return [
+        { ...binding, HostIp: "127.0.0.1" },
+        ...(fixed && ipv6Loopback ? [{ ...binding, HostIp: "::1" }] : []),
+      ];
+    });
+  }
+  return { ...json, HostConfig: { ...host, PortBindings: next } };
+}

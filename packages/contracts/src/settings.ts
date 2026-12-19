@@ -42,6 +42,7 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
+import { DockerPolicy } from "./docker.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
@@ -1503,6 +1504,7 @@ export const ServerSettings = Schema.Struct({
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** The Docker engine's Unix socket, one of the discovered ones; empty finds it automatically. */
   dockerEngine: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  dockerPolicy: DockerPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
@@ -2326,6 +2328,8 @@ export const ServerSettingsPatch = Schema.Struct({
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   dockerEngine: Schema.optionalKey(TrimmedString),
+  /** Replaced whole. */
+  dockerPolicy: Schema.optionalKey(DockerPolicy),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
@@ -2525,7 +2529,7 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "enablePreviewTunnel") {
+    if (key === "enablePreviewTunnel" || key === "dockerPolicy") {
       changesAccess = true;
     } else if (
       key === "providers" ||

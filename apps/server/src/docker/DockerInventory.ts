@@ -1,5 +1,6 @@
 import {
   DockerEngineUnavailable,
+  type DockerAttribution,
   type DockerContainerState,
   type DockerDiskUse,
   type DockerEndpoint,
@@ -10,12 +11,14 @@ import {
   type DockerResourceKind,
   type EnvironmentId,
 } from "@noli/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as RcRef from "effect/RcRef";
 import * as Ref from "effect/Ref";
@@ -26,6 +29,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DockerEngine from "./DockerEngine.ts";
+import * as DockerResources from "./DockerResources.ts";
 
 /** One resource on the engine as the inventory holds it; `rev` is the revision it last changed in. */
 export interface DockerEntry {
@@ -33,7 +37,12 @@ export interface DockerEntry {
   readonly id: string;
   readonly name: string;
   readonly createdAtMs: number;
+  /** From the resource's `docker_resources` row; Yours without one. */
   readonly owner: DockerOwner;
+  readonly attribution: DockerAttribution;
+  readonly keep: boolean;
+  /** Another Noli environment's label, kept so a resource that loses its row names it again. */
+  readonly foreignEnvironment?: string;
   readonly state?: DockerContainerState;
   readonly image?: string;
   /** Images: their tags, so a tag that moves can find the image it left. */
@@ -45,6 +54,8 @@ export interface DockerEntry {
   readonly rev: number;
 }
 type DockerEntryInput = Omit<DockerEntry, "rev">;
+/** What the engine says; ownership is added from the rows. */
+type DockerEntryListed = Omit<DockerEntryInput, "owner" | "attribution" | "keep">;
 
 export const dockerEntryKey = (kind: DockerResourceKind, id: string) => `${kind}:${id}`;
 
@@ -80,6 +91,11 @@ export class DockerInventory extends Context.Service<
     /** Waits until the engine has been listed or found unavailable; hold `acquire` first. */
     readonly ready: Effect.Effect<DockerInventoryView>;
     readonly view: Effect.Effect<DockerInventoryView>;
+    /**
+     * Containers that just started (or were found running on a reconcile) whose row asks for
+     * their bind sources to be checked on every start.
+     */
+    readonly startsToCheck: Stream.Stream<{ readonly engineId: string; readonly id: string }>;
     /** Counts disk use with `/system/df`: on Refresh only, never on a timer or page open. */
     readonly refreshDiskUse: Effect.Effect<
       DockerDiskUse,
@@ -149,19 +165,43 @@ const CONTAINER_STATES: Readonly<Record<string, DockerContainerState>> = {
   dead: "dead",
 };
 
-/**
- * Nothing records what threads made yet, so everything is yours. Another Noli environment's label
- * is named for display only; no label decides ownership.
- */
-const classifyDockerResource =
+/** Another Noli environment's label is named for display only; no label decides ownership. */
+const foreignEnvironmentOf =
   (environmentId: EnvironmentId) =>
-  (labels: Readonly<Record<string, string>>): DockerOwner => {
+  (labels: Readonly<Record<string, string>>): { readonly foreignEnvironment?: string } => {
     const environment = labels["codes.noli.environment"];
     return environment !== undefined && environment !== environmentId
-      ? { kind: "user", foreignEnvironment: clip(environment) }
-      : { kind: "user" };
+      ? { foreignEnvironment: clip(environment) }
+      : {};
   };
-type Classify = ReturnType<typeof classifyDockerResource>;
+type Classify = ReturnType<typeof foreignEnvironmentOf>;
+
+/**
+ * The row decides: a resource is a thread's or a project's only when this environment recorded
+ * it, and a volume only while its `CreatedAt` still matches the one recorded. Everything else is
+ * yours.
+ */
+function classifyDockerEntry(
+  entry: DockerEntryListed,
+  row: DockerResources.DockerResourceRow | undefined,
+): DockerEntryInput {
+  if (row === undefined || (entry.kind === "volume" && row.createdAtMs !== entry.createdAtMs)) {
+    const { foreignEnvironment } = entry;
+    return {
+      ...entry,
+      owner:
+        foreignEnvironment === undefined ? { kind: "user" } : { kind: "user", foreignEnvironment },
+      attribution: "none",
+      keep: false,
+    };
+  }
+  return {
+    ...entry,
+    owner: row.owner,
+    attribution: row.adopted ? "adopted" : "proxy",
+    keep: row.keep !== null,
+  };
+}
 
 const composeOf = (labels: Readonly<Record<string, string>>) => {
   const project = labels["com.docker.compose.project"];
@@ -180,7 +220,7 @@ const publishedPort = (port: unknown): string => {
 };
 
 /** From `/containers/json`, which carries the relationships the map draws. */
-function containerEntry(value: unknown, classify: Classify): DockerEntryInput | null {
+function containerEntry(value: unknown, classify: Classify): DockerEntryListed | null {
   const json = record(value);
   const id = text(json.Id);
   if (id === "") return null;
@@ -195,7 +235,7 @@ function containerEntry(value: unknown, classify: Classify): DockerEntryInput | 
     id,
     name: clip((names[0] ?? "").replace(/^\//, "")),
     createdAtMs: timeMs(json.Created),
-    owner: classify(labels),
+    ...classify(labels),
     state: CONTAINER_STATES[text(json.State)] ?? "created",
     image: clip(text(json.Image)),
     networks: references(networks),
@@ -208,7 +248,7 @@ function containerEntry(value: unknown, classify: Classify): DockerEntryInput | 
 }
 
 /** From `/images/json` or an image inspect; their times differ in precision, so seconds. */
-function imageEntry(value: unknown, classify: Classify): DockerEntryInput | null {
+function imageEntry(value: unknown, classify: Classify): DockerEntryListed | null {
   const json = record(value);
   const id = text(json.Id);
   if (id === "") return null;
@@ -223,12 +263,12 @@ function imageEntry(value: unknown, classify: Classify): DockerEntryInput | null
     id,
     name: clip(tags[0] ?? ""),
     createdAtMs: toSeconds(timeMs(json.Created)),
-    owner: classify(labels),
+    ...classify(labels),
     tags,
   };
 }
 
-function volumeEntry(value: unknown, classify: Classify): DockerEntryInput | null {
+function volumeEntry(value: unknown, classify: Classify): DockerEntryListed | null {
   const json = record(value);
   const name = text(json.Name);
   if (name === "") return null;
@@ -238,12 +278,12 @@ function volumeEntry(value: unknown, classify: Classify): DockerEntryInput | nul
     id: name,
     name: clip(name),
     createdAtMs: timeMs(json.CreatedAt),
-    owner: classify(labels),
+    ...classify(labels),
     ...composeOf(labels),
   };
 }
 
-function networkEntry(value: unknown, classify: Classify): DockerEntryInput | null {
+function networkEntry(value: unknown, classify: Classify): DockerEntryListed | null {
   const json = record(value);
   const id = text(json.Id);
   if (id === "") return null;
@@ -253,7 +293,7 @@ function networkEntry(value: unknown, classify: Classify): DockerEntryInput | nu
     id,
     name: clip(text(json.Name)),
     createdAtMs: timeMs(json.Created),
-    owner: classify(labels),
+    ...classify(labels),
     ...composeOf(labels),
   };
 }
@@ -277,10 +317,22 @@ const notFoundAsNull = <A, R>(
 
 const make = Effect.gen(function* () {
   const engine = yield* DockerEngine.DockerEngine;
+  const resources = yield* DockerResources.DockerResources;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const classify = classifyDockerResource(
+  const classify = foreignEnvironmentOf(
     yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId,
   );
+  const starts = yield* PubSub.unbounded<{ readonly engineId: string; readonly id: string }>();
+
+  // The watched engine's ownership rows, live; empty while no engine is listed.
+  let engineId: string | null = null;
+  let rows: ReadonlyMap<string, DockerResources.DockerResourceRow> = new Map();
+  const rowOf = (kind: DockerResourceKind, id: string) =>
+    rows.get(DockerResources.dockerRowKey(kind, id));
+  // Rows of resources seen removed, and images whose tags changed, settled after each batch.
+  let goneRows: Array<{ readonly kind: DockerResources.DockerRowKind; readonly dockerId: string }> =
+    [];
+  let touchedImages = new Set<string>();
 
   // One writer, the watcher fiber; every mutation runs without yielding in between.
   const entries = new Map<string, DockerEntry>();
@@ -300,16 +352,33 @@ const make = Effect.gen(function* () {
   const publish = (patch: Partial<Omit<DockerInventoryState, "revision">>) =>
     SubscriptionRef.update(state, (current) => ({ ...current, ...patch, revision }));
 
-  const upsert = (entry: DockerEntryInput | null) => {
-    if (entry === null) return;
+  const upsert = (listed: DockerEntryListed | null) => {
+    if (listed === null) return;
+    if (listed.kind === "image") touchedImages.add(listed.id);
+    const entry = classifyDockerEntry(listed, rowOf(listed.kind, listed.id));
     const key = dockerEntryKey(entry.kind, entry.id);
     const existing = entries.get(key);
     if (existing !== undefined && sameEntry(existing, entry)) return;
     revision += 1;
     entries.set(key, { ...entry, rev: revision });
   };
+  /** A row changed: the entry takes its new owner, Keep and attribution in a new revision. */
+  const reclassify = (kind: DockerResourceKind, id: string) => {
+    const existing = entries.get(dockerEntryKey(kind, id));
+    if (existing === undefined) return;
+    const {
+      owner: _owner,
+      attribution: _attribution,
+      keep: _keep,
+      rev: _rev,
+      ...listed
+    } = existing;
+    upsert(listed);
+  };
   const remove = (kind: DockerResourceKind, id: string) => {
     const key = dockerEntryKey(kind, id);
+    if (rowOf(kind, id) !== undefined) goneRows.push({ kind, dockerId: id });
+    if (kind === "image") touchedImages.add(id);
     if (!entries.delete(key)) return;
     sizes.delete(key);
     revision += 1;
@@ -320,6 +389,10 @@ const make = Effect.gen(function* () {
     }
   };
   const clear = () => {
+    engineId = null;
+    rows = new Map();
+    goneRows = [];
+    touchedImages = new Set();
     entries.clear();
     tombstones = [];
     revision += 1;
@@ -338,9 +411,60 @@ const make = Effect.gen(function* () {
     })),
   );
 
+  /**
+   * Deletes the rows of resources that are gone and drops recorded tags and tag-only names that
+   * moved or vanished. A row written after `since` is left alone: what was read predates it.
+   */
+  const settleRows = Effect.fnUntraced(
+    function* (since: number, everything: boolean) {
+      const watched = engineId;
+      if (watched === null) return;
+      const gone = goneRows;
+      const touched = touchedImages;
+      goneRows = [];
+      touchedImages = new Set();
+      const patches: Array<{ readonly id: string; readonly tags: ReadonlyArray<string> }> = [];
+      // A tag list at the cap may be cut short, so nothing is dropped from it.
+      const tagsOf = (imageId: string) => {
+        const tags = entries.get(dockerEntryKey("image", imageId))?.tags;
+        return tags === undefined || tags.length >= FIELD_ITEMS_MAX ? null : tags;
+      };
+      if (everything || touched.size > 0) {
+        for (const row of rows.values()) {
+          if (row.updatedAtMs >= since) continue;
+          if (row.kind === "tag") {
+            const { imageId, name } = DockerResources.parseDockerTagRowId(row.dockerId);
+            if (!everything && !touched.has(imageId)) continue;
+            const present = entries.has(dockerEntryKey("image", imageId));
+            const tags = tagsOf(imageId);
+            if (!present || (tags !== null && !tags.includes(name))) gone.push(row);
+            continue;
+          }
+          const entry = entries.get(dockerEntryKey(row.kind, row.dockerId));
+          if (everything && (entry === undefined || entry.createdAtMs !== row.createdAtMs)) {
+            // Gone while unwatched, or a volume of the same name made again since.
+            if (entry === undefined || row.kind === "volume") {
+              gone.push(row);
+              continue;
+            }
+          }
+          if (row.kind !== "image" || (!everything && !touched.has(row.dockerId))) continue;
+          const tags = tagsOf(row.dockerId);
+          if (tags === null) continue;
+          const kept = row.tags.filter((tag) => tags.includes(tag));
+          if (kept.length !== row.tags.length) patches.push({ id: row.dockerId, tags: kept });
+        }
+      }
+      yield* resources.remove(watched, gone);
+      for (const { id, tags } of patches) yield* resources.update(watched, "image", id, { tags });
+    },
+    Effect.catch((cause) => Effect.logWarning("Could not settle Docker ownership rows.", cause)),
+  );
+
   const reconcile = Effect.fn("DockerInventory.reconcile")(function* (
     docker: DockerEngine.DockerConnection,
   ) {
+    const startedMs = yield* Clock.currentTimeMillis;
     const [containers, images, volumes, networks] = yield* Effect.all(
       [
         docker.get("list containers", "/containers/json?all=1"),
@@ -366,6 +490,15 @@ const make = Effect.gen(function* () {
     }
     for (const entry of listed) upsert(entry);
     for (const key of sizes.keys()) if (!present.has(key)) sizes.delete(key);
+    yield* settleRows(startedMs, true);
+    // Docker may have restarted these while nobody watched.
+    for (const entry of entries.values()) {
+      if (entry.kind === "container" && entry.state === "running") {
+        if (rowOf("container", entry.id)?.startChecked === true) {
+          yield* PubSub.publish(starts, { engineId: docker.info.id, id: entry.id });
+        }
+      }
+    }
   });
 
   // Per batch: the events name what changed; one list call (containers) or inspect reads it now.
@@ -373,6 +506,8 @@ const make = Effect.gen(function* () {
     docker: DockerEngine.DockerConnection,
     events: ReadonlyArray<DockerEngine.DockerEvent>,
   ) {
+    const startedMs = yield* Clock.currentTimeMillis;
+    const startedIds: Array<string> = [];
     const dirty = {
       container: new Set<string>(),
       image: new Set<string>(),
@@ -391,6 +526,7 @@ const make = Effect.gen(function* () {
           if (IGNORED_CONTAINER_ACTIONS.has(action)) break;
           if (action === "destroy") removeNow("container", id);
           else dirty.container.add(id);
+          if (action === "start") startedIds.push(id);
           break;
         case "network":
           if (action === "destroy") removeNow("network", id);
@@ -409,6 +545,8 @@ const make = Effect.gen(function* () {
           const tag = event.attributes.name;
           if (tag === undefined) break;
           const named = tag.includes(":") ? tag : `${tag}:latest`;
+          // A pull holding this name must not claim a tag put on it from outside.
+          if (action === "tag") resources.sawTag(docker.info.id, named);
           for (const entry of entries.values()) {
             if (entry.kind === "image" && entry.tags?.includes(named)) dirty.image.add(entry.id);
           }
@@ -470,6 +608,12 @@ const make = Effect.gen(function* () {
             : networkEntry(json, classify),
       );
     }
+    yield* settleRows(startedMs, false);
+    for (const id of startedIds) {
+      if (rowOf("container", id)?.startChecked === true) {
+        yield* PubSub.publish(starts, { engineId: docker.info.id, id });
+      }
+    }
   });
 
   /** Connects, opens the event stream before listing, then applies events until it drops. */
@@ -478,6 +622,25 @@ const make = Effect.gen(function* () {
     onListed: Effect.Effect<void>,
   ) {
     const docker = yield* engine.connect(endpoint);
+    const watched = docker.info.id;
+    rows = yield* resources.rows(watched);
+    engineId = watched;
+    // Subscribed before listing, so a row written meanwhile still reclassifies its resource.
+    const rowChanges = yield* resources.subscribeChanges;
+    yield* Effect.forever(
+      PubSub.takeAll(rowChanges).pipe(
+        Effect.flatMap((changes) =>
+          Effect.suspend(() => {
+            for (const change of changes) {
+              if (change.engineId === watched && change.kind !== "tag") {
+                reclassify(change.kind, change.dockerId);
+              }
+            }
+            return publish({});
+          }),
+        ),
+      ),
+    ).pipe(Effect.forkScoped);
     const events = yield* docker.openEvents(EVENT_TYPES);
     // Bounded: a slow reader backs pressure onto the socket; a daemon that drops it is reconciled.
     const queue = yield* Queue.bounded<DockerEngine.DockerEvent>(4096);
@@ -629,6 +792,7 @@ const make = Effect.gen(function* () {
 
   return DockerInventory.of({
     acquire,
+    startsToCheck: Stream.fromPubSub(starts),
     changes: SubscriptionRef.changes(state),
     ready,
     view,

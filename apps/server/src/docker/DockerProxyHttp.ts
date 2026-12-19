@@ -1,0 +1,629 @@
+import * as NodeNet from "node:net";
+
+/**
+ * Byte-level HTTP/1.1 for the Docker proxy: one client connection, one engine connection, requests
+ * answered in order. Docker clients don't pipeline, and a hijacked call (`attach`, `exec/start`)
+ * turns both connections into raw byte pipes once Docker answers it.
+ */
+
+const HEAD_END = Buffer.from("\r\n\r\n");
+const CRLF = Buffer.from("\r\n");
+const HEAD_MAX_BYTES = 64 * 1024;
+const LINE_MAX_BYTES = 4096;
+/** A reader stops taking bytes beyond this until they are consumed. */
+const HIGH_WATER_BYTES = 1024 * 1024;
+/** What a rewritten response (a list) may hold; a daemon of tens of thousands stays well under. */
+const REWRITE_MAX_BYTES = 64 * 1024 * 1024;
+/** What a captured response (a create's answer) keeps for the proxy to read. */
+const CAPTURE_MAX_BYTES = 1024 * 1024;
+const LAST_CHUNK = Buffer.from("0\r\n\r\n");
+
+export type Header = readonly [name: string, value: string];
+
+export interface RequestHead {
+  readonly method: string;
+  readonly target: string;
+  readonly version: string;
+  readonly headers: ReadonlyArray<Header>;
+}
+
+interface ResponseHead {
+  readonly version: string;
+  readonly status: number;
+  readonly reason: string;
+  readonly headers: ReadonlyArray<Header>;
+}
+
+export type BodyFraming =
+  | { readonly kind: "none" }
+  | { readonly kind: "length"; readonly length: number }
+  | { readonly kind: "chunked" }
+  /** The body runs until the connection closes. */
+  | { readonly kind: "close" };
+
+const protocolError = (reason: string) => new Error(`Docker proxy: ${reason}`);
+
+const headerValue = (headers: ReadonlyArray<Header>, name: string): string | undefined => {
+  const lower = name.toLowerCase();
+  return headers.find(([key]) => key.toLowerCase() === lower)?.[1];
+};
+
+export const withoutHeaders = (headers: ReadonlyArray<Header>, names: ReadonlyArray<string>) => {
+  const drop = new Set(names.map((name) => name.toLowerCase()));
+  return headers.filter(([key]) => !drop.has(key.toLowerCase()));
+};
+
+function parseHeaders(lines: ReadonlyArray<string>): ReadonlyArray<Header> {
+  const headers: Array<Header> = [];
+  for (const line of lines) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) throw protocolError("malformed header");
+    headers.push([line.slice(0, colon).trim(), line.slice(colon + 1).trim()]);
+  }
+  return headers;
+}
+
+function parseRequestHead(raw: Buffer): RequestHead {
+  const [start = "", ...lines] = raw.toString("latin1").split("\r\n");
+  const [method, target, version] = start.split(" ");
+  if (!method || !target || !version?.startsWith("HTTP/1.")) {
+    throw protocolError("malformed request line");
+  }
+  return { method, target, version, headers: parseHeaders(lines) };
+}
+
+function parseResponseHead(raw: Buffer): ResponseHead {
+  const [start = "", ...lines] = raw.toString("latin1").split("\r\n");
+  const match = /^(HTTP\/1\.\d) (\d{3})(?: (.*))?$/.exec(start);
+  if (match === null) throw protocolError("malformed status line");
+  return {
+    version: match[1]!,
+    status: Number(match[2]),
+    reason: match[3] ?? "",
+    headers: parseHeaders(lines),
+  };
+}
+
+const serializeHeaders = (headers: ReadonlyArray<Header>) =>
+  headers.map(([name, value]) => `${name}: ${value}\r\n`).join("");
+
+const serializeRequestHead = (head: RequestHead) =>
+  Buffer.from(
+    `${head.method} ${head.target} ${head.version}\r\n${serializeHeaders(head.headers)}\r\n`,
+    "latin1",
+  );
+
+const serializeResponseHead = (head: ResponseHead) =>
+  Buffer.from(
+    `${head.version} ${head.status} ${head.reason}\r\n${serializeHeaders(head.headers)}\r\n`,
+    "latin1",
+  );
+
+const isChunked = (headers: ReadonlyArray<Header>) =>
+  /chunked/i.test(headerValue(headers, "transfer-encoding") ?? "");
+
+export function requestFraming(head: RequestHead): BodyFraming {
+  if (isChunked(head.headers)) return { kind: "chunked" };
+  const length = Number(headerValue(head.headers, "content-length") ?? "0");
+  if (!Number.isSafeInteger(length) || length < 0) {
+    throw protocolError("bad content-length");
+  }
+  return length === 0 ? { kind: "none" } : { kind: "length", length };
+}
+
+function responseFraming(method: string, head: ResponseHead): BodyFraming {
+  if (method === "HEAD" || head.status === 204 || head.status === 304 || head.status < 200) {
+    return { kind: "none" };
+  }
+  if (isChunked(head.headers)) return { kind: "chunked" };
+  const declared = headerValue(head.headers, "content-length");
+  if (declared === undefined) return { kind: "close" };
+  const length = Number(declared);
+  return length === 0 ? { kind: "none" } : { kind: "length", length };
+}
+
+export const encodeChunk = (data: Buffer) =>
+  Buffer.concat([Buffer.from(`${data.length.toString(16)}\r\n`), data, CRLF]);
+
+/** A Docker-shaped error every client prints: `{"message": "…"}`. */
+export function errorResponse(status: number, message: string, close: boolean): Buffer {
+  const body = Buffer.from(JSON.stringify({ message }));
+  const reason =
+    { 400: "Bad Request", 403: "Forbidden", 413: "Payload Too Large", 502: "Bad Gateway" }[
+      status
+    ] ?? "Error";
+  return Buffer.concat([
+    Buffer.from(
+      `HTTP/1.1 ${status} ${reason}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n${close ? "Connection: close\r\n" : ""}\r\n`,
+    ),
+    body,
+  ]);
+}
+
+/** Pulls bytes from a socket on demand, pausing it while unread bytes pile up. */
+class SocketReader {
+  private buffer: Buffer = Buffer.alloc(0);
+  private ended = false;
+  private wake: (() => void) | null = null;
+  private readonly onData = (chunk: Buffer) => {
+    this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
+    if (this.buffer.length > HIGH_WATER_BYTES) this.socket.pause();
+    this.notify();
+  };
+  private readonly onEnd = () => {
+    this.ended = true;
+    this.notify();
+  };
+
+  readonly socket: NodeNet.Socket;
+
+  constructor(socket: NodeNet.Socket) {
+    this.socket = socket;
+    socket.on("data", this.onData);
+    socket.on("end", this.onEnd);
+    socket.on("close", this.onEnd);
+  }
+
+  get atEnd(): boolean {
+    return this.ended && this.buffer.length === 0;
+  }
+
+  private notify() {
+    const wake = this.wake;
+    this.wake = null;
+    wake?.();
+  }
+
+  /** Waits for more bytes; false once the peer has ended and nothing more will come. */
+  private async fill(): Promise<boolean> {
+    if (this.ended) return false;
+    const before = this.buffer.length;
+    this.socket.resume();
+    await new Promise<void>((resolve) => {
+      this.wake = resolve;
+    });
+    return this.buffer.length > before;
+  }
+
+  private take(length: number): Buffer {
+    const taken = this.buffer.subarray(0, length);
+    this.buffer = this.buffer.subarray(length);
+    return taken;
+  }
+
+  /** The next head, without its blank line; null when the peer ends between messages. */
+  async readHead(): Promise<Buffer | null> {
+    for (;;) {
+      while (this.buffer.length >= 2 && this.buffer[0] === 13 && this.buffer[1] === 10) {
+        this.take(2);
+      }
+      const end = this.buffer.indexOf(HEAD_END);
+      if (end >= 0) {
+        const head = this.take(end);
+        this.take(HEAD_END.length);
+        return head;
+      }
+      if (this.buffer.length > HEAD_MAX_BYTES) throw protocolError("head too large");
+      if (!(await this.fill()) && this.ended) {
+        if (this.buffer.length === 0) return null;
+        throw protocolError("connection ended inside a head");
+      }
+    }
+  }
+
+  async readLine(): Promise<string> {
+    for (;;) {
+      const end = this.buffer.indexOf(CRLF);
+      if (end >= 0) {
+        const line = this.take(end).toString("latin1");
+        this.take(CRLF.length);
+        return line;
+      }
+      if (this.buffer.length > LINE_MAX_BYTES) throw protocolError("line too long");
+      if (!(await this.fill()) && this.ended) {
+        throw protocolError("connection ended inside a line");
+      }
+    }
+  }
+
+  /** Up to `max` bytes, at least one; null at the end. */
+  async readSome(max: number): Promise<Buffer | null> {
+    while (this.buffer.length === 0) {
+      if (!(await this.fill()) && this.ended && this.buffer.length === 0) return null;
+    }
+    return this.take(Math.min(max, this.buffer.length));
+  }
+
+  /** Hands what is buffered to a raw pipe and stops reading. */
+  release(): Buffer {
+    this.socket.off("data", this.onData);
+    this.socket.off("end", this.onEnd);
+    this.socket.off("close", this.onEnd);
+    const rest = this.buffer;
+    this.buffer = Buffer.alloc(0);
+    return rest;
+  }
+}
+
+/** The body's bytes as they arrive, without framing. */
+async function* bodyChunks(reader: SocketReader, framing: BodyFraming): AsyncGenerator<Buffer> {
+  switch (framing.kind) {
+    case "none":
+      return;
+    case "length": {
+      let remaining = framing.length;
+      while (remaining > 0) {
+        const chunk = await reader.readSome(Math.min(remaining, 64 * 1024));
+        if (chunk === null) throw protocolError("body ended early");
+        remaining -= chunk.length;
+        yield chunk;
+      }
+      return;
+    }
+    case "chunked":
+      for (;;) {
+        const size = Number.parseInt((await reader.readLine()).split(";")[0]!.trim(), 16);
+        if (!Number.isSafeInteger(size) || size < 0) throw protocolError("bad chunk");
+        if (size === 0) {
+          while ((await reader.readLine()) !== "") {
+            // Trailers are dropped.
+          }
+          return;
+        }
+        let remaining = size;
+        while (remaining > 0) {
+          const chunk = await reader.readSome(remaining);
+          if (chunk === null) throw protocolError("chunk ended early");
+          remaining -= chunk.length;
+          yield chunk;
+        }
+        if ((await reader.readLine()) !== "") throw protocolError("bad chunk end");
+      }
+    case "close":
+      for (;;) {
+        const chunk = await reader.readSome(64 * 1024);
+        if (chunk === null) return;
+        yield chunk;
+      }
+  }
+}
+
+async function readWholeBody(
+  reader: SocketReader,
+  framing: BodyFraming,
+  max: number,
+): Promise<Buffer | null> {
+  const chunks: Array<Buffer> = [];
+  let total = 0;
+  for await (const chunk of bodyChunks(reader, framing)) {
+    total += chunk.length;
+    if (total > max) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Writes with backpressure; rejects once the socket is gone. */
+export function writeTo(socket: NodeNet.Socket, data: Buffer): Promise<void> {
+  if (socket.destroyed) return Promise.reject(protocolError("socket closed"));
+  if (socket.write(data)) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      socket.off("drain", done);
+      socket.off("close", closed);
+      resolve();
+    };
+    const closed = () => {
+      socket.off("drain", done);
+      socket.off("close", closed);
+      reject(protocolError("socket closed"));
+    };
+    socket.on("drain", done);
+    socket.on("close", closed);
+  });
+}
+
+/** Splits a stream into lines, keeping a partial line for the next chunk. */
+class LineSplitter {
+  private rest = "";
+  push(chunk: Buffer): ReadonlyArray<string> {
+    const text = this.rest + chunk.toString("utf8");
+    const lines = text.split("\n");
+    this.rest = lines.pop() ?? "";
+    return lines;
+  }
+  flush(): ReadonlyArray<string> {
+    const rest = this.rest;
+    this.rest = "";
+    return rest.trim() === "" ? [] : [rest];
+  }
+}
+
+export type ResponseMode =
+  /** Passed on as it arrives, headers first. */
+  | { readonly kind: "pass" }
+  /**
+   * Read whole and held until `release`, so the proxy records what Docker made before the
+   * client can use it (a create's answer: the CLI attaches the moment it has the ID).
+   */
+  | { readonly kind: "capture" }
+  /** A 200 is read whole and rewritten (a list); anything else passes. */
+  | { readonly kind: "rewrite"; readonly transform: (body: Buffer) => Buffer }
+  /**
+   * A 200 is passed on line by line, each through `filter` (null drops it); its end is held
+   * until `endLines`, so the proxy can add lines once Docker has finished.
+   */
+  | { readonly kind: "lines"; readonly filter: (line: string) => string | null }
+  /** A hijacked call: once Docker answers it, both connections become a raw byte pipe. */
+  | { readonly kind: "hijack" };
+
+export type RequestBody =
+  | { readonly kind: "none" }
+  | { readonly kind: "buffer"; readonly data: Buffer }
+  /** The client's own body, streamed in its own framing. */
+  | { readonly kind: "stream"; readonly framing: BodyFraming };
+
+interface ForwardResult {
+  readonly status: number;
+  /** Captured or rewritten bodies, as Docker sent them. */
+  readonly body: Buffer | null;
+  /** A `lines` response waits for `endLines`. */
+  readonly linesOpen: boolean;
+  /** The connection was hijacked or closed: no further request follows on it. */
+  readonly finished: boolean;
+}
+
+/** One client connection to a thread's socket and its own connection to the engine. */
+export class ProxyConnection {
+  readonly client: SocketReader;
+  private upstream: { readonly socket: NodeNet.Socket; readonly reader: SocketReader } | null =
+    null;
+
+  readonly clientSocket: NodeNet.Socket;
+  private readonly engineSocketPath: string;
+  private held: Buffer | null = null;
+
+  constructor(clientSocket: NodeNet.Socket, engineSocketPath: string) {
+    this.clientSocket = clientSocket;
+    this.engineSocketPath = engineSocketPath;
+    clientSocket.on("error", () => clientSocket.destroy());
+    this.client = new SocketReader(clientSocket);
+  }
+
+  async nextRequest(): Promise<RequestHead | null> {
+    const raw = await this.client.readHead();
+    return raw === null ? null : parseRequestHead(raw);
+  }
+
+  private async engine(): Promise<{
+    readonly socket: NodeNet.Socket;
+    readonly reader: SocketReader;
+  }> {
+    if (this.upstream !== null && !this.upstream.reader.atEnd && !this.upstream.socket.destroyed) {
+      return this.upstream;
+    }
+    this.upstream?.socket.destroy();
+    const socket = await new Promise<NodeNet.Socket>((resolve, reject) => {
+      const connecting = NodeNet.connect({ path: this.engineSocketPath, allowHalfOpen: true });
+      connecting.once("connect", () => {
+        connecting.off("error", reject);
+        resolve(connecting);
+      });
+      connecting.once("error", reject);
+    });
+    socket.on("error", () => socket.destroy());
+    this.upstream = { socket, reader: new SocketReader(socket) };
+    return this.upstream;
+  }
+
+  async respond(data: Buffer): Promise<void> {
+    await writeTo(this.clientSocket, data);
+  }
+
+  /** Reads the request's body whole, or null when it is larger than `max`. */
+  readBody(framing: BodyFraming, max: number): Promise<Buffer | null> {
+    return readWholeBody(this.client, framing, max);
+  }
+
+  async forward(head: RequestHead, body: RequestBody, mode: ResponseMode): Promise<ForwardResult> {
+    const engine = await this.engine();
+    const headers =
+      body.kind === "stream"
+        ? head.headers
+        : [
+            ...withoutHeaders(head.headers, ["content-length", "transfer-encoding"]),
+            ...(body.kind === "buffer"
+              ? ([["Content-Length", String(body.data.length)]] as const)
+              : []),
+          ];
+    await writeTo(engine.socket, serializeRequestHead({ ...head, headers }));
+    const sending = (async () => {
+      if (body.kind === "buffer") {
+        await writeTo(engine.socket, body.data);
+      } else if (body.kind === "stream") {
+        for await (const chunk of bodyChunks(this.client, body.framing)) {
+          await writeTo(
+            engine.socket,
+            body.framing.kind === "chunked" ? encodeChunk(chunk) : chunk,
+          );
+        }
+        if (body.framing.kind === "chunked") await writeTo(engine.socket, LAST_CHUNK);
+      }
+    })();
+    // Docker may answer before the body is sent; a failure then must not go unheard.
+    sending.catch(() => undefined);
+    const [, result] = await Promise.all([sending, this.answer(head, engine, mode)]);
+    return result;
+  }
+
+  private async answer(
+    request: RequestHead,
+    engine: { readonly socket: NodeNet.Socket; readonly reader: SocketReader },
+    mode: ResponseMode,
+  ): Promise<ForwardResult> {
+    let head: ResponseHead;
+    for (;;) {
+      const raw = await engine.reader.readHead();
+      if (raw === null) throw protocolError("engine closed the connection");
+      head = parseResponseHead(raw);
+      if (head.status >= 200 || head.status === 101) break;
+      await writeTo(this.clientSocket, serializeResponseHead(head));
+    }
+    const framing = responseFraming(request.method, head);
+    const closes =
+      framing.kind === "close" || /close/i.test(headerValue(head.headers, "connection") ?? "");
+
+    if (
+      mode.kind === "hijack" &&
+      (head.status === 101 || (head.status === 200 && framing.kind === "close"))
+    ) {
+      await writeTo(this.clientSocket, serializeResponseHead(head));
+      await this.pipeRaw(engine);
+      return { status: head.status, body: null, linesOpen: false, finished: true };
+    }
+
+    if (mode.kind === "rewrite" && head.status === 200) {
+      const whole = await readWholeBody(engine.reader, framing, REWRITE_MAX_BYTES);
+      if (whole === null) throw protocolError("list too large");
+      const rewritten = mode.transform(whole);
+      await writeTo(
+        this.clientSocket,
+        Buffer.concat([
+          serializeResponseHead({
+            ...head,
+            headers: [
+              ...withoutHeaders(head.headers, ["content-length", "transfer-encoding"]),
+              ["Content-Length", String(rewritten.length)],
+            ],
+          }),
+          rewritten,
+        ]),
+      );
+      return this.after(closes, { status: 200, body: whole, linesOpen: false });
+    }
+
+    if (mode.kind === "lines" && head.status === 200) {
+      await writeTo(
+        this.clientSocket,
+        serializeResponseHead({
+          ...head,
+          headers: [
+            ...withoutHeaders(head.headers, ["content-length", "transfer-encoding"]),
+            ["Transfer-Encoding", "chunked"],
+          ],
+        }),
+      );
+      const splitter = new LineSplitter();
+      const send = async (lines: ReadonlyArray<string>) => {
+        const kept = lines.flatMap((line) => {
+          const next = mode.filter(line);
+          return next === null ? [] : [`${next}\n`];
+        });
+        if (kept.length > 0)
+          await writeTo(this.clientSocket, encodeChunk(Buffer.from(kept.join(""))));
+      };
+      for await (const chunk of bodyChunks(engine.reader, framing))
+        await send(splitter.push(chunk));
+      await send(splitter.flush());
+      if (closes) this.closeEngine();
+      return { status: 200, body: null, linesOpen: true, finished: false };
+    }
+
+    if (mode.kind === "capture") {
+      const whole = await readWholeBody(engine.reader, framing, CAPTURE_MAX_BYTES);
+      if (whole === null) throw protocolError("answer too large");
+      this.held = Buffer.concat([
+        serializeResponseHead({
+          ...head,
+          headers: [
+            ...withoutHeaders(head.headers, ["content-length", "transfer-encoding"]),
+            ["Content-Length", String(whole.length)],
+          ],
+        }),
+        whole,
+      ]);
+      return this.after(closes, { status: head.status, body: whole, linesOpen: false });
+    }
+
+    // Passed on as it arrives: `wait` answers its headers at once and its body when the
+    // container exits, and the CLI starts the container only after those headers.
+    await writeTo(this.clientSocket, serializeResponseHead(head));
+    for await (const chunk of bodyChunks(engine.reader, framing)) {
+      await writeTo(this.clientSocket, framing.kind === "chunked" ? encodeChunk(chunk) : chunk);
+    }
+    if (framing.kind === "chunked") await writeTo(this.clientSocket, LAST_CHUNK);
+    if (framing.kind === "close") {
+      this.clientSocket.end();
+      this.closeEngine();
+      return { status: head.status, body: null, linesOpen: false, finished: true };
+    }
+    return this.after(closes, { status: head.status, body: null, linesOpen: false });
+  }
+
+  private after(closes: boolean, result: Omit<ForwardResult, "finished">): ForwardResult {
+    if (closes) this.closeEngine();
+    return { ...result, finished: false };
+  }
+
+  /** Sends a `capture` answer once the proxy has recorded what it made. */
+  async release(): Promise<void> {
+    const held = this.held;
+    this.held = null;
+    if (held !== null) await writeTo(this.clientSocket, held);
+  }
+
+  /** Ends a held `lines` response, after any lines the proxy adds. */
+  async endLines(lines: ReadonlyArray<string>): Promise<void> {
+    if (lines.length > 0) {
+      await writeTo(
+        this.clientSocket,
+        encodeChunk(Buffer.from(lines.map((line) => `${line}\n`).join(""))),
+      );
+    }
+    await writeTo(this.clientSocket, LAST_CHUNK);
+  }
+
+  private closeEngine() {
+    this.upstream?.socket.destroy();
+    this.upstream = null;
+  }
+
+  /**
+   * Both ways as bytes, half-open: the CLI closes its sending side when stdin ends and still reads
+   * the output, so each side's end only ends the other's writing.
+   */
+  private pipeRaw(engine: {
+    readonly socket: NodeNet.Socket;
+    readonly reader: SocketReader;
+  }): Promise<void> {
+    const fromClient = this.client.release();
+    const fromEngine = engine.reader.release();
+    this.upstream = null;
+    const client = this.clientSocket;
+    const upstream = engine.socket;
+    if (fromEngine.length > 0) client.write(fromEngine);
+    if (fromClient.length > 0) upstream.write(fromClient);
+    return new Promise((resolve) => {
+      let open = 2;
+      const closed = () => {
+        open -= 1;
+        if (open === 0) resolve();
+      };
+      client.once("close", () => {
+        upstream.destroy();
+        closed();
+      });
+      upstream.once("close", () => {
+        if (!client.writableEnded) client.end();
+        closed();
+      });
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+  }
+
+  destroy() {
+    this.clientSocket.destroy();
+    this.closeEngine();
+  }
+}

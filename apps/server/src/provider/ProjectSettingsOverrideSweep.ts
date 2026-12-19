@@ -32,10 +32,18 @@ export const sweep = Effect.gen(function* () {
       return [[projectId, patch] as const];
     },
   );
-  if (overrides.length === 0) return;
+  // A deleted project's Docker allowances go with it; nothing reads them for deleted threads.
+  const dockerProjects = Object.entries(settings.dockerPolicy.projects).filter(
+    ([projectId]) => projectsById.get(projectId)?.deletedAt === null,
+  );
+  const dockerSwept = dockerProjects.length !== Object.keys(settings.dockerPolicy.projects).length;
+  if (overrides.length === 0 && !dockerSwept) return;
 
   yield* serverSettings.updateSettings({
-    projectSettingsOverrides: Object.fromEntries(overrides),
+    ...(overrides.length === 0 ? {} : { projectSettingsOverrides: Object.fromEntries(overrides) }),
+    ...(dockerSwept
+      ? { dockerPolicy: { ...settings.dockerPolicy, projects: Object.fromEntries(dockerProjects) } }
+      : {}),
   });
 }).pipe(
   Effect.asVoid,

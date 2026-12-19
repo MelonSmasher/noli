@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -126,6 +127,79 @@ export type DockerResourceKey = typeof DockerResourceKey.Type;
 /** Each create rule, per machine and per project. */
 export const DockerRuleMode = Schema.Literals(["ask", "allow", "refuse"]);
 export type DockerRuleMode = typeof DockerRuleMode.Type;
+
+/** What a create, exec or build may ask for beyond an ordinary container. */
+export const DockerPolicyRule = Schema.Literals([
+  "privileged",
+  "capabilities",
+  "securityOptions",
+  "devices",
+  "gpus",
+  "sysctls",
+  "hostNamespaces",
+  "bindMounts",
+  "volumeDrivers",
+  "publishedPorts",
+]);
+export type DockerPolicyRule = typeof DockerPolicyRule.Type;
+
+const askByDefault = DockerRuleMode.pipe(
+  Schema.withDecodingDefault(Effect.succeed("ask" as const)),
+);
+
+/** The machine's rule for each, asked by default. */
+export const DockerPolicyRules = Schema.Struct({
+  privileged: askByDefault,
+  capabilities: askByDefault,
+  securityOptions: askByDefault,
+  devices: askByDefault,
+  gpus: askByDefault,
+  sysctls: askByDefault,
+  hostNamespaces: askByDefault,
+  bindMounts: askByDefault,
+  volumeDrivers: askByDefault,
+  publishedPorts: askByDefault,
+});
+export type DockerPolicyRules = typeof DockerPolicyRules.Type;
+
+/** One project's allowances; a rule it leaves unset follows the machine. */
+export const DockerProjectPolicy = Schema.Struct({
+  rules: Schema.Struct({
+    privileged: Schema.optionalKey(DockerRuleMode),
+    capabilities: Schema.optionalKey(DockerRuleMode),
+    securityOptions: Schema.optionalKey(DockerRuleMode),
+    devices: Schema.optionalKey(DockerRuleMode),
+    gpus: Schema.optionalKey(DockerRuleMode),
+    sysctls: Schema.optionalKey(DockerRuleMode),
+    hostNamespaces: Schema.optionalKey(DockerRuleMode),
+    bindMounts: Schema.optionalKey(DockerRuleMode),
+    volumeDrivers: Schema.optionalKey(DockerRuleMode),
+    publishedPorts: Schema.optionalKey(DockerRuleMode),
+  }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Directories bind mounts may come from besides the thread's worktree and the project root. */
+  allowedBindRoots: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  /** Agents may act on the project's resources, not only their own thread's. */
+  agentProjectScope: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Codex's requests to run a Docker command outside its sandbox are answered by Noli. */
+  codexDockerApprovals: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+});
+export type DockerProjectPolicy = typeof DockerProjectPolicy.Type;
+
+/**
+ * The `dockerPolicy` server setting. Writing it needs the access scope: it decides what agents may
+ * do with a root-equivalent socket.
+ */
+export const DockerPolicy = Schema.Struct({
+  /** Off: no agent gets a Docker socket from Noli. */
+  agentSockets: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  rules: DockerPolicyRules.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  projects: Schema.Record(ProjectId, DockerProjectPolicy).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+});
+export type DockerPolicy = typeof DockerPolicy.Type;
 
 /** The `docker` field of a thread's `approval_request` item. */
 export const DockerApprovalDetail = Schema.Struct({

@@ -15,6 +15,7 @@ import { nextDockerResourcesEvent } from "./DockerLanes.ts";
 
 const encodeEvent = Schema.encodeSync(Schema.toCodecJson(DockerResourcesEvent));
 const long = (prefix: string, index: number) => `${prefix}-${index}-${"x".repeat(240)}`;
+const proxied = { attribution: "none" as const, keep: false };
 
 /** A daemon far past anything real: thousands of threads' containers at the field caps. */
 function hugeDaemon(): DockerInventoryView {
@@ -37,10 +38,18 @@ function hugeDaemon(): DockerInventoryView {
       `${index}-${network}`.padEnd(64, "f"),
     );
     for (const name of volumes) {
-      add({ kind: "volume", id: name, name, createdAtMs: index, owner, rev: 1 });
+      add({ kind: "volume", id: name, name, createdAtMs: index, owner, ...proxied, rev: 1 });
     }
     for (const id of networks) {
-      add({ kind: "network", id, name: long("net", index), createdAtMs: index, owner, rev: 1 });
+      add({
+        kind: "network",
+        id,
+        name: long("net", index),
+        createdAtMs: index,
+        owner,
+        ...proxied,
+        rev: 1,
+      });
     }
     add({
       kind: "container",
@@ -48,6 +57,7 @@ function hugeDaemon(): DockerInventoryView {
       name: long("container", index),
       createdAtMs: index,
       owner,
+      ...proxied,
       state: index % 3 === 0 ? "running" : "exited",
       image: long("registry.example/image", index),
       networks,

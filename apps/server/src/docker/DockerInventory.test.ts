@@ -1,5 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
-import { DockerEngineId, DockerRequestError, EnvironmentId } from "@noli/contracts";
+import {
+  DockerEngineId,
+  DockerRequestError,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -8,9 +14,11 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
+import * as DockerResources from "./DockerResources.ts";
 
 type Json = Record<string, unknown>;
 
@@ -162,6 +170,7 @@ function makeFakeDaemon(events: Queue.Queue<DockerEngine.DockerEvent>) {
           apiVersion: "1.47",
         },
         get,
+        send: () => Effect.die("unused"),
         openEvents: () => Effect.succeed(Stream.fromQueue(events)),
       }),
   });
@@ -173,9 +182,21 @@ const environment = ServerEnvironment.ServerEnvironment.of({
   getDescriptor: Effect.die("unused"),
 });
 
-const buildInventory = (engine: DockerEngine.DockerEngine["Service"]) =>
+const buildResources = Layer.build(
+  DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+).pipe(Effect.map((context) => Context.get(context, DockerResources.DockerResources)));
+
+const buildInventory = (
+  engine: DockerEngine.DockerEngine["Service"],
+  resources?: DockerResources.DockerResources["Service"],
+) =>
   Layer.build(
     DockerInventory.layer.pipe(
+      Layer.provide(
+        resources === undefined
+          ? DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))
+          : Layer.succeed(DockerResources.DockerResources, resources),
+      ),
       Layer.provide(Layer.succeed(DockerEngine.DockerEngine, engine)),
       Layer.provide(Layer.succeed(ServerEnvironment.ServerEnvironment, environment)),
       Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
@@ -245,6 +266,65 @@ describe("DockerInventory", () => {
           { kind: "volume", id: "kept" },
         ]),
       );
+    }).pipe(Effect.scoped),
+  );
+  it.effect("a row decides ownership, and goes when its resource does", () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<DockerEngine.DockerEvent>();
+      const { daemon, engine } = makeFakeDaemon(events);
+      daemon.createNetwork("net-app", "app_default");
+      daemon.createVolume("app_data");
+      daemon.createContainer("c-db", "db", "net-app", "app_data");
+      const resources = yield* buildResources;
+      const watched = yield* buildInventory(engine, resources);
+      yield* watched.acquire;
+      const before = yield* watched.ready;
+      const userRev = before.entries.get("container:c-db")!.rev;
+      expect(before.entries.get("container:c-db")?.owner).toEqual({ kind: "user" });
+
+      const owner = {
+        kind: "thread" as const,
+        threadId: ThreadId.make("thread-1"),
+        projectId: ProjectId.make("project-1"),
+      };
+      const row = (kind: DockerResources.DockerRowKind, dockerId: string, createdAtMs = 0) => ({
+        engineId: "engine-1",
+        kind,
+        dockerId,
+        createdAtMs,
+        owner,
+        origin: "agent" as const,
+        adopted: false,
+        shared: false,
+        keep: null,
+        stoppedBy: null,
+        removeAfterMs: null,
+        tags: [],
+        startChecked: false,
+        bindRoots: [],
+        updatedAtMs: 0,
+      });
+      yield* resources.record(row("container", "c-db"));
+      // A volume of the same name made again since its row was written is someone else's.
+      yield* resources.record(row("volume", "app_data", 1));
+      const claimed = yield* watched.changes.pipe(
+        Stream.mapEffect(() => watched.view),
+        Stream.filter((view) => view.entries.get("container:c-db")?.owner.kind === "thread"),
+        Stream.runHead,
+        Effect.flatMap(Effect.fromOption),
+      );
+      expect(claimed.entries.get("container:c-db")).toMatchObject({ owner, attribution: "proxy" });
+      expect(claimed.entries.get("container:c-db")!.rev).toBeGreaterThan(userRev);
+      expect(claimed.entries.get("volume:app_data")?.owner).toEqual({ kind: "user" });
+
+      daemon.removeContainer("c-db");
+      yield* watched.changes.pipe(
+        Stream.mapEffect(() => watched.view),
+        Stream.filter((view) => !view.entries.has("container:c-db")),
+        Stream.runHead,
+      );
+      const rows = yield* resources.rows("engine-1");
+      expect(rows.has(DockerResources.dockerRowKey("container", "c-db"))).toBe(false);
     }).pipe(Effect.scoped),
   );
 });

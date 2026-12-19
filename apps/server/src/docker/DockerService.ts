@@ -18,6 +18,8 @@ import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
+import * as DockerProxy from "./DockerProxy.ts";
+import * as DockerResources from "./DockerResources.ts";
 import {
   countDockerEntries,
   listDockerLane,
@@ -150,6 +152,8 @@ const make = Effect.gen(function* () {
 
 /** The service with the inventory and engine it reads, which the proxy will share. */
 export const layer = Layer.effect(DockerService, make).pipe(
+  Layer.provideMerge(DockerProxy.layer),
   Layer.provideMerge(DockerInventory.layer),
+  Layer.provideMerge(DockerResources.layer),
   Layer.provideMerge(DockerEngine.layer),
 );
