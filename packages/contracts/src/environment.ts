@@ -23,6 +23,11 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+/**
+ * Docker approvals (`requestKind: "docker"`, `responseCapability: { type: "server" }`): a client
+ * without it never receives them and sees a system notice in their place.
+ */
+export const DOCKER_APPROVALS_CAPABILITY = "dockerApprovals";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",

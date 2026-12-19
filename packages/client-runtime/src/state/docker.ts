@@ -94,7 +94,10 @@ export function applyDockerResourcesEvent(
   };
 }
 
-/** One machine's Docker: the summary read on open, the live lanes, pages and the disk count. */
+/**
+ * One machine's Docker: the summary read on open, the live lanes, pages, the disk count, and
+ * answers to the Docker approvals its threads hold.
+ */
 export function createDockerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
@@ -129,6 +132,14 @@ export function createDockerEnvironmentAtoms<R, E>(
       label: "environment-data:docker:refresh-disk-use",
       tag: WS_METHODS.dockerRefreshDiskUse,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    answerApproval: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:docker:answer-approval",
+      tag: WS_METHODS.dockerAnswerApproval,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.requestId]),
+      },
     }),
   };
 }

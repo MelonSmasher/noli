@@ -2,6 +2,8 @@ import {
   DOCKER_LIST_PAGE_MAX,
   DOCKER_UPDATE_COALESCE_MS,
   DockerEngineUnavailable,
+  type DockerAnswerApprovalInput,
+  type DockerApprovalUnavailable,
   type DockerListInput,
   type DockerListResult,
   type DockerRequestError,
@@ -16,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import * as DockerApprovals from "./DockerApprovals.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
 import * as DockerProxy from "./DockerProxy.ts";
@@ -42,6 +45,10 @@ export class DockerService extends Context.Service<
       DockerSummary,
       DockerEngineUnavailable | DockerRequestError
     >;
+    /** Answers a Docker approval in a thread; the caller's scopes were checked for the answer. */
+    readonly answerApproval: (
+      input: DockerAnswerApprovalInput,
+    ) => Effect.Effect<void, DockerApprovalUnavailable>;
     /** A bounded snapshot, then coalesced updates; the engine is watched while it is open. */
     readonly subscribeResources: (
       input: DockerResourcesSubscribeInput,
@@ -59,6 +66,7 @@ const make = Effect.gen(function* () {
   const engine = yield* DockerEngine.DockerEngine;
   const inventory = yield* DockerInventory.DockerInventory;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const approvals = yield* DockerApprovals.DockerApprovals;
 
   const summaryOf = Effect.fnUntraced(function* (view: DockerInventory.DockerInventoryView) {
     const setting = yield* settings.getSettings.pipe(
@@ -147,12 +155,19 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  return DockerService.of({ summary, list, refreshDiskUse, subscribeResources });
+  const answerApproval = Effect.fn("DockerService.answerApproval")(function* (
+    input: DockerAnswerApprovalInput,
+  ) {
+    yield* approvals.answer(input);
+  });
+
+  return DockerService.of({ summary, list, refreshDiskUse, subscribeResources, answerApproval });
 });
 
 /** The service with the inventory and engine it reads, which the proxy will share. */
 export const layer = Layer.effect(DockerService, make).pipe(
   Layer.provideMerge(DockerProxy.layer),
+  Layer.provideMerge(DockerApprovals.layer),
   Layer.provideMerge(DockerInventory.layer),
   Layer.provideMerge(DockerResources.layer),
   Layer.provideMerge(DockerEngine.layer),

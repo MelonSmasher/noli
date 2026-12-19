@@ -615,7 +615,9 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "web_search":
       return "globe";
     case "approval_request":
-      return item.requestKind === "permission" ? "lock" : "message";
+      return item.requestKind === "permission" || item.requestKind === "docker"
+        ? "lock"
+        : "message";
     case "user_input_request":
     case "user_message":
     case "assistant_message":

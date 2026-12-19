@@ -133,6 +133,9 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as DockerApprovals from "../../docker/DockerApprovals.ts";
+import * as DockerProxy from "../../docker/DockerProxy.ts";
+import { codexDockerCommand } from "../../docker/codexDockerCommand.ts";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
@@ -2455,6 +2458,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         ),
       );
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const dockerApprovals = yield* Effect.serviceOption(DockerApprovals.DockerApprovals);
+  const dockerProxy = yield* Effect.serviceOption(DockerProxy.DockerProxy);
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
@@ -5650,6 +5655,47 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           },
         );
 
+        /**
+         * A Docker command Codex's sandbox blocks, worded for Docker and answered through Noli:
+         * in Supervised and Auto-accept edits, while the thread's Docker socket is bound. Always
+         * for Docker in this project answers later ones itself in Auto-accept edits only. Null
+         * leaves Codex's usual prompt; in Auto, Codex's own reviewer answers as upstream.
+         */
+        const codexDockerApproval = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          payload: CodexSchema.CommandExecutionRequestApprovalParams,
+        ) {
+          const mode = context.input.runtimePolicy.runtimeMode;
+          if (
+            Option.isNone(dockerApprovals) ||
+            Option.isNone(dockerProxy) ||
+            (mode !== "approval-required" && mode !== "auto-accept-edits") ||
+            payload.networkApprovalContext != null ||
+            (payload.proposedNetworkPolicyAmendments ?? []).length > 0
+          ) {
+            return null;
+          }
+          const threadId = context.projectionThreadId;
+          if (dockerProxy.value.boundSocket(threadId) === null) return null;
+          const command = codexDockerCommand(payload.command);
+          if (command === null) return null;
+          const projectId = context.input.appThread.projectId;
+          if (mode === "auto-accept-edits" && Option.isSome(serverSettings)) {
+            const current = yield* serverSettings.value.getSettings.pipe(
+              Effect.orElseSucceed(() => null),
+            );
+            if (current?.dockerPolicy.projects[projectId]?.codexDockerApprovals === true) {
+              return "accept" as const;
+            }
+          }
+          return yield* dockerApprovals.value.askCodex({
+            threadId,
+            projectId,
+            command,
+            runId: context.projectionRunId,
+          });
+        });
+
         const buildApprovalRequestArtifacts = Effect.fn(
           "CodexAdapterV2.buildApprovalRequestArtifacts",
         )(function* (input: {
@@ -7059,6 +7105,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (allowance.has("command")) {
               return {
                 decision: "acceptForSession",
+              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
+            }
+            const docker = yield* codexDockerApproval(context, payload);
+            if (docker !== null) {
+              return {
+                decision: docker,
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
 

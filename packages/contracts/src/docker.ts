@@ -1,7 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  NonNegativeInt,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 /**
  * Docker on an environment's own machine: what each thread made there, kept current from the
@@ -201,14 +207,43 @@ export const DockerPolicy = Schema.Struct({
 });
 export type DockerPolicy = typeof DockerPolicy.Type;
 
+/**
+ * An answer to a Docker approval. `allowProject` is a policy write: the rules it broke set to Allow
+ * on the project (a bind mount's directory added to `allowedBindRoots`), or, for Codex, its Docker
+ * commands answered by Noli in Auto-accept edits.
+ */
+export const DockerApprovalAnswer = Schema.Literals(["allowOnce", "allowProject", "decline"]);
+export type DockerApprovalAnswer = typeof DockerApprovalAnswer.Type;
+
 /** The `docker` field of a thread's `approval_request` item. */
 export const DockerApprovalDetail = Schema.Struct({
   operation: Schema.String,
   resource: Schema.String,
   rule: Schema.optional(Schema.String),
   breaks: Schema.Array(Schema.String),
+  /** `proxy`: a call held on the thread's Docker socket; `codex`: a Docker command Codex's sandbox blocks. */
+  source: Schema.Literals(["proxy", "codex"]),
+  /** The answers it takes; a client offers those its scopes allow. */
+  answers: Schema.Array(DockerApprovalAnswer),
 });
 export type DockerApprovalDetail = typeof DockerApprovalDetail.Type;
+
+export const DockerAnswerApprovalInput = Schema.Struct({
+  threadId: ThreadId,
+  requestId: RuntimeRequestId,
+  answer: DockerApprovalAnswer,
+});
+export type DockerAnswerApprovalInput = typeof DockerAnswerApprovalInput.Type;
+
+/** The request was already answered, closed, or isn't a Docker approval this answer fits. */
+export class DockerApprovalUnavailable extends Schema.TaggedError<DockerApprovalUnavailable>()(
+  "DockerApprovalUnavailable",
+  { requestId: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
 
 export class DockerNotOwned extends Schema.TaggedError<DockerNotOwned>()("DockerNotOwned", {
   resource: Schema.String,

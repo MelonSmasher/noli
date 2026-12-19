@@ -33,6 +33,7 @@ import { BrailleColumns } from "../motion/BrailleMeter";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { DockerAccessSettings } from "./DockerAccessSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import type { ResolvedSettingsScope } from "./settingsScope";
@@ -573,6 +574,10 @@ function DockerMachine({
         scope={scope}
         state={resources.data}
         error={resources.error}
+      />
+      <DockerAccessSettings
+        environmentId={environmentId}
+        projectId={scope.kind === "project" ? scope.projectId : null}
       />
     </>
   );

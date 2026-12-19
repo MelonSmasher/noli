@@ -318,7 +318,11 @@ export const make = Effect.gen(function* () {
       );
       const messageRequestIds = new Set(messageRequests.map((request) => request.id));
       const messageRequestNodeIds = new Set(messageRequests.map((request) => request.nodeId));
-      const requests = pendingRequests.filter((request) => !messageRequestIds.has(request.id));
+      // Requests the server holds itself (Docker approvals) are closed by their own service.
+      const requests = pendingRequests.filter(
+        (request) =>
+          !messageRequestIds.has(request.id) && request.responseCapability.type !== "server",
+      );
       // Delegated task rows, items and nodes stay open: the child settles them.
       const delegatedTaskNodeIds = new Set<string>([
         ...(projection.subagents ?? []).filter(isAppOwnedDelegation).map((subagent) => subagent.id),

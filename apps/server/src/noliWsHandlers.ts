@@ -132,6 +132,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.dockerSummary]: (_input) => docker.summary,
     [WS_METHODS.dockerList]: (input) => docker.list(input),
     [WS_METHODS.dockerRefreshDiskUse]: (_input) => docker.refreshDiskUse,
+    [WS_METHODS.dockerAnswerApproval]: (input) => docker.answerApproval(input),
     [WS_METHODS.subscribeDockerResources]: (input) => docker.subscribeResources(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>

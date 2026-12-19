@@ -148,11 +148,16 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dockerList]: AuthOrchestrationReadScope,
   [WS_METHODS.dockerRefreshDiskUse]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDockerResources]: AuthOrchestrationReadScope,
+  // Like answering a secret request: a held Docker call runs as a terminal could.
+  [WS_METHODS.dockerAnswerApproval]: AuthTerminalOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
+
+const dockerAnswer = (input: unknown): unknown =>
+  typeof input === "object" && input !== null && "answer" in input ? input.answer : undefined;
 
 const linkAnswerType = (input: unknown): unknown =>
   typeof input === "object" &&
@@ -187,6 +192,10 @@ export function clientRpcRequiredScopes(
     if (type === "decline") return [AuthOrchestrationOperateScope];
     // Full control, which chat only lacks. The server also takes the target from the connection.
     if (type === "link-controller") return [AuthOrchestrationOperateScope, AuthSettingsWriteScope];
+  }
+  // Always for this project widens the project's Docker policy.
+  if (method === WS_METHODS.dockerAnswerApproval && dockerAnswer(input) === "allowProject") {
+    return [AuthTerminalOperateScope, AuthAccessWriteScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {

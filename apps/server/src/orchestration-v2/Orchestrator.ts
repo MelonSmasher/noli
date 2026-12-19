@@ -13275,6 +13275,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: runtimeRequest.responseCapability.reason,
         });
       }
+      // The server holds these itself; their answers need the terminal scope `docker.answerApproval` checks.
+      if (runtimeRequest.responseCapability.type === "server") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Runtime request ${command.requestId} is answered through docker.answerApproval.`,
+        });
+      }
       if (
         command.feedback !== undefined &&
         (runtimeRequest.responseCapability.type !== "live" ||

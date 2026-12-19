@@ -1504,11 +1504,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeComposerMenuItemRef.current = activeComposerMenuItem;
   });
 
-  const isComposerApprovalState = activePendingApproval !== null;
+  // A Docker approval the server holds isn't declined by a message, so it doesn't change the send.
+  const isComposerApprovalState = activePendingApproval?.responseCapability === "live";
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
   // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
   const followUpBehavior = pendingApprovals.some(
-    (approval) => !heldRequestIds.has(approval.requestId),
+    (approval) => approval.responseCapability === "live" && !heldRequestIds.has(approval.requestId),
   )
     ? "steer"
     : settings.followUpBehavior;

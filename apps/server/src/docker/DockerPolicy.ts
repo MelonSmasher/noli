@@ -28,7 +28,14 @@ export type DockerPolicyVerdict =
       /** The directories the request's bind mounts were allowed under. */
       readonly bindRoots: ReadonlyArray<string>;
     }
-  | { readonly kind: "ask"; readonly findings: ReadonlyArray<DockerPolicyFinding> }
+  | {
+      readonly kind: "ask";
+      readonly findings: ReadonlyArray<DockerPolicyFinding>;
+      /** What an approval of every finding would let its bind mounts come from. */
+      readonly bindRoots: ReadonlyArray<string>;
+      /** Resolved bind sources outside the allowed roots, which Always for this project allows. */
+      readonly askedBinds: ReadonlyArray<string>;
+    }
   | { readonly kind: "refuse"; readonly findings: ReadonlyArray<DockerPolicyFinding> };
 
 export interface DockerPolicyContext {
@@ -185,12 +192,20 @@ function finding(
 function verdictOf(
   findings: ReadonlyArray<DockerPolicyFinding>,
   bindRoots: ReadonlyArray<string>,
+  askedBinds: ReadonlyArray<string> = [],
 ): DockerPolicyVerdict {
   const blocking = findings.filter((item) => item.mode !== "allow");
   if (blocking.some((item) => item.mode === "refuse")) {
     return { kind: "refuse", findings: blocking.filter((item) => item.mode === "refuse") };
   }
-  if (blocking.length > 0) return { kind: "ask", findings: blocking };
+  if (blocking.length > 0) {
+    return {
+      kind: "ask",
+      findings: blocking,
+      bindRoots: [...new Set([...bindRoots, ...askedBinds])],
+      askedBinds: [...new Set(askedBinds)],
+    };
+  }
   return { kind: "allow", bindRoots: [...new Set(bindRoots)] };
 }
 
@@ -201,9 +216,11 @@ function bindFindings(
 ): {
   readonly findings: ReadonlyArray<DockerPolicyFinding>;
   readonly roots: ReadonlyArray<string>;
+  readonly asked: ReadonlyArray<string>;
 } {
   const findings: Array<DockerPolicyFinding> = [];
   const roots: Array<string> = [];
+  const asked: Array<string> = [];
   for (const source of sources) {
     const resolved = context.resolvedPaths.get(source) ?? source;
     if (context.engineSockets.has(source) || context.engineSockets.has(resolved)) {
@@ -223,8 +240,9 @@ function bindFindings(
     const item = finding(context.rules, "bindMounts", `mount ${source} from outside the project`);
     findings.push(item);
     if (item.mode === "allow") roots.push(resolved);
+    else asked.push(resolved);
   }
-  return { findings, roots };
+  return { findings, roots, asked };
 }
 
 /** The checks a container create's body needs, in the order they are worded. */
@@ -304,7 +322,7 @@ export function evaluateContainerCreate(
       findings.push(finding(rules, "publishedPorts", `publish ports on ${open.join(", ")}`));
     }
   }
-  return verdictOf(findings, binds.roots);
+  return verdictOf(findings, binds.roots, binds.asked);
 }
 
 /** `exec` can raise privileges in a running container; nothing else in its body is a rule. */

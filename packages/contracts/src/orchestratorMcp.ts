@@ -26,7 +26,7 @@ import {
   ScheduledTaskSchedule,
   ScheduledTaskUpsertSchedule,
 } from "./scheduledTask.ts";
-import { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "./providerPolicy.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 import { PullRequestState } from "./pullRequest.ts";
 import {
   ThreadLinkedPullRequest,
@@ -39,6 +39,7 @@ import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTi
 import {
   ThreadGroup,
   OrchestrationV2Actor,
+  OrchestrationV2ApprovalRequestKind,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
   OrchestrationV2RunStatus,
@@ -314,7 +315,11 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
       "A question blocks the child and ends a wait. Answer via `noli_pending_request` on `childThreadId`, or the user does.",
   }),
   pendingApproval: Schema.NullOr(
-    Schema.Struct({ requestId: RuntimeRequestId, kind: ProviderRequestKind, runId: RunId }),
+    Schema.Struct({
+      requestId: RuntimeRequestId,
+      kind: OrchestrationV2ApprovalRequestKind,
+      runId: Schema.NullOr(RunId),
+    }),
   ).annotate({
     description: "Oldest pending approval, or null. Ends a wait. Grants no approval rights.",
   }),

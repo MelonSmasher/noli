@@ -116,6 +116,7 @@ describe("V2 preview upgrade", () => {
         [135, "ScheduledTaskGateScript"],
         [136, "UsageSettlementQueue"],
         [137, "DockerResources"],
+        [138, "DockerApprovalRequests"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);

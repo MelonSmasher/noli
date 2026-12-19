@@ -3,7 +3,8 @@ import {
   DockerNotOwned,
   DockerPolicy as DockerPolicySchema,
   DockerPolicyRefusal,
-  type DockerApprovalDetail,
+  DockerPolicyRule as DockerPolicyRuleSchema,
+  type DockerPolicyRule,
   type DockerEngineProduct,
   type DockerOwner,
   type EnvironmentId,
@@ -34,6 +35,8 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as DockerApprovals from "./DockerApprovals.ts";
+import { DOCKER_APPROVAL_WAITING } from "./DockerApprovals.ts";
 import * as DockerBuildKit from "./DockerBuildKit.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
@@ -96,6 +99,8 @@ export class DockerProxy extends Context.Service<
     /** Closes the socket and every connection on it. */
     readonly unbind: (threadId: ThreadId) => Effect.Effect<void>;
     readonly socketPath: (threadId: ThreadId) => string;
+    /** The thread's socket while it is bound (and so its processes' `DOCKER_HOST`), else null. */
+    readonly boundSocket: (threadId: ThreadId) => string | null;
     /** Containers stopped because a bind source now leads outside: a seam for the thread notice. */
     readonly notices: Stream.Stream<DockerProxyNotice>;
   }
@@ -272,6 +277,7 @@ const make = Effect.gen(function* () {
   const engine = yield* DockerEngine.DockerEngine;
   const inventory = yield* DockerInventory.DockerInventory;
   const resources = yield* DockerResources.DockerResources;
+  const approvals = yield* DockerApprovals.DockerApprovals;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -409,52 +415,142 @@ const make = Effect.gen(function* () {
   const refuse = (conn: ProxyConnection, request: Request, message: string) =>
     respond(conn, request, 403, message);
 
-  /**
-   * A request that breaks a rule set to Ask. Asking in the thread comes with the approval row;
-   * until then the request is refused with what would have been asked.
-   */
-  const ask = (_session: Session, detail: DockerApprovalDetail) =>
-    Effect.succeed({
-      allowed: false as boolean,
-      message: `Noli: ${detail.operation} needs the user's approval to ${detail.breaks.join("; ")}. Asking in the thread isn't available yet, so it was refused.`,
+  /** Resolves when the client's socket closes: a held request's caller stopped waiting. */
+  const clientGone = (conn: ProxyConnection) =>
+    Effect.callback<void>((resume) => {
+      const socket = conn.clientSocket;
+      if (socket.destroyed || socket.readableEnded) {
+        resume(Effect.void);
+        return;
+      }
+      // The server is half-open, so a client that died shows as `end` before any `close`.
+      const onGone = () => resume(Effect.void);
+      socket.once("end", onGone);
+      socket.once("close", onGone);
+      return Effect.sync(() => {
+        socket.off("end", onGone);
+        socket.off("close", onGone);
+      });
     });
 
-  /** Decides a policy verdict, asking on Ask: null when allowed, else the refusal message. */
+  const POLICY_RULES = new Set<string>(DockerPolicyRuleSchema.literals);
+
+  /**
+   * Decides a policy verdict, holding the request on Ask while the thread asks. `evaluate` runs
+   * again once allowed, outside any lock: an answer passes only while the socket is still bound
+   * and the rules ask for nothing beyond what was approved. The final verdict, or the refusal.
+   */
   const decide = Effect.fnUntraced(function* (
     session: Session,
-    verdict: DockerPolicy.DockerPolicyVerdict,
-    operation: string,
-    resource: string,
+    evaluate: Effect.Effect<DockerPolicy.DockerPolicyVerdict>,
+    request: {
+      readonly operation: string;
+      readonly resource: string;
+      /** The call and its body: what makes a later request "the same request". */
+      readonly key: string;
+      /** The client's connection; a Solve is interrupted through its signal instead. */
+      readonly conn?: ProxyConnection;
+    },
   ) {
-    if (verdict.kind === "allow") return null;
+    const { threadId } = session.bound;
+    const verdict = yield* evaluate;
+    if (verdict.kind === "allow") return { verdict } as const;
     const breaks = verdict.findings.map((finding) => finding.detail);
     if (verdict.kind === "refuse") {
       const [first] = verdict.findings;
-      return new DockerPolicyRefusal({
+      const message = new DockerPolicyRefusal({
         rule: first?.rule ?? "policy",
-        detail: `${operation} was refused by the Docker rules: it would ${breaks.join("; ")}.`,
+        detail: `${request.operation} was refused by the Docker rules: it would ${breaks.join("; ")}.`,
       }).message;
+      yield* approvals.notice(threadId, message);
+      return { refusal: message } as const;
     }
-    const answer = yield* ask(session, {
-      operation,
-      resource,
-      ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
-      breaks,
+    const asking = approvals.ask({
+      threadId,
+      projectId: session.bound.projectId,
+      detail: {
+        operation: request.operation,
+        resource: request.resource,
+        ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
+        breaks,
+      },
+      key: `${threadId}\u0000${request.key}`,
+      needs: breaks,
+      allowance: {
+        kind: "rules",
+        rules: verdict.findings
+          .map((finding) => finding.rule)
+          .filter((rule): rule is DockerPolicyRule => POLICY_RULES.has(rule)),
+        bindRoots: verdict.askedBinds,
+      },
     });
-    return answer.allowed ? null : answer.message;
+    const answer =
+      request.conn === undefined
+        ? yield* asking
+        : yield* Effect.raceFirst(
+            asking,
+            clientGone(request.conn).pipe(
+              Effect.as({ kind: "refused", message: DOCKER_APPROVAL_WAITING } as const),
+            ),
+          );
+    if (answer.kind === "refused") {
+      if (answer.message !== DOCKER_APPROVAL_WAITING && !answer.message.includes("socket closed")) {
+        yield* approvals.notice(threadId, answer.message);
+      }
+      return { refusal: answer.message } as const;
+    }
+    if (bound.get(threadId) !== session.bound) {
+      return {
+        refusal: `Noli: the thread's Docker socket closed before ${request.operation}.`,
+      } as const;
+    }
+    const again = yield* evaluate;
+    if (again.kind === "refuse") {
+      const message = `Noli: ${request.operation} was refused by the Docker rules after the answer: it would ${again.findings.map((finding) => finding.detail).join("; ")}.`;
+      yield* approvals.notice(threadId, message);
+      return { refusal: message } as const;
+    }
+    if (again.kind === "ask") {
+      const beyond = again.findings.filter((finding) => !breaks.includes(finding.detail));
+      if (beyond.length > 0) {
+        return {
+          refusal: `Noli: ${request.operation} now needs more than was approved (it would ${beyond.map((finding) => finding.detail).join("; ")}); run it again to ask.`,
+        } as const;
+      }
+      return {
+        verdict: {
+          kind: "allow",
+          bindRoots: again.bindRoots,
+        } satisfies DockerPolicy.DockerPolicyVerdict,
+      } as const;
+    }
+    return { verdict: again } as const;
   });
 
-  /** Settles a policy verdict: allowed, or the refusal already sent. */
+  /** What makes a later request the same: its method, path, query and body. */
+  const requestKey = (request: Request, body: string) =>
+    `${request.head.method} ${request.path}?${request.query.toString()}\u0000${sha256(body)}`;
+
+  /** Settles a policy verdict: the allowing verdict, or the refusal already sent. */
   const settle = Effect.fnUntraced(function* (
     session: Session,
     conn: ProxyConnection,
     request: Request,
-    verdict: DockerPolicy.DockerPolicyVerdict,
+    evaluate: Effect.Effect<DockerPolicy.DockerPolicyVerdict>,
     operation: string,
     resource: string,
+    body = "",
   ) {
-    const refusal = yield* decide(session, verdict, operation, resource);
-    return refusal === null ? null : yield* refuse(conn, request, refusal);
+    const decided = yield* decide(session, evaluate, {
+      operation,
+      resource,
+      key: requestKey(request, body),
+      conn,
+    });
+    if ("refusal" in decided) {
+      return { refused: yield* refuse(conn, request, decided.refusal) } as const;
+    }
+    return { verdict: decided.verdict } as const;
   });
 
   const forward = (
@@ -728,10 +824,24 @@ const make = Effect.gen(function* () {
     const facts = DockerPolicy.dockerCreateFacts(body);
     const name = request.query.get("name") ?? "";
     const label = name === "" ? `a container from ${text(body.Image)}` : `container ${name}`;
-    const { context, ipv6Loopback } = yield* policyContext(session, facts.binds);
-    const verdict = DockerPolicy.evaluateContainerCreate(body, context);
-    const settled = yield* settle(session, conn, request, verdict, `creating ${label}`, label);
-    if (settled !== null) return settled;
+    let ipv6Loopback = false;
+    const evaluate = policyContext(session, facts.binds).pipe(
+      Effect.map((policy) => {
+        ipv6Loopback = policy.ipv6Loopback;
+        return DockerPolicy.evaluateContainerCreate(body, policy.context);
+      }),
+    );
+    const settled = yield* settle(
+      session,
+      conn,
+      request,
+      evaluate,
+      `creating ${label}`,
+      label,
+      toJsonText(body),
+    );
+    if ("refused" in settled) return settled.refused;
+    const verdict = settled.verdict;
 
     for (const ref of facts.containers) {
       const found = yield* resolve(session, "container", ref);
@@ -833,17 +943,19 @@ const make = Effect.gen(function* () {
   ) {
     const read = yield* readJson(conn, request);
     if ("refused" in read) return read.refused;
-    const { rules } = yield* policyFor(session.bound.projectId);
     const name = text(read.body.Name);
     const settled = yield* settle(
       session,
       conn,
       request,
-      DockerPolicy.evaluateVolumeCreate(read.body, rules),
+      policyFor(session.bound.projectId).pipe(
+        Effect.map(({ rules }) => DockerPolicy.evaluateVolumeCreate(read.body, rules)),
+      ),
       `creating volume ${name}`,
       `volume ${name}`,
+      toJsonText(read.body),
     );
-    if (settled !== null) return settled;
+    if ("refused" in settled) return settled.refused;
     const answer = yield* createVolumeWithNonce(session, read.body);
     const body = Buffer.from(toJsonText(answer.body ?? {}));
     yield* Effect.promise(() =>
@@ -1040,16 +1152,17 @@ const make = Effect.gen(function* () {
         "Noli: BuildKit builds over /build aren't supported through this socket; build with docker buildx (the default) or the classic builder.",
       );
     }
-    const { rules } = yield* policyFor(session.bound.projectId);
     const settled = yield* settle(
       session,
       conn,
       request,
-      DockerPolicy.evaluateBuild(request.query, rules),
+      policyFor(session.bound.projectId).pipe(
+        Effect.map(({ rules }) => DockerPolicy.evaluateBuild(request.query, rules)),
+      ),
       "this build",
       "build",
     );
-    if (settled !== null) return settled;
+    if ("refused" in settled) return settled.refused;
     const tags: Array<string> = [];
     for (const tag of request.query.getAll("t")) {
       const name = tagName(tag);
@@ -1321,16 +1434,18 @@ const make = Effect.gen(function* () {
     const read = yield* readJson(conn, request);
     if ("refused" in read) return read.refused;
     if (!("missing" in own)) {
-      const { rules } = yield* policyFor(session.bound.projectId);
       const settled = yield* settle(
         session,
         conn,
         request,
-        DockerPolicy.evaluateExecCreate(read.body, rules),
+        policyFor(session.bound.projectId).pipe(
+          Effect.map(({ rules }) => DockerPolicy.evaluateExecCreate(read.body, rules)),
+        ),
         `running a command in ${own.found.name}`,
         `container ${own.found.name}`,
+        `${own.found.id}\u0000${toJsonText(read.body)}`,
       );
-      if (settled !== null) return settled;
+      if ("refused" in settled) return settled.refused;
     }
     const result = yield* forward(conn, request, {
       body: Buffer.from(toJsonText(read.body)),
@@ -1482,14 +1597,20 @@ const make = Effect.gen(function* () {
     }
     const session = yield* sessionFor(thread);
     if (session === null) return refused("Noli: the Docker engine isn't answering.");
-    const { rules } = yield* policyFor(thread.projectId);
-    const refusal = yield* decide(
+    const decided = yield* decide(
       session,
-      DockerPolicy.evaluateSolveEntitlements(solve.entitlements, rules),
-      "this build",
-      "build",
+      policyFor(thread.projectId).pipe(
+        Effect.map(({ rules }) =>
+          DockerPolicy.evaluateSolveEntitlements(solve.entitlements, rules),
+        ),
+      ),
+      {
+        operation: "this build",
+        resource: "build",
+        key: `solve\u0000${sha256(DockerBuildKit.solveIdentity(solve))}`,
+      },
     );
-    if (refusal !== null) return refused(refusal);
+    if ("refusal" in decided) return refused(decided.refusal);
     const before = imageIdsNow(session);
     const imageExporter = DockerBuildKit.solveHasImageExporter(solve);
     return {
@@ -1861,6 +1982,7 @@ const make = Effect.gen(function* () {
       if (thread === undefined) return;
       bound.delete(threadId);
       yield* close(thread);
+      yield* approvals.closeThread(threadId);
     },
     (effect) => binding.withPermit(effect),
   );
@@ -1906,6 +2028,12 @@ const make = Effect.gen(function* () {
       sources: outside.length,
     });
     yield* PubSub.publish(notices, notice);
+    if (row.owner.kind === "thread") {
+      yield* approvals.notice(
+        row.owner.threadId,
+        `Stopped container ${notice.containerName}: it mounts ${outside.join(", ")}, which now leads outside what it may mount.`,
+      );
+    }
   });
 
   yield* inventory.startsToCheck.pipe(
@@ -1942,6 +2070,7 @@ const make = Effect.gen(function* () {
     bind,
     unbind,
     socketPath,
+    boundSocket: (threadId) => bound.get(threadId)?.socketPath ?? null,
     notices: Stream.fromPubSub(notices),
   });
 });

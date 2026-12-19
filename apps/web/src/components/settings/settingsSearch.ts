@@ -1353,6 +1353,17 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("containers images volumes networks compose yours")],
   },
   {
+    id: "docker-access",
+    title: msg("Docker agent access"),
+    to: "/settings/docker",
+    dockerOnly: true,
+    searchTerms: [
+      msg(
+        "agents socket privileged capabilities devices gpu bind mounts folders ports ask allow refuse codex sandbox approval",
+      ),
+    ],
+  },
+  {
     id: "browser-profiles",
     title: msg("Browser profiles"),
     to: "/settings/browser",

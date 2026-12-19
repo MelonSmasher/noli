@@ -192,6 +192,8 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** Reads Docker approvals; without it a socket sees them as notices (`dockerApprovalsWire`). */
+  readonly dockerApprovals?: boolean;
 }
 
 export function redactServerSettingsForClient(

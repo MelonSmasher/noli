@@ -4,6 +4,8 @@ import * as NodeHttp2 from "node:http2";
 import type * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 
+import { DOCKER_APPROVAL_WAITING } from "./DockerApprovals.ts";
+
 /**
  * BuildKit's `/grpc` as Noli relays it: both hops terminated as HTTP/2, every call read, a fixed
  * set of methods allowed and `Solve` checked before the daemon sees it. Gateway calls, `Status`
@@ -213,6 +215,29 @@ export const solveSessions = (solve: BuildKitSolve): ReadonlyArray<string> => [
     ].filter((id) => id !== ""),
   ),
 ];
+
+/**
+ * What makes a later Solve "the same build" for a late Allow once: everything but its ref and the
+ * session IDs, which every client run picks anew.
+ */
+export function solveIdentity(solve: BuildKitSolve): string {
+  const sessions = solveSessions(solve);
+  // Protobuf maps arrive in no fixed order.
+  const sorted = (attrs: Readonly<Record<string, string>>) =>
+    Object.entries(attrs)
+      .filter(([key]) => !key.startsWith("local-sessionid:"))
+      .map(([key, value]) => [key, sessions.reduce((text, id) => text.replaceAll(id, ""), value)])
+      .toSorted(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0));
+  const exporters = (list: ReadonlyArray<BuildKitExporter>) =>
+    list.map((exporter) => [exporter.type, sorted(exporter.attrs)]);
+  return JSON.stringify([
+    sorted(solve.frontendAttrs),
+    exporters(solve.exporters),
+    exporters(solve.cacheExports),
+    solve.cacheExportRef,
+    [...solve.entitlements].toSorted(),
+  ]);
+}
 
 /** The names the daemon's image exporter would put on the image (comma-joined in `name`). */
 export const solveImageNames = (solve: BuildKitSolve): ReadonlyArray<string> => [
@@ -792,13 +817,19 @@ export function relayGrpc(
     const begun = state.begin(threadId, request.ref, solveSessions(request));
     if (begun !== null) return refuseCall(stream, begun);
     const signal = closedSignal(stream);
-    const decision = await options
-      .checkSolve(request, message, signal)
-      .catch(() => ({ kind: "refuse", message: "Noli: this build couldn't be checked." }) as const);
+    const decision = await options.checkSolve(request, message, signal).catch(
+      () =>
+        ({
+          kind: "refuse",
+          message: signal.aborted
+            ? DOCKER_APPROVAL_WAITING
+            : "Noli: this build couldn't be checked.",
+        }) as const,
+    );
     if (decision.kind === "refuse" || signal.aborted) {
       state.refuse(
         request.ref,
-        decision.kind === "refuse" ? decision.message : "Noli: the build stopped waiting.",
+        decision.kind === "refuse" ? decision.message : DOCKER_APPROVAL_WAITING,
       );
       return decision.kind === "refuse" ? refuseCall(stream, decision.message) : undefined;
     }
@@ -952,6 +983,8 @@ export function relayGrpc(
     };
     upstream.once("close", finish);
     client.once("close", finish);
+    // HTTP/2 never half-closes, and the proxy's sockets are half-open: an end is a client gone.
+    client.once("end", finish);
     const server = NodeHttp2.createServer({ settings, maxSessionMemory: 64 });
     server.on("session", (opened) => {
       downstream = opened;

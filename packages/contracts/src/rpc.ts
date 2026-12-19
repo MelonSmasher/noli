@@ -524,6 +524,8 @@ import { FleetUsageError, FleetUsageOverview, FleetUsageQuery } from "./fleetUsa
 import { ThreadStats, ThreadStatsError, ThreadStatsSubscribeInput } from "./threadStats.ts";
 import { HostMetricsSample, HostMetricsSubscribeInput } from "./hostMetrics.ts";
 import {
+  DockerAnswerApprovalInput,
+  DockerApprovalUnavailable,
   DockerError,
   DockerListInput,
   DockerListResult,
@@ -654,6 +656,7 @@ export const WS_METHODS = {
   dockerSummary: "docker.summary",
   dockerList: "docker.list",
   dockerRefreshDiskUse: "docker.refreshDiskUse",
+  dockerAnswerApproval: "docker.answerApproval",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2543,6 +2546,12 @@ const WsDockerRefreshDiskUseRpc = Rpc.make(WS_METHODS.dockerRefreshDiskUse, {
   error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
 });
 
+/** Answers a Docker approval in a thread; Always for this project is also a policy write. */
+const WsDockerAnswerApprovalRpc = Rpc.make(WS_METHODS.dockerAnswerApproval, {
+  payload: DockerAnswerApprovalInput,
+  error: Schema.Union([DockerApprovalUnavailable, EnvironmentAuthorizationError]),
+});
+
 /** The map's lanes: a bounded snapshot, then coalesced updates while subscribed. */
 const WsSubscribeDockerResourcesRpc = Rpc.make(WS_METHODS.subscribeDockerResources, {
   payload: DockerResourcesSubscribeInput,
@@ -3210,6 +3219,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsDockerSummaryRpc,
   WsDockerListRpc,
   WsDockerRefreshDiskUseRpc,
+  WsDockerAnswerApprovalRpc,
   WsSubscribeDockerResourcesRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
