@@ -8,7 +8,7 @@ import { part, plural, T, useGT } from "gt-react";
 import { ClockIcon, ContainerIcon, FolderOpenIcon, HardDriveIcon, PinIcon } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
-import { BRAILLE_CELL } from "../../brand/braille";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
