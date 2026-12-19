@@ -261,7 +261,11 @@ export class DockerResources extends Context.Service<
     readonly nextRemovalAt: (
       engineId: string | null,
     ) => Effect.Effect<number | null, PersistenceSqlError>;
-    /** The engine's rows whose removal is due, oldest first, at most `limit`. */
+    /**
+     * The engine's rows whose removal is due, at most `limit`, in removal order (containers,
+     * networks, volumes, images; oldest first within a kind), so a batch never takes a volume
+     * before the container using it.
+     */
     readonly dueRows: (
       engineId: string,
       nowMs: number,
@@ -769,7 +773,10 @@ const make = Effect.gen(function* () {
     const found = yield* sql<DbRow>`
       SELECT * FROM docker_resources
       WHERE remove_after IS NOT NULL AND remove_after <= ${nowMs} AND engine_id = ${engineId}
-      ORDER BY remove_after
+      ORDER BY
+        CASE kind WHEN 'container' THEN 0 WHEN 'network' THEN 1 WHEN 'volume' THEN 2
+          WHEN 'image' THEN 3 ELSE 4 END,
+        remove_after
       LIMIT ${limit}
     `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readDueDockerRemovals")));
     return found.map(fromDb);

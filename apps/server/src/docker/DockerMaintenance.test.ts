@@ -5,9 +5,12 @@ import {
   ProjectId,
   ThreadId,
 } from "@noli/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   dockerRowsChanged,
   orderDockerRemovals,
@@ -135,6 +138,28 @@ describe("dockerRowsChanged", () => {
       yield* PubSub.publishAll(changes, [change, change, change]);
       yield* dockerRowsChanged(subscription);
       expect(yield* PubSub.takeUpTo(subscription, 10)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("DockerResources.dueRows", () => {
+  it.effect("fills a batch in removal order, so a container comes before its volume", () =>
+    Effect.gen(function* () {
+      const resources = yield* Layer.build(
+        DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ).pipe(Effect.map((context) => Context.get(context, DockerResources.DockerResources)));
+      yield* resources.apply({
+        write: [
+          row("volume", "v1", { removeAfterMs: 1 }),
+          row("volume", "v2", { removeAfterMs: 2 }),
+          row("image", "i", { removeAfterMs: 1 }),
+          row("container", "c", { removeAfterMs: 3 }),
+          row("network", "n", { removeAfterMs: NOW + DAY }),
+        ],
+        remove: [],
+      });
+      const due = yield* resources.dueRows("engine", NOW, 2);
+      expect(due.map((found) => found.dockerId)).toEqual(["c", "v1"]);
     }).pipe(Effect.scoped),
   );
 });
