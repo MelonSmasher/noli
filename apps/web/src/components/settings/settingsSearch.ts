@@ -1562,7 +1562,9 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Noli Mesh"),
     to: "/settings/connections",
     targetId: "connections-mesh",
-    searchTerms: [msg("mesh remote machine pair pairing emoji tailnet tailscale revoke forget")],
+    searchTerms: [
+      msg("mesh remote machine pair pairing emoji tailnet tailscale revoke forget phone qr code"),
+    ],
   },
   {
     id: "linked-environments",

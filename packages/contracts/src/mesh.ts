@@ -292,6 +292,109 @@ const FINAL_UPDATE_PHASES: Record<string, true> = {
 export const meshUpdateRunning = (status: MeshUpdateStatus) =>
   status.attempt !== undefined && !Object.hasOwn(FINAL_UPDATE_PHASES, status.attempt.phase);
 
+/**
+ * The QR pairing hint names this machine for a phone's discovery; it never pairs, and the emoji
+ * comparison and approval still run. The instance id is the key's SHA-256, which Mesh Core checks
+ * at pairing, so no fingerprint or name is carried. Version 1 was Noli 0.1's, with a name.
+ */
+export const MESH_PAIRING_HINT_VERSION = 2;
+/** The largest payload a scanner accepts, in UTF-8 bytes. A valid hint is about 120. */
+export const MESH_PAIRING_HINT_MAX_BYTES = 512;
+export const MESH_PAIRING_HINT_LIFETIME_MS = 10 * 60 * 1000;
+/** How far the scanning device's clock may run behind the machine's. */
+export const MESH_PAIRING_HINT_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+export interface MeshPairingHint {
+  readonly instanceId: string;
+  readonly expiresMs: number;
+}
+
+/**
+ * Why a scanned code was refused: `oversized`; `not_noli` (another kind of code); `outdated` (Noli
+ * 0.1's hint); `unknown_version` (a newer Noli's); `malformed`; `expired`; `future` (valid for
+ * longer than any hint lives, so a clock is wrong or Noli did not make it).
+ */
+export type MeshPairingHintProblem =
+  | "oversized"
+  | "not_noli"
+  | "outdated"
+  | "unknown_version"
+  | "malformed"
+  | "expired"
+  | "future";
+
+export type DecodedMeshPairingHint =
+  | { readonly ok: true; readonly hint: MeshPairingHint }
+  | { readonly ok: false; readonly problem: MeshPairingHintProblem };
+
+const PAIRING_HINT_INSTANCE_ID = /^[0-9a-f]{64}$/;
+const PAIRING_HINT_FIELDS = "expires_ms,instance_id,noli_pairing_hint";
+
+/** The payload for this machine's instance id, valid from `nowMs`; null for an id Mesh Core never reports. */
+export function encodeMeshPairingHint(instanceId: string, nowMs: number): string | null {
+  if (!PAIRING_HINT_INSTANCE_ID.test(instanceId) || !Number.isSafeInteger(nowMs)) return null;
+  return JSON.stringify({
+    noli_pairing_hint: MESH_PAIRING_HINT_VERSION,
+    instance_id: instanceId,
+    expires_ms: nowMs + MESH_PAIRING_HINT_LIFETIME_MS,
+  });
+}
+
+/**
+ * Reads a scanned code at `nowMs`, strictly: exactly the three fields, so a code cannot carry an
+ * address, key or command beside them. It only says which machine the code names; matching it
+ * against discovery is the scanner's job, by instance id and never by name.
+ */
+export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshPairingHint {
+  const refuse = (problem: MeshPairingHintProblem): DecodedMeshPairingHint => ({
+    ok: false,
+    problem,
+  });
+  // UTF-16 length never exceeds UTF-8 length, so this skips encoding huge input.
+  if (
+    text.length > MESH_PAIRING_HINT_MAX_BYTES ||
+    new TextEncoder().encode(text).length > MESH_PAIRING_HINT_MAX_BYTES
+  ) {
+    return refuse("oversized");
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return refuse("not_noli");
+  }
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !Object.hasOwn(value, "noli_pairing_hint")
+  ) {
+    return refuse("not_noli");
+  }
+  const record = value as Record<string, unknown>;
+  const version = record.noli_pairing_hint;
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
+    return refuse("malformed");
+  }
+  if (version < MESH_PAIRING_HINT_VERSION) return refuse("outdated");
+  if (version > MESH_PAIRING_HINT_VERSION) return refuse("unknown_version");
+  const { instance_id: instanceId, expires_ms: expiresMs } = record;
+  if (
+    Object.keys(record).sort().join() !== PAIRING_HINT_FIELDS ||
+    typeof instanceId !== "string" ||
+    !PAIRING_HINT_INSTANCE_ID.test(instanceId) ||
+    typeof expiresMs !== "number" ||
+    !Number.isSafeInteger(expiresMs)
+  ) {
+    return refuse("malformed");
+  }
+  if (expiresMs <= nowMs) return refuse("expired");
+  if (expiresMs > nowMs + MESH_PAIRING_HINT_LIFETIME_MS + MESH_PAIRING_HINT_CLOCK_SKEW_MS) {
+    return refuse("future");
+  }
+  return { ok: true, hint: { instanceId, expiresMs } };
+}
+
 export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
   /**
    * `denied`: the paired server no longer holds a grant for this device; only pairing again helps.

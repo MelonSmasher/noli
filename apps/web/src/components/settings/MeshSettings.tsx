@@ -22,6 +22,7 @@ import {
 } from "~/mesh/MeshPresenceText";
 import { useMeshPresence, useMeshServerEnvironments } from "~/mesh/presence";
 import { meshControllerPresence } from "~/mesh/presence.logic";
+import { MeshPairingHintRow } from "~/mesh/MeshPairingHint";
 import { meshStatusAtomFor } from "~/mesh/state";
 import {
   MeshPairingRequests,
@@ -375,6 +376,9 @@ export function MeshSettings() {
           </div>
         }
       />
+      {status.state === "online" && status.instanceId !== "" && canManage ? (
+        <MeshPairingHintRow instanceId={status.instanceId} row={SettingsRow} />
+      ) : null}
       {status.servers.length + status.controllers.length === 0 ? null : (
         <SettingsRow
           title={gt`Mesh map`}
