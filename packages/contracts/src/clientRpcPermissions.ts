@@ -148,7 +148,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.dockerList]: AuthOrchestrationReadScope,
   [WS_METHODS.dockerRefreshDiskUse]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDockerResources]: AuthOrchestrationReadScope,
-  [WS_METHODS.subscribeDockerLogs]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDockerStats]: AuthOrchestrationReadScope,
   // Like answering a secret request: a held Docker call runs as a terminal could.
   [WS_METHODS.dockerAnswerApproval]: AuthTerminalOperateScope,
@@ -172,7 +171,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A plan token is the cleanup's authority, so previewing needs the scope applying does.
   [WS_METHODS.dockerPreviewCleanup]: AuthSettingsWriteScope,
   [WS_METHODS.dockerApplyCleanup]: AuthSettingsWriteScope,
-  // A volume can hold secrets; a terminal could read it, or run the same command, anyway.
+  // Logs and volumes can hold secrets; a terminal could read them, or run the same command, anyway.
+  [WS_METHODS.subscribeDockerLogs]: AuthTerminalOperateScope,
   [WS_METHODS.dockerListVolumeFiles]: AuthTerminalOperateScope,
   [WS_METHODS.dockerReadVolumeFile]: AuthTerminalOperateScope,
   [WS_METHODS.dockerCloseVolumeFiles]: AuthTerminalOperateScope,

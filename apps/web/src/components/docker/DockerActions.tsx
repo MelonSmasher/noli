@@ -161,7 +161,7 @@ export function DockerResourceMenu({
   };
 
   const items = [
-    container ? (
+    container && operate ? (
       <MenuItem key="logs" onClick={() => setLogsOpen(true)}>
         <ScrollTextIcon />
         <T>Logs</T>

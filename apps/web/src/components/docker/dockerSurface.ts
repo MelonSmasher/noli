@@ -15,7 +15,7 @@ import { useEnvironmentScope } from "../../state/session";
 export interface DockerSurface {
   readonly environmentId: EnvironmentId;
   readonly scope: DockerResourceScope;
-  /** Stop, start, remove, Keep and Revoke (the terminal scope). */
+  /** Logs, stop, start, remove, Keep and Revoke (the terminal scope). */
   readonly operate: boolean;
   /** Prune and Clean up (the settings scope). */
   readonly clean: boolean;
