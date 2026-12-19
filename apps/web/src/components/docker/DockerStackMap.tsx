@@ -29,7 +29,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { DockerCleanupActions } from "../settings/DockerCleanupDialog";
 import { DockerLaneActions } from "./DockerActions";
-import { AdoptDialog, RevokeButton, ThreadTitle } from "./DockerOwnership";
+import { AdoptButton, RevokeButton, ThreadTitle } from "./DockerOwnership";
 import {
   DockerBead,
   DockerCartridge,
@@ -355,7 +355,6 @@ function OwnedLane({
 function InferredLane({ lane }: { readonly lane: DockerLane }) {
   const gt = useGT();
   const { environmentId, operate } = useDockerSurface();
-  const [adopting, setAdopting] = useState(false);
   const threadId = lane.inferredThreadId;
   const containers = lane.rows.filter((row) => row.kind === "container");
   const stack = containers.find((row) => row.compose !== undefined)?.compose?.project;
@@ -388,9 +387,11 @@ function InferredLane({ lane }: { readonly lane: DockerLane }) {
         </h3>
         <span aria-hidden className="min-w-4 flex-1" />
         {operate && input !== null ? (
-          <Button size="xs" variant="outline" onClick={() => setAdopting(true)}>
-            {stack !== undefined ? gt`Adopt stack into thread` : gt`Adopt into thread`}
-          </Button>
+          <AdoptButton
+            environmentId={environmentId}
+            input={input}
+            label={stack !== undefined ? gt`Adopt stack into thread` : gt`Adopt into thread`}
+          />
         ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
@@ -420,16 +421,6 @@ function InferredLane({ lane }: { readonly lane: DockerLane }) {
             onExpand={null}
           />
         </div>
-      ) : null}
-      {input !== null && adopting ? (
-        <AdoptDialog
-          environmentId={environmentId}
-          input={input}
-          open
-          onOpenChange={(open) => {
-            if (!open) setAdopting(false);
-          }}
-        />
       ) : null}
     </section>
   );

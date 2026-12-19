@@ -46,21 +46,23 @@ export function ThreadTitle({
   return <>{shell?.title ?? threadId}</>;
 }
 
-/** Adopt confirms what moves and what each item's config breaks: it never passed the proxy. */
-export function AdoptDialog({
+/**
+ * Adopt confirms what moves and what each item's config breaks: it never passed the proxy. The
+ * preview loads from the button's click: Base UI calls `onOpenChange` only for its own triggers.
+ */
+export function AdoptButton({
   environmentId,
   input,
-  open,
-  onOpenChange,
+  label,
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: DockerAdoptInput;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
+  readonly label: string;
 }) {
   const gt = useGT();
   const preview = useAtomCommand(dockerEnvironment.previewAdopt, { reportFailure: false });
   const adopt = useAtomCommand(dockerEnvironment.adopt, { reportFailure: false });
+  const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ReadonlyArray<DockerPolicyBreaks> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,17 +80,21 @@ export function AdoptDialog({
     setBusy(false);
     const failure = failureText(result, gt`Adopt failed.`);
     if (failure !== null) setError(failure);
-    else if (result._tag === "Success") onOpenChange(false);
+    else if (result._tag === "Success") setOpen(false);
   };
 
   return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) void load();
-        onOpenChange(next);
-      }}
-    >
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <Button
+        size="xs"
+        variant="outline"
+        onClick={() => {
+          setOpen(true);
+          void load();
+        }}
+      >
+        {label}
+      </Button>
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>
@@ -155,7 +161,7 @@ export function AdoptDialog({
   );
 }
 
-/** Revoke confirms which of the thread's own containers stop with it. */
+/** Revoke confirms which of the thread's own containers stop with it; loaded as Adopt's is. */
 export function RevokeButton({
   environmentId,
   threadId,
@@ -200,18 +206,15 @@ export function RevokeButton({
   };
 
   return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) void load();
-        setOpen(next);
-      }}
-    >
+    <AlertDialog open={open} onOpenChange={setOpen}>
       <Button
         size="xs"
         variant="ghost"
         aria-label={label === undefined ? undefined : gt`Revoke access to ${{ name: label }}`}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true);
+          void load();
+        }}
       >
         {resources === null ? gt`Revoke all` : gt`Revoke`}
       </Button>
