@@ -275,6 +275,7 @@ function DockerThreadBlockBody({
       <DockerStatsContext value={stats}>
         <ThreadDetailsSection
           headingId="thread-details-docker-heading"
+          data-thread-docker-panel
           title={gt({ context: "thread details section" })`Docker`}
           actions={
             lane === null ? null : (
