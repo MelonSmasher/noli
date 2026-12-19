@@ -203,6 +203,19 @@ export function negotiateApiVersion(daemon: {
   return DOCKER_CLIENT_API_VERSION;
 }
 
+/**
+ * A Node request reports its end through several events (an error, a response's end, a timeout's
+ * destroy); the first settles the call and the rest are dropped.
+ */
+const settleOnce = <A>(resume: (effect: A) => void) => {
+  let settled = false;
+  return (effect: A) => {
+    if (settled) return;
+    settled = true;
+    resume(effect);
+  };
+};
+
 const jsonPayload = (value: unknown) => Buffer.from(JSON.stringify(value) ?? "null");
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
@@ -280,7 +293,8 @@ const make = Effect.gen(function* () {
   });
 
   const request = (socketPath: string, operation: string, path: string) =>
-    Effect.callback<unknown, DockerEngineUnavailable | DockerRequestError>((resume) => {
+    Effect.callback<unknown, DockerEngineUnavailable | DockerRequestError>((resumeOnce) => {
+      const resume = settleOnce(resumeOnce);
       const unreadable = () =>
         resume(Effect.fail(new DockerRequestError({ operation, status: 0 })));
       const outgoing = NodeHttp.request(
@@ -299,8 +313,8 @@ const make = Effect.gen(function* () {
           response.on("data", (chunk: Buffer) => {
             bytes += chunk.length;
             if (bytes > MAX_RESPONSE_BYTES) {
-              outgoing.destroy();
               unreadable();
+              outgoing.destroy(new Error("Docker's answer is too large"));
               return;
             }
             chunks.push(chunk);
@@ -319,7 +333,7 @@ const make = Effect.gen(function* () {
           });
         },
       );
-      outgoing.once("timeout", () => outgoing.destroy());
+      outgoing.once("timeout", () => outgoing.destroy(new Error("Docker didn't answer in time")));
       outgoing.once("error", () =>
         resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
       );
@@ -361,7 +375,10 @@ const make = Effect.gen(function* () {
         readonly bytes: Buffer;
       },
       DockerEngineUnavailable
-    >((resume) => {
+    >((resumeOnce) => {
+      const resume = settleOnce(resumeOnce);
+      const unavailable = () =>
+        resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath })));
       const payload = body?.bytes;
       const outgoing = NodeHttp.request(
         {
@@ -384,14 +401,13 @@ const make = Effect.gen(function* () {
           response.on("data", (chunk: Buffer) => {
             bytes += chunk.length;
             if (bytes > MAX_RESPONSE_BYTES) {
-              outgoing.destroy();
+              unavailable();
+              outgoing.destroy(new Error("Docker's answer is too large"));
               return;
             }
             chunks.push(chunk);
           });
-          response.once("error", () =>
-            resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
-          );
+          response.once("error", unavailable);
           response.once("end", () =>
             resume(
               Effect.succeed({ status, headers: response.headers, bytes: Buffer.concat(chunks) }),
@@ -399,10 +415,8 @@ const make = Effect.gen(function* () {
           );
         },
       );
-      outgoing.once("timeout", () => outgoing.destroy());
-      outgoing.once("error", () =>
-        resume(Effect.fail(new DockerEngineUnavailable({ endpoint: socketPath }))),
-      );
+      outgoing.once("timeout", () => outgoing.destroy(new Error("Docker didn't answer in time")));
+      outgoing.once("error", unavailable);
       outgoing.end(payload);
       return Effect.sync(() => outgoing.destroy());
     });
