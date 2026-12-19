@@ -14,8 +14,8 @@ const HEAD_MAX_BYTES = 64 * 1024;
 const LINE_MAX_BYTES = 4096;
 /** A reader stops taking bytes beyond this until they are consumed. */
 const HIGH_WATER_BYTES = 1024 * 1024;
-/** What a rewritten response (a list) may hold; a daemon of tens of thousands stays well under. */
-const REWRITE_MAX_BYTES = 64 * 1024 * 1024;
+/** A rewritten list is parsed on the event loop, at about 4 ms per MiB (~3,000 containers here). */
+const REWRITE_MAX_BYTES = 8 * 1024 * 1024;
 /** What a captured response (a create's answer) keeps for the proxy to read. */
 const CAPTURE_MAX_BYTES = 1024 * 1024;
 const LAST_CHUNK = Buffer.from("0\r\n\r\n");
@@ -539,7 +539,19 @@ export class ProxyConnection {
 
     if (mode.kind === "rewrite" && head.status === 200) {
       const whole = await readWholeBody(engine.reader, framing, REWRITE_MAX_BYTES);
-      if (whole === null) throw protocolError("list too large");
+      if (whole === null) {
+        this.closeEngine();
+        await writeTo(
+          this.clientSocket,
+          errorResponse(
+            502,
+            "Noli: this list is over 8 MiB, more than the Docker socket filters; ask for fewer resources (filters, or without --all).",
+            true,
+          ),
+        );
+        this.clientSocket.end();
+        return { status: 502, body: null, linesOpen: false, finished: true };
+      }
       const rewritten = mode.transform(whole);
       await writeTo(
         this.clientSocket,

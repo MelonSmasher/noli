@@ -22,8 +22,11 @@ import * as NodePath from "node:path";
 /** The newest API whose shapes Noli reads; an older daemon is spoken to in its own version. */
 const DOCKER_CLIENT_API_VERSION = "1.47";
 const REQUEST_TIMEOUT_MS = 30_000;
-/** A list of tens of thousands of resources stays well under this. */
-const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+/**
+ * Bodies are parsed on the event loop, at about 4 ms per MiB. A heavy daemon's largest (disk use,
+ * ~1,000 resources) is 1.5 MiB; past this one (~3,000 containers) the engine shows unavailable.
+ */
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 /** One line of `/events`. Only container events carry labels in `Actor.Attributes`. */
 export interface DockerEvent {
