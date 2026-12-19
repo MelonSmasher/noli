@@ -96,6 +96,9 @@ const DOCKER_TOOL_STATS_WITHIN_MS = 2_800;
 /** A summary waits at most this long for the engine to be listed, then answers what it has. */
 const SUMMARY_WAIT = Duration.seconds(10);
 
+/** Finished cleanups kept for subscribers that join after them. */
+const RECENT_CLEANUPS_MAX = 8;
+
 export class DockerService extends Context.Service<
   DockerService,
   {
@@ -358,6 +361,13 @@ const make = Effect.gen(function* () {
   );
 
   const finishedCleanups = yield* PubSub.unbounded<DockerCleanupResult>();
+  // A dialog subscribes once its cleanup is accepted, and a client may reconnect meanwhile; a
+  // result stays for as long as the dialog waits for it, so a subscriber that joins late sees it.
+  const recentCleanups: Array<{ readonly result: DockerCleanupResult; readonly atMs: number }> = [];
+  const recentSince = (nowMs: number) =>
+    recentCleanups
+      .filter((recent) => nowMs - recent.atMs < DOCKER_CLEANUP_PLAN_TTL_MS)
+      .map((recent) => recent.result);
   const background = yield* FiberSet.make<void, never>();
 
   const laneAction = Effect.fn("DockerService.laneAction")(function* (
@@ -398,39 +408,40 @@ const make = Effect.gen(function* () {
     Stream.unwrap(
       Effect.gen(function* () {
         yield* inventory.acquire;
+        // Subscribed before reading the recent ones, so none finishes in between unseen.
+        const finished = yield* PubSub.subscribe(finishedCleanups);
         let sent: DockerResourcesSent | null = null;
         // Finished cleanups ride on the next update; one comes even when nothing else changed.
-        let cleanups: Array<DockerCleanupResult> = [];
+        let cleanups: Array<DockerCleanupResult> = recentSince(yield* Clock.currentTimeMillis);
         const message = inventory.view.pipe(
-          Effect.map((view): DockerResourcesEvent | null => {
+          Effect.map((view): ReadonlyArray<DockerResourcesEvent> => {
             const next = nextDockerResourcesEvent(view, input, sent);
-            if (next === null) return null;
-            const first = sent === null;
+            if (next === null) return [];
             sent = next.sent;
-            if (first || cleanups.length === 0 || next.event?.type === "snapshot") {
-              return next.event;
-            }
+            if (cleanups.length === 0) return next.event === null ? [] : [next.event];
             const done = cleanups;
             cleanups = [];
-            return {
-              ...(next.event ?? {
-                type: "update" as const,
-                lanes: [],
-                removedLanes: [],
-                moreLanes: next.sent.moreLanes,
-                rows: [],
-                removedRows: [],
-                resync: false,
-                diskCountedAt: view.state.diskUse?.countedAt ?? null,
-              }),
+            if (next.event !== null && next.event.type === "update") {
+              return [{ ...next.event, cleanups: done }];
+            }
+            const update: DockerResourcesEvent = {
+              type: "update",
+              lanes: [],
+              removedLanes: [],
+              moreLanes: next.sent.moreLanes,
+              rows: [],
+              removedRows: [],
+              resync: false,
+              diskCountedAt: view.state.diskUse?.countedAt ?? null,
               cleanups: done,
             };
+            return next.event === null ? [update] : [next.event, update];
           }),
         );
 
         return Stream.merge(
           inventory.changes.pipe(Stream.map(() => null)),
-          Stream.fromPubSub(finishedCleanups),
+          Stream.fromSubscription(finished),
         ).pipe(
           Stream.groupedWithin(Number.MAX_SAFE_INTEGER, DOCKER_UPDATE_COALESCE_MS),
           Stream.mapEffect((batch) =>
@@ -439,7 +450,7 @@ const make = Effect.gen(function* () {
               return message;
             }),
           ),
-          Stream.filter((event): event is DockerResourcesEvent => event !== null),
+          Stream.flattenIterable,
         );
       }),
     );
@@ -870,6 +881,9 @@ const make = Effect.gen(function* () {
         skipped: items.length - removed,
         freedBytes,
       };
+      const nowMs = yield* Clock.currentTimeMillis;
+      recentCleanups.push({ result, atMs: nowMs });
+      recentCleanups.splice(0, recentCleanups.length - RECENT_CLEANUPS_MAX);
       yield* PubSub.publish(finishedCleanups, result);
       if (actor.kind === "agent") {
         yield* approvals.notice(
