@@ -5752,6 +5752,13 @@
     ]
   ],
   "69c1daae8d684719": [["project"], " y sus hilos tienen ", ["counts"], ": ", ["names"], "."],
+  "d1aa6561885c868b": [
+    "Se quitan los primeros ",
+    ["removable"],
+    "; los otros ",
+    ["rest"],
+    " se quedan en la máquina como tuyos."
+  ],
   "c85a2038ab723df9": [
     [
       "count",

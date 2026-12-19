@@ -5648,6 +5648,13 @@
     ]
   ],
   "69c1daae8d684719": [["project"], " and its threads have ", ["counts"], ": ", ["names"], "."],
+  "d1aa6561885c868b": [
+    "Removing takes the first ",
+    ["removable"],
+    "; the other ",
+    ["rest"],
+    " stay on the machine as yours."
+  ],
   "c85a2038ab723df9": [
     [
       "count",

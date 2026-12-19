@@ -179,6 +179,13 @@ export function dockerProjectRemovalPrompt(input: {
                   msg`${{ project }} and its threads have ${{ counts: kindCount("volume", count) }}: ${{ names }}.`,
                 ),
                 ...(more > 0 ? [m(msg`And ${{ more }} more.`)] : []),
+                ...(preview.moreVolumes > 0
+                  ? [
+                      m(
+                        msg`Removing takes the first ${{ removable: preview.volumes.length }}; the other ${{ rest: preview.moreVolumes }} stay on the machine as yours.`,
+                      ),
+                    ]
+                  : []),
               ].join(" "),
               "",
               m(

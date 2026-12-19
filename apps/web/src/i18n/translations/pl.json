@@ -6466,6 +6466,13 @@
     ]
   ],
   "69c1daae8d684719": [["project"], " i jego wątki mają ", ["counts"], ": ", ["names"], "."],
+  "d1aa6561885c868b": [
+    "Usunięte zostaną pierwsze ",
+    ["removable"],
+    "; pozostałe ",
+    ["rest"],
+    " zostaną na maszynie jako Twoje."
+  ],
   "c85a2038ab723df9": [
     [
       "count",

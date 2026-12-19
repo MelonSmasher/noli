@@ -5785,6 +5785,13 @@
     ]
   ],
   "69c1daae8d684719": [["project"], " und seine Threads haben ", ["counts"], ": ", ["names"], "."],
+  "d1aa6561885c868b": [
+    "Entfernt werden die ersten ",
+    ["removable"],
+    "; die übrigen ",
+    ["rest"],
+    " bleiben als deine auf dem Rechner."
+  ],
   "c85a2038ab723df9": [
     [
       "count",
