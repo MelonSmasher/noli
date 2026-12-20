@@ -7,7 +7,6 @@ import {
   type ResolvedKeybindingsConfig,
   type ThreadId,
 } from "@noli/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import { BrushCleaningIcon, ContainerIcon, SquareIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
@@ -23,7 +22,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";
 import { openDockerCleanup } from "./docker/dockerCleanupDialogStore";
 import { failureText } from "./docker/DockerOwnership";
-import { useOpenDockerMap } from "./docker/dockerNavigation";
+import { openDockerSurface, useOpenDockerSettings } from "./docker/dockerNavigation";
 import { toastManager } from "./ui/toast";
 
 /**
@@ -40,8 +39,7 @@ export function useCommandPaletteDockerItems(input: {
   readonly primaryEnvironmentId: EnvironmentId | null;
 }): ReadonlyArray<CommandPaletteActionItem> {
   const gt = useGT();
-  const navigate = useNavigate();
-  const openMap = useOpenDockerMap();
+  const openDockerSettings = useOpenDockerSettings();
   const stopLane = useAtomCommand(dockerEnvironment.stopLane, { reportFailure: false });
   const { environments } = useEnvironments();
   const serves = (environmentId: EnvironmentId | null) =>
@@ -79,9 +77,10 @@ export function useCommandPaletteDockerItems(input: {
       value: "action:docker-show-thread",
       shortcutCommand: "docker.showThreadResources",
       title: gt`Docker: show this thread's resources`,
-      searchTerms: ["docker", "containers", "volumes", "stack", "map", "resources"],
+      searchTerms: ["docker", "containers", "volumes", "stack", "map", "resources", "panel"],
       icon: <ContainerIcon className={ITEM_ICON_CLASS} />,
-      run: async () => openMap(thread.environmentId, thread.projectId),
+      run: async () =>
+        openDockerSurface({ threadId: thread.id, environmentId: thread.environmentId }),
     });
   }
   if (thread !== null && canStop) {
@@ -151,9 +150,12 @@ export function useCommandPaletteDockerItems(input: {
       title: gt`Open Docker settings`,
       searchTerms: ["docker", "settings", "engine", "containers", "rules", "access"],
       icon: <ContainerIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        await navigate({ to: "/settings/docker" });
-      },
+      run: async () =>
+        openDockerSettings({
+          tab: "cleanup",
+          ...(target === null ? {} : { environmentId: target }),
+          ...(thread === null ? {} : { projectId: thread.projectId }),
+        }),
     });
   }
   return items;

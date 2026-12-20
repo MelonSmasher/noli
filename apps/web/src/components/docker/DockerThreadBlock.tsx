@@ -44,7 +44,7 @@ import {
   Mono,
   RailHeading,
 } from "./DockerSchematic";
-import { useOpenDockerMap } from "./dockerNavigation";
+import { openDockerSurface } from "./dockerNavigation";
 import {
   DockerModuleStats,
   DockerStatsContext,
@@ -247,7 +247,7 @@ function DockerThreadBlockBody({
   const ref = { environmentId, threadId };
   const shell = useQuietThreadShell(ref);
   const signals = dockerThreadSignals(useQuietThreadVisibleTurnItems(ref));
-  const openMap = useOpenDockerMap();
+  const openMap = () => openDockerSurface({ threadId, environmentId });
   const laneId = dockerLaneId({ kind: "thread", threadId, projectId });
   const lane = resources.data?.lanes.find((each) => each.id === laneId) ?? null;
   const stats = {
@@ -327,7 +327,7 @@ function DockerThreadBlockBody({
                 <DockerMoreCount
                   count={schematic?.hiddenContainers ?? 0}
                   busy={false}
-                  onExpand={() => openMap(environmentId, projectId)}
+                  onExpand={() => openMap()}
                 />
                 {lane.counts.images > 0 || lane.bytes !== null ? (
                   <Mono className="min-w-0 truncate text-muted-foreground">
@@ -373,7 +373,7 @@ function DockerThreadBlockBody({
               more={access.data?.more ?? 0}
             />
             <div className="flex justify-end">
-              <Button size="xs" variant="ghost" onClick={() => openMap(environmentId, projectId)}>
+              <Button size="xs" variant="ghost" onClick={() => openMap()}>
                 <T>Open map</T>
               </Button>
             </div>

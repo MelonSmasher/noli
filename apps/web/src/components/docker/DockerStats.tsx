@@ -69,7 +69,7 @@ export const formatCpuPercent = (percent: number) =>
   `${percent < 10 ? formatFixed(percent, 1) : formatFixed(Math.round(percent), 0)}%`;
 const formatRate = (bytesPerSecond: number) => `${formatBytes(bytesPerSecond)}/s`;
 
-const memoryTone = (percent: number): MeterTone =>
+export const memoryTone = (percent: number): MeterTone =>
   percent >= 95 ? "error" : percent >= 80 ? "warning" : null;
 
 const MODULE_METER_CELLS = 6;

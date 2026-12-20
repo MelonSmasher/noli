@@ -31,6 +31,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "subagents",
+  "docker",
   "issue",
   "thread",
   "linked-thread",
@@ -95,6 +96,8 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  /** The thread machine's Docker resources: the thread's own unless it was widened. */
+  | { id: "docker"; kind: "docker"; scope?: DockerSurfaceScope }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -125,6 +128,12 @@ export type RightPanelSurface =
       runId: string;
       title: string;
     };
+
+/** Docker surface scope beyond the thread's own resources; absent is the thread. */
+export type DockerSurfaceScope = "thread" | "project" | "all";
+
+const dockerSurface = (scope: DockerSurfaceScope = "thread"): RightPanelSurface =>
+  scope === "thread" ? { id: "docker", kind: "docker" } : { id: "docker", kind: "docker", scope };
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -215,6 +224,8 @@ interface RightPanelStoreState {
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  /** Opens the Docker tab; a scope also widens or narrows one already open. */
+  openDocker: (ref: ScopedThreadRef, scope?: DockerSurfaceScope) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -351,6 +362,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "docker":
+      return dockerSurface();
     case "device":
       return { id: "device", kind };
   }
@@ -840,6 +853,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                         }),
                       ];
                     }
+                    if (surface.kind === "docker") {
+                      const scope = (surface as { scope?: unknown }).scope;
+                      return [
+                        dockerSurface(scope === "project" || scope === "all" ? scope : "thread"),
+                      ];
+                    }
                     if (surface.kind !== "terminal") return [surface];
                     if (
                       !("resourceId" in surface) ||
@@ -1085,6 +1104,20 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               return upsertSurface(current, existing ?? browserSurface(null));
             }
             return upsertSurface(current, singletonSurface(kind));
+          }),
+        ),
+      openDocker: (ref, scope) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const existing = current.surfaces.find((surface) => surface.kind === "docker");
+            if (existing === undefined || scope === undefined) {
+              return upsertSurface(current, existing ?? dockerSurface(scope));
+            }
+            const next = dockerSurface(scope);
+            return {
+              ...upsertSurface(current, next),
+              surfaces: current.surfaces.map((surface) => (surface === existing ? next : surface)),
+            };
           }),
         ),
       openDevice: (ref, target, automatic = false) =>

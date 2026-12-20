@@ -5,7 +5,7 @@ import {
 import type { DockerContainerState, DockerResource } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT } from "gt-react";
-import { ClockIcon, ContainerIcon, FolderOpenIcon, HardDriveIcon, PinIcon } from "lucide-react";
+import { ClockIcon, FolderOpenIcon, HardDriveIcon, PinIcon } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { BRAILLE_CELL } from "@noli/shared/brand/braille";
@@ -58,7 +58,7 @@ export function Mono({ children, className }: { children: ReactNode; className?:
   return <span className={cn("font-chrome text-2xs", className)}>{children}</span>;
 }
 
-export function dockerStateLabel(state: DockerContainerState, gt: Gt): string {
+function dockerStateLabel(state: DockerContainerState, gt: Gt): string {
   switch (state) {
     case "running":
       return gt({ context: "Docker container state" })`running`;
@@ -97,7 +97,7 @@ export function dockerHostPort(port: string): string {
 }
 
 /** A published port, drawn as a jack: filled while its container runs. */
-export function DockerJack({ port, live }: { readonly port: string; readonly live: boolean }) {
+function DockerJack({ port, live }: { readonly port: string; readonly live: boolean }) {
   return (
     <span className="flex items-center gap-1">
       <span
@@ -265,24 +265,6 @@ export function DockerModuleCard({
         </>
       ) : null}
     </div>
-  );
-}
-
-/** A container of a lane with nothing running: a bead on a dim rail, its actions one press away. */
-export function DockerBead({ container }: { readonly container: DockerResource }) {
-  return (
-    <DockerResourceMenu
-      resource={container}
-      trigger={
-        <>
-          <ContainerIcon aria-hidden className="size-3 text-muted-foreground" />
-          <span className="max-w-40 truncate text-xs text-foreground/80 group-focus-visible/bead:max-w-none">
-            {dockerResourceName(container)}
-          </span>
-          <DockerStateText state={container.state} />
-        </>
-      }
-    />
   );
 }
 

@@ -48,7 +48,7 @@ function reportFailure(result: CommandResult, title: string) {
 }
 
 /** A container's log: its last lines, then new ones, only while this is open. */
-function DockerLogsDialog({
+export function DockerLogsDialog({
   container,
   onOpenChange,
 }: {
