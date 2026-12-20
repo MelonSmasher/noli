@@ -411,11 +411,6 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
                 if (Name === "broken") return { status: 500, body: { message: "driver failed" } };
                 return { status: 201, body: { Name, Labels, CreatedAt: made } };
               }
-              // An old daemon: the list ignores its filters and answers every volume.
-              if (method === "GET" && path.startsWith("/volumes?")) {
-                const listed = [...volumes].map(([Name, volume]) => ({ Name, ...volume }));
-                return { status: 200, body: { Volumes: listed, Warnings: null } };
-              }
               const name = decodeURIComponent(/^\/volumes\/([^/?]+)$/.exec(path)?.[1] ?? "");
               const volume = volumes.get(name);
               if (method === "GET" && volume !== undefined) {
@@ -467,13 +462,9 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         expect(answer).toMatch(/^HTTP\/1\.1 404 /);
         expect(engineSaw).toEqual(["POST /v1.47/containers/create?name=app"]);
         expect(sent.some((line) => line.includes("prune"))).toBe(false);
-        // Candidates come from a list filtered by the request's nonce, each inspected just before
-        // its own unforced delete.
-        const listed = sent.findIndex((line) =>
-          /^GET \/volumes\?filters=.*codes\.noli\.nonce%3D[0-9a-f]{32}/.test(line),
-        );
-        expect(listed).toBeGreaterThan(-1);
-        expect(sent.lastIndexOf("GET /volumes/kept")).toBeGreaterThan(listed);
+        // Only the names it set out to make are candidates, each inspected just before its own
+        // unforced delete; no list, so a volume given its labels under another name is never one.
+        expect(sent.some((line) => line.startsWith("GET /volumes?"))).toBe(false);
         expect(sent.lastIndexOf("DELETE /volumes/kept")).toBeGreaterThan(
           sent.lastIndexOf("GET /volumes/kept"),
         );

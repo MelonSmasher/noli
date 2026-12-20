@@ -1827,9 +1827,9 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A failed container create's volumes: the names it set out to make and any Docker lists with
-   * its nonce (checked here too, as an old daemon ignores the filter), each removed on its own.
-   * Never fails, so the client gets Docker's error or Noli's refusal; what stays is logged once.
+   * A failed container create's volumes: each name it set out to make (one whose answer was lost
+   * included), removed on its own. Never fails, so the client gets Docker's error or Noli's
+   * refusal; what stays is logged once.
    */
   const removeMadeVolumes = Effect.fn("DockerProxy.removeMadeVolumes")(
     function* (
@@ -1839,23 +1839,8 @@ const make = Effect.gen(function* () {
       /** Each volume Docker answered it made, by name, with the `CreatedAt` it gave. */
       made: ReadonlyMap<string, string>,
     ) {
-      const candidates = new Set(names);
-      const filters = toJsonText({ label: [`${NONCE_LABEL}=${nonce}`] });
-      const listed = yield* session.docker
-        .send("list volumes", "GET", `/volumes?filters=${encodeURIComponent(filters)}`)
-        .pipe(Effect.option);
-      const found = Option.isSome(listed) ? record(listed.value.body).Volumes : undefined;
-      for (const volume of Array.isArray(found) ? found : []) {
-        const json = record(volume);
-        if (record(json.Labels)[NONCE_LABEL] === nonce && text(json.Name) !== "") {
-          candidates.add(text(json.Name));
-        }
-      }
       const failures: Array<unknown> = [];
-      if (Option.isNone(listed) || listed.value.status !== 200) {
-        failures.push({ listed: Option.isSome(listed) ? listed.value.status : "unreachable" });
-      }
-      for (const name of candidates) {
+      for (const name of new Set(names)) {
         const failure = yield* removeMadeVolume(session, nonce, name, made.get(name)).pipe(
           Effect.catchCause((cause) =>
             Effect.succeed({ volume: name, cause: Cause.pretty(cause) }),
@@ -3398,6 +3383,7 @@ const make = Effect.gen(function* () {
         mode: {
           kind: "lines",
           filter: (line) => (line.trim() !== "" && eventInScope(session, line) ? line : null),
+          streaming: !request.query.has("until"),
         },
       });
       // `--until` ends the stream: its end was held for lines the proxy adds, and it adds none.
@@ -3489,7 +3475,11 @@ const make = Effect.gen(function* () {
           conn,
           request,
           pathTo(request, "containers", own.found.id),
-          action === "attach" ? { kind: "hijack" } : undefined,
+          action === "attach"
+            ? { kind: "hijack" }
+            : following || action === "wait"
+              ? { kind: "pass", streaming: true }
+              : undefined,
         );
         return yield* following ? streaming(session, conn, own.found.id, passing) : passing;
       }

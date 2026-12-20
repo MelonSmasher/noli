@@ -403,8 +403,11 @@ class LineSplitter {
 }
 
 export type ResponseMode =
-  /** Passed on as it arrives, headers first. */
-  | { readonly kind: "pass" }
+  /**
+   * Passed on as it arrives, headers first. `streaming`: an answer with no natural end (`logs -f`,
+   * a live `stats`, `wait`), where a client that half-closes has left.
+   */
+  | { readonly kind: "pass"; readonly streaming?: boolean }
   /**
    * Read whole and held until `release`, so the proxy records what Docker made before the
    * client can use it (a create's answer: the CLI attaches the moment it has the ID).
@@ -416,7 +419,12 @@ export type ResponseMode =
    * A 200 is passed on line by line, each through `filter` (null drops it); its end is held
    * until `endLines`, so the proxy can add lines once Docker has finished.
    */
-  | { readonly kind: "lines"; readonly filter: (line: string) => string | null }
+  | {
+      readonly kind: "lines";
+      readonly filter: (line: string) => string | null;
+      /** As for `pass`: `events` without `until`. */
+      readonly streaming?: boolean;
+    }
   /** A hijacked call: once Docker answers it, both connections become a raw byte pipe. */
   | { readonly kind: "hijack" }
   /**
@@ -534,16 +542,17 @@ export class ProxyConnection {
     sending.catch(() => undefined);
     // A client that leaves mid-answer (a quiet `logs -f`) would otherwise hold the engine's
     // connection until the engine next writes. The server is half-open, so leaving shows as `end`,
-    // but so does a client that half-closes after its request: `end` counts only once the answer
-    // is open-ended (chunked or until close). A captured answer is still read whole.
+    // but so does a client that half-closes after its request: `end` counts only for a streaming
+    // call once its answer has begun. A full close counts always; a captured answer is read whole.
     const gone = () => engine.socket.destroy();
     const unwatch = () => {
       this.clientSocket.off("end", gone);
       this.clientSocket.off("close", gone);
     };
     const watching = mode.kind !== "capture";
+    const streaming = (mode.kind === "pass" || mode.kind === "lines") && mode.streaming === true;
     const openEnded = () => {
-      if (!watching) return;
+      if (!watching || !streaming) return;
       if (this.clientSocket.readableEnded) gone();
       else this.clientSocket.on("end", gone);
     };
