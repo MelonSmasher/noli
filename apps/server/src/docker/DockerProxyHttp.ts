@@ -451,7 +451,7 @@ export class ProxyConnection {
     null;
 
   readonly clientSocket: NodeNet.Socket;
-  private readonly engineSocketPath: string;
+  private engineSocketPath: string;
   private held: Buffer | null = null;
 
   constructor(clientSocket: NodeNet.Socket, engineSocketPath: string) {
@@ -485,6 +485,16 @@ export class ProxyConnection {
     socket.on("error", () => socket.destroy());
     this.upstream = { socket, reader: new SocketReader(socket) };
     return this.upstream;
+  }
+
+  /**
+   * The engine the next request was checked against: after a switch, the open engine connection
+   * is dropped so the request isn't forwarded to the engine it wasn't checked against.
+   */
+  useEngine(socketPath: string): void {
+    if (socketPath === this.engineSocketPath) return;
+    this.closeEngine();
+    this.engineSocketPath = socketPath;
   }
 
   async respond(data: Buffer): Promise<void> {

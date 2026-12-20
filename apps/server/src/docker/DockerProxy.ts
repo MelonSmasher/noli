@@ -3373,6 +3373,7 @@ const make = Effect.gen(function* () {
     if (session === null) {
       return yield* respond(conn, request, 502, "Noli: the Docker engine isn't answering.");
     }
+    conn.useEngine(session.engineSocket);
     return yield* route(session, conn, request).pipe(
       Effect.catchTags({
         DockerLookupFailed: (error) => respond(conn, request, 502, error.message),
