@@ -453,11 +453,26 @@ const NOLI_LABEL = /^codes\.noli\./;
 /** A volume Noli made for a request: which request, so its cleanup finds only those. */
 const NONCE_LABEL = "codes.noli.nonce";
 const toJsonText = (value: unknown): string => JSON.stringify(value) ?? "null";
+/** Go's `strings.TrimSpace`: unlike `trim()`, it keeps U+FEFF. */
+const GO_TRIM =
+  /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+const goTrim = (value: string) => value.replace(GO_TRIM, "");
 /** A query flag as Docker reads it: absent is `fallback`; empty, 0, no, false and none are off. */
 export const dockerQueryFlag = (query: URLSearchParams, key: string, fallback = false) => {
   const value = query.get(key);
   if (value === null) return fallback;
-  return !["", "0", "no", "false", "none"].includes(value.trim().toLowerCase());
+  return !["", "0", "no", "false", "none"].includes(goTrim(value).toLowerCase());
+};
+/** Go's zero time, which Docker reads as no `until` at all. */
+const GO_ZERO_TIME_MS = Date.parse("0001-01-01T00:00:00Z");
+/** Whether `events` ends by itself: an `until` Docker reads as a time after Go's zero. */
+export const dockerEventsBounded = (query: URLSearchParams) => {
+  const until = goTrim(query.get("until") ?? "");
+  if (until === "") return false;
+  const seconds = Number(until);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(until);
+  // One Docker can't read answers 400, which ends too.
+  return Number.isNaN(ms) || ms > GO_ZERO_TIME_MS;
 };
 const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 
@@ -3389,8 +3404,7 @@ const make = Effect.gen(function* () {
         mode: {
           kind: "lines",
           filter: (line) => (line.trim() !== "" && eventInScope(session, line) ? line : null),
-          // Docker reads an empty `until` as none.
-          streaming: (request.query.get("until") ?? "").trim() === "",
+          streaming: !dockerEventsBounded(request.query),
         },
       });
       // `--until` ends the stream: its end was held for lines the proxy adds, and it adds none.

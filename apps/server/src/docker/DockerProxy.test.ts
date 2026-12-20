@@ -29,6 +29,7 @@ import {
   DockerProxy,
   classicBuildSteps,
   dockerAgentEnvironment,
+  dockerEventsBounded,
   dockerLogText,
   dockerQueryFlag,
   layer as layerDockerProxy,
@@ -90,8 +91,24 @@ describe("dockerQueryFlag", () => {
     ["stream=None", "stream", true, false],
     ["stream=false", "stream", true, false],
     ["", "stream", true, true],
+    // Go's TrimSpace keeps U+FEFF, so to Docker this is a value, and on.
+    ["follow=%EF%BB%BF", "follow", false, true],
+    ["follow=%20no%20", "follow", false, false],
   ] as const)("%s: %s", (search, key, fallback, expected) => {
     expect(dockerQueryFlag(new URLSearchParams(search), key, fallback)).toBe(expected);
+  });
+
+  it.each([
+    ["", false],
+    ["until=", false],
+    // Go's zero time is no `until` to Docker.
+    ["until=-62135596800", false],
+    ["until=0001-01-01T00:00:00Z", false],
+    ["until=0", true],
+    ["until=1700000000.5", true],
+    ["until=2026-12-20T00:00:00Z", true],
+  ] as const)("events %j ends by itself: %s", (search, expected) => {
+    expect(dockerEventsBounded(new URLSearchParams(search))).toBe(expected);
   });
 });
 
