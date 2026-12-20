@@ -343,13 +343,16 @@ function DockerThreadBlockBody({
   // The last one seen is kept while hidden, so a change made meanwhile still reads the list again.
   const accessDigest = resources.data?.access ?? null;
   const readAt = useRef(accessDigest);
-  const readAccess = useEffectEvent(() => access.refresh());
+  // The first digest is a change too when the list failed to load, as while Docker was down.
+  const readAccess = useEffectEvent((first: boolean) => {
+    if (!first || access.error !== null) access.refresh();
+  });
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- the access list is a server query; a new digest from the lanes reads it again
   useEffect(() => {
     if (accessDigest === null) return;
     const previous = readAt.current;
     readAt.current = accessDigest;
-    if (previous !== null && previous !== accessDigest) readAccess();
+    if (previous !== accessDigest) readAccess(previous === null);
   }, [accessDigest]);
   const ref = { environmentId, threadId };
   const shell = useQuietThreadShell(ref);
