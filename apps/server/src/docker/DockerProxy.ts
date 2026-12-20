@@ -3657,8 +3657,11 @@ const make = Effect.gen(function* () {
     Stream.map((next) => next.dockerPolicy.agentSockets),
     Stream.changes,
     Stream.filter((on) => !on),
+    // Listed under the lock: a hold that read the setting before it changed has bound by then.
     Stream.runForEach(() =>
-      binding.withPermit(Effect.forEach([...bound.values()], closeBound, { discard: true })),
+      binding.withPermit(
+        Effect.suspend(() => Effect.forEach([...bound.values()], closeBound, { discard: true })),
+      ),
     ),
     Effect.forkScoped,
   );
