@@ -516,6 +516,8 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
   const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Why nothing was removed; it stays through the fresh preview until the user changes something.
+  const [applyError, setApplyError] = useState<string | null>(null);
   // Only the newest preview's answer is shown; an older one may land after it.
   const latest = useRef(0);
 
@@ -543,18 +545,16 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
 
   // Sizes come from the last disk count; count again so the estimate is current.
   const countDisk = useEffectEvent(() => refreshDiskUse({ environmentId, input: {} }));
-  // Once the user has changed tab or ticks, their own preview answers; the default one would
-  // land later and replace it.
-  const loadFirst = useEffectEvent(() => {
-    if (latest.current === 0) void load(preset, DOCKER_CLEANUP_DEFAULT_KINDS, []);
-  });
+  // A tab or ticks changed during the count were previewed with the old sizes; read them again.
+  const loadCounted = useEffectEvent(() => void load(preset, kinds, toggled));
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- counts disk use and reads the first plan from the machine when the dialog opens
   useEffect(() => {
-    void countDisk().then(loadFirst);
+    void countDisk().then(loadCounted);
   }, []);
 
   const switchTab = (next: DockerCleanupPreset) => {
     if (next === preset) return;
+    setApplyError(null);
     setPreset(next);
     setPlan(null);
     void load(next, kinds, toggled);
@@ -562,6 +562,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
 
   const toggleKind = (kind: DockerCleanupKind) => {
     const next = kinds.includes(kind) ? kinds.filter((each) => each !== kind) : [...kinds, kind];
+    setApplyError(null);
     setKinds(next);
     void load(preset, next, toggled);
   };
@@ -571,6 +572,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
     const next = toggled.some((each) => keyOf(each) === key)
       ? toggled.filter((each) => keyOf(each) !== key)
       : [...toggled, { kind: item.kind, id: item.id }];
+    setApplyError(null);
     setToggled(next);
     void load(preset, kinds, next);
   };
@@ -578,11 +580,11 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
   const confirm = async () => {
     if (plan === null || stale) return;
     setApplying(true);
-    setError(null);
+    setApplyError(null);
     const result = await apply({ environmentId, input: { planToken: plan.planToken } });
     setApplying(false);
     if (result._tag !== "Success") {
-      setError(failureText(result, gt`The cleanup could not start.`));
+      setApplyError(failureText(result, gt`The cleanup could not start.`));
       // A refused token is spent or expired; a fresh plan lets the user try again.
       void load(preset, kinds, toggled);
       return;
@@ -694,6 +696,11 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
                 <NotIncluded plan={shown} />
               </>
             )}
+            {applyError !== null ? (
+              <p role="alert" className="text-sm text-destructive-foreground">
+                {applyError}
+              </p>
+            ) : null}
             {error !== null ? (
               <p role="alert" className="text-sm text-destructive-foreground">
                 {error}
