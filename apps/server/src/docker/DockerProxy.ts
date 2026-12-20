@@ -1625,25 +1625,36 @@ const make = Effect.gen(function* () {
 
   const reduceList = (session: Session, kind: "container" | "volume" | "network", body: Buffer) => {
     const parsed = parseJson(body);
+    // IDs aren't secret, and compose finds its stacks by label: a hidden item keeps both, so
+    // `compose down` or `stats` acts on it by ID, and the proxy asks or refuses there.
+    const composeLabels = (json: Json) => ({
+      Labels: Object.fromEntries(
+        Object.entries(record(json.Labels)).filter(([key]) =>
+          key.startsWith("com.docker.compose."),
+        ),
+      ),
+    });
     const reduce = (item: unknown) => {
       const json = record(item);
       if (kind === "container") {
         if (inScope(session, rowOf(session, "container", text(json.Id))?.owner)) return item;
         if (accessRowOf(session, "container", text(json.Id)) !== undefined) return item;
         return {
+          Id: json.Id,
           Names: json.Names,
           Image: json.Image,
           State: json.State,
           Status: json.Status,
           Ports: json.Ports,
+          ...composeLabels(json),
         };
       }
       if (kind === "network") {
-        if (BUILT_IN_NETWORKS.has(text(json.Name)) || json.Name === "host") return item;
+        if (BUILT_IN_NETWORKS.has(text(json.Name))) return item;
         return inScope(session, rowOf(session, "network", text(json.Id))?.owner) ||
           accessRowOf(session, "network", text(json.Id)) !== undefined
           ? item
-          : { Name: json.Name };
+          : { Name: json.Name, Id: json.Id, ...composeLabels(json) };
       }
       const identity = { id: text(json.Name), createdAtMs: timeMs(json.CreatedAt) };
       const row = rowOf(session, "volume", identity.id);
@@ -1652,7 +1663,7 @@ const make = Effect.gen(function* () {
         inScope(session, row.owner)) ||
         (row === undefined && accessOf(session, "volume", identity) !== undefined)
         ? item
-        : { Name: json.Name };
+        : { Name: json.Name, ...composeLabels(json) };
     };
     if (kind === "volume") {
       const list = record(parsed);
