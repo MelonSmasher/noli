@@ -5,7 +5,6 @@ import {
 } from "@noli/client-runtime/docker/thread-block";
 import { dockerResourceName } from "@noli/client-runtime/docker/stack-map";
 import { dockerResourcesInput } from "@noli/client-runtime/state/docker";
-import type { ThreadStructureVisibleTurnItem } from "@noli/client-runtime/state/models";
 import {
   dockerLaneId,
   type DockerAccessEntry,
@@ -17,17 +16,13 @@ import {
   type ThreadId,
 } from "@noli/contracts";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { LockIcon, ShieldAlertIcon } from "lucide-react";
+import { LockIcon } from "lucide-react";
 import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
 import { dockerEnvironment } from "../../state/docker";
-import {
-  useQuietThreadShell,
-  useQuietThreadVisibleTurnItems,
-  useServerConfigs,
-} from "../../state/entities";
+import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { HiddenThreadContext } from "../chat/backgroundThread";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
@@ -49,42 +44,6 @@ import {
 } from "./dockerSurfaceContext";
 import { dockerStateLabel } from "./DockerSchematic";
 import { DockerVolumeFilesDialog } from "./DockerVolumeFilesDialog";
-
-/** Docker notices are system notices with this ID prefix (see `DockerApprovals.notice`). */
-const DOCKER_NOTICE_PREFIX = "turn-item:docker-notice:";
-/** Refusals the block shows, newest first. */
-const NOTICES_SHOWN = 2;
-
-interface DockerNotice {
-  readonly id: string;
-  readonly runId: string | null;
-  readonly message: string;
-}
-
-const NO_NOTICES: ReadonlyArray<DockerNotice> = [];
-// Read once per change of the thread's item list, not per render.
-const noticesByItems = new WeakMap<
-  ReadonlyArray<ThreadStructureVisibleTurnItem>,
-  ReadonlyArray<DockerNotice>
->();
-
-/** The thread's latest Docker refusals: they hold no row of their own in the thread. */
-function dockerNotices(
-  items: ReadonlyArray<ThreadStructureVisibleTurnItem>,
-): ReadonlyArray<DockerNotice> {
-  const known = noticesByItems.get(items);
-  if (known !== undefined) return known;
-  const notices: Array<DockerNotice> = [];
-  for (let index = items.length - 1; index >= 0 && notices.length < NOTICES_SHOWN; index -= 1) {
-    const { item } = items[index]!;
-    if (item.type === "system_notice" && item.id.startsWith(DOCKER_NOTICE_PREFIX)) {
-      notices.push({ id: item.id, runId: item.runId, message: item.message });
-    }
-  }
-  const found = notices.length === 0 ? NO_NOTICES : notices;
-  noticesByItems.set(items, found);
-  return found;
-}
 
 /** Lit only while it runs; a dead container, or one waiting to be removed, is warned. */
 function StateDot({ container }: { readonly container: DockerResource }) {
@@ -356,7 +315,6 @@ function DockerThreadBlockBody({
   }, [accessDigest]);
   const ref = { environmentId, threadId };
   const shell = useQuietThreadShell(ref);
-  const notices = dockerNotices(useQuietThreadVisibleTurnItems(ref));
   const laneId = dockerLaneId({ kind: "thread", threadId, projectId });
   const lane = resources.data?.lanes.find((each) => each.id === laneId) ?? null;
   const stats = {
@@ -371,10 +329,7 @@ function DockerThreadBlockBody({
     observe: onScreen.observe,
   };
   const entries = access.data?.entries ?? [];
-  // A refusal belongs to the work under way; older ones stay in the thread's history.
-  const latestRunId = shell?.latestRun?.runId ?? null;
-  const refusals = notices.filter((notice) => notice.runId === latestRunId);
-  if (lane === null && entries.length === 0 && refusals.length === 0) return null;
+  if (lane === null && entries.length === 0) return null;
   const view = lane === null ? null : dockerThreadBlockView(lane);
   const name = shell?.title ?? gt`this thread`;
   const running = lane?.counts.running ?? 0;
@@ -441,20 +396,6 @@ function DockerThreadBlockBody({
                 {gt`and ${{ count: view.hiddenContainers }} more`}
               </span>
             ) : null}
-            {refusals.map((notice) => (
-              <div
-                key={notice.id}
-                className="mx-2.5 mt-1.5 flex items-start gap-2 rounded-sm border border-warning/45 bg-warning/8 px-2 py-1.5"
-              >
-                <ShieldAlertIcon
-                  aria-hidden
-                  className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
-                />
-                <span className="min-w-0 text-2xs leading-4 text-muted-foreground">
-                  {notice.message.charAt(0).toUpperCase() + notice.message.slice(1)}
-                </span>
-              </div>
-            ))}
             <SharedList
               environmentId={environmentId}
               threadId={threadId}
@@ -484,7 +425,7 @@ function DockerThreadBlockBody({
 
 /**
  * A thread's Docker block, as a flat list like its sibling rows: each container with its port,
- * image and memory, named volumes beneath, refusals inline, what of yours the thread may act on
+ * image and memory, named volumes beneath, what of yours the thread may act on
  * with Revoke, and Open Docker. Shown only when there is something to show.
  */
 export function DockerThreadBlock(props: {
