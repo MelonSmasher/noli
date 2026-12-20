@@ -23,8 +23,8 @@ const exempt = (bundle: string, name = "pingdotgg") =>
 
 it("reads the generated manifest's records", () => {
   expect(licenceRecords(manifest).size).toBe(2);
-  expect(() => licenceRecords("module.exports = {};")).toThrow("not a licence manifest");
-  expect(() => licenceRecords("null")).toThrow("not a licence manifest");
+  expect(() => licenceRecords("module.exports = {};")).toThrow("no entries");
+  expect(() => licenceRecords("null")).toThrow("no entries");
   expect(
     licenceRecords(JSON.stringify({ entries: [{ sourceUrl: FORK, version: "1" }] })).size,
   ).toBe(1);
@@ -47,9 +47,11 @@ it("still fails the same name anywhere else in a bundle", () => {
     false,
   );
   expect(exempt(`{xsourceUrl:"${FORK}",version:"5.0.0-t3.63"}`)).toBe(false);
-  // Not a record: no version, another entry's version, or the record's text inside a string.
+  // Not a record: no version, another entry's version, a version that goes on, or the record's
+  // fields inside a string with no field before them.
   expect(exempt(`{sourceUrl:"${FORK}"}`)).toBe(false);
   expect(exempt(`{sourceUrl:"${FORK}",version:"1.0.0"}`)).toBe(false);
+  expect(exempt(`{sourceUrl:"${FORK}",version:"5.0.0-t3.63"+suffix}`)).toBe(false);
   expect(exempt(`const banner='sourceUrl:"${FORK}",version:"5.0.0-t3.63"';`)).toBe(false);
   expect(exempt(`cond ? sourceUrl : "${FORK}"`)).toBe(false);
   expect(exempt(`{"not-sourceUrl":"${FORK}","version":"5.0.0-t3.63"}`)).toBe(false);

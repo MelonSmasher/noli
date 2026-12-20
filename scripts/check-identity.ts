@@ -72,7 +72,8 @@ if (values.built === true) {
     try {
       for (const record of licenceRecords(NodeFS.readFileSync(file, "utf8"))) licences.add(record);
     } catch (error) {
-      findings.push(`${manifest}: not a licence manifest (${String(error)})`);
+      const reason = error instanceof Error ? error.message : String(error);
+      findings.push(`${manifest}: not a licence manifest (${reason})`);
     }
   }
   for (const root of table.BUILT_ROOTS) {

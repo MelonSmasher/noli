@@ -2,7 +2,7 @@
  * Third-party licence attribution in a built bundle. The licence list names where each package's
  * code came from (its `sourceUrl`), a fork included, and that is credit, not identity. Only those
  * exact records are exempt from `check-identity --built`: a `sourceUrl` field followed by its
- * `version` field, the pair as one entry of the generated manifest gives them.
+ * `version` field, whose pair is an entry of the generated manifest.
  */
 
 const recordKey = (sourceUrl: string, version: string | null) =>
@@ -20,7 +20,7 @@ export function licenceRecords(manifestText: string): Set<string> {
   const manifest: unknown = JSON.parse(json);
   const entries: unknown =
     typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "entries") : null;
-  if (!Array.isArray(entries)) throw new Error("not a licence manifest: no entries");
+  if (!Array.isArray(entries)) throw new Error("no entries");
   const records = new Set<string>();
   for (const entry of entries as ReadonlyArray<unknown>) {
     if (typeof entry !== "object" || entry === null) continue;
@@ -37,7 +37,7 @@ export function licenceRecords(manifestText: string): Set<string> {
 // ones, each `sourceUrl` starting a field and followed by its own entry's `version`. A string
 // literal ends at its line, so an unclosed quote can't run on into a real record.
 const RECORD =
-  /(?<=[{,]\s*)(?:sourceUrl|"sourceUrl")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*,\s*(?:version|"version")\s*:\s*("(?:[^"\\\r\n]|\\.)*"|null)/dg;
+  /(?<=[{,]\s*)(?:sourceUrl|"sourceUrl")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*,\s*(?:version|"version")\s*:\s*("(?:[^"\\\r\n]|\\.)*"|null)(?=\s*[,}])/dg;
 
 const decoded = (literal: string): unknown => {
   try {
