@@ -1939,10 +1939,14 @@ const make = Effect.gen(function* () {
     return false;
   };
 
-  /** Access to the container was revoked after the thread's `count`-th revoke. */
-  const revokedSince = (session: Session, containerId: string, count: number) =>
-    (session.bound.revoked.at.get(slotKey(session.engineId, `container:${containerId}`)) ?? 0) >
-    count;
+  /** Access to `use` (`<kind>:<id>`) was revoked after the thread's `count`-th revoke. */
+  const revokedAfter = (session: Session, use: string, count: number) =>
+    (session.bound.revoked.at.get(slotKey(session.engineId, use)) ?? 0) > count;
+
+  /** Something a rebuild rests on, its original or what that used, was revoked since `count`. */
+  const replacementRevoked = (session: Session, slot: ReplacementSlot, count: number) =>
+    revokedAfter(session, `container:${slot.originalId}`, count) ||
+    [...slot.uses].some((use) => revokedAfter(session, use, count));
 
   /**
    * The thread renamed or removed a container of yours it has access to: the next create of that
@@ -1953,7 +1957,10 @@ const make = Effect.gen(function* () {
     container: Resolved,
     grant: DockerResources.DockerAccessRow,
     renamedTo: string | null,
+    /** The thread's revoke count before the grant was read: what was revoked since stays out. */
+    revokes: number,
   ) => {
+    if (revokedAfter(session, `container:${container.id}`, revokes)) return;
     if (
       renamedTo !== null &&
       grant.replacementOf !== null &&
@@ -1965,7 +1972,12 @@ const make = Effect.gen(function* () {
     session.bound.slots.set(slotKey(session.engineId, container.name), {
       engineId: session.engineId,
       originalId: container.id,
-      uses: usesOf(session.view, container.json),
+      // A use revoked since isn't the rebuild's to reuse: it asks for that one again.
+      uses: new Set(
+        [...usesOf(session.view, container.json)].filter(
+          (use) => !revokedAfter(session, use, revokes),
+        ),
+      ),
     });
   };
 
@@ -1974,6 +1986,8 @@ const make = Effect.gen(function* () {
     conn: ProxyConnection,
     request: Request,
   ) {
+    // Before anything is read: a revoke from here on can't leave a rebuild standing on it.
+    const revokes = session.bound.revoked.count;
     const read = yield* readJson(conn, request, DockerPolicy.DOCKER_BODY_KEYS.containerCreate);
     if ("refused" in read) return read.refused;
     const builtIn = yield* builtInNetworkNames(session, DockerPolicy.dockerNetworkRefs(read.body));
@@ -2114,6 +2128,15 @@ const make = Effect.gen(function* () {
       const value = request.query.get(key);
       if (value !== null) query.set(key, value);
     }
+    // A revoke while this was checked or made its volumes takes the rebuild's footing with it.
+    if (replacing !== null && replacementRevoked(session, replacing, revokes)) {
+      yield* removeMade;
+      return yield* refuse(
+        conn,
+        request,
+        `Noli: access to what ${label} rebuilds was revoked while it was checked; run it again to ask.`,
+      );
+    }
     const startedMs = session.nowMs;
     const result = yield* orRemoveMade(
       forward(conn, request, {
@@ -2142,6 +2165,11 @@ const make = Effect.gen(function* () {
     const json = record(inspect.body);
     const createdAtMs = timeMs(json.Created) || startedMs;
     const bindRoots = verdict.kind === "allow" ? verdict.bindRoots : [];
+    if (replacing !== null && replacementRevoked(session, replacing, revokes)) {
+      // Revoked while Docker made it: it stays yours, with no access for the thread.
+      yield* release(conn);
+      return outcomeOf(result);
+    }
     if (replacing !== null) {
       // Access of its own, never ownership: deleting the thread never removes the service.
       yield* resources
@@ -2923,8 +2951,8 @@ const make = Effect.gen(function* () {
       query,
     });
     if (result.status !== 204) return outcomeOf(result);
-    if (own.standing.kind === "access" && !revokedSince(session, own.found.id, revokes)) {
-      openSlot(session, own.found, own.standing.grant, null);
+    if (own.standing.kind === "access") {
+      openSlot(session, own.found, own.standing.grant, null, revokes);
     }
     if (!wantsVolumes) return outcomeOf(result);
     // Only its anonymous volumes the thread owns and nobody kept; one still in use stays.
@@ -2964,12 +2992,8 @@ const make = Effect.gen(function* () {
     const result = yield* forward(conn, request, {
       path: pathTo(request, "containers", own.found.id),
     });
-    if (
-      result.status === 204 &&
-      own.standing.kind === "access" &&
-      !revokedSince(session, own.found.id, revokes)
-    ) {
-      openSlot(session, own.found, own.standing.grant, request.query.get("name") ?? "");
+    if (result.status === 204 && own.standing.kind === "access") {
+      openSlot(session, own.found, own.standing.grant, request.query.get("name") ?? "", revokes);
     }
     return outcomeOf(result);
   });
