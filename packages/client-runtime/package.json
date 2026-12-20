@@ -105,6 +105,10 @@
       "types": "./src/docker/stackMap.ts",
       "default": "./src/docker/stackMap.ts"
     },
+    "./docker/thread-block": {
+      "types": "./src/docker/threadBlock.ts",
+      "default": "./src/docker/threadBlock.ts"
+    },
     "./docker/stats": {
       "types": "./src/docker/stats.ts",
       "default": "./src/docker/stats.ts"
