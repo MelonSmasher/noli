@@ -260,8 +260,8 @@ export function DockerApprovalQuestion({
       </div>
     );
   }
-  if (isAccess(detail)) {
-    const stacks = (detail.asks ?? []).filter(isStackAsk);
+  if (isAccess(detail) && detail.asks !== undefined) {
+    const stacks = detail.asks.filter(isStackAsk);
     return (
       <div className="flex min-w-0 flex-col gap-2.5">
         <Headline>
