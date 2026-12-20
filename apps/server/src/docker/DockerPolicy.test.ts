@@ -177,7 +177,7 @@ describe("DockerPolicy.dockerContainerBreaks", () => {
 });
 
 describe("DockerPolicy.dockerCreateFacts", () => {
-  it("names linked containers, and networks by every name but a built-in one", () => {
+  it("names linked containers, and networks by every name but a built-in one, default included", () => {
     const facts = DockerPolicy.dockerCreateFacts({
       HostConfig: { NetworkMode: "private", Links: ["/db:/app/db", "cache:c"] },
       NetworkingConfig: {
@@ -185,7 +185,7 @@ describe("DockerPolicy.dockerCreateFacts", () => {
       },
     });
     expect(facts.containers).toEqual(["db", "cache"]);
-    expect(facts.networks).toEqual(["private", "default", "shareable"]);
+    expect(facts.networks).toEqual(["private", "shareable"]);
   });
 
   it.each([

@@ -122,9 +122,12 @@ export const isWithin = (root: string, path: string) => {
   return path === base || path.startsWith(`${base}/`);
 };
 
-/** `NetworkMode` values that name no network; `EndpointsConfig` keys name networks, so fewer. */
+/**
+ * `NetworkMode` values and `EndpointsConfig` keys that name no network. A plain `docker run` keys
+ * its endpoint `default`, a name Docker reserves.
+ */
 const BUILT_IN_NETWORK_MODES = new Set(["", "default", "bridge", "none", "host"]);
-const BUILT_IN_ENDPOINTS = new Set(["bridge", "none", "host"]);
+const BUILT_IN_ENDPOINTS = new Set(["default", "bridge", "none", "host"]);
 
 /**
  * Where a body names fields the proxy reads, by Docker's spelling: a nested shape is a struct,
