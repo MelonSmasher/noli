@@ -474,6 +474,7 @@ export const dockerEventsBounded = (query: URLSearchParams) => {
   // One Docker can't read answers 400, which ends too.
   return Number.isNaN(ms) || ms > GO_ZERO_TIME_MS;
 };
+const slotKey = (engineId: string, name: string) => `${engineId}\u0000${name}`;
 const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 
 type Json = Record<string, unknown>;
@@ -566,8 +567,8 @@ interface BoundThread {
   /** Exec IDs made through this socket and the container each runs in. */
   readonly execs: Map<string, string>;
   /**
-   * One-shot slots, by name: a container of yours the thread renamed or removed with no
-   * replacement yet, which the next create of that name replaces.
+   * One-shot slots, by engine and name (`slotKey`): a container of yours the thread renamed or
+   * removed with no replacement yet, which the next create of that name on that engine replaces.
    */
   readonly slots: Map<string, ReplacementSlot>;
   /** Open log, attach and exec streams, by the container each reads. */
@@ -1907,8 +1908,8 @@ const make = Effect.gen(function* () {
     if (name === "") return null;
     // One-shot: the create that succeeds uses it up (a create that 404s for a missing image is
     // tried again by the CLI once it has pulled).
-    const slot = session.bound.slots.get(name);
-    if (slot !== undefined && slot.engineId === session.engineId) return slot;
+    const slot = session.bound.slots.get(slotKey(session.engineId, name));
+    if (slot !== undefined) return slot;
     const parsed = dockerReplacementName(name);
     if (parsed === null) return null;
     const original = yield* resolve(session, "container", parsed.original);
@@ -1951,7 +1952,7 @@ const make = Effect.gen(function* () {
       return;
     }
     if (hasReplacement(session, container.id)) return;
-    session.bound.slots.set(container.name, {
+    session.bound.slots.set(slotKey(session.engineId, container.name), {
       engineId: session.engineId,
       originalId: container.id,
       uses: usesOf(session.view, container.json),
@@ -2110,8 +2111,9 @@ const make = Effect.gen(function* () {
       }),
     );
     const id = text(record(parseJson(result.body)).Id);
-    if (result.status === 201 && session.bound.slots.get(name) === replacing) {
-      session.bound.slots.delete(name);
+    const slot = slotKey(session.engineId, name);
+    if (result.status === 201 && session.bound.slots.get(slot) === replacing) {
+      session.bound.slots.delete(slot);
     }
     if (result.status !== 201 || id === "") {
       // What this create made for itself goes with it; the CLI's retry after a pull makes it again.
@@ -3620,7 +3622,17 @@ const make = Effect.gen(function* () {
     ) {
       // A kept-alive connection asks the engine selected now, as every other call does.
       const engine = (yield* inventory.view).state.engine;
-      if (engine?.status === "connected") conn.useEngine(engine.endpoint.socketPath);
+      if (engine?.status !== "connected") {
+        // Closed after: a HEAD client doesn't read the body, so the connection can't be reused.
+        yield* Effect.promise(() =>
+          conn
+            .respond(errorResponse(502, "Noli: the Docker engine isn't answering.", true))
+            .catch(() => undefined),
+        );
+        conn.clientSocket.end();
+        return "done";
+      }
+      conn.useEngine(engine.endpoint.socketPath);
       return yield* pass(conn, request);
     }
     const session = yield* sessionFor(thread);
