@@ -41,6 +41,7 @@ import {
 } from "@noli/contracts";
 import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
 import * as HostProcess from "@noli/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1794,38 +1795,70 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Volumes a container create made before Docker refused it, removed with their rows by one
-   * prune of the unused volumes carrying the request's nonce: a volume made in one's place lacks
-   * it, and one whose create answer was lost still has it. Never fails, so the client always gets
-   * Docker's own error or Noli's refusal.
+   * One volume a failed create may have made: removed, and its row with it, only while it still
+   * carries the request's nonce. Answers why it stayed when that is a failure, null otherwise.
    */
-  const pruneMadeVolumes = Effect.fn("DockerProxy.pruneMadeVolumes")(
-    function* (session: Session, nonce: string) {
-      // From API 1.42 a prune takes only anonymous volumes unless told `all`; older APIs reject it.
-      const all = DockerEngine.compareVersions(session.docker.info.apiVersion, "1.42") >= 0;
-      const filters = toJsonText({
-        label: [`${NONCE_LABEL}=${nonce}`],
-        ...(all ? { all: ["true"] } : {}),
-      });
-      const answer = yield* session.docker.send(
-        "prune volumes",
-        "POST",
-        `/volumes/prune?filters=${encodeURIComponent(filters)}`,
-      );
-      if (answer.status !== 200) {
-        return yield* Effect.logWarning("Docker would not remove a failed create's volumes.", {
-          status: answer.status,
+  const removeMadeVolume = Effect.fnUntraced(function* (
+    session: Session,
+    nonce: string,
+    name: string,
+  ) {
+    const now = yield* session.docker.send("inspect volume", "GET", INSPECT_PATHS.volume(name));
+    if (now.status === 404) return null;
+    if (now.status !== 200) return { volume: name, inspected: now.status };
+    const json = record(now.body);
+    if (record(json.Labels)[NONCE_LABEL] !== nonce) return null;
+    // Docker has no conditional delete, so a volume made under this name after the check above
+    // would go too. Accepted: the window is one round trip, and Docker's own prune has it as well.
+    const answer = yield* session.docker.send(
+      "remove volume",
+      "DELETE",
+      INSPECT_PATHS.volume(name),
+    );
+    if (answer.status === 404) return null;
+    if (answer.status !== 204) return { volume: name, removed: answer.status };
+    yield* resources.remove(session.engineId, [
+      { kind: "volume", dockerId: name, createdAtMs: timeMs(json.CreatedAt) },
+    ]);
+    return null;
+  });
+
+  /**
+   * A failed container create's volumes: the names it set out to make and any Docker lists with
+   * its nonce (checked here too, as an old daemon ignores the filter), each removed on its own.
+   * Never fails, so the client gets Docker's error or Noli's refusal; what stays is logged once.
+   */
+  const removeMadeVolumes = Effect.fn("DockerProxy.removeMadeVolumes")(
+    function* (session: Session, nonce: string, names: ReadonlyArray<string>) {
+      const candidates = new Set(names);
+      const filters = toJsonText({ label: [`${NONCE_LABEL}=${nonce}`] });
+      const listed = yield* session.docker
+        .send("list volumes", "GET", `/volumes?filters=${encodeURIComponent(filters)}`)
+        .pipe(Effect.option);
+      const found = Option.isSome(listed) ? record(listed.value.body).Volumes : undefined;
+      for (const volume of Array.isArray(found) ? found : []) {
+        const json = record(volume);
+        if (record(json.Labels)[NONCE_LABEL] === nonce && text(json.Name) !== "") {
+          candidates.add(text(json.Name));
+        }
+      }
+      const failures: Array<unknown> = [];
+      if (Option.isNone(listed) || listed.value.status !== 200) {
+        failures.push({ listed: Option.isSome(listed) ? listed.value.status : "unreachable" });
+      }
+      for (const name of candidates) {
+        const failure = yield* removeMadeVolume(session, nonce, name).pipe(
+          Effect.catchCause((cause) =>
+            Effect.succeed({ volume: name, cause: Cause.pretty(cause) }),
+          ),
+        );
+        if (failure !== null) failures.push(failure);
+      }
+      if (failures.length > 0) {
+        yield* Effect.logWarning("Could not remove every volume a failed Docker create made.", {
+          failures,
         });
       }
-      const deleted = record(answer.body).VolumesDeleted;
-      const names = Array.isArray(deleted)
-        ? deleted.filter((name): name is string => typeof name === "string")
-        : [];
-      if (names.length === 0) return;
-      yield* resources.remove(
-        session.engineId,
-        names.map((dockerId) => ({ kind: "volume" as const, dockerId })),
-      );
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not remove a failed Docker create's volumes.", cause),
@@ -1995,7 +2028,9 @@ const make = Effect.gen(function* () {
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
     const nonce = NodeCrypto.randomBytes(16).toString("hex");
     const removeMade =
-      checked.missing.length === 0 ? Effect.void : pruneMadeVolumes(session, nonce);
+      checked.missing.length === 0
+        ? Effect.void
+        : removeMadeVolumes(session, nonce, checked.missing);
     // Until Docker answers the create, a failure on the way takes what this request made with it.
     const orRemoveMade = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.onError(() => removeMade));

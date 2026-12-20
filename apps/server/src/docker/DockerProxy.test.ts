@@ -363,19 +363,20 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
   );
 
   it.effect(
-    "a failed create prunes the volumes it made, even one unanswered, never one made in their place",
+    "a failed create removes the volumes it made one by one, even one unanswered, never one made in their place",
     () =>
       Effect.gen(function* () {
         const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
           prefix: "noli-docker-proxy-",
         });
         const enginePath = `${runtimeDir}/engine.sock`;
-        // Each volume's labels, as Docker keeps them.
-        const volumes = new Map<string, Record<string, unknown>>();
+        const made = "2026-12-20T00:00:00Z";
+        // Each volume as Docker keeps it.
+        const volumes = new Map<string, { Labels: Record<string, unknown>; CreatedAt: string }>();
         const sent: Array<string> = [];
-        const prunes: Array<Record<string, string[]>> = [];
         const engineSaw: Array<string> = [];
-        // The forwarded create: while it runs, someone replaces `swapped`; then Docker refuses.
+        // The forwarded create: while it runs, someone replaces `swapped` with theirs and
+        // `recreated` with a volume of the same labels made later; then Docker refuses.
         const server = NodeNet.createServer((socket) => {
           let buffered = "";
           socket.on("data", (chunk: Buffer) => {
@@ -386,7 +387,9 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
             if (buffered.length < end + 4 + length) return;
             engineSaw.push(buffered.slice(0, buffered.indexOf(" HTTP/1.1")));
             buffered = buffered.slice(end + 4 + length);
-            volumes.set("swapped", { "codes.noli.nonce": "theirs" });
+            volumes.set("swapped", { Labels: { "codes.noli.nonce": "theirs" }, CreatedAt: made });
+            const recreated = volumes.get("recreated")!;
+            volumes.set("recreated", { ...recreated, CreatedAt: "2026-12-20T00:00:01Z" });
             const body = `{"message":"No such image: app:dev"}`;
             socket.write(
               `HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
@@ -403,21 +406,27 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
               sent.push(`${method} ${path}`);
               if (method === "POST" && path === "/volumes/create") {
                 const { Name, Labels } = body as { Name: string; Labels: Record<string, unknown> };
-                volumes.set(Name, Labels);
+                volumes.set(Name, { Labels, CreatedAt: made });
                 // Made, but the answer that says so is lost on the way.
                 if (Name === "broken") return { status: 500, body: { message: "driver failed" } };
-                return { status: 201, body: { Name, Labels, CreatedAt: "2026-12-20T00:00:00Z" } };
+                return { status: 201, body: { Name, Labels, CreatedAt: made } };
               }
-              const prune = /^\/volumes\/prune\?filters=(.*)$/.exec(path)?.[1];
-              if (method === "POST" && prune !== undefined) {
-                const filters = JSON.parse(decodeURIComponent(prune)) as Record<string, string[]>;
-                prunes.push(filters);
-                const [key = "", value] = filters.label?.[0]?.split("=") ?? [];
-                const deleted = [...volumes]
-                  .filter(([, labels]) => labels[key] === value)
-                  .map(([name]) => name);
-                for (const name of deleted) volumes.delete(name);
-                return { status: 200, body: { VolumesDeleted: deleted, SpaceReclaimed: 0 } };
+              // An old daemon: the list ignores its filters and answers every volume.
+              if (method === "GET" && path.startsWith("/volumes?")) {
+                const listed = [...volumes].map(([Name, volume]) => ({ Name, ...volume }));
+                return { status: 200, body: { Volumes: listed, Warnings: null } };
+              }
+              const name = decodeURIComponent(/^\/volumes\/([^/?]+)$/.exec(path)?.[1] ?? "");
+              const volume = volumes.get(name);
+              if (method === "GET" && volume !== undefined) {
+                return { status: 200, body: { Name: name, ...volume } };
+              }
+              if (method === "DELETE" && name === "busy") {
+                return { status: 409, body: { message: "volume is in use" } };
+              }
+              if (method === "DELETE" && volume !== undefined) {
+                volumes.delete(name);
+                return { status: 204, body: null };
               }
               return { status: 404, body: { message: "not found" } };
             }),
@@ -450,30 +459,46 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
                 );
               }),
           );
+        const rows = Effect.map(resources.rows("engine-1"), (found) =>
+          [...found.keys()].filter((key) => key.startsWith("volume:")).sort(),
+        );
 
-        const answer = yield* post(["kept:/kept", "swapped:/swapped"]);
+        const answer = yield* post(["kept:/kept", "swapped:/swapped", "recreated:/recreated"]);
         expect(answer).toMatch(/^HTTP\/1\.1 404 /);
         expect(engineSaw).toEqual(["POST /v1.47/containers/create?name=app"]);
-        // One prune by the request's nonce, which takes named volumes only when told `all`.
-        expect(prunes).toEqual([
-          { label: [expect.stringMatching(/^codes\.noli\.nonce=[0-9a-f]{32}$/)], all: ["true"] },
-        ]);
+        expect(sent.some((line) => line.includes("prune"))).toBe(false);
+        // Candidates come from a list filtered by the request's nonce, each inspected just before
+        // its own unforced delete.
+        const listed = sent.findIndex((line) =>
+          /^GET \/volumes\?filters=.*codes\.noli\.nonce%3D[0-9a-f]{32}/.test(line),
+        );
+        expect(listed).toBeGreaterThan(-1);
+        expect(sent.lastIndexOf("GET /volumes/kept")).toBeGreaterThan(listed);
+        expect(sent.lastIndexOf("DELETE /volumes/kept")).toBeGreaterThan(
+          sent.lastIndexOf("GET /volumes/kept"),
+        );
         // Replaced while the create ran: the volume and the record of it are someone else's now.
+        expect(sent).not.toContain("DELETE /volumes/swapped");
+        // Still the request's by its label, so it goes; its row records an earlier creation, so
+        // the row isn't the removed volume's and stays.
+        expect(sent).toContain("DELETE /volumes/recreated");
         expect([...volumes.keys()]).toEqual(["swapped"]);
-        expect((yield* resources.rows("engine-1")).has("volume:kept")).toBe(false);
+        expect(yield* rows).toEqual(["volume:recreated", "volume:swapped"]);
 
         // A volume Docker won't make refuses the create with Docker's error, and the ones made
         // before it go, the failed one too if Docker made it after all: passed on, the create
-        // would have Docker make it itself and no one would own it.
-        const refused = yield* post(["first:/first", "broken:/broken"]);
+        // would have Docker make it itself and no one would own it. One Docker keeps (in use)
+        // doesn't stop the rest.
+        const refused = yield* post(["busy:/busy", "first:/first", "broken:/broken"]);
         expect(refused).toMatch(/^HTTP\/1\.1 500 /);
         expect(refused).toContain("driver failed");
         expect(engineSaw).toHaveLength(1);
-        expect(prunes).toHaveLength(2);
-        expect(prunes[1]!.label).not.toEqual(prunes[0]!.label);
-        expect(sent.some((line) => line.startsWith("DELETE"))).toBe(false);
-        expect([...volumes.keys()]).toEqual(["swapped"]);
-        expect((yield* resources.rows("engine-1")).has("volume:first")).toBe(false);
+        expect(sent).toContain("DELETE /volumes/busy");
+        expect(sent).toContain("DELETE /volumes/first");
+        expect(sent).toContain("DELETE /volumes/broken");
+        expect(sent).not.toContain("DELETE /volumes/swapped");
+        expect([...volumes.keys()]).toEqual(["swapped", "busy"]);
+        expect(yield* rows).toEqual(["volume:busy", "volume:recreated", "volume:swapped"]);
       }).pipe(Effect.scoped),
   );
 

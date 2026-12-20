@@ -182,7 +182,7 @@ export function dockerEngineProduct(
 }
 
 const versionParts = (version: string) => version.split(".").map((part) => Number(part) || 0);
-export const compareVersions = (left: string, right: string) => {
+const compareVersions = (left: string, right: string) => {
   const [a = 0, b = 0] = versionParts(left);
   const [c = 0, d = 0] = versionParts(right);
   return a - c || b - d;

@@ -203,9 +203,14 @@ export class DockerResources extends Context.Service<
       dockerId: string,
       patch: DockerRowPatch,
     ) => Effect.Effect<void, PersistenceSqlError>;
+    /** With `createdAtMs`, a row goes only while it records that creation, not a replacement's. */
     readonly remove: (
       engineId: string,
-      keys: ReadonlyArray<{ readonly kind: DockerRowKind; readonly dockerId: string }>,
+      keys: ReadonlyArray<{
+        readonly kind: DockerRowKind;
+        readonly dockerId: string;
+        readonly createdAtMs?: number;
+      }>,
     ) => Effect.Effect<void, PersistenceSqlError>;
     /** Every row change from now on, so the inventory can classify the resource again. */
     readonly subscribeChanges: Effect.Effect<
@@ -649,19 +654,33 @@ const make = Effect.gen(function* () {
 
   const remove = Effect.fn("DockerResources.remove")(function* (
     engineId: string,
-    keys: ReadonlyArray<{ readonly kind: DockerRowKind; readonly dockerId: string }>,
+    keys: ReadonlyArray<{
+      readonly kind: DockerRowKind;
+      readonly dockerId: string;
+      readonly createdAtMs?: number;
+    }>,
   ) {
     const mirror = (yield* rows(engineId)) as Map<string, DockerResourceRow>;
-    const present = keys.filter(({ kind, dockerId }) => mirror.has(dockerRowKey(kind, dockerId)));
+    const present = keys.filter(({ kind, dockerId, createdAtMs }) => {
+      const row = mirror.get(dockerRowKey(kind, dockerId));
+      return row !== undefined && (createdAtMs === undefined || row.createdAtMs === createdAtMs);
+    });
     if (present.length === 0) return;
     yield* sql
       .withTransaction(
         Effect.forEach(
           present,
-          ({ kind, dockerId }) => sql`
-            DELETE FROM docker_resources
-            WHERE engine_id = ${engineId} AND kind = ${kind} AND docker_id = ${dockerId}
-          `,
+          ({ kind, dockerId, createdAtMs }) =>
+            createdAtMs === undefined
+              ? sql`
+                  DELETE FROM docker_resources
+                  WHERE engine_id = ${engineId} AND kind = ${kind} AND docker_id = ${dockerId}
+                `
+              : sql`
+                  DELETE FROM docker_resources
+                  WHERE engine_id = ${engineId} AND kind = ${kind} AND docker_id = ${dockerId}
+                    AND created_at = ${createdAtMs}
+                `,
           { discard: true },
         ),
       )
