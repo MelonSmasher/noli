@@ -13,13 +13,16 @@ const manifest = `module.exports = ${JSON.stringify({
   ],
 })};\n`;
 
-/** Whether the first match of `name` in `bundle` is licence attribution. */
-const exempt = (bundle: string, name = "pingdotgg") =>
-  withinSpans(
-    bundle.indexOf(name),
-    name.length,
+/** Whether the first (or last) `pingdotgg` in `bundle` is licence attribution. */
+const exempt = (bundle: string, which: "first" | "last" = "first") => {
+  const index = which === "first" ? bundle.indexOf("pingdotgg") : bundle.lastIndexOf("pingdotgg");
+  expect(index).toBeGreaterThanOrEqual(0);
+  return withinSpans(
+    index,
+    "pingdotgg".length,
     licenceAttributionSpans(bundle, licenceRecords(manifest)),
   );
+};
 
 it("reads the generated manifest's records", () => {
   expect(licenceRecords(manifest).size).toBe(2);
@@ -56,13 +59,9 @@ it("still fails the same name anywhere else in a bundle", () => {
   expect(exempt(`cond ? sourceUrl : "${FORK}"`)).toBe(false);
   expect(exempt(`{"not-sourceUrl":"${FORK}","version":"5.0.0-t3.63"}`)).toBe(false);
   expect(exempt(`{name:"not-a-url",sourceUrl:"pingdotgg",version:"1.0.0"}`)).toBe(false);
-  const second = (bundle: string) =>
-    withinSpans(
-      bundle.lastIndexOf("pingdotgg"),
-      "pingdotgg".length,
-      licenceAttributionSpans(bundle, licenceRecords(manifest)),
-    );
-  expect(second(`{sourceUrl:"${FORK}",version:"5.0.0-t3.63"} // pingdotgg`)).toBe(false);
+  expect(exempt(`{sourceUrl:"${FORK}",version:"5.0.0-t3.63"} // pingdotgg`, "last")).toBe(false);
   // An unclosed quote ends at its line, so the real record after it is still found.
-  expect(second(`{sourceUrl:"open\n,sourceUrl:"${FORK}",version:"5.0.0-t3.63"}`)).toBe(true);
+  expect(exempt(`{sourceUrl:"open\n,sourceUrl:"${FORK}",version:"5.0.0-t3.63"}`, "last")).toBe(
+    true,
+  );
 });
