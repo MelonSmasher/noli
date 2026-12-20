@@ -29,7 +29,7 @@ import { Button } from "../ui/button";
 
 type CommandResult = AtomCommandResult<unknown, unknown>;
 
-export function failureText(result: CommandResult, fallback: string): string | null {
+export function failureText(result: CommandResult, fallback: string | null): string | null {
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return null;
   const failure = squashAtomCommandFailure(result);
   return failure instanceof Error ? failure.message : fallback;
@@ -242,17 +242,24 @@ export function RevokeButton({
     if (session.current !== opened) return;
     setUnread(result._tag !== "Success");
     setStops(result._tag === "Success" ? result.value.stops : []);
+    // Why it couldn't be read: an engine that isn't answering fails the revoke too.
+    if (result._tag !== "Success") setError(failureText(result, null));
   };
-  // Stops only what the dialog showed: a changed answer is shown to confirm again, as Adopt's is.
+  // A list the dialog showed is checked again so a changed one can be confirmed again, as Adopt's
+  // is. A revoke always takes effect: with no list yet, or none readable, it goes straight on,
+  // and the server says in the thread what it couldn't check or stop.
   const confirm = async () => {
-    if (stops === null) return;
     const shown = session.current;
     setBusy(true);
     setError(null);
-    const check = await preview({ environmentId, input });
+    const check = stops === null || unread ? null : await preview({ environmentId, input });
     if (session.current !== shown) return;
-    // A failed re-read doesn't hold the revoke back: it always takes effect.
-    if (check._tag === "Success" && stopKeys(check.value.stops) !== stopKeys(stops)) {
+    if (
+      check !== null &&
+      stops !== null &&
+      check._tag === "Success" &&
+      stopKeys(check.value.stops) !== stopKeys(stops)
+    ) {
       setBusy(false);
       setUnread(false);
       setStops(check.value.stops);
@@ -330,11 +337,7 @@ export function RevokeButton({
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button
-            variant="destructive"
-            disabled={stops === null || busy}
-            onClick={() => void confirm()}
-          >
+          <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>
             <T>Revoke</T>
           </Button>
         </AlertDialogFooter>
