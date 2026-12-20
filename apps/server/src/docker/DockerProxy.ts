@@ -3658,7 +3658,10 @@ const make = Effect.gen(function* () {
           return;
         }
         yield* serve(thread, socket, status.endpoint.socketPath);
-      }),
+      }).pipe(
+        // Unbound while it waited for the engine: `serve` never took the socket to close it.
+        Effect.onInterrupt(() => Effect.sync(() => socket.destroy())),
+      ),
     );
     thread.fibers.add(fiber);
     fiber.addObserver(() => thread.fibers.delete(fiber));
