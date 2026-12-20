@@ -68,8 +68,8 @@ export class ThreadReferenceHost extends Context.Service<
     readonly thread: (threadId: ThreadId) => Effect.Effect<ThreadPresence>;
     /**
      * The message in `threadId` carrying `referenceId` for `source`: `messageId` once it was
-     * found, else among recent user messages sent while the grant was open, from `sinceMs` until
-     * `untilMs`. A message sent after the grant lapsed never revives it.
+     * found, else among recent user messages sent or edited while the grant was open, from
+     * `sinceMs` until `untilMs`. A message sent after the grant lapsed never revives it.
      */
     readonly submission: (input: {
       readonly threadId: ThreadId;
@@ -114,6 +114,20 @@ export const carriesReference = (
         record.citation.environmentId === source.environmentId &&
         record.citation.threadId === source.threadId,
   );
+
+/**
+ * Whether the user sent this message, or last edited it while queued, while the grant was open:
+ * an edit keeps the message's `createdAt`, so a chip added then is only seen by its `updatedAt`.
+ */
+export const sentWhileOpen = (
+  message: Pick<OrchestrationV2ConversationMessage, "createdAt" | "updatedAt">,
+  sinceMs: number,
+  untilMs: number,
+) =>
+  [message.createdAt, message.updatedAt].some((at) => {
+    const ms = DateTime.toEpochMillis(at);
+    return ms >= sinceMs && ms < untilMs;
+  });
 
 /** A run that started reached the agent; one rolled back is off the conversation's path. */
 export const runState = (
@@ -217,6 +231,23 @@ const make = Effect.gen(function* () {
     ),
     submission: Effect.fn("ThreadReferenceHost.submission")(
       function* ({ threadId, referenceId, source, sinceMs, untilMs, messageId }) {
+        const pick = Effect.fnUntraced(function* (
+          messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+        ) {
+          let best: ReferenceSubmission = { state: "none", messageId: null };
+          for (const message of messages) {
+            if (
+              (messageId === null && !sentWhileOpen(message, sinceMs, untilMs)) ||
+              !carriesReference(message, referenceId, source)
+            ) {
+              continue;
+            }
+            const found = yield* stateOf(threadId, message);
+            if (found.state === "active") return found;
+            if (found.state === "pending") best = found;
+          }
+          return best;
+        });
         const { messages } = yield* threads.getThreadRecords(
           threadId,
           ["messages"],
@@ -224,20 +255,19 @@ const make = Effect.gen(function* () {
             ? { messageRoles: ["user"], recentMessageLimit: RECENT_USER_MESSAGES }
             : { messageIds: [messageId] },
         );
-        let best: ReferenceSubmission = { state: "none", messageId: null };
-        for (const message of messages) {
-          const sentAt = DateTime.toEpochMillis(message.createdAt);
-          if (
-            (messageId === null && (sentAt < sinceMs || sentAt >= untilMs)) ||
-            !carriesReference(message, referenceId, source)
-          ) {
-            continue;
-          }
-          const found = yield* stateOf(threadId, message);
-          if (found.state === "active") return found;
-          if (found.state === "pending") best = found;
-        }
-        return best;
+        const found = yield* pick(messages);
+        if (found.state !== "none" || messageId !== null) return found;
+        // An edited queued message keeps its place by `createdAt`, so newer ones can push it out;
+        // its run may have started since.
+        const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+          runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
+        });
+        if (runs.length === 0) return found;
+        const queued = yield* threads.getMessagesById(
+          threadId,
+          runs.map((run) => run.userMessageId),
+        );
+        return yield* pick([...queued.values()]);
       },
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not check a thread reference's message", { cause }).pipe(
