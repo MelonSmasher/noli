@@ -22,6 +22,7 @@ import {
   type DockerDiskUse,
   type DockerEndpointSource,
   type DockerEngineStatus,
+  dockerLaneId,
   type DockerLane,
   type DockerResource,
   type DockerResourceCounts,
@@ -794,11 +795,13 @@ function InferredLane({ lane }: { readonly lane: DockerLane }) {
   const gt = useGT();
   const { environmentId, operate } = useDockerSurface();
   const threadId = lane.inferredThreadId;
-  const containers = lane.rows.filter((row) => row.kind === "container");
+  // A drawn container's volumes and networks can belong to another lane, shown there.
+  const own = lane.rows.filter((row) => dockerLaneId(row.owner, row.inferredThreadId) === lane.id);
+  const containers = own.filter((row) => row.kind === "container");
   const stack = containers.find((row) => row.compose !== undefined)?.compose?.project;
   const shown = [
     ...containers,
-    ...lane.rows.filter((row) => row.kind !== "container" && (row.access?.length ?? 0) > 0),
+    ...own.filter((row) => row.kind !== "container" && (row.access?.length ?? 0) > 0),
   ];
   const first = lane.rows[0];
   const headingId = `docker-lane-heading-${lane.id}`;
@@ -874,8 +877,10 @@ function InferredLane({ lane }: { readonly lane: DockerLane }) {
 /** Yours: what agents may see, which thread was given access, and Revoke. */
 function YoursSection({ lane }: { readonly lane: DockerLane }) {
   const gt = useGT();
-  const running = lane.rows.filter((row) => row.kind === "container" && row.state === "running");
-  const granted = lane.rows.filter(
+  // A drawn container's volumes and networks can belong to another lane, shown and counted there.
+  const own = lane.rows.filter((row) => dockerLaneId(row.owner, row.inferredThreadId) === lane.id);
+  const running = own.filter((row) => row.kind === "container" && row.state === "running");
+  const granted = own.filter(
     (row) => row.access !== undefined && row.access.length > 0 && !running.includes(row),
   );
   const rows = [...running, ...granted];
