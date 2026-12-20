@@ -16444,7 +16444,7 @@
   "fd380e2ee0ae2ae5": "Los agentes pueden actuar sobre los recursos de este proyecto",
   "111fefa903f0c83a": "No solo los de su propio hilo: contenedores, volúmenes y redes que conserva el proyecto.",
   "64b3ef6d02317c8a": "Carpetas que los agentes pueden montar",
-  "4e112aea40291ded": "Permitidas en este proyecto además de su carpeta y sus worktrees de git. Una regla Rechazar de arriba sigue teniendo prioridad.",
+  "68cdca3314652bba": "Permitidas en este proyecto además de su carpeta y los worktrees de sus hilos. Una regla Rechazar de arriba sigue teniendo prioridad.",
   "11857db14efae8eb": ["Quitar ", ["folder"]],
   "dc67b74a66a68e76": "Codex: siempre para Docker en este proyecto",
   "910572ea96f869c1": "Noli deja que los hilos de Codex de este proyecto ejecuten comandos de Docker fuera de la sandbox de Codex sin preguntar, en Aceptar ediciones automáticamente. Cada uno sigue pasando por el socket de Docker del hilo.",

@@ -350,7 +350,7 @@ export function DockerAccessSettings({
           {project.allowedBindRoots.length > 0 ? (
             <SettingsRow
               title={gt`Folders agents may mount`}
-              description={gt`Allowed for this project besides its folder and its git worktrees. A Refuse rule above still wins.`}
+              description={gt`Allowed for this project besides its folder and its threads' worktrees. A Refuse rule above still wins.`}
             >
               <ul className="flex flex-col gap-1 pb-2">
                 {project.allowedBindRoots.map((root) => (

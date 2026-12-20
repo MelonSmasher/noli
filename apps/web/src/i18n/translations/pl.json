@@ -17852,7 +17852,7 @@
   "fd380e2ee0ae2ae5": "Agenci mogą działać na zasobach tego projektu",
   "111fefa903f0c83a": "Nie tylko własnego wątku: kontenery, woluminy i sieci, które zachowuje projekt.",
   "64b3ef6d02317c8a": "Foldery, które agenci mogą montować",
-  "4e112aea40291ded": "Dozwolone w tym projekcie oprócz jego folderu i jego worktree gita. Reguła Odmawiaj powyżej nadal ma pierwszeństwo.",
+  "68cdca3314652bba": "Dozwolone w tym projekcie oprócz jego folderu i worktree jego wątków. Reguła Odmawiaj powyżej nadal ma pierwszeństwo.",
   "11857db14efae8eb": ["Usuń ", ["folder"]],
   "dc67b74a66a68e76": "Codex: zawsze dla Dockera w tym projekcie",
   "910572ea96f869c1": "W trybie Automatyczne akceptowanie zmian Noli pozwala wątkom Codex tego projektu uruchamiać polecenia Dockera poza piaskownicą Codex bez pytania. Każde nadal przechodzi przez gniazdo Dockera wątku.",

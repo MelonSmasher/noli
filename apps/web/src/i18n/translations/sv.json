@@ -16382,7 +16382,7 @@
   "fd380e2ee0ae2ae5": "Agenter får hantera det här projektets resurser",
   "111fefa903f0c83a": "Inte bara den egna trådens: containrar, volymer och nätverk som projektet behåller.",
   "64b3ef6d02317c8a": "Mappar som agenter får montera",
-  "4e112aea40291ded": "Tillåtna för det här projektet utöver dess mapp och dess git-worktrees. En Neka-regel ovan gäller fortfarande först.",
+  "68cdca3314652bba": "Tillåtna för det här projektet utöver dess mapp och dess trådars worktrees. En Neka-regel ovan gäller fortfarande först.",
   "11857db14efae8eb": ["Ta bort ", ["folder"]],
   "dc67b74a66a68e76": "Codex: alltid för Docker i det här projektet",
   "910572ea96f869c1": "I Godkänn ändringar automatiskt låter Noli det här projektets Codex-trådar köra Docker-kommandon utanför Codex sandlåda utan att fråga. Varje kommando går fortfarande via trådens Docker-socket.",

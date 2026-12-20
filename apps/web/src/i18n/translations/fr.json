@@ -16528,7 +16528,7 @@
   "fd380e2ee0ae2ae5": "Les agents peuvent agir sur les ressources de ce projet",
   "111fefa903f0c83a": "Pas seulement celles de leur propre fil : conteneurs, volumes et réseaux que le projet conserve.",
   "64b3ef6d02317c8a": "Dossiers que les agents peuvent monter",
-  "4e112aea40291ded": "Autorisés pour ce projet en plus de son dossier et de ses worktrees git. Une règle Refuser ci-dessus reste prioritaire.",
+  "68cdca3314652bba": "Autorisés pour ce projet en plus de son dossier et des worktrees de ses fils. Une règle Refuser ci-dessus reste prioritaire.",
   "11857db14efae8eb": ["Retirer ", ["folder"]],
   "dc67b74a66a68e76": "Codex : toujours pour Docker dans ce projet",
   "910572ea96f869c1": "Noli laisse les fils Codex de ce projet exécuter des commandes Docker hors de la sandbox de Codex sans demander, en mode Accepter les modifications automatiquement. Chacune passe toujours par le socket Docker du fil.",

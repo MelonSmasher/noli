@@ -871,6 +871,8 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
+    /** Only this project's threads, the most recently updated `limit` of them. */
+    readonly project?: { readonly projectId: ProjectId; readonly limit: number };
   }) => Effect.Effect<
     ReadonlyArray<{ readonly threadId: ThreadId; readonly worktreePath: string }>,
     ProjectionStoreV2Error
@@ -11460,7 +11462,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         FROM orchestration_v2_projection_threads
         WHERE deleted_at IS NULL
           ${options?.includeArchived === true ? sql`` : sql`AND archived_at IS NULL`}
+          ${options?.project === undefined ? sql`` : sql`AND project_id = ${options.project.projectId}`}
           AND json_extract(payload_json, '$.worktreePath') IS NOT NULL
+        ${
+          options?.project === undefined
+            ? sql``
+            : sql`ORDER BY updated_at DESC LIMIT ${options.project.limit}`
+        }
       `.pipe(
         Effect.map((rows) =>
           rows.map((row) => ({

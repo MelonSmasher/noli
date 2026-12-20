@@ -65,7 +65,6 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
-import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   COMPOSE_PROJECT_LABEL,
@@ -486,44 +485,8 @@ async function resolveNearest(path: string): Promise<string> {
   }
 }
 
-/** At most this many linked worktrees of a project count as inside it for bind mounts. */
+/** At most this many of a project's thread worktrees count as inside it for bind mounts. */
 const PROJECT_WORKTREES_MAX = 256;
-
-/**
- * Every worktree of the repository at `root`, the main one included, from git's own records and
- * without running git: each linked worktree has `<common dir>/worktrees/<name>/gitdir`, naming
- * its `.git` file. None when `root` is no git checkout.
- */
-export const gitWorktreePaths = async (root: string): Promise<ReadonlyArray<string>> => {
-  const dotGit = NodePath.join(root, ".git");
-  const gitDir = await NodeFSP.readFile(dotGit, "utf8").then(
-    (contents) => {
-      const target = parseGitfileTarget(contents);
-      return target === undefined ? null : NodePath.resolve(root, target);
-    },
-    (error: NodeJS.ErrnoException) => (error.code === "EISDIR" ? dotGit : null),
-  );
-  if (gitDir === null) return [];
-  const common = await NodeFSP.readFile(NodePath.join(gitDir, "commondir"), "utf8").then(
-    (contents) => NodePath.resolve(gitDir, contents.trim()),
-    () => gitDir,
-  );
-  const records = NodePath.join(common, "worktrees");
-  const names = await NodeFSP.readdir(records).catch((): Array<string> => []);
-  const linked = await Promise.all(
-    names.slice(0, PROJECT_WORKTREES_MAX).map((name) =>
-      NodeFSP.readFile(NodePath.join(records, name, "gitdir"), "utf8").then(
-        (contents) =>
-          contents.trim() === ""
-            ? null
-            : NodePath.dirname(NodePath.resolve(records, name, contents.trim())),
-        () => null,
-      ),
-    ),
-  );
-  const main = NodePath.basename(common) === ".git" ? [NodePath.dirname(common)] : [];
-  return [...new Set([...main, ...linked.filter((path): path is string => path !== null)])];
-};
 
 const resolveAll = async (paths: Iterable<string>) => {
   const unique = [...new Set(paths)];
@@ -1356,10 +1319,17 @@ const make = Effect.gen(function* () {
         ? Option.none()
         : yield* projects.get(projectId).pipe(Effect.orElseSucceed(() => Option.none()));
     const resolved = projectId === null ? null : yield* policyFor(projectId);
-    // Every worktree of the project is inside it, not only this thread's.
-    const worktrees = Option.isSome(project)
-      ? yield* Effect.promise(() => gitWorktreePaths(project.value.workspaceRoot))
-      : [];
+    // Every worktree Noli made for the project's threads is inside it, not only this thread's.
+    // Noli's own record, not git's: anything that can write `.git` could add a root there.
+    const worktrees =
+      projectId === null
+        ? []
+        : yield* projections
+            .getThreadWorktreePaths({ project: { projectId, limit: PROJECT_WORKTREES_MAX } })
+            .pipe(
+              Effect.map((rows) => rows.map((row) => row.worktreePath)),
+              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            );
     return {
       rules: resolved?.rules ?? DEFAULT_DOCKER_POLICY.rules,
       roots: [

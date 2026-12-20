@@ -2110,13 +2110,17 @@ const addOrphanedRecoveryCandidate = Effect.fn("addOrphanedRecoveryCandidate")(f
 const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
-  const create = (id: string, input: { worktreePath: string | null; archived?: boolean }) => {
+  const project = ProjectId.make("project:worktree-paths");
+  const create = (
+    id: string,
+    input: { worktreePath: string | null; archived?: boolean; projectId?: ProjectId },
+  ) => {
     const threadId = ThreadId.make(id);
     const thread = {
       createdBy: "user" as const,
       creationSource: "web" as const,
       id: threadId,
-      projectId: ProjectId.make("project:worktree-paths"),
+      projectId: input.projectId ?? project,
       title: `Title for ${id}`,
       providerInstanceId,
       modelSelection,
@@ -2148,6 +2152,10 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   yield* create("thread:active", { worktreePath: "/worktrees/active" });
   yield* create("thread:archived", { worktreePath: "/worktrees/archived", archived: true });
   yield* create("thread:local", { worktreePath: null });
+  yield* create("thread:other-project", {
+    worktreePath: "/worktrees/other",
+    projectId: ProjectId.make("project:other"),
+  });
   const deleted = yield* create("thread:deleted", { worktreePath: "/worktrees/deleted" });
   yield* store.apply({
     id: EventId.make("event:thread:deleted:deleted"),
@@ -2159,11 +2167,24 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
 
   assert.deepEqual(yield* store.getThreadWorktreePaths(), [
     { threadId: ThreadId.make("thread:active"), worktreePath: "/worktrees/active" },
+    { threadId: ThreadId.make("thread:other-project"), worktreePath: "/worktrees/other" },
   ]);
   assert.deepEqual(yield* store.getThreadWorktreePaths({ includeArchived: true }), [
     { threadId: ThreadId.make("thread:active"), worktreePath: "/worktrees/active" },
     { threadId: ThreadId.make("thread:archived"), worktreePath: "/worktrees/archived" },
+    { threadId: ThreadId.make("thread:other-project"), worktreePath: "/worktrees/other" },
   ]);
+  // What Docker binds treat as inside a project: its own threads' worktrees, and no more.
+  assert.deepEqual(
+    yield* store.getThreadWorktreePaths({ project: { projectId: project, limit: 256 } }),
+    [{ threadId: ThreadId.make("thread:active"), worktreePath: "/worktrees/active" }],
+  );
+  assert.deepEqual(
+    yield* store.getThreadWorktreePaths({
+      project: { projectId: ProjectId.make("project:other"), limit: 0 },
+    }),
+    [],
+  );
   assert.deepEqual(
     yield* store.getThreadLinkMetadata([
       deleted.id,

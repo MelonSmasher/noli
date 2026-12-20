@@ -16502,7 +16502,7 @@
   "fd380e2ee0ae2ae5": "Agenten dürfen mit den Ressourcen dieses Projekts arbeiten",
   "111fefa903f0c83a": "Nicht nur die ihres eigenen Threads: Container, Volumes und Netzwerke, die das Projekt behält.",
   "64b3ef6d02317c8a": "Ordner, die Agenten einbinden dürfen",
-  "4e112aea40291ded": "Für dieses Projekt zusätzlich zu seinem Ordner und seinen Git-Worktrees erlaubt. Eine Ablehnen-Regel oben hat weiterhin Vorrang.",
+  "68cdca3314652bba": "Für dieses Projekt zusätzlich zu seinem Ordner und den Worktrees seiner Threads erlaubt. Eine Ablehnen-Regel oben hat weiterhin Vorrang.",
   "11857db14efae8eb": [["folder"], " entfernen"],
   "dc67b74a66a68e76": "Codex: Immer für Docker in diesem Projekt",
   "910572ea96f869c1": "Noli lässt die Codex-Threads dieses Projekts im Modus „Änderungen automatisch annehmen“ Docker-Befehle ohne Nachfrage außerhalb der Sandbox von Codex ausführen. Jeder läuft weiterhin über den Docker-Socket des Threads.",

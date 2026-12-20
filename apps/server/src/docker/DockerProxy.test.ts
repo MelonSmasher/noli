@@ -31,7 +31,6 @@ import {
   dockerAgentEnvironment,
   dockerLogText,
   layer as layerDockerProxy,
-  gitWorktreePaths,
   layerAgentThreadEnvironment,
   normalizeImageReference,
 } from "./DockerProxy.ts";
@@ -174,6 +173,7 @@ const threadStores = (runtimeMode: RuntimeMode) =>
         Effect.succeed(
           threadId === knownThread ? { projectId, worktreePath: null, runtimeMode } : null,
         ),
+      getThreadWorktreePaths: () => Effect.succeed([]),
     } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
     Layer.succeed(ProjectStore.ProjectStoreV2, {
       get: () => Effect.succeedNone,
@@ -509,29 +509,5 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
       expect(asked).toEqual(["Give this thread access to your container web?"]);
       expect(sent).not.toContain(`POST /containers/${yoursId}/stop`);
     }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "every git worktree of a project counts as inside it, from the main one or a linked one",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const base = yield* fs.makeTempDirectoryScoped({ prefix: "noli-docker-worktrees-" });
-        const main = `${base}/app`;
-        const sibling = `${base}/app-feature`;
-        const records = `${main}/.git/worktrees/app-feature`;
-        yield* fs.makeDirectory(records, { recursive: true });
-        yield* fs.makeDirectory(sibling, { recursive: true });
-        yield* fs.writeFileString(`${records}/gitdir`, `${sibling}/.git\n`);
-        yield* fs.writeFileString(`${records}/commondir`, "../..\n");
-        yield* fs.writeFileString(`${sibling}/.git`, `gitdir: ${records}\n`);
-
-        const fromMain = yield* Effect.promise(() => gitWorktreePaths(main));
-        expect(fromMain.toSorted()).toEqual([main, sibling]);
-        const fromSibling = yield* Effect.promise(() => gitWorktreePaths(sibling));
-        expect(fromSibling.toSorted()).toEqual([main, sibling]);
-        // No checkout, no worktrees.
-        expect(yield* Effect.promise(() => gitWorktreePaths(`${base}/elsewhere`))).toEqual([]);
-      }).pipe(Effect.scoped),
   );
 });

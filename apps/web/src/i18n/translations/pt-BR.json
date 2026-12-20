@@ -16489,7 +16489,7 @@
   "fd380e2ee0ae2ae5": "Agentes podem agir sobre os recursos deste projeto",
   "111fefa903f0c83a": "Não só os da própria thread: contêineres, volumes e redes que o projeto mantém.",
   "64b3ef6d02317c8a": "Pastas que os agentes podem montar",
-  "4e112aea40291ded": "Permitidas neste projeto além da pasta dele e dos worktrees git dele. Uma regra Recusar acima ainda prevalece.",
+  "68cdca3314652bba": "Permitidas neste projeto além da pasta dele e dos worktrees das threads dele. Uma regra Recusar acima ainda prevalece.",
   "11857db14efae8eb": ["Remover ", ["folder"]],
   "dc67b74a66a68e76": "Codex: sempre para o Docker neste projeto",
   "910572ea96f869c1": "Em Aceitar edições automaticamente, o Noli deixa as threads do Codex deste projeto executarem comandos do Docker fora da sandbox do Codex sem perguntar. Cada um ainda passa pelo socket do Docker da thread.",

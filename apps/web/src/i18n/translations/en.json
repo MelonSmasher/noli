@@ -16283,7 +16283,7 @@
   "fd380e2ee0ae2ae5": "Agents may act on this project's resources",
   "111fefa903f0c83a": "Not only their own thread's: containers, volumes and networks the project keeps.",
   "64b3ef6d02317c8a": "Folders agents may mount",
-  "4e112aea40291ded": "Allowed for this project besides its folder and its git worktrees. A Refuse rule above still wins.",
+  "68cdca3314652bba": "Allowed for this project besides its folder and its threads' worktrees. A Refuse rule above still wins.",
   "11857db14efae8eb": ["Remove ", ["folder"]],
   "dc67b74a66a68e76": "Codex: Always for Docker in this project",
   "910572ea96f869c1": "Noli lets this project's Codex threads run Docker commands outside Codex's sandbox without asking, in Auto-accept edits. Each still goes through the thread's Docker socket.",
