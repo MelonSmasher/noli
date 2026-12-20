@@ -128,8 +128,11 @@ const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
     .listWorktreePaths(workspaceRoot)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
   const requested = yield* real(worktreePath);
+  // `listWorktreePaths` checks each linked worktree's `.git` points back at its own record. Git
+  // records real paths, so one through a symlink was edited, and could be re-pointed after this.
   for (const candidate of registered) {
-    if (requested !== null && (yield* real(candidate)) === requested) return candidate;
+    const physical = yield* real(candidate);
+    if (requested !== null && physical === requested && physical === candidate) return candidate;
   }
   return yield* new OrchestratorMcpFailure({
     code: "invalid_request",
