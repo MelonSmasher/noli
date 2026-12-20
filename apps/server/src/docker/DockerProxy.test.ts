@@ -401,6 +401,7 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
               sent.push(`${method} ${path}`);
               if (method === "POST" && path === "/volumes/create") {
                 const { Name, Labels } = body as { Name: string; Labels: Record<string, unknown> };
+                if (Name === "broken") return { status: 500, body: { message: "driver failed" } };
                 volumes.set(Name, Labels);
                 return { status: 201, body: { Name, Labels, CreatedAt: "2026-12-20T00:00:00Z" } };
               }
@@ -427,37 +428,45 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         yield* inventory.ready;
         const binding = yield* Context.get(context, DockerProxy).hold(knownThread, "session:a");
 
-        const create = JSON.stringify({
-          Image: "app:dev",
-          HostConfig: { Binds: ["kept:/kept", "swapped:/swapped"] },
-        });
-        const answer = yield* Effect.promise(
-          () =>
-            new Promise<string>((resolve) => {
-              const client = NodeNet.connect(binding!.socketPath);
-              let received = "";
-              client.on("data", (chunk: Buffer) => {
-                received += chunk.toString("latin1");
-                const end = received.indexOf("\r\n\r\n");
-                const length = Number(/content-length: (\d+)/i.exec(received)?.[1] ?? -1);
-                if (end < 0 || length < 0 || received.length < end + 4 + length) return;
-                client.destroy();
-                resolve(received);
-              });
-              client.write(
-                `POST /v1.47/containers/create?name=app HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: ${create.length}\r\n\r\n${create}`,
-              );
-            }),
-        );
+        const post = (binds: ReadonlyArray<string>) =>
+          Effect.promise(
+            () =>
+              new Promise<string>((resolve) => {
+                const create = JSON.stringify({ Image: "app:dev", HostConfig: { Binds: binds } });
+                const client = NodeNet.connect(binding!.socketPath);
+                let received = "";
+                client.on("data", (chunk: Buffer) => {
+                  received += chunk.toString("latin1");
+                  const end = received.indexOf("\r\n\r\n");
+                  const length = Number(/content-length: (\d+)/i.exec(received)?.[1] ?? -1);
+                  if (end < 0 || length < 0 || received.length < end + 4 + length) return;
+                  client.destroy();
+                  resolve(received);
+                });
+                client.write(
+                  `POST /v1.47/containers/create?name=app HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: ${create.length}\r\n\r\n${create}`,
+                );
+              }),
+          );
 
+        const answer = yield* post(["kept:/kept", "swapped:/swapped"]);
         expect(answer).toMatch(/^HTTP\/1\.1 404 /);
         expect(engineSaw).toEqual(["POST /v1.47/containers/create?name=app"]);
         expect(sent).toContain("DELETE /volumes/kept");
         // Replaced while the create ran: the volume and the record of it are someone else's now.
         expect(sent).not.toContain("DELETE /volumes/swapped");
         expect([...volumes.keys()]).toEqual(["swapped"]);
-        const rows = yield* resources.rows("engine-1");
-        expect(rows.has("volume:kept")).toBe(false);
+        expect((yield* resources.rows("engine-1")).has("volume:kept")).toBe(false);
+
+        // A volume Docker won't make refuses the create with Docker's error, and the ones made
+        // before it go: passed on, Docker would make it itself and no one would own it.
+        const refused = yield* post(["first:/first", "broken:/broken"]);
+        expect(refused).toMatch(/^HTTP\/1\.1 500 /);
+        expect(refused).toContain("driver failed");
+        expect(engineSaw).toHaveLength(1);
+        expect(sent).toContain("DELETE /volumes/first");
+        expect([...volumes.keys()]).toEqual(["swapped"]);
+        expect((yield* resources.rows("engine-1")).has("volume:first")).toBe(false);
       }).pipe(Effect.scoped),
   );
 

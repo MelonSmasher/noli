@@ -1913,22 +1913,34 @@ const make = Effect.gen(function* () {
     }
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
     const madeVolumes: Array<{ readonly name: string; readonly nonce: string }> = [];
-    for (const volume of checked.missing) {
-      const made = yield* createVolumeWithNonce(
-        session,
-        DockerPolicy.dockerImplicitVolume(body, volume),
+    // Until Docker answers the create, a failure on the way takes what this request made with it.
+    const orRemoveMade = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.onError(() => removeMadeVolumes(session, madeVolumes).pipe(Effect.ignore)),
       );
-      if (made.answer.status === 201 && !made.existing) {
-        madeVolumes.push({ name: volume, nonce: made.nonce });
-      }
-      if (made.existing) {
+    for (const volume of checked.missing) {
+      const made = yield* orRemoveMade(
+        createVolumeWithNonce(session, DockerPolicy.dockerImplicitVolume(body, volume)),
+      );
+      if (made.existing || made.answer.status !== 201) {
         yield* removeMadeVolumes(session, madeVolumes);
-        return yield* refuse(
+        if (made.existing) {
+          return yield* refuse(
+            conn,
+            request,
+            `Noli: volume ${volume} appeared while ${label} was being checked; run it again.`,
+          );
+        }
+        // Passed on, the create would have Docker make the volume with no owner recorded.
+        const detail = text(record(made.answer.body).message);
+        return yield* respond(
           conn,
           request,
-          `Noli: volume ${volume} appeared while ${label} was being checked; run it again.`,
+          made.answer.status,
+          detail === "" ? `Noli: could not create volume ${volume}.` : detail,
         );
       }
+      madeVolumes.push({ name: volume, nonce: made.nonce });
     }
 
     const rewritten = record(DockerPolicy.bindPortsToLoopback(body, ipv6Loopback));
@@ -1949,11 +1961,13 @@ const make = Effect.gen(function* () {
       if (value !== null) query.set(key, value);
     }
     const startedMs = session.nowMs;
-    const result = yield* forward(conn, request, {
-      query,
-      body: Buffer.from(toJsonText(outgoing)),
-      mode: { kind: "capture" },
-    });
+    const result = yield* orRemoveMade(
+      forward(conn, request, {
+        query,
+        body: Buffer.from(toJsonText(outgoing)),
+        mode: { kind: "capture" },
+      }),
+    );
     const id = text(record(parseJson(result.body)).Id);
     if (result.status === 201 && session.bound.slots.get(name) === replacing) {
       session.bound.slots.delete(name);
