@@ -4387,7 +4387,17 @@ const make = Effect.gen(function* () {
     ]);
     const thread = bound.get(input.threadId);
     if (thread !== undefined) {
-      thread.slots.clear();
+      // Only the rebuilds this revoke reaches: of a revoked container, or one using what it revoked.
+      const ended = new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
+      for (const [key, slot] of thread.slots) {
+        if (
+          slot.engineId === state.engineId &&
+          (ended.has(`container:${slot.originalId}`) ||
+            [...slot.uses].some((use) => ended.has(use)))
+        ) {
+          thread.slots.delete(key);
+        }
+      }
       for (const [conn, containerId] of thread.streams) {
         if (closing.has(containerId)) conn.destroy();
       }
