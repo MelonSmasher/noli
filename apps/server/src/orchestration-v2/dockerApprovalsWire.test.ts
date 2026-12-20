@@ -163,3 +163,38 @@ describe("Docker approvals for clients without the capability", () => {
     expect(carriesDocker(patched)).toBe(false);
   });
 });
+
+describe("Docker approval asks for clients without their capability", () => {
+  const withAsks = decodeTurnItem({
+    ...dockerApproval,
+    docker: {
+      ...(dockerApproval.type === "approval_request" ? dockerApproval.docker : {}),
+      asks: [{ rule: "bindMounts", value: "/srv/fixtures" }],
+    },
+  });
+  const frame = (payload: unknown): OrchestrationV2ThreadStreamItem =>
+    ({
+      kind: "event",
+      sequence: 8,
+      event: {
+        id: EventId.make("event-asks"),
+        threadId,
+        occurredAt: at,
+        type: "turn-item.updated",
+        payload,
+      },
+    }) as OrchestrationV2ThreadStreamItem;
+
+  it("keeps the row and leaves its asks off", () => {
+    const shown = hideDockerApprovalsInThreadStreamItem(frame(withAsks), "rows");
+    expect(JSON.stringify(shown)).not.toContain('"asks"');
+    expect(shown).toMatchObject({
+      event: { payload: { type: "approval_request", docker: { resource: "postgres:16" } } },
+    });
+  });
+
+  it("sends a client that reads them the frame unchanged", () => {
+    const item = frame(withAsks);
+    expect(hideDockerApprovalsInThreadStreamItem(item, "asks")).toBe(item);
+  });
+});

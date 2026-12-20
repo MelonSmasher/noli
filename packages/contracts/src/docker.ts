@@ -270,12 +270,25 @@ export const DockerApprovalAnswer = Schema.Literals([
 ]);
 export type DockerApprovalAnswer = typeof DockerApprovalAnswer.Type;
 
+/** One thing a request asks for that a rule asks about: a folder, capabilities, addresses. */
+export const DockerApprovalAsk = Schema.Struct({
+  rule: DockerPolicyRule,
+  /** As the request names it (a path, a list); the rule's own words where it names nothing. */
+  value: Schema.String,
+});
+export type DockerApprovalAsk = typeof DockerApprovalAsk.Type;
+
 /** The `docker` field of a thread's `approval_request` item. */
 export const DockerApprovalDetail = Schema.Struct({
   operation: Schema.String,
   resource: Schema.String,
   rule: Schema.optional(Schema.String),
   breaks: Schema.Array(Schema.String),
+  /**
+   * What `breaks` says, one entry per rule asked about, for a client to show in its own words.
+   * Sent only to clients that advertise `DOCKER_APPROVAL_ASKS_CAPABILITY`.
+   */
+  asks: Schema.optional(Schema.Array(DockerApprovalAsk)),
   /** `proxy`: a call held on the thread's Docker socket; `codex`: a Docker command Codex's sandbox blocks. */
   source: Schema.Literals(["proxy", "codex"]),
   /** The answers it takes; a client offers those its scopes allow. */
