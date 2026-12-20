@@ -35,7 +35,7 @@ import {
 } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { failureText } from "./DockerOwnership";
-import { useDockerSurface } from "./dockerSurface";
+import { useDockerSurface } from "./dockerSurfaceContext";
 
 type Loaded<A> =
   | { readonly state: "loading" }

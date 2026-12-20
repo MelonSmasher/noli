@@ -9,6 +9,7 @@ import {
   type DockerContainerStats,
   type DockerLaneStats,
 } from "@noli/client-runtime/docker/stats";
+import { dockerHostPortOf } from "@noli/client-runtime/docker/thread-block";
 import { dockerResourceKey, type DockerResourcesState } from "@noli/client-runtime/state/docker";
 import {
   DOCKER_LIST_PAGE_MAX,
@@ -69,7 +70,7 @@ import { DockerLogsDialog, DockerResourceMenu } from "./DockerActions";
 import { openDockerCleanup } from "./dockerCleanupDialogStore";
 import { useOpenDockerSettings } from "./dockerNavigation";
 import { AdoptButton, failureText, RevokeButton, ThreadTitle } from "./DockerOwnership";
-import { DockerPendingRemoval, dockerHostPort, DockerStateText, Mono } from "./DockerSchematic";
+import { dockerEngineName, DockerPendingRemoval, DockerStateText, Mono } from "./DockerSchematic";
 import {
   DockerStatsContext,
   formatCpuPercent,
@@ -83,7 +84,8 @@ import {
   useDocumentVisible,
   useDockerSurface,
   useDockerSurfaceValue,
-} from "./dockerSurface";
+} from "./dockerSurfaceContext";
+import { HiddenThreadContext } from "../chat/backgroundThread";
 import { DockerVolumeFilesDialog } from "./DockerVolumeFilesDialog";
 import { toastManager } from "../ui/toast";
 
@@ -145,15 +147,25 @@ function endpointSourceLabel(source: DockerEndpointSource, gt: Gt): string {
   }
 }
 
-function engineName(engine: DockerEngineStatus): string | null {
-  if (engine.status !== "connected") return null;
-  return {
-    linux: "Docker Engine",
-    desktop: "Docker Desktop",
-    colima: "Colima",
-    orbstack: "OrbStack",
-    unknown: "Docker",
-  }[engine.engine.product];
+/** Which engine answers: its ID once connected, else the socket tried. */
+function engineKey(engine: DockerEngineStatus): string {
+  switch (engine.status) {
+    case "connected":
+      return `id:${engine.engine.id}`;
+    case "unavailable":
+      return `socket:${engine.endpoint.socketPath}`;
+    case "none":
+      return "none";
+  }
+}
+
+function newerDiskUse(summary: DockerSummary | null, than: DockerSummary): boolean {
+  if (summary === null || summary.diskUse === null) return false;
+  if (than.diskUse === null) return true;
+  return (
+    DateTime.toEpochMillis(summary.diskUse.countedAt) >=
+    DateTime.toEpochMillis(than.diskUse.countedAt)
+  );
 }
 
 const selectEpoch = (result: AsyncResult.AsyncResult<DockerResourcesState, unknown>) =>
@@ -404,7 +416,7 @@ function ContainerRow({
         </button>
         {ports[0] !== undefined ? (
           <Mono className={live ? "text-(--instrument-lit-ink)" : "text-muted-foreground"}>
-            {dockerHostPort(ports[0])}
+            {dockerHostPortOf(ports[0])}
           </Mono>
         ) : null}
         <DockerStateText state={container.state} />
@@ -835,7 +847,10 @@ function YoursSection({ lane }: { readonly lane: DockerLane }) {
     (row) => row.access !== undefined && row.access.length > 0 && !running.includes(row),
   );
   const rows = [...running, ...granted];
-  const rest = Math.max(0, lane.counts.containers - running.length);
+  const rest = Math.max(
+    0,
+    lane.counts.containers - rows.filter((row) => row.kind === "container").length,
+  );
   return (
     <section aria-labelledby="docker-yours-heading" className="mt-5 border-t border-border pt-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3">
@@ -868,7 +883,7 @@ function YoursSection({ lane }: { readonly lane: DockerLane }) {
                 {dockerResourceName(row)}
               </span>
               {row.ports?.[0] !== undefined ? (
-                <Mono className="text-muted-foreground">{dockerHostPort(row.ports[0])}</Mono>
+                <Mono className="text-muted-foreground">{dockerHostPortOf(row.ports[0])}</Mono>
               ) : null}
               <DockerStateText state={row.state} />
               <DockerResourceMenu resource={row} />
@@ -894,7 +909,7 @@ function YoursSection({ lane }: { readonly lane: DockerLane }) {
         {rest > 0 ? (
           <li className="py-1.5">
             <Mono className="text-muted-foreground">
-              {running.length === 0
+              {rows.length === 0
                 ? countsText(lane, gt)
                 : gt`and ${plural({ count: rest }, { one: part`${{ count: rest }} more container`, other: part`${{ count: rest }} more containers` })}`}
             </Mono>
@@ -1030,7 +1045,7 @@ function EngineReadout({
   const [open, setOpen] = useState(false);
   const healthy = engine === null || engine.status === "connected";
   const expanded = open || !healthy;
-  const name = engine === null ? null : engineName(engine);
+  const name = engine === null ? null : dockerEngineName(engine);
   return (
     <section aria-labelledby="docker-engine-heading" className="border-b border-border px-3 py-2.5">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -1187,9 +1202,11 @@ function DockerMachine({
 }) {
   const gt = useGT();
   const m = useMessages();
-  // Hidden panels and windows drop the subscriptions; the server stops watching soon after.
+  // Hidden panels, windows and threads (kept mounted under Settings or Usage) drop the
+  // subscriptions; the server stops watching soon after.
   const documentVisible = useDocumentVisible();
-  const live = visible && documentVisible;
+  const hiddenThread = use(HiddenThreadContext);
+  const live = visible && documentVisible && !hiddenThread;
   const summaryQuery = useEnvironmentQuery(
     live ? dockerEnvironment.summary({ environmentId, input: {} }) : null,
     m,
@@ -1204,14 +1221,20 @@ function DockerMachine({
   const [refreshed, setRefreshed] = useState<DockerSummary | null>(null);
   const [counting, setCounting] = useState(false);
   const [countError, setCountError] = useState<string | null>(null);
-  const summary = refreshed ?? summaryQuery.data;
   const surface = useDockerSurfaceValue(environmentId, scope);
   // Stats follow the lanes with something running that are on screen, while the panel shows.
   const servesStats =
     useServerConfigs().get(environmentId)?.environment.capabilities.dockerStats === true;
   const visibleLanes = useVisibleDockerLanes();
   const state = resources.data;
-  const engine = state?.engine ?? summary?.engine ?? null;
+  const engine = state?.engine ?? summaryQuery.data?.engine ?? null;
+  // A count belongs to the engine it was made on; another engine's numbers are not shown.
+  const counted =
+    refreshed !== null && engine !== null && engineKey(refreshed.engine) === engineKey(engine)
+      ? refreshed
+      : null;
+  const summary =
+    counted !== null && !newerDiskUse(summaryQuery.data, counted) ? counted : summaryQuery.data;
   const connected = engine?.status === "connected";
   const liveLanes = new Set(
     (state?.lanes ?? [])

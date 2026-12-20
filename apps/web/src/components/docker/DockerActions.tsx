@@ -37,7 +37,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { openDockerCleanup } from "./dockerCleanupDialogStore";
 import { failureText } from "./DockerOwnership";
-import { useDocumentVisible, useDockerSurface } from "./dockerSurface";
+import { useDocumentVisible, useDockerSurface } from "./dockerSurfaceContext";
 
 type CommandResult = AtomCommandResult<unknown, unknown>;
 

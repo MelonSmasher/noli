@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
-  type DockerEngineStatus,
   type DockerResourceScope,
   type DockerSummary,
   type EnvironmentId,
@@ -18,7 +17,8 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { useDocumentVisible } from "../docker/dockerSurface";
+import { dockerEngineName } from "../docker/DockerSchematic";
+import { useDocumentVisible } from "../docker/dockerSurfaceContext";
 import { DockerAccessSettings } from "./DockerAccessSettings";
 import { DockerCleanupSettings } from "./DockerCleanupSettings";
 import { DOCKER_SETTINGS_TABS, type DockerSettingsTab } from "./dockerSettingsTabs";
@@ -54,18 +54,6 @@ function dockerTarget(
     default:
       return null;
   }
-}
-
-export function dockerEngineLabel(engine: DockerEngineStatus): string | null {
-  if (engine.status !== "connected") return null;
-  const product = {
-    linux: "Docker Engine",
-    desktop: "Docker Desktop",
-    colima: "Colima",
-    orbstack: "OrbStack",
-    unknown: "Docker",
-  }[engine.engine.product];
-  return `${product} ${engine.engine.serverVersion}`;
 }
 
 function EngineSelect({
@@ -141,7 +129,7 @@ function EngineLine({
       : engine === null
         ? gt`Connecting…`
         : engine.status === "connected"
-          ? gt`${{ engine: dockerEngineLabel(engine) ?? "" }}, connected`
+          ? gt`${{ engine: `${dockerEngineName(engine) ?? ""} ${engine.engine.serverVersion}` }}, connected`
           : engine.status === "unavailable"
             ? gt`Not answering`
             : gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the sockets Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.`;

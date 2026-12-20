@@ -8,7 +8,6 @@ import type { ThreadStructureVisibleTurnItem } from "@noli/client-runtime/state/
 import {
   dockerLaneId,
   type DockerAccessEntry,
-  type DockerContainerState,
   type DockerLaneId,
   type DockerResource,
   type DockerResourceScope,
@@ -46,10 +45,9 @@ import {
   useDocumentVisible,
   useDockerSurface,
   useDockerSurfaceValue,
-} from "./dockerSurface";
+} from "./dockerSurfaceContext";
+import { dockerStateLabel } from "./DockerSchematic";
 import { DockerVolumeFilesDialog } from "./DockerVolumeFilesDialog";
-
-type Gt = ReturnType<typeof useGT>;
 
 /** Docker notices are system notices with this ID prefix (see `DockerApprovals.notice`). */
 const DOCKER_NOTICE_PREFIX = "turn-item:docker-notice:";
@@ -85,23 +83,6 @@ function dockerNotices(
   const found = notices.length === 0 ? NO_NOTICES : notices;
   noticesByItems.set(items, found);
   return found;
-}
-
-function stateLabel(state: DockerContainerState | undefined, gt: Gt): string {
-  switch (state) {
-    case "running":
-      return gt({ context: "Docker container state" })`running`;
-    case "paused":
-      return gt({ context: "Docker container state" })`paused`;
-    case "created":
-      return gt({ context: "Docker container state" })`created`;
-    case "exited":
-      return gt({ context: "Docker container state" })`exited`;
-    case "dead":
-      return gt({ context: "Docker container state" })`dead`;
-    case undefined:
-      return gt({ context: "Docker container state" })`unknown`;
-  }
 }
 
 /** Lit only while it runs; a dead container, or one waiting to be removed, is warned. */
@@ -183,7 +164,7 @@ function ContainerRow({
         <StateDot container={container} />
         <span className="min-w-0 flex-1 truncate font-chrome text-xs font-semibold text-foreground">
           {name}
-          <span className="sr-only">, {stateLabel(container.state, gt)}</span>
+          <span className="sr-only">, {dockerStateLabel(container.state, gt)}</span>
         </span>
         {row.port !== null ? (
           <span

@@ -1,4 +1,4 @@
-import type { DockerContainerState } from "@noli/contracts";
+import type { DockerContainerState, DockerEngineStatus } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import { part, plural, useGT } from "gt-react";
 import { ClockIcon } from "lucide-react";
@@ -13,7 +13,19 @@ export function Mono({ children, className }: { children: ReactNode; className?:
   return <span className={cn("font-chrome text-2xs", className)}>{children}</span>;
 }
 
-function dockerStateLabel(state: DockerContainerState, gt: Gt): string {
+/** The product that answers, such as Docker Desktop; null until an engine is connected. */
+export function dockerEngineName(engine: DockerEngineStatus): string | null {
+  if (engine.status !== "connected") return null;
+  return {
+    linux: "Docker Engine",
+    desktop: "Docker Desktop",
+    colima: "Colima",
+    orbstack: "OrbStack",
+    unknown: "Docker",
+  }[engine.engine.product];
+}
+
+export function dockerStateLabel(state: DockerContainerState | undefined, gt: Gt): string {
   switch (state) {
     case "running":
       return gt({ context: "Docker container state" })`running`;
@@ -25,6 +37,8 @@ function dockerStateLabel(state: DockerContainerState, gt: Gt): string {
       return gt({ context: "Docker container state" })`exited`;
     case "dead":
       return gt({ context: "Docker container state" })`dead`;
+    case undefined:
+      return gt({ context: "Docker container state" })`unknown`;
   }
 }
 
@@ -42,13 +56,6 @@ export function DockerStateText({ state }: { readonly state: DockerContainerStat
       {dockerStateLabel(state, gt)}
     </Mono>
   );
-}
-
-/** `127.0.0.1:5433->5432/tcp` reads as `:5433`, the port on this machine. */
-export function dockerHostPort(port: string): string {
-  const host = port.split("->")[0] ?? port;
-  const colon = host.lastIndexOf(":");
-  return colon === -1 ? host : `:${host.slice(colon + 1)}`;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
