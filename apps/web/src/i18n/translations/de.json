@@ -12322,7 +12322,6 @@
   "54da6e3aecb976b5": "Konnte nicht lesen, was „Übernehmen“ verschieben würde.",
   "436c25c695b1330c": "Was „Übernehmen“ verschieben würde, hat sich geändert. Prüfe es noch einmal.",
   "379181f49e7c8234": "Übernehmen fehlgeschlagen.",
-  "8c1e8bcda51c2ab7": "Konnte nicht lesen, was „Entziehen“ stoppen würde.",
   "a281b8f71c2a7be2": "Was „Entziehen“ stoppen würde, hat sich geändert. Prüfe es noch einmal.",
   "28d76a4a84d1f3be": "Entziehen fehlgeschlagen.",
   "2dbf2703ed071cc2": ["Zugriff auf ", ["name"], " widerrufen"],
@@ -12356,7 +12355,8 @@
     },
     " entziehen?"
   ],
-  "86b2c6ef41030258": "Der Thread verliert den Zugriff sofort, und seine offenen Logs und Shells darauf werden geschlossen. Keiner seiner eigenen Container nutzt sie.",
+  "708b29f9816c76e4": "Der Thread verliert sofort den Zugriff, und seine offenen Logs und Shells darauf werden geschlossen. Noli konnte nicht lesen, welche seiner eigenen Container sie nutzen; über alles, was es nicht stoppen kann, wird der Thread informiert.",
+  "a57ccde1edc334de": "Der Thread verliert sofort den Zugriff, und seine offenen Logs und Shells darauf werden geschlossen. Noli hat keinen seiner eigenen Container gefunden, der sie nutzt; über alle, die es nicht prüfen konnte, wird der Thread informiert.",
   "dd2e369eb6955533": [
     "Der Thread verliert den Zugriff sofort, und seine offenen Logs und Shells darauf werden geschlossen. Diese eigenen Container nutzen sie und werden gestoppt: ",
     {

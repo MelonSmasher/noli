@@ -218,6 +218,8 @@ export function RevokeButton({
   const [stops, setStops] = useState<ReadonlyArray<{ id: string; name: string }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The preview failed: Revoke still ends access, and the thread is told what it couldn't stop.
+  const [unread, setUnread] = useState(false);
   const session = useRef(0);
   const openChange = (next: boolean) => {
     if (!next) session.current += 1;
@@ -231,9 +233,10 @@ export function RevokeButton({
   const load = async () => {
     setStops(null);
     setError(null);
+    setUnread(false);
     const result = await preview({ environmentId, input });
-    if (result._tag === "Success") setStops(result.value.stops);
-    else setError(failureText(result, gt`Could not read what Revoke would stop.`));
+    setUnread(result._tag !== "Success");
+    setStops(result._tag === "Success" ? result.value.stops : []);
   };
   // Stops only what the dialog showed: a changed answer is shown to confirm again, as Adopt's is.
   const confirm = async () => {
@@ -243,12 +246,12 @@ export function RevokeButton({
     setError(null);
     const check = await preview({ environmentId, input });
     if (session.current !== shown) return;
-    if (check._tag !== "Success" || stopKeys(check.value.stops) !== stopKeys(stops)) {
+    // A failed re-read doesn't hold the revoke back: it always takes effect.
+    if (check._tag === "Success" && stopKeys(check.value.stops) !== stopKeys(stops)) {
       setBusy(false);
-      if (check._tag === "Success") {
-        setStops(check.value.stops);
-        setError(gt`What Revoke would stop changed. Check it again.`);
-      } else setError(failureText(check, gt`Could not read what Revoke would stop.`));
+      setUnread(false);
+      setStops(check.value.stops);
+      setError(gt`What Revoke would stop changed. Check it again.`);
       return;
     }
     const result = await revoke({ environmentId, input });
@@ -292,10 +295,17 @@ export function RevokeButton({
               error === null ? (
                 <T>Reading…</T>
               ) : null
+            ) : unread ? (
+              <T>
+                The thread loses access at once and its open logs and shells on them close. Noli
+                couldn't read which of its own containers use them; any it can't stop, the thread is
+                told about.
+              </T>
             ) : stops.length === 0 ? (
               <T>
-                The thread loses access at once and its open logs and shells on them close. None of
-                its own containers use them.
+                The thread loses access at once and its open logs and shells on them close. Noli
+                found none of its own containers using them; any it couldn't check, the thread is
+                told about.
               </T>
             ) : (
               <T>

@@ -12177,7 +12177,6 @@
   "54da6e3aecb976b5": "Kunde inte läsa vad Adoptera skulle flytta.",
   "436c25c695b1330c": "Det som Adoptera skulle flytta har ändrats. Kontrollera det igen.",
   "379181f49e7c8234": "Adopteringen misslyckades.",
-  "8c1e8bcda51c2ab7": "Kunde inte läsa vad Återkalla skulle stoppa.",
   "a281b8f71c2a7be2": "Det som Återkalla skulle stoppa har ändrats. Kontrollera det igen.",
   "28d76a4a84d1f3be": "Återkallandet misslyckades.",
   "2dbf2703ed071cc2": ["Återkalla åtkomst till ", ["name"]],
@@ -12211,7 +12210,8 @@
     },
     "?"
   ],
-  "86b2c6ef41030258": "Tråden förlorar åtkomsten direkt och dess öppna loggar och skal på dem stängs. Ingen av dess egna containrar använder dem.",
+  "708b29f9816c76e4": "Tråden förlorar åtkomsten direkt och dess öppna loggar och skal på dem stängs. Noli kunde inte läsa vilka av trådens egna containrar som använder dem; det som inte går att stoppa får tråden veta om.",
+  "a57ccde1edc334de": "Tråden förlorar åtkomsten direkt och dess öppna loggar och skal på dem stängs. Noli hittade ingen av trådens egna containrar som använder dem; de som inte gick att kontrollera får tråden veta om.",
   "dd2e369eb6955533": [
     "Tråden förlorar åtkomsten direkt och dess öppna loggar och skal på dem stängs. De här egna containrarna använder dem och stoppas: ",
     {

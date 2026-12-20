@@ -4543,11 +4543,16 @@ const make = Effect.gen(function* () {
   ) {
     const state = yield* engineState();
     const keys = accessKeys(revokedRows(state, input));
-    const stops: Array<{ readonly id: string; readonly name: string }> = [];
-    for (const entry of liveContainers(state, input.threadId)) {
-      const use = yield* accessUse(state, keys, entry);
-      if (use?.checked === true) stops.push({ id: use.id, name: use.name });
-    }
+    // One container that can't be read (a hung kill holds its lock) mustn't block the dialog:
+    // it is left off, and the revoke's own notice names it.
+    const uses = yield* Effect.forEach(
+      liveContainers(state, input.threadId),
+      (entry) => accessUse(state, keys, entry).pipe(Effect.orElseSucceed(() => null)),
+      { concurrency: 4 },
+    );
+    const stops = uses.flatMap((use) =>
+      use?.checked === true ? [{ id: use.id, name: use.name }] : [],
+    );
     return { stops };
   }, Effect.scoped);
 

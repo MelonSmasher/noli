@@ -12051,7 +12051,6 @@
   "54da6e3aecb976b5": "Could not read what Adopt would move.",
   "436c25c695b1330c": "What Adopt would move changed. Check it again.",
   "379181f49e7c8234": "Adopt failed.",
-  "8c1e8bcda51c2ab7": "Could not read what Revoke would stop.",
   "a281b8f71c2a7be2": "What Revoke would stop changed. Check it again.",
   "28d76a4a84d1f3be": "Revoke failed.",
   "2dbf2703ed071cc2": ["Revoke access to ", ["name"]],
@@ -12087,7 +12086,8 @@
     },
     "’s access?"
   ],
-  "86b2c6ef41030258": "The thread loses access at once and its open logs and shells on them close. None of its own containers use them.",
+  "708b29f9816c76e4": "The thread loses access at once and its open logs and shells on them close. Noli couldn't read which of its own containers use them; any it can't stop, the thread is told about.",
+  "a57ccde1edc334de": "The thread loses access at once and its open logs and shells on them close. Noli found none of its own containers using them; any it couldn't check, the thread is told about.",
   "dd2e369eb6955533": [
     "The thread loses access at once and its open logs and shells on them close. These containers of its own use them and are stopped:",
     " ",

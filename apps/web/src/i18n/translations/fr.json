@@ -12310,7 +12310,6 @@
   "54da6e3aecb976b5": "Impossible de lire ce qu’Adopter déplacerait.",
   "436c25c695b1330c": "Ce qu’Adopter déplacerait a changé. Vérifiez à nouveau.",
   "379181f49e7c8234": "L’adoption a échoué.",
-  "8c1e8bcda51c2ab7": "Impossible de lire ce que Révoquer arrêterait.",
   "a281b8f71c2a7be2": "Ce que Révoquer arrêterait a changé. Vérifiez à nouveau.",
   "28d76a4a84d1f3be": "La révocation a échoué.",
   "2dbf2703ed071cc2": ["Révoquer l’accès à ", ["name"]],
@@ -12344,7 +12343,8 @@
     },
     " ?"
   ],
-  "86b2c6ef41030258": "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Aucun de ses propres conteneurs ne les utilise.",
+  "708b29f9816c76e4": "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Noli n’a pas pu lire lesquels de ses propres conteneurs les utilisent ; ce qu’il ne peut pas arrêter est signalé au fil.",
+  "a57ccde1edc334de": "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Noli n’a trouvé aucun de ses propres conteneurs qui les utilise ; ceux qu’il n’a pas pu vérifier sont signalés au fil.",
   "dd2e369eb6955533": [
     "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Ces conteneurs à lui les utilisent et sont arrêtés : ",
     {
