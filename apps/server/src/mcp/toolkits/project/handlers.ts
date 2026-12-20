@@ -115,7 +115,7 @@ function worktreeCheckHint(
 
 /**
  * Require project worktrees so launches cannot target arbitrary host directories. Returns the
- * path Git registered, so the thread stays bound to that worktree.
+ * worktree's real path, so a symlink re-pointed later cannot move the thread.
  */
 const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
   workspaceRoot: string,
@@ -128,11 +128,11 @@ const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
     .listWorktreePaths(workspaceRoot)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
   const requested = yield* real(worktreePath);
-  // `listWorktreePaths` checks each linked worktree's `.git` points back at its own record. Git
-  // records real paths, so one through a symlink was edited, and could be re-pointed after this.
+  // `listWorktreePaths` checks each linked worktree's `.git` points back at its own record. A
+  // recorded path may differ from the real one by a symlink or, on macOS, by case.
   for (const candidate of registered) {
     const physical = yield* real(candidate);
-    if (requested !== null && physical === requested && physical === candidate) return candidate;
+    if (requested !== null && physical === requested) return physical;
   }
   return yield* new OrchestratorMcpFailure({
     code: "invalid_request",

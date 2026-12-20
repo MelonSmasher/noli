@@ -744,6 +744,17 @@ it.effect("a launch binds only an existing checkout that is one of the project's
       );
     expect(imported.at(-1)?.result).toMatchObject({ projectId, created: true });
 
+    // A record that names a link to the worktree binds the thread to the real path.
+    yield* fileSystem.writeFileString(
+      path.join(repo, ".git", "worktrees", "feature", "gitdir"),
+      `${path.join(alias, ".git")}\n`,
+    );
+    expect((yield* launchInto(alias)).at(-1)?.result).toMatchObject({ projectId });
+    expect(launched.at(-1)?.workspaceStrategy).toEqual({
+      type: "existing_worktree",
+      worktreePath: worktree,
+    });
+
     yield* fileSystem.remove(worktree, { recursive: true });
     yield* fileSystem.makeDirectory(worktree);
     expect((yield* launchInto(worktree)).at(-1)?.result).toMatchObject({
