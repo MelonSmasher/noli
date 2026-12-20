@@ -10,8 +10,12 @@ import {
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  clearIssueCommentDraftsEnvironment,
+  countIssueCommentDraftsEnvironment,
   createIssueCommentPager,
   createMergedIssueListAtoms,
+  editIssueCommentDraft,
+  issueCommentDraftAtom,
   mergeIssueListPage,
   type IssueListTarget,
 } from "./issues.ts";
@@ -162,5 +166,30 @@ describe("createMergedIssueListAtoms", () => {
     } finally {
       registry.dispose();
     }
+  });
+});
+
+describe("countIssueCommentDraftsEnvironment", () => {
+  it("counts the environment's drafts with words, as clearing it deletes them", () => {
+    const registry = AtomRegistry.make();
+    const environmentId = EnvironmentId.make("environment-a");
+    const other = EnvironmentId.make("environment-b");
+    const url = (key: string) => `https://github.com/acme/app/issues/${key}`;
+    editIssueCommentDraft(registry, issueCommentDraftAtom(environmentId, url("1")), {
+      body: "Looks good",
+    });
+    // Whitespace, or only an audience chosen, is nothing to post.
+    editIssueCommentDraft(registry, issueCommentDraftAtom(environmentId, url("2")), {
+      body: "  ",
+    });
+    editIssueCommentDraft(registry, issueCommentDraftAtom(environmentId, url("3")), {
+      audience: "public",
+    });
+    editIssueCommentDraft(registry, issueCommentDraftAtom(other, url("1")), { body: "Elsewhere" });
+
+    expect(countIssueCommentDraftsEnvironment(registry, environmentId)).toBe(1);
+    clearIssueCommentDraftsEnvironment(registry, environmentId);
+    expect(countIssueCommentDraftsEnvironment(registry, environmentId)).toBe(0);
+    expect(countIssueCommentDraftsEnvironment(registry, other)).toBe(1);
   });
 });
