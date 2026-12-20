@@ -4498,43 +4498,57 @@ const make = Effect.gen(function* () {
   };
 
   /**
-   * The thread's own live containers that use any of these resources of yours. A paused one keeps
-   * its mounts and gets them back on unpause, so it stops too; restarting reads as running.
+   * The thread's own live containers. A paused one keeps its mounts and gets them back on unpause,
+   * so it counts too; restarting reads as running.
    */
-  const accessUsers = Effect.fnUntraced(function* (
-    state: EngineState,
-    threadId: ThreadId,
-    revoked: ReadonlyArray<DockerResources.DockerAccessRow>,
-  ) {
-    const keys = new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
-    const candidates = [...state.view.entries.values()].filter(
+  const liveContainers = (state: EngineState, threadId: ThreadId) =>
+    [...state.view.entries.values()].filter(
       (entry) =>
         entry.kind === "container" &&
         (entry.state === "running" || entry.state === "paused") &&
         entry.owner.kind === "thread" &&
         entry.owner.threadId === threadId,
     );
-    const users: Array<{ readonly id: string; readonly name: string }> = [];
-    for (const entry of candidates) {
-      const inspect = yield* state.docker.send(
-        "inspect container",
-        "GET",
-        INSPECT_PATHS.container(entry.id),
-      );
-      if (inspect.status !== 200) continue;
-      const used = yoursUsed(state.rows, state.view, record(inspect.body));
-      if (used.some((target) => keys.has(`${target.kind}:${target.id}`))) {
-        users.push({ id: entry.id, name: entry.name });
-      }
-    }
-    return users;
+
+  /**
+   * Whether one container uses any of these resources of yours: null when it doesn't or is gone,
+   * `checked: false` when Docker answers anything else. `stopSeconds` is its own stop timeout or
+   * Docker's 10, capped so a stop answers within the engine's request timeout.
+   */
+  const accessUse = Effect.fnUntraced(function* (
+    state: EngineState,
+    keys: ReadonlySet<string>,
+    entry: { readonly id: string; readonly name: string },
+  ) {
+    const inspect = yield* state.docker.send(
+      "inspect container",
+      "GET",
+      INSPECT_PATHS.container(entry.id),
+    );
+    if (inspect.status === 404) return null;
+    if (inspect.status !== 200) return { id: entry.id, name: entry.name, checked: false } as const;
+    const json = record(inspect.body);
+    const used = yoursUsed(state.rows, state.view, json);
+    if (!used.some((target) => keys.has(`${target.kind}:${target.id}`))) return null;
+    const own = record(json.Config).StopTimeout;
+    const stopSeconds = Math.min(typeof own === "number" && own >= 0 ? own : 10, 20);
+    return { id: entry.id, name: entry.name, checked: true, stopSeconds } as const;
   });
+
+  const accessKeys = (revoked: ReadonlyArray<DockerResources.DockerAccessRow>) =>
+    new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
 
   const previewRevoke = Effect.fn("DockerProxy.previewRevoke")(function* (
     input: DockerRevokeAccessInput,
   ) {
     const state = yield* engineState();
-    return { stops: yield* accessUsers(state, input.threadId, revokedRows(state, input)) };
+    const keys = accessKeys(revokedRows(state, input));
+    const stops: Array<{ readonly id: string; readonly name: string }> = [];
+    for (const entry of liveContainers(state, input.threadId)) {
+      const use = yield* accessUse(state, keys, entry);
+      if (use?.checked === true) stops.push({ id: use.id, name: use.name });
+    }
+    return { stops };
   }, Effect.scoped);
 
   const revokeAccess = Effect.fn("DockerProxy.revokeAccess")(function* (
@@ -4542,33 +4556,21 @@ const make = Effect.gen(function* () {
   ) {
     const state = yield* engineState();
     const thread = bound.get(input.threadId);
-    // An earlier Revoke of these that the database missed counts again, so a retry records it.
-    const names = revokeNames(input);
-    const unsavedEnds = resources
-      .unsavedAccessEnds(input.threadId)
-      .pipe(
-        Effect.map((rows) =>
-          rows.filter(
-            (row) =>
-              row.engineId === state.engineId &&
-              names(DockerResources.dockerRowKey(row.kind, row.dockerId)),
-          ),
-        ),
-      );
-    // Read before anything ends: if Docker can't answer, the revoke fails unchanged and can retry.
-    const before = yield* accessUsers(state, input.threadId, [
-      ...revokedRows(state, input),
-      ...(yield* unsavedEnds),
-    ]);
     // Read from the live mirror and ended there in one step, under the thread's lock: a grant
     // recorded before it is revoked with it, and a request after it finds no access and no slot.
     const end = Effect.gen(function* () {
-      const unsaved = yield* unsavedEnds;
+      // An earlier Revoke of these that the database missed counts again, so a retry records it.
+      const names = revokeNames(input);
+      const unsaved = (yield* resources.unsavedAccessEnds(input.threadId)).filter(
+        (row) =>
+          row.engineId === state.engineId &&
+          names(DockerResources.dockerRowKey(row.kind, row.dockerId)),
+      );
       const live = revokedRows(state, input);
       const revoked = [...live, ...unsaved];
       if (revoked.length === 0) return null;
       if (thread !== undefined) {
-        const ended = new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
+        const ended = accessKeys(revoked);
         thread.revoked.count += 1;
         for (const use of ended)
           thread.revoked.at.set(slotKey(state.engineId, use), thread.revoked.count);
@@ -4591,11 +4593,19 @@ const make = Effect.gen(function* () {
     // Ended in memory already, so what used it stops either way; a missed write answers an error
     // once that is done, and stays pending for a retry.
     const persisted = yield* Effect.result(ended.persist);
-    // Read again, best effort, for a consumer started in between.
-    const after = yield* accessUsers(state, input.threadId, revoked).pipe(
-      Effect.orElseSucceed((): typeof before => []),
+    // Nothing new starts through the proxy with the access ended, so one read finds every user.
+    // A container Docker can't answer for doesn't hold up the others; the thread hears about it.
+    const keys = accessKeys(revoked);
+    const uses = yield* Effect.forEach(
+      liveContainers(state, input.threadId),
+      (entry) =>
+        accessUse(state, keys, entry).pipe(
+          Effect.orElseSucceed(() => ({ id: entry.id, name: entry.name, checked: false }) as const),
+        ),
+      { concurrency: 4 },
     );
-    const stops = [...new Map([...before, ...after].map((stop) => [stop.id, stop])).values()];
+    const stops = uses.filter((use) => use !== null && use.checked);
+    const unchecked = uses.filter((use) => use !== null && !use.checked);
     const closing = new Set([
       ...revoked.filter((grant) => grant.kind === "container").map((grant) => grant.dockerId),
       ...stops.map((stop) => stop.id),
@@ -4605,36 +4615,58 @@ const make = Effect.gen(function* () {
         if (closing.has(containerId)) conn.destroy();
       }
     }
-    // The answer doesn't wait for Docker's stop timeouts; the access already ended above.
+    // The answer doesn't wait for the stops; the access already ended above.
     runFork(
-      Effect.forEach(
-        stops,
-        (stop) =>
-          state.docker.send("stop container", "POST", `/containers/${stop.id}/stop`).pipe(
-            Effect.map(
-              (answer) => answer.status === 304 || (answer.status >= 200 && answer.status < 300),
-            ),
-            Effect.orElseSucceed(() => false),
-            Effect.flatMap((stopped) =>
-              stopped
-                ? Effect.void
-                : Effect.logWarning("Could not stop a container after revoking Docker access.", {
-                    containerId: stop.id,
-                  }).pipe(
-                    Effect.andThen(
-                      approvals.notice(
-                        input.threadId,
-                        `Couldn't stop container ${stop.name}; it still uses what you revoked.`,
-                      ),
-                    ),
-                  ),
-            ),
+      Effect.all(
+        [
+          Effect.forEach(
+            unchecked,
+            (use) =>
+              approvals.notice(
+                input.threadId,
+                `Couldn't check container ${use.name}; it may still use what you revoked.`,
+              ),
+            { discard: true },
           ),
-        { concurrency: 4, discard: true },
+          Effect.forEach(
+            stops,
+            (stop) =>
+              state.docker
+                .send("stop container", "POST", `/containers/${stop.id}/stop?t=${stop.stopSeconds}`)
+                .pipe(
+                  Effect.map(
+                    (answer) =>
+                      answer.status === 304 ||
+                      answer.status === 404 ||
+                      (answer.status >= 200 && answer.status < 300),
+                  ),
+                  Effect.orElseSucceed(() => false),
+                  Effect.flatMap((stopped) =>
+                    stopped
+                      ? Effect.void
+                      : Effect.logWarning(
+                          "Could not stop a container after revoking Docker access.",
+                          { containerId: stop.id },
+                        ).pipe(
+                          Effect.andThen(
+                            approvals.notice(
+                              input.threadId,
+                              `Couldn't stop container ${stop.name}; it still uses what you revoked.`,
+                            ),
+                          ),
+                        ),
+                  ),
+                ),
+            { concurrency: 4, discard: true },
+          ),
+        ],
+        { discard: true },
       ),
     );
     if (persisted._tag === "Failure") return yield* unrecorded(persisted.failure);
-    return { stops } satisfies DockerRevokePreview;
+    return {
+      stops: stops.map((stop) => ({ id: stop.id, name: stop.name })),
+    } satisfies DockerRevokePreview;
   }, Effect.scoped);
 
   /** The thread an MCP session was issued for, as a Docker actor; refused while agents' Docker is off. */

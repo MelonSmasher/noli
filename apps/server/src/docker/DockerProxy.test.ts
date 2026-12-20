@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as NodeNet from "node:net";
@@ -168,10 +169,11 @@ describe("dockerLogText", () => {
 
 type EngineSend = DockerEngine.DockerConnection["send"];
 
-/** An engine with nothing listed, which never emits an event; `send` answers what a test asks. */
+/** An engine listing only the containers given, which never emits an event; `send` answers what a test asks. */
 const fakeEngine = (
   send: EngineSend = () => Effect.die("unused"),
   socketPath = "/var/run/docker.sock",
+  containers: ReadonlyArray<unknown> = [],
 ) => {
   const endpoint = { socketPath, source: "known" as const };
   return DockerEngine.DockerEngine.of({
@@ -191,7 +193,13 @@ const fakeEngine = (
         machine: { cpus: 8, memoryBytes: 16 * 1024 ** 3 },
         rootless: false,
         get: (_operation, path) =>
-          Effect.succeed(path.startsWith("/volumes") ? { Volumes: [], Warnings: [] } : []),
+          Effect.succeed(
+            path.startsWith("/volumes")
+              ? { Volumes: [], Warnings: [] }
+              : path.startsWith("/containers")
+                ? containers
+                : [],
+          ),
         send,
         call: () => Effect.die("unused"),
         read: () => Effect.die("unused"),
@@ -229,6 +237,7 @@ const buildProxy = (
     readonly asked?: Array<string>;
     /** Answers questions instead, when given. */
     readonly ask?: DockerApprovals.DockerApprovals["Service"]["ask"];
+    readonly notice?: DockerApprovals.DockerApprovals["Service"]["notice"];
   } = {},
 ) =>
   Layer.build(
@@ -249,7 +258,7 @@ const buildProxy = (
             answer: () => Effect.die("unused"),
             closeThread: (threadId) =>
               Effect.sync(() => void options.closedThreads?.push(threadId)),
-            notice: () => Effect.void,
+            notice: options.notice ?? (() => Effect.void),
           }),
         ),
       ),
@@ -704,6 +713,99 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
       expect(yield* revoke).toEqual({ stops: [] });
       expect(yield* saved).toEqual([]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "Revoke ends access even when Docker can't answer for a user, and tells the thread what it couldn't check or stop",
+    () =>
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const networkId = "beef".padEnd(64, "0");
+        const owned = ["broken", "stuck", "gone", "user"];
+        const sent: Array<string> = [];
+        const engine = fakeEngine(
+          (_operation, method, path) =>
+            Effect.suspend(() => {
+              sent.push(`${method} ${path}`);
+              if (path === "/containers/stuck/json") {
+                return Effect.fail(new DockerEngineUnavailable({ endpoint: null }));
+              }
+              return Effect.succeed(
+                path === "/containers/user/json"
+                  ? {
+                      status: 200,
+                      body: {
+                        Id: "user",
+                        NetworkSettings: { Networks: { shared: { NetworkID: networkId } } },
+                        Config: { StopTimeout: 60 },
+                      },
+                    }
+                  : { status: path === "/containers/gone/json" ? 404 : 500, body: null },
+              );
+            }),
+          undefined,
+          owned.map((id) => ({ Id: id, Names: [`/${id}`], State: "running", Labels: {} })),
+        );
+        const notices = yield* Queue.unbounded<string>();
+        const context = yield* buildProxy(runtimeDir, {
+          engine,
+          notice: (_threadId, message) => Queue.offer(notices, message),
+        });
+        const proxy = Context.get(context, DockerProxy);
+        const inventory = Context.get(context, DockerInventory.DockerInventory);
+        const resources = Context.get(context, DockerResources.DockerResources);
+        for (const id of owned) {
+          yield* resources.record({
+            engineId: "engine-1",
+            kind: "container",
+            dockerId: id,
+            createdAtMs: 0,
+            owner: { kind: "thread", threadId: knownThread, projectId },
+            origin: "agent",
+            adopted: false,
+            shared: false,
+            keep: null,
+            stoppedBy: null,
+            removeAfterMs: null,
+            tags: [],
+            startChecked: false,
+            bindRoots: [],
+            intermediates: [],
+            updatedAtMs: 0,
+          });
+        }
+        yield* inventory.acquire;
+        yield* inventory.ready;
+        yield* resources.grantAccess([
+          {
+            engineId: "engine-1",
+            threadId: knownThread,
+            kind: "network",
+            dockerId: networkId,
+            createdAtMs: 0,
+            grantedAtMs: 0,
+            startChecked: false,
+            bindRoots: [],
+            replacementOf: null,
+          },
+        ]);
+
+        expect(yield* proxy.revokeAccess({ threadId: knownThread })).toEqual({
+          stops: [{ id: "user", name: "user" }],
+        });
+        expect([
+          ...((yield* resources.access("engine-1")).get(`network:${networkId}`)?.keys() ?? []),
+        ]).toEqual([]);
+        expect(yield* Queue.takeN(notices, 3)).toEqual([
+          "Couldn't check container broken; it may still use what you revoked.",
+          "Couldn't check container stuck; it may still use what you revoked.",
+          "Couldn't stop container user; it still uses what you revoked.",
+        ]);
+        // Its own 60 s stop timeout is capped, so the stop answers within the engine's timeout.
+        expect(sent).toContain("POST /containers/user/stop?t=20");
+      }).pipe(Effect.scoped),
   );
 
   it.effect("a start-check update read before a Revoke or a new grant changes neither", () =>
