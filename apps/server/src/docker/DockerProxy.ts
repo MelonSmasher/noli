@@ -1989,7 +1989,7 @@ const make = Effect.gen(function* () {
     );
     if ("refused" in settled) return settled.refused;
     let verdict = settled.verdict;
-    const replacing = yield* replacementFor(session, name);
+    let replacing = yield* replacementFor(session, name);
 
     // What it names must be in scope; yours it may use once you give access, and a rebuilt
     // service may use what its original used.
@@ -2037,7 +2037,9 @@ const make = Effect.gen(function* () {
         toJsonText(body),
       );
       if ("refused" in access) return access.refused;
-      // While the question waited, names could move, access go and the rules change.
+      // While the question waited, names could move, access go (taking a rebuild's slot with it)
+      // and the rules change.
+      replacing = yield* replacementFor(session, name);
       checked = yield* named();
       if ("notFound" in checked) return yield* noSuch(conn, request, checked.notFound);
       if ("refusal" in checked) return yield* refuse(conn, request, checked.refusal);
