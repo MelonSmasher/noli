@@ -81,6 +81,13 @@ export function compareDockerEntries(left: DockerEntry, right: DockerEntry): num
   );
 }
 
+const granted = (entry: DockerEntry) => (entry.access?.length ?? 0) > 0;
+
+/** Yours draws what a thread was given access to first, so its grant can be seen and revoked. */
+function grantedFirst(left: DockerEntry, right: DockerEntry): number {
+  return Number(granted(right)) - Number(granted(left)) || compareDockerEntries(left, right);
+}
+
 const emptyCounts = (): { -readonly [K in keyof DockerResourceCounts]: number } => ({
   containers: 0,
   running: 0,
@@ -206,7 +213,7 @@ function buildLane(
 ): BuiltDockerLane {
   const containers = group.entries
     .filter((entry) => entry.kind === "container")
-    .toSorted(compareDockerEntries)
+    .toSorted(grantedFirst)
     .slice(0, modules);
   const rows: Array<DockerEntry> = [...containers];
   const drawn = new Set(containers.map((entry) => dockerEntryKey(entry.kind, entry.id)));
@@ -223,12 +230,17 @@ function buildLane(
   for (const container of containers) {
     for (const id of container.networks ?? []) draw(dockerEntryKey("network", id));
   }
-  // A deleted thread's waiting volume, or one a project kept, is drawn even with no container.
+  // A deleted thread's waiting volume, one a project kept, or one of yours a thread may use, is
+  // drawn even with no container.
   const loose = group.entries
-    .filter((entry) => entry.kind === "volume" && !drawn.has(dockerEntryKey(entry.kind, entry.id)))
-    .toSorted(compareDockerEntries)
+    .filter(
+      (entry) =>
+        (entry.kind === "volume" || (entry.kind === "network" && granted(entry))) &&
+        !drawn.has(dockerEntryKey(entry.kind, entry.id)),
+    )
+    .toSorted(grantedFirst)
     .slice(0, modules);
-  for (const volume of loose) draw(dockerEntryKey(volume.kind, volume.id));
+  for (const entry of loose) draw(dockerEntryKey(entry.kind, entry.id));
   const ownRows = rows.filter((entry) => dockerEntryLaneId(entry) === group.id).length;
   // Null when none of the lane was in the last count (made after it): 0 B would be a guess.
   let bytes: number | null = null;

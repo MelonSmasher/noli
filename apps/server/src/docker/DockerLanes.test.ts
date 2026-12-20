@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   DOCKER_LANES_PER_KIND,
+  DOCKER_MODULES_PER_LANE,
   DOCKER_SNAPSHOT_BUDGET_BYTES,
   DockerEngineId,
   DockerResourcesEvent,
@@ -184,6 +185,57 @@ describe("Docker resource lanes", () => {
     expect(event.lanes.find((lane) => lane.group === "user")?.rows.map((row) => row.id)).toEqual([
       "mine",
     ]);
+  });
+
+  it("draws what a thread may use of yours before the rest of Yours", () => {
+    const view = hugeDaemon();
+    const threadId = ThreadId.make("granted");
+    const entries = new Map<string, DockerEntry>();
+    const add = (entry: DockerEntry) => entries.set(`${entry.kind}:${entry.id}`, entry);
+    const user = { kind: "user" as const };
+    for (let index = 0; index < DOCKER_MODULES_PER_LANE; index += 1) {
+      const id = `running-${index}`;
+      add({
+        kind: "container",
+        id,
+        name: id,
+        createdAtMs: 10,
+        owner: user,
+        ...proxied,
+        state: "running",
+        rev: 1,
+      });
+    }
+    add({
+      kind: "container",
+      id: "shared",
+      name: "shared",
+      createdAtMs: 1,
+      owner: user,
+      ...proxied,
+      access: [threadId],
+      state: "exited",
+      rev: 1,
+    });
+    add({
+      kind: "network",
+      id: "shared-net",
+      name: "shared-net",
+      createdAtMs: 1,
+      owner: user,
+      ...proxied,
+      access: [threadId],
+      rev: 1,
+    });
+    const result = nextDockerResourcesEvent({ ...view, entries }, { scope: { kind: "all" } }, null);
+    if (result?.event?.type !== "snapshot") throw new Error("expected a snapshot");
+    const yours = result.event.lanes.find((lane) => lane.group === "user");
+    expect(yours?.rows.map((row) => row.id)).toEqual(
+      expect.arrayContaining(["shared", "shared-net"]),
+    );
+    expect(yours?.rows.filter((row) => row.kind === "container")).toHaveLength(
+      DOCKER_MODULES_PER_LANE,
+    );
   });
 
   it("sends a thread's access digest only when asked, and an update when only it changed", () => {
