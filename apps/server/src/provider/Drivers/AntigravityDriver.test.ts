@@ -105,13 +105,15 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readonly usageVersion?: string;
     /** stdout for `agy usage --json`; omitted, the stub rejects the subcommand. */
     readonly usageStdout?: string;
+    /** The only access token `agy usage` accepts; any other sign-in is asked to sign in again. */
+    readonly usageAcceptsToken?: string;
     /** An account's instance id, so the driver reads that account's vault entries. */
     readonly instanceId?: ProviderInstanceId;
     /** The fleet's usage seam, as on a machine whose fleet reads this account. */
     readonly fleetUsage?: ProviderHost.ProviderFleetUsage;
   } = {},
 ) {
-  const { usageStdout } = options;
+  const { usageStdout, usageAcceptsToken } = options;
   const host = yield* ProviderHost.ProviderHost;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -153,7 +155,9 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
         "#!/bin/sh",
         usageStdout === undefined
           ? `if [ "$1" = "usage" ]; then echo 'Error: unexpected argument "usage".' >&2; exit 1; fi`
-          : `if [ "$1" = "usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`,
+          : usageAcceptsToken === undefined
+            ? `if [ "$1" = "usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`
+            : `if [ "$1" = "usage" ]; then if grep -qF ${shellQuote(JSON.stringify(usageAcceptsToken))} "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" 2>/dev/null; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi; echo 'Error: please sign in.' >&2; exit 1; fi`,
         ...(options.loginRequired
           ? [`printf '%s\\n' ${shellQuote(ANTIGRAVITY_AUTH_STDOUT_PREFIX + authorizationUrl)}`]
           : []),
@@ -1329,6 +1333,22 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         yield* PubSub.publish(demands, false);
         expect(yield* Queue.take(attempts)).toBe("incapable");
         expect(yield* Queue.size(published)).toBe(0);
+        // A read that could run after the capability check said no still answers the fleet.
+        let acquires = 0;
+        h.controls.beforeAcquire = Effect.sync(() => {
+          acquires += 1;
+          if (acquires === 2) h.controls.failResolution = false;
+        });
+        yield* PubSub.publish(demands, true);
+        const outcome = yield* Effect.raceFirst(
+          Queue.take(published).pipe(
+            Effect.map((limits) => limits.windows.map((window) => window.id)),
+          ),
+          Queue.take(attempts),
+        );
+        expect(outcome).toEqual(["gemini-weekly"]);
+        expect(usageRuns()).toBe(3);
+        h.controls.beforeAcquire = Effect.void;
         h.controls.failResolution = false;
         yield* h.assertClosed;
       }),
@@ -1467,6 +1487,117 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         const relaunched = yield* fs.readFileString(launchToken);
         expect(relaunched).toContain("vault-access-2");
         expect(relaunched).not.toContain("refresh_token");
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "reads a fleet account's limits with the sign-in its vault holds now, not the one it launched with",
+    () =>
+      Effect.gen(function* () {
+        const accountId = AccountId.make("3c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f");
+        const instanceId = accountInstanceId(accountId);
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const vaultKey = `account:${accountId}:antigravity`;
+        // The first sign-in has expired; the renewal holds the only token Google still accepts.
+        const saveSignIn = (accessToken: string, expiry: string) =>
+          secrets.set(
+            vaultKey,
+            new TextEncoder().encode(
+              JSON.stringify({
+                format: "antigravity",
+                data: {
+                  token: { access_token: accessToken, refresh_token: "vault-refresh", expiry },
+                  id_token_email: "person@example.com",
+                },
+              }),
+            ),
+          );
+        yield* saveSignIn("access-1", "2000-01-01T00:00:00Z");
+        const role = yield* Ref.make<ProviderHost.FleetUsageRole>("follow");
+        const firstAsk = yield* Deferred.make<void>();
+        const demands = yield* Queue.unbounded<boolean>();
+        const outcomes = yield* Queue.unbounded<
+          | { readonly _tag: "published"; readonly limits: ServerProviderUsageLimits }
+          | { readonly _tag: "attempt"; readonly status: string }
+        >();
+        const h = yield* makeHarness({
+          instanceId,
+          usageVersion: "1.5.22",
+          usageAcceptsToken: "access-2",
+          usageStdout: JSON.stringify({
+            status: "SUCCESS",
+            command: {
+              name: "usage",
+              data: {
+                groups: [
+                  {
+                    name: "Gemini Models",
+                    buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.5 }],
+                  },
+                ],
+              },
+            },
+          }),
+          fleetUsage: {
+            role: () => Ref.get(role),
+            begin: () => Effect.succeed({ answered: {}, urgent: false }),
+            publish: (_instanceId, reading) =>
+              Queue.offer(outcomes, { _tag: "published", limits: reading.limits }).pipe(
+                Effect.asVoid,
+              ),
+            attempt: (_instanceId, status) =>
+              Queue.offer(outcomes, { _tag: "attempt", status }).pipe(Effect.asVoid),
+            request: () => Deferred.succeed(firstAsk, undefined).pipe(Effect.as(undefined)),
+            followed: () => Stream.never,
+            demands: () => Stream.fromQueue(demands),
+          },
+        });
+        const usageRuns = () => h.launches.filter((launch) => launch.args[0] === "usage").length;
+        const { profile } = yield* resolveAntigravityInstanceDirectories(
+          config.stateDir,
+          instanceId,
+        );
+        const launchToken = path.join(profile, "antigravity-acp", "antigravity-oauth-token");
+        const usageToken = path.join(
+          profile,
+          "usage-home",
+          ".gemini",
+          "antigravity-cli",
+          "antigravity-oauth-token",
+        );
+        // The start-up read goes to the reader as a follower; this machine reads from here on.
+        yield* Deferred.await(firstAsk);
+        yield* Ref.set(role, "read");
+
+        yield* Queue.offer(demands, true);
+        expect(yield* Queue.take(outcomes)).toEqual({ _tag: "attempt", status: "needs_sign_in" });
+        expect(usageRuns()).toBe(1);
+
+        // Renewed on this machine: only the vault changes, with no fleet install or session.
+        yield* saveSignIn("access-2", "2099-01-01T00:00:00Z");
+        expect(yield* fs.readFileString(launchToken)).toContain('"access-1"');
+        yield* Queue.offer(demands, true);
+        const renewed = yield* Queue.take(outcomes);
+        expect(renewed._tag).toBe("published");
+        if (renewed._tag === "published") {
+          expect(renewed.limits.unavailable).toBeUndefined();
+          expect(renewed.limits.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
+        }
+        expect(usageRuns()).toBe(2);
+        const copied = yield* fs.readFileString(usageToken);
+        expect(copied).toContain('"access-2"');
+        expect(copied).not.toContain("refresh_token");
+
+        // Signed out: the launch token left behind is never read in its place.
+        yield* secrets.remove(vaultKey);
+        yield* Queue.offer(demands, true);
+        expect(yield* Queue.take(outcomes)).toEqual({ _tag: "attempt", status: "needs_sign_in" });
+        expect(usageRuns()).toBe(2);
+        expect(yield* fs.exists(usageToken)).toBe(false);
         yield* h.assertClosed;
       }),
   );
