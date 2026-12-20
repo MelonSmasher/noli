@@ -690,7 +690,10 @@ const make = Effect.gen(function* () {
       Effect.map((policy) => ({ policy, ...DockerPolicy.resolveDockerPolicy(policy, projectId) })),
     );
 
-  /** The thread's project and the directories its binds may come from (unresolved). */
+  /**
+   * The thread's project and the directories its binds may come from (unresolved): its own
+   * worktree, and its project's roots.
+   */
   const threadRoots = Effect.fnUntraced(function* (threadId: ThreadId) {
     const shell = yield* projections
       .getThreadShell(threadId)
@@ -699,10 +702,12 @@ const make = Effect.gen(function* () {
     const project = yield* projects
       .get(shell.projectId)
       .pipe(Effect.orElseSucceed(() => Option.none()));
-    const roots = [shell.worktreePath, Option.getOrUndefined(project)?.workspaceRoot].filter(
-      (root): root is string => typeof root === "string" && root !== "",
-    );
-    return { projectId: shell.projectId, roots };
+    const workspaceRoot = Option.getOrUndefined(project)?.workspaceRoot;
+    return {
+      projectId: shell.projectId,
+      worktree: shell.worktreePath || null,
+      roots: workspaceRoot ? [workspaceRoot] : [],
+    };
   });
 
   /** Whether the thread's mode asks, read when a question would be raised: a thread can switch. */
@@ -1396,6 +1401,7 @@ const make = Effect.gen(function* () {
     return {
       rules: resolved?.rules ?? DEFAULT_DOCKER_POLICY.rules,
       projectId,
+      worktree: thread?.worktree ?? null,
       derived: [
         ...(thread?.roots ?? []),
         ...(Option.isSome(project) ? [project.value.workspaceRoot] : []),
@@ -1430,16 +1436,22 @@ const make = Effect.gen(function* () {
     sources: ReadonlyArray<string>,
     extraRoots: ReadonlyArray<string> = [],
   ) {
-    const { rules, projectId, derived, granted } = yield* ownerRoots(owner);
+    const { rules, projectId, worktree, derived, granted } = yield* ownerRoots(owner);
     const explicit = [...granted, ...extraRoots];
     const ownSocket = owner.threadId === null ? "" : socketPath(owner.threadId);
     // Resolved like the sources: on a Mac the socket's `/var/folders` is `/private/var/folders`.
-    const paths = yield* Effect.promise(() =>
-      resolveAll([...sources, ...derived, ...explicit, ...(ownSocket === "" ? [] : [ownSocket])]),
+    // The thread's worktree is checked like its siblings'; the project root is the user's choice
+    // and may be a symlink.
+    const [paths, ownWorktree] = yield* Effect.promise(() =>
+      Promise.all([
+        resolveAll([...sources, ...derived, ...explicit, ...(ownSocket === "" ? [] : [ownSocket])]),
+        worktree === null ? null : trustedWorktreeRoot(worktree, homes),
+      ]),
     );
     const resolvedOf = (path: string) => paths.get(path) ?? path;
     // A symlink can carry a root onto `/` or home; only a granted root written as one stays one.
     const roots = [
+      ...(ownWorktree === null ? [] : [ownWorktree]),
       ...derived.map(resolvedOf).filter((root) => !isBroadRoot(root, homes)),
       ...explicit
         .filter((root) => {
