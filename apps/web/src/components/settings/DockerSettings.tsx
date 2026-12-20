@@ -120,7 +120,18 @@ function EngineLine({
     visible && serves ? dockerEnvironment.summary({ environmentId, input: {} }) : null,
     m,
   );
-  const engine = summary.data?.engine ?? null;
+  // The summary is read once and a new engine setting applies later, so the engine itself comes
+  // from the live lanes, cut to one per kind; nothing here asks for stats.
+  const lanes = useEnvironmentQuery(
+    visible && serves
+      ? dockerEnvironment.resources({
+          environmentId,
+          input: { scope: { kind: "all" }, laneLimit: 1 },
+        })
+      : null,
+    m,
+  );
+  const engine = lanes.data?.engine ?? summary.data?.engine ?? null;
   const connected = engine?.status === "connected";
   const state = !serves
     ? gt`This machine's Noli does not serve Docker. Update it to choose an engine.`
