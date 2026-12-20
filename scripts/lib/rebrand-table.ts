@@ -435,6 +435,7 @@ export const KEPT_PATHS: ReadonlyArray<RegExp> = [
   // The fork's own tools for upstream: they name upstream on purpose.
   /^scripts\/(?:rebrand(?:\.test)?|check-identity|upstream-sync|upstream-report)\.ts$/,
   /^scripts\/lib\/upstream(?:\.test)?\.ts$/,
+  /^scripts\/lib\/licence-attribution\.test\.ts$/,
   /^scripts\/lib\/rebrand-table\.ts$/,
 ];
 
@@ -615,4 +616,10 @@ export interface RebrandTable {
   readonly EXTRA_RULES?: ReadonlyArray<ContentRule>;
   readonly BUILT_ROOTS: ReadonlyArray<string>;
   readonly BUILT_EXTENSIONS: RegExp;
+  /**
+   * Generated third-party licence manifests the built bundles inline. Their records' `sourceUrl`s
+   * name where code came from, a fork included: credit, which `--built` doesn't count. Only a
+   * record's own `sourceUrl`, followed by its `version`, is exempt.
+   */
+  readonly BUILT_LICENCE_RECORDS?: ReadonlyArray<string>;
 }
