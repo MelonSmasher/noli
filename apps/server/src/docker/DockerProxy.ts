@@ -488,6 +488,32 @@ async function resolveNearest(path: string): Promise<string> {
 /** At most this many of a project's thread worktrees count as inside it for bind mounts. */
 const PROJECT_WORKTREES_MAX = 256;
 
+/** A resolved root that would allow every bind, or every bind from the user's home. */
+const isBroadRoot = (resolved: string, homes: ReadonlySet<string>) =>
+  resolved === "/" || homes.has(resolved);
+
+/**
+ * A recorded thread worktree as a bind root, resolved, or null unless it is a real directory at
+ * that path: a symlink put in its place would carry the root anywhere.
+ */
+export async function trustedWorktreeRoot(
+  path: string,
+  homes: ReadonlySet<string>,
+): Promise<string | null> {
+  const absolute = NodePath.resolve(path);
+  try {
+    if (!(await NodeFSP.lstat(absolute)).isDirectory()) return null;
+    const [resolved, parent] = await Promise.all([
+      NodeFSP.realpath(absolute),
+      NodeFSP.realpath(NodePath.dirname(absolute)),
+    ]);
+    if (resolved !== NodePath.join(parent, NodePath.basename(absolute))) return null;
+    return isBroadRoot(resolved, homes) ? null : resolved;
+  } catch {
+    return null;
+  }
+}
+
 const resolveAll = async (paths: Iterable<string>) => {
   const unique = [...new Set(paths)];
   const resolved = await Promise.all(unique.map(resolveNearest));
@@ -585,6 +611,10 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
+  const homes: ReadonlySet<string> =
+    home === ""
+      ? new Set()
+      : new Set([NodePath.resolve(home), yield* Effect.promise(() => resolveNearest(home))]);
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const buildkit = new DockerBuildKit.BuildKitState();
@@ -1307,7 +1337,10 @@ const make = Effect.gen(function* () {
     ...extra,
   });
 
-  /** The directories an owner's binds may come from (unresolved), with its project's rules. */
+  /**
+   * The directories an owner's binds may come from (unresolved), with its project's rules: Noli's
+   * own (the thread's worktree, the project root) and the ones the user granted.
+   */
   const ownerRoots = Effect.fnUntraced(function* (owner: {
     readonly threadId: ThreadId | null;
     readonly projectId: ProjectId | null;
@@ -1319,27 +1352,35 @@ const make = Effect.gen(function* () {
         ? Option.none()
         : yield* projects.get(projectId).pipe(Effect.orElseSucceed(() => Option.none()));
     const resolved = projectId === null ? null : yield* policyFor(projectId);
-    // Every worktree Noli made for the project's threads is inside it, not only this thread's.
-    // Noli's own record, not git's: anything that can write `.git` could add a root there.
-    const worktrees =
-      projectId === null
-        ? []
-        : yield* projections
-            .getThreadWorktreePaths({ project: { projectId, limit: PROJECT_WORKTREES_MAX } })
-            .pipe(
-              Effect.map((rows) => rows.map((row) => row.worktreePath)),
-              Effect.orElseSucceed((): ReadonlyArray<string> => []),
-            );
     return {
       rules: resolved?.rules ?? DEFAULT_DOCKER_POLICY.rules,
-      roots: [
+      projectId,
+      derived: [
         ...(thread?.roots ?? []),
         ...(Option.isSome(project) ? [project.value.workspaceRoot] : []),
-        ...worktrees,
-        ...(resolved?.allowedBindRoots ?? []),
       ],
+      granted: resolved?.allowedBindRoots ?? [],
     };
   });
+
+  /**
+   * Every worktree Noli made for the project's threads is inside it, not only this thread's.
+   * Noli's own record, not git's: anything that can write `.git` could add a root there.
+   */
+  const projectWorktreeRoots = (projectId: ProjectId) =>
+    projections
+      .getThreadWorktreePaths({ project: { projectId, limit: PROJECT_WORKTREES_MAX } })
+      .pipe(
+        Effect.flatMap((rows) =>
+          Effect.forEach(
+            rows,
+            (row) => Effect.promise(() => trustedWorktreeRoot(row.worktreePath, homes)),
+            { concurrency: 16 },
+          ),
+        ),
+        Effect.map((roots) => roots.filter((root): root is string => root !== null)),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      );
 
   /** The policy context for an owner's containers, with each source and root resolved. */
   const contextFor = Effect.fnUntraced(function* (
@@ -1348,21 +1389,40 @@ const make = Effect.gen(function* () {
     sources: ReadonlyArray<string>,
     extraRoots: ReadonlyArray<string> = [],
   ) {
-    const { rules, roots: ownerRootList } = yield* ownerRoots(owner);
-    const roots = [...ownerRootList, ...extraRoots];
+    const { rules, projectId, derived, granted } = yield* ownerRoots(owner);
+    const explicit = [...granted, ...extraRoots];
     const ownSocket = owner.threadId === null ? "" : socketPath(owner.threadId);
     // Resolved like the sources: on a Mac the socket's `/var/folders` is `/private/var/folders`.
     const paths = yield* Effect.promise(() =>
-      resolveAll([...sources, ...roots, ...(ownSocket === "" ? [] : [ownSocket])]),
+      resolveAll([...sources, ...derived, ...explicit, ...(ownSocket === "" ? [] : [ownSocket])]),
     );
+    const resolvedOf = (path: string) => paths.get(path) ?? path;
+    // A symlink can carry a root onto `/` or home; only a granted root written as one stays one.
+    const roots = [
+      ...derived.map(resolvedOf).filter((root) => !isBroadRoot(root, homes)),
+      ...explicit
+        .filter((root) => {
+          const resolved = resolvedOf(root);
+          return !isBroadRoot(resolved, homes) || resolved === NodePath.resolve(root);
+        })
+        .map(resolvedOf),
+    ];
+    const ownSocketPath = resolvedOf(ownSocket);
+    const outside = sources.some((source) => {
+      const resolved = resolvedOf(source);
+      if (source === ownSocket || resolved === ownSocketPath) return false;
+      return !roots.some((root) => DockerPolicy.isWithin(root, resolved));
+    });
+    // Read only when a bind is not already inside: most creates bind nothing or the worktree.
+    const worktrees = outside && projectId !== null ? yield* projectWorktreeRoots(projectId) : [];
     const sockets = yield* Effect.promise(() => engineSocketSet(engineSocket));
     const addresses = machineAddresses();
     return {
       rules,
       context: {
         rules,
-        allowedRoots: [...new Set(roots.map((root) => paths.get(root) ?? root))],
-        ownSocketPath: paths.get(ownSocket) ?? ownSocket,
+        allowedRoots: [...new Set([...roots, ...worktrees])],
+        ownSocketPath,
         engineSockets: sockets,
         resolvedPaths: paths,
         reachable: addresses.reachable,

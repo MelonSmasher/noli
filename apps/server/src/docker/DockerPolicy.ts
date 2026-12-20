@@ -42,7 +42,7 @@ export type DockerPolicyVerdict =
 
 export interface DockerPolicyContext {
   readonly rules: DockerPolicyRules;
-  /** Resolved: the project's git worktrees, its root, and the project's allowed bind roots. */
+  /** Resolved: the thread's and its project's worktrees, the project root and its allowed bind roots. */
   readonly allowedRoots: ReadonlyArray<string>;
   /** The thread's own proxy socket, which Testcontainers mounts into Ryuk. */
   readonly ownSocketPath: string;

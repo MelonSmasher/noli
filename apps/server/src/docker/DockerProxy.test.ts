@@ -33,6 +33,7 @@ import {
   layer as layerDockerProxy,
   layerAgentThreadEnvironment,
   normalizeImageReference,
+  trustedWorktreeRoot,
 } from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
 import * as DockerVolumeFiles from "./DockerVolumeFiles.ts";
@@ -617,6 +618,29 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
       expect(stopped._tag).toBe("Failure");
       expect(asked).toEqual(["Give this thread access to your container web?"]);
       expect(sent).not.toContain(`POST /containers/${yoursId}/stop`);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a thread worktree replaced by a symlink is no bind root", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "noli-docker-worktrees-" }),
+      );
+      const real = `${base}/real`;
+      yield* fs.makeDirectory(real);
+      yield* fs.symlink("/", `${base}/to-root`);
+      yield* fs.symlink(real, `${base}/to-real`);
+      const homes = new Set([`${base}/home`]);
+      yield* fs.makeDirectory(`${base}/home`);
+      const trusted = (path: string) => Effect.promise(() => trustedWorktreeRoot(path, homes));
+
+      expect(yield* trusted(real)).toBe(real);
+      expect(yield* trusted(`${base}/to-root`)).toBeNull();
+      expect(yield* trusted(`${base}/to-real`)).toBeNull();
+      expect(yield* trusted(`${base}/gone`)).toBeNull();
+      expect(yield* trusted(`${base}/home`)).toBeNull();
+      expect(yield* trusted("/")).toBeNull();
     }).pipe(Effect.scoped),
   );
 });
