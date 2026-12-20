@@ -73,6 +73,19 @@ export function clearIssueCommentDraftsEnvironment(
   if (remaining.size !== drafts.size) registry.set(commentDrafts, remaining);
 }
 
+/** The environment's comment drafts with text to post: what clearing it loses before it is sent. */
+export function countIssueCommentDraftsEnvironment(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+): number {
+  const prefix = commentDraftEnvironmentPrefix(environmentId);
+  let count = 0;
+  for (const [key, draft] of registry.get(commentDrafts)) {
+    if (key.startsWith(prefix) && draft.body.trim().length > 0) count += 1;
+  }
+  return count;
+}
+
 type IssueCommentDraftAtom = ReturnType<typeof issueCommentDraftAtom>;
 
 export function editIssueCommentDraft(
