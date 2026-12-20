@@ -1,6 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { DockerEngineId, EnvironmentId, ProjectId, ThreadId } from "@noli/contracts";
+import {
+  DockerEngineId,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type RuntimeMode,
+} from "@noli/contracts";
 import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -23,6 +29,7 @@ import {
   dockerAgentEnvironment,
   dockerLogText,
   layer as layerDockerProxy,
+  gitWorktreePaths,
   layerAgentThreadEnvironment,
   normalizeImageReference,
 } from "./DockerProxy.ts";
@@ -153,18 +160,30 @@ const fakeEngine = (send: EngineSend = () => Effect.die("unused")) => {
 const projectId = ProjectId.make("project-1");
 const knownThread = ThreadId.make("thread-1");
 
-/** Only the reads binding makes: the thread's project and its roots. */
-const threadStores = Layer.mergeAll(
-  Layer.succeed(ProjectionStore.ProjectionStoreV2, {
-    getThreadShell: (threadId: ThreadId) =>
-      Effect.succeed(threadId === knownThread ? { projectId, worktreePath: null } : null),
-  } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
-  Layer.succeed(ProjectStore.ProjectStoreV2, {
-    get: () => Effect.succeedNone,
-  } as unknown as ProjectStore.ProjectStoreV2["Service"]),
-);
+/** Only the reads binding makes: the thread's project, its roots and its runtime mode. */
+const threadStores = (runtimeMode: RuntimeMode) =>
+  Layer.mergeAll(
+    Layer.succeed(ProjectionStore.ProjectionStoreV2, {
+      getThreadShell: (threadId: ThreadId) =>
+        Effect.succeed(
+          threadId === knownThread ? { projectId, worktreePath: null, runtimeMode } : null,
+        ),
+    } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+    Layer.succeed(ProjectStore.ProjectStoreV2, {
+      get: () => Effect.succeedNone,
+    } as unknown as ProjectStore.ProjectStoreV2["Service"]),
+  );
 
-const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>, engine = fakeEngine()) =>
+const buildProxy = (
+  runtimeDir: string,
+  options: {
+    readonly closedThreads?: Array<ThreadId>;
+    readonly engine?: DockerEngine.DockerEngine["Service"];
+    readonly runtimeMode?: RuntimeMode;
+    /** Every question raised, by prompt; each is declined. */
+    readonly asked?: Array<string>;
+  } = {},
+) =>
   Layer.build(
     layerAgentThreadEnvironment.pipe(
       Layer.provideMerge(layerDockerProxy),
@@ -172,10 +191,15 @@ const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>, engine =
         Layer.succeed(
           DockerApprovals.DockerApprovals,
           DockerApprovals.DockerApprovals.of({
-            ask: () => Effect.die("unused"),
+            ask: (input) =>
+              Effect.sync(() => {
+                options.asked?.push(input.prompt ?? input.detail.operation);
+                return { kind: "refused", message: "Noli: you declined." } as const;
+              }),
             askCodex: () => Effect.die("unused"),
             answer: () => Effect.die("unused"),
-            closeThread: (threadId) => Effect.sync(() => void closedThreads.push(threadId)),
+            closeThread: (threadId) =>
+              Effect.sync(() => void options.closedThreads?.push(threadId)),
             notice: () => Effect.void,
           }),
         ),
@@ -183,8 +207,8 @@ const buildProxy = (runtimeDir: string, closedThreads: Array<ThreadId>, engine =
       Layer.provideMerge(DockerVolumeFiles.layer),
       Layer.provideMerge(DockerInventory.layer),
       Layer.provideMerge(DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
-      Layer.provide(Layer.succeed(DockerEngine.DockerEngine, engine)),
-      Layer.provide(threadStores),
+      Layer.provide(Layer.succeed(DockerEngine.DockerEngine, options.engine ?? fakeEngine())),
+      Layer.provide(threadStores(options.runtimeMode ?? "approval-required")),
       Layer.provide(
         Layer.succeed(
           ServerEnvironment.ServerEnvironment,
@@ -205,7 +229,7 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         prefix: "noli-docker-proxy-",
       });
       const closedThreads: Array<ThreadId> = [];
-      const context = yield* buildProxy(runtimeDir, closedThreads);
+      const context = yield* buildProxy(runtimeDir, { closedThreads });
       const proxy = Context.get(context, DockerProxy);
       const environment = Context.get(context, AgentThreadEnvironment.AgentThreadEnvironment);
       const path = proxy.socketPath(knownThread);
@@ -281,7 +305,7 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
             return { status: method === "DELETE" ? 204 : 404, body: null };
           }),
         );
-        const context = yield* buildProxy(runtimeDir, [], engine);
+        const context = yield* buildProxy(runtimeDir, { engine });
         const proxy = Context.get(context, DockerProxy);
         const inventory = Context.get(context, DockerInventory.DockerInventory);
         const resources = Context.get(context, DockerResources.DockerResources);
@@ -330,6 +354,98 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
           "POST /containers/flaky/stop",
           "DELETE /containers/flaky?v=false&force=false",
         ]);
+      }).pipe(Effect.scoped),
+  );
+  /** One of yours: a container no row records, which answers inspect and stop. */
+  const yours = (sent: Array<string>) =>
+    fakeEngine((_operation, method, path) =>
+      Effect.sync(() => {
+        sent.push(`${method} ${path}`);
+        if (method === "GET" && path === "/containers/web/json") {
+          return { status: 200, body: { Id: yoursId, Name: "/web", Config: { Env: [] } } };
+        }
+        return { status: method === "POST" ? 204 : 404, body: null };
+      }),
+    );
+  const yoursId = "c0ffee".padEnd(64, "0");
+  const agent = { kind: "agent", threadId: knownThread, projectId, projectScope: false } as const;
+  const accessTo = (resources: DockerResources.DockerResources["Service"], id: string) =>
+    resources
+      .access("engine-1")
+      .pipe(Effect.map((access) => [...(access.get(`container:${id}`)?.keys() ?? [])]));
+
+  it.effect(
+    "a Full access thread acts on one of yours with no question, recording the access",
+    () =>
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const sent: Array<string> = [];
+        const asked: Array<string> = [];
+        const context = yield* buildProxy(runtimeDir, {
+          engine: yours(sent),
+          runtimeMode: "full-access",
+          asked,
+        });
+        const proxy = Context.get(context, DockerProxy);
+
+        expect(yield* proxy.containerAction("stop", "web", agent)).toBe("Stopped web.");
+        expect(asked).toEqual([]);
+        expect(sent).toEqual(["GET /containers/web/json", `POST /containers/${yoursId}/stop`]);
+        // As Allow for this thread would have, so ownership and access show it.
+        expect(
+          yield* accessTo(Context.get(context, DockerResources.DockerResources), yoursId),
+        ).toEqual([knownThread]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("reading one of yours asks nothing and gives no access; acting on it still asks", () =>
+    Effect.gen(function* () {
+      const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "noli-docker-proxy-",
+      });
+      const sent: Array<string> = [];
+      const asked: Array<string> = [];
+      const context = yield* buildProxy(runtimeDir, { engine: yours(sent), asked });
+      const proxy = Context.get(context, DockerProxy);
+      const resources = Context.get(context, DockerResources.DockerResources);
+
+      expect(yield* proxy.inspect({ kind: "container", id: "web" }, agent)).toEqual({
+        inspect: { Id: yoursId, Name: "/web", Config: { Env: [] } },
+        truncated: false,
+      });
+      expect(asked).toEqual([]);
+      expect(yield* accessTo(resources, yoursId)).toEqual([]);
+
+      const stopped = yield* Effect.exit(proxy.containerAction("stop", "web", agent));
+      expect(stopped._tag).toBe("Failure");
+      expect(asked).toEqual(["Give this thread access to your container web?"]);
+      expect(sent).not.toContain(`POST /containers/${yoursId}/stop`);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "every git worktree of a project counts as inside it, from the main one or a linked one",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const base = yield* fs.makeTempDirectoryScoped({ prefix: "noli-docker-worktrees-" });
+        const main = `${base}/app`;
+        const sibling = `${base}/app-feature`;
+        const records = `${main}/.git/worktrees/app-feature`;
+        yield* fs.makeDirectory(records, { recursive: true });
+        yield* fs.makeDirectory(sibling, { recursive: true });
+        yield* fs.writeFileString(`${records}/gitdir`, `${sibling}/.git\n`);
+        yield* fs.writeFileString(`${records}/commondir`, "../..\n");
+        yield* fs.writeFileString(`${sibling}/.git`, `gitdir: ${records}\n`);
+
+        const fromMain = yield* Effect.promise(() => gitWorktreePaths(main));
+        expect(fromMain.toSorted()).toEqual([main, sibling]);
+        const fromSibling = yield* Effect.promise(() => gitWorktreePaths(sibling));
+        expect(fromSibling.toSorted()).toEqual([main, sibling]);
+        // No checkout, no worktrees.
+        expect(yield* Effect.promise(() => gitWorktreePaths(`${base}/elsewhere`))).toEqual([]);
       }).pipe(Effect.scoped),
   );
 });

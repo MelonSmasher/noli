@@ -54,11 +54,16 @@ export type DockerProjectAllowance =
 
 /**
  * What an answer other than Allow once records. `access`: Allow for this thread runs `grant`,
- * which reads what to give access to when it runs (the stack as it is at answer time).
+ * which reads what to give access to when it runs (the stack as it is at answer time);
+ * `covered` says whether the thread now has access to everything the row asks about.
  */
 export type DockerApprovalAllowance =
   | DockerProjectAllowance
-  | { readonly kind: "access"; readonly grant: Effect.Effect<void> }
+  | {
+      readonly kind: "access";
+      readonly grant: Effect.Effect<void>;
+      readonly covered: Effect.Effect<boolean>;
+    }
   | { readonly kind: "none" };
 
 export interface DockerAskInput {
@@ -651,6 +656,7 @@ const make = Effect.gen(function* () {
       yield* entry.allowance.grant.pipe(
         Effect.catchCause((cause) => Effect.logWarning("Could not record Docker access.", cause)),
       );
+      yield* settleCovered(entry);
     }
     if (entry.state === "waiting") {
       yield* Deferred.succeed(entry.answered, input.answer);
@@ -663,6 +669,31 @@ const make = Effect.gen(function* () {
     }
     held.delete(input.requestId);
     yield* rearm;
+  });
+
+  /**
+   * Other access rows the thread raised before this answer (parallel calls on one container or
+   * stack) that the access just given now covers: they close as allowed instead of asking again.
+   */
+  const settleCovered = Effect.fnUntraced(function* (answered: Held) {
+    let closed = false;
+    for (const other of held.values()) {
+      if (
+        other === answered ||
+        other.threadId !== answered.threadId ||
+        other.state === "late" ||
+        other.allowance.kind !== "access" ||
+        !(yield* other.allowance.covered)
+      ) {
+        continue;
+      }
+      if (held.get(other.requestId) !== other) continue;
+      held.delete(other.requestId);
+      closed = true;
+      yield* settleQuietly(other.threadId, other.requestId, "allowThread");
+      if (other.state === "waiting") yield* Deferred.succeed(other.answered, "allowThread");
+    }
+    if (closed) yield* rearm;
   });
 
   const closeThread = Effect.fn("DockerApprovals.closeThread")(function* (threadId: ThreadId) {

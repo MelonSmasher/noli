@@ -1,9 +1,11 @@
-import type {
-  DockerPolicy,
-  DockerPolicyRule,
-  DockerPolicyRules,
-  DockerRuleMode,
-  ProjectId,
+import {
+  isRuntimeModeAbove,
+  type DockerPolicy,
+  type DockerPolicyRule,
+  type DockerPolicyRules,
+  type DockerRuleMode,
+  type ProjectId,
+  type RuntimeMode,
 } from "@noli/contracts";
 
 /**
@@ -40,7 +42,7 @@ export type DockerPolicyVerdict =
 
 export interface DockerPolicyContext {
   readonly rules: DockerPolicyRules;
-  /** Resolved: the thread's worktree, the project root, and the project's allowed bind roots. */
+  /** Resolved: the project's git worktrees, its root, and the project's allowed bind roots. */
   readonly allowedRoots: ReadonlyArray<string>;
   /** The thread's own proxy socket, which Testcontainers mounts into Ryuk. */
   readonly ownSocketPath: string;
@@ -50,6 +52,16 @@ export interface DockerPolicyContext {
   readonly resolvedPaths: ReadonlyMap<string, string>;
   /** Some interface has an address other hosts can reach. */
   readonly reachable: boolean;
+}
+
+/**
+ * Whether Docker asks the person in a thread in this runtime mode (under the managed ceiling, if
+ * any). Only Full access runs every shell command unasked, so only there does an Ask rule, access
+ * to yours or removing your volume go ahead without a question; a Refuse still refuses.
+ */
+export function dockerAsksIn(mode: RuntimeMode | undefined, ceiling?: RuntimeMode): boolean {
+  if (mode === undefined) return true;
+  return (isRuntimeModeAbove(mode, ceiling) ? ceiling : mode) !== "full-access";
 }
 
 /** The machine's rules with the project's on top; a project's Refuse also drops its bind roots. */

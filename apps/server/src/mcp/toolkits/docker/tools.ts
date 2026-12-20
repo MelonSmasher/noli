@@ -40,7 +40,7 @@ const DockerToolFailure = Schema.Union([
 ]);
 
 const ASKS =
-  "On one of the user's, Noli asks the user in this thread and the call waits for the answer. If they decline, tell them; do not reach Docker another way (the engine's own socket, `-H`, another context).";
+  "On one of the user's this thread has no access to yet, Noli may ask the user in this thread first, and the call waits for the answer. If they decline, tell them; do not reach Docker another way (the engine's own socket, `-H`, another context).";
 
 const DockerListTool = Tool.make("docker_list", {
   description:
@@ -58,7 +58,8 @@ const DockerListTool = Tool.make("docker_list", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const DockerInspectTool = Tool.make("docker_inspect", {
-  description: `Docker's inspect JSON for a container, image, volume or network. ${ASKS}`,
+  description:
+    "Docker's inspect JSON for a container, image, volume or network, the user's included, with no question asked. Another thread's or project's is refused.",
   parameters: DockerToolTarget,
   success: DockerToolInspectResult,
   failure: DockerToolFailure,
@@ -73,7 +74,7 @@ const DockerInspectTool = Tool.make("docker_inspect", {
 
 const DockerLogsTool = Tool.make("docker_logs", {
   description:
-    "The last lines of a container's stdout and stderr: at most 200 lines and 64 KB. Asks first for one of the user's, as `docker_inspect` does.",
+    "The last lines of a container's stdout and stderr: at most 200 lines and 64 KB. The user's included, with no question asked; another thread's or project's is refused.",
   parameters: DockerToolLogsInput,
   success: DockerToolLogsResult,
   failure: DockerToolFailure,
@@ -108,7 +109,7 @@ const containerTool = <const Name extends string>(
   destructive: boolean,
 ) =>
   Tool.make(name, {
-    description: `${verb} a container this thread owns, or one of the user's it has access to. Asks first for another of the user's, as \`docker_inspect\` does. Another thread's or project's is refused.`,
+    description: `${verb} a container this thread owns, or one of the user's. ${ASKS} Another thread's or project's is refused.`,
     parameters: DockerToolContainerInput,
     success: DockerToolActionResult,
     failure: DockerToolFailure,
@@ -127,7 +128,7 @@ const DockerRestartTool = containerTool("docker_restart", "Restart container", "
 
 const DockerRemoveTool = Tool.make("docker_remove", {
   description:
-    "Remove a container, image, volume or network this thread owns, unless it is kept, or one of the user's it has access to. Asks first for another of the user's, as `docker_inspect` does, and for a volume of the user's every time. Another thread's or project's is refused. A container's anonymous volumes stay.",
+    "Remove a container, image, volume or network this thread owns, unless it is kept, or one of the user's. May ask first for one of the user's, as `docker_stop` does, and for a volume of the user's even when the thread has access. Another thread's or project's is refused. A container's anonymous volumes stay.",
   parameters: DockerToolTarget,
   success: DockerToolActionResult,
   failure: DockerToolFailure,

@@ -273,7 +273,7 @@ export function DockerAccessSettings({
       title={gt`Agent access`}
       description={
         project === null
-          ? gt`What Noli does when an agent's Docker request goes beyond an ordinary container: ask you in the thread, allow it, or refuse it.`
+          ? gt`What Noli does when an agent's Docker request goes beyond an ordinary container: ask you in the thread, allow it, or refuse it. In Full access threads, Ask allows.`
           : gt`This project's rules. One left on Like this machine follows the machine's.`
       }
     >
@@ -350,7 +350,7 @@ export function DockerAccessSettings({
           {project.allowedBindRoots.length > 0 ? (
             <SettingsRow
               title={gt`Folders agents may mount`}
-              description={gt`Allowed for this project besides its folder and each thread's worktree. A Refuse rule above still wins.`}
+              description={gt`Allowed for this project besides its folder and its git worktrees. A Refuse rule above still wins.`}
             >
               <ul className="flex flex-col gap-1 pb-2">
                 {project.allowedBindRoots.map((root) => (

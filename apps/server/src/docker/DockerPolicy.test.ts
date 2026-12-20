@@ -132,6 +132,20 @@ describe("DockerPolicy.resolveDockerPolicy", () => {
   });
 });
 
+describe("DockerPolicy.dockerAsksIn", () => {
+  it.each([
+    ["approval-required", undefined, true],
+    ["auto-accept-edits", undefined, true],
+    ["auto", undefined, true],
+    ["full-access", undefined, false],
+    // A managed ceiling below Full access runs the thread asking, so Docker asks too.
+    ["full-access", "auto", true],
+    [undefined, undefined, true],
+  ] as const)("%s under %s asks: %s", (mode, ceiling, asks) => {
+    expect(DockerPolicy.dockerAsksIn(mode, ceiling)).toBe(asks);
+  });
+});
+
 describe("DockerPolicy.evaluateSolveEntitlements", () => {
   it("follows each entitlement's rule and refuses one no rule covers", () => {
     expect(

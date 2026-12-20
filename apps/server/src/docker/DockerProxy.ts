@@ -65,6 +65,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   COMPOSE_PROJECT_LABEL,
@@ -481,6 +482,45 @@ async function resolveNearest(path: string): Promise<string> {
   }
 }
 
+/** At most this many linked worktrees of a project count as inside it for bind mounts. */
+const PROJECT_WORKTREES_MAX = 256;
+
+/**
+ * Every worktree of the repository at `root`, the main one included, from git's own records and
+ * without running git: each linked worktree has `<common dir>/worktrees/<name>/gitdir`, naming
+ * its `.git` file. None when `root` is no git checkout.
+ */
+export const gitWorktreePaths = async (root: string): Promise<ReadonlyArray<string>> => {
+  const dotGit = NodePath.join(root, ".git");
+  const gitDir = await NodeFSP.readFile(dotGit, "utf8").then(
+    (contents) => {
+      const target = parseGitfileTarget(contents);
+      return target === undefined ? null : NodePath.resolve(root, target);
+    },
+    (error: NodeJS.ErrnoException) => (error.code === "EISDIR" ? dotGit : null),
+  );
+  if (gitDir === null) return [];
+  const common = await NodeFSP.readFile(NodePath.join(gitDir, "commondir"), "utf8").then(
+    (contents) => NodePath.resolve(gitDir, contents.trim()),
+    () => gitDir,
+  );
+  const records = NodePath.join(common, "worktrees");
+  const names = await NodeFSP.readdir(records).catch((): Array<string> => []);
+  const linked = await Promise.all(
+    names.slice(0, PROJECT_WORKTREES_MAX).map((name) =>
+      NodeFSP.readFile(NodePath.join(records, name, "gitdir"), "utf8").then(
+        (contents) =>
+          contents.trim() === ""
+            ? null
+            : NodePath.dirname(NodePath.resolve(records, name, contents.trim())),
+        () => null,
+      ),
+    ),
+  );
+  const main = NodePath.basename(common) === ".git" ? [NodePath.dirname(common)] : [];
+  return [...new Set([...main, ...linked.filter((path): path is string => path !== null)])];
+};
+
 const resolveAll = async (paths: Iterable<string>) => {
   const unique = [...new Set(paths)];
   const resolved = await Promise.all(unique.map(resolveNearest));
@@ -570,6 +610,7 @@ const make = Effect.gen(function* () {
   const volumeFiles = yield* DockerVolumeFiles.DockerVolumeFiles;
   const approvals = yield* DockerApprovals.DockerApprovals;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const maxRuntimeMode = settings.managedPolicy?.limits?.maxRuntimeMode;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const environmentId: EnvironmentId = yield* (yield* ServerEnvironment.ServerEnvironment)
@@ -626,6 +667,15 @@ const make = Effect.gen(function* () {
     );
     return { projectId: shell.projectId, roots };
   });
+
+  /** Whether the thread's mode asks, read when a question would be raised: a thread can switch. */
+  const threadAsks = (threadId: ThreadId) =>
+    projections.getThreadShell(threadId).pipe(
+      Effect.map(
+        (shell) => shell === null || DockerPolicy.dockerAsksIn(shell.runtimeMode, maxRuntimeMode),
+      ),
+      Effect.orElseSucceed(() => true),
+    );
 
   const engineSockets = (engineSocket: string) =>
     DockerPolicy.dockerEngineSocketPaths({
@@ -823,6 +873,15 @@ const make = Effect.gen(function* () {
       yield* approvals.notice(threadId, message);
       return { refusal: message } as const;
     }
+    if (!(yield* threadAsks(threadId))) {
+      return {
+        verdict: {
+          kind: "allow",
+          bindRoots: verdict.bindRoots,
+        } satisfies DockerPolicy.DockerPolicyVerdict,
+        approved: breaks,
+      } as const;
+    }
     const held = yield* holdFor(
       session,
       {
@@ -911,19 +970,29 @@ const make = Effect.gen(function* () {
     ) {
       const view = yield* inventory.view;
       const status = view.state.engine;
-      if (status?.status !== "connected" || status.engine.id !== engineId) return;
+      const listed = status?.status === "connected" && status.engine.id === engineId;
       const access = yield* resources.access(engineId);
+      const rows = yield* resources.rows(engineId);
       const now = yield* Clock.currentTimeMillis;
-      const items = new Map<string, DockerInventory.DockerEntry>();
+      const items = new Map<string, AccessTarget>();
       for (const target of targets) {
-        const entry = view.entries.get(DockerInventory.dockerEntryKey(target.kind, target.id));
-        if (entry === undefined || entry.owner.kind !== "user") continue;
+        const entry = listed
+          ? view.entries.get(DockerInventory.dockerEntryKey(target.kind, target.id))
+          : undefined;
+        // One the watcher hasn't listed (yet) is granted as asked, while no row makes it another's.
+        if (entry === undefined) {
+          if (!rows.has(DockerResources.dockerRowKey(target.kind, target.id))) {
+            items.set(DockerInventory.dockerEntryKey(target.kind, target.id), target);
+          }
+          continue;
+        }
+        if (entry.owner.kind !== "user") continue;
         if (target.kind === "volume" && entry.createdAtMs !== target.createdAtMs) continue;
-        items.set(DockerInventory.dockerEntryKey(entry.kind, entry.id), entry);
+        items.set(DockerInventory.dockerEntryKey(entry.kind, entry.id), entryTarget(entry));
       }
-      for (const project of stacks) {
+      for (const project of listed ? stacks : []) {
         for (const entry of stackOf(view, project)) {
-          items.set(DockerInventory.dockerEntryKey(entry.kind, entry.id), entry);
+          items.set(DockerInventory.dockerEntryKey(entry.kind, entry.id), entryTarget(entry));
         }
       }
       const grants = [...items.values()]
@@ -933,7 +1002,7 @@ const make = Effect.gen(function* () {
         .map((entry): DockerResources.DockerAccessRow => ({
           engineId,
           threadId,
-          kind: entry.kind as DockerResources.DockerAccessKind,
+          kind: entry.kind,
           dockerId: entry.id,
           createdAtMs: entry.createdAtMs,
           grantedAtMs: now,
@@ -962,14 +1031,20 @@ const make = Effect.gen(function* () {
     operation: string,
     body = "",
   ) {
-    const question = yield* accessQuestion(
-      session,
-      targets,
-      operation,
-      `${session.bound.threadId}\u0000${requestKey(request, body)}`,
-    );
-    const held = yield* holdFor(session, question, conn);
-    if ("refusal" in held) return { refused: yield* refuse(conn, request, held.refusal) } as const;
+    if (yield* threadAsks(session.bound.threadId)) {
+      const question = yield* accessQuestion(
+        session,
+        targets,
+        operation,
+        `${session.bound.threadId}\u0000${requestKey(request, body)}`,
+      );
+      const held = yield* holdFor(session, question, conn);
+      if ("refusal" in held) {
+        return { refused: yield* refuse(conn, request, held.refusal) } as const;
+      }
+    } else {
+      yield* grantUnasked(session, targets);
+    }
     const missing = targets.filter(
       (target) => accessOf(session, target.kind, target) === undefined,
     );
@@ -980,6 +1055,14 @@ const make = Effect.gen(function* () {
     }
     return { allowed: true } as const;
   });
+
+  const stacksOf = (targets: ReadonlyArray<AccessTarget>) => [
+    ...new Set(targets.flatMap((target) => target.compose ?? [])),
+  ];
+
+  /** Where the thread's mode doesn't ask: access recorded as Allow for this thread records it. */
+  const grantUnasked = (who: Standpoint, targets: ReadonlyArray<AccessTarget>) =>
+    grantFor(who.engineId, who.bound.threadId, targets, stacksOf(targets));
 
   const accessChanged = (missing: ReadonlyArray<AccessTarget>) =>
     `Noli: ${listText(missing.map((target) => `${target.kind} ${target.name}`))} changed before access was recorded; run it again to ask.`;
@@ -992,7 +1075,7 @@ const make = Effect.gen(function* () {
     key: string,
   ) {
     const { threadId } = session.bound;
-    const stacks = [...new Set(targets.flatMap((target) => target.compose ?? []))];
+    const stacks = stacksOf(targets);
     const listed = new Map<string, AccessTarget>();
     for (const target of targets) listed.set(`${target.kind}:${target.id}`, target);
     for (const project of stacks) {
@@ -1026,6 +1109,9 @@ const make = Effect.gen(function* () {
       allowance: {
         kind: "access",
         grant: grantFor(session.engineId, threadId, targets, stacks),
+        covered: Effect.sync(() =>
+          targets.every((target) => accessOf(session, target.kind, target) !== undefined),
+        ),
       },
       answers: ["allowThread", "decline"],
       prompt: `Give this thread access to ${named}${stackText}?${breaks.length > 0 ? ` Under the Docker rules, ${breaks.join("; ")}.` : ""}`,
@@ -1033,13 +1119,14 @@ const make = Effect.gen(function* () {
     } satisfies Omit<DockerApprovals.DockerAskInput, "threadId" | "projectId">;
   });
 
-  /** Removing a volume of yours asks every time, access or not: its data goes with it. */
+  /** Removing your volume asks each time the mode asks, access or not: its data goes with it. */
   const askRemoveVolume = Effect.fnUntraced(function* (
     session: Session,
     conn: ProxyConnection,
     request: Request,
     volume: Resolved,
   ) {
+    if (!(yield* threadAsks(session.bound.threadId))) return { allowed: true } as const;
     const held = yield* holdFor(
       session,
       removeVolumeQuestion(
@@ -1265,11 +1352,16 @@ const make = Effect.gen(function* () {
         ? Option.none()
         : yield* projects.get(projectId).pipe(Effect.orElseSucceed(() => Option.none()));
     const resolved = projectId === null ? null : yield* policyFor(projectId);
+    // Every worktree of the project is inside it, not only this thread's.
+    const worktrees = Option.isSome(project)
+      ? yield* Effect.promise(() => gitWorktreePaths(project.value.workspaceRoot))
+      : [];
     return {
       rules: resolved?.rules ?? DEFAULT_DOCKER_POLICY.rules,
       roots: [
         ...(thread?.roots ?? []),
         ...(Option.isSome(project) ? [project.value.workspaceRoot] : []),
+        ...worktrees,
         ...(resolved?.allowedBindRoots ?? []),
       ],
     };
@@ -2445,7 +2537,8 @@ const make = Effect.gen(function* () {
 
   /**
    * The container a path names, when the thread may act on it: its own, the project's when
-   * granted, or one of yours it has access to, asking for access first. Else the refusal sent.
+   * granted, or one of yours it has access to, asking for access first unless it only reads.
+   * Else the refusal sent.
    */
   const ownContainer = Effect.fnUntraced(function* (
     session: Session,
@@ -2453,6 +2546,8 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
     operation: string,
+    /** A read that needs no access to one of yours. */
+    read = false,
   ) {
     const found = yield* lookup(session, "container", ref);
     if (found === null) return { missing: true } as const;
@@ -2462,7 +2557,7 @@ const make = Effect.gen(function* () {
         refused: yield* refuse(conn, request, notOwned(`container ${found.name}`, standing.owner)),
       } as const;
     }
-    if (standing.kind === "yours") {
+    if (standing.kind === "yours" && !read) {
       const asked = yield* askAccess(
         session,
         conn,
@@ -2800,13 +2895,14 @@ const make = Effect.gen(function* () {
       return yield* passOn();
     }
     if (removing && kind === "volume") yield* volumeFiles.removeHelpers(session.docker, found.name);
-    if (standing.kind === "yours") {
+    // Inspecting one of yours needs no access; removing it does.
+    if (standing.kind === "yours" && write) {
       const asked = yield* askAccess(
         session,
         conn,
         request,
         [targetOf(kind, found)],
-        `${removing ? "removing" : "inspecting"} your ${kind} ${found.name}`,
+        `removing your ${kind} ${found.name}`,
       );
       if ("refused" in asked) return asked.refused;
     }
@@ -3006,6 +3102,8 @@ const make = Effect.gen(function* () {
     export: "exporting",
     archive: "copying files from",
   };
+  /** Reads that never ask about one of yours; export and archive can carry its secrets, so they do. */
+  const UNASKED_READS = new Set(["json", "logs", "top", "stats"]);
   const CONTAINER_WRITES: Readonly<Record<string, string>> = {
     wait: "waiting on",
     resize: "resizing",
@@ -3131,7 +3229,14 @@ const make = Effect.gen(function* () {
                 ? CONTAINER_WRITES[action]
                 : undefined;
       if (operation !== undefined) {
-        const own = yield* ownContainer(session, conn, request, container, operation);
+        const own = yield* ownContainer(
+          session,
+          conn,
+          request,
+          container,
+          operation,
+          method === "GET" && UNASKED_READS.has(action),
+        );
         if ("refused" in own) return own.refused;
         if ("missing" in own) return yield* noSuchContainer(conn, request, container);
         // Attach and archive on the thread's own container reach what it uses of yours.
@@ -4085,22 +4190,39 @@ const make = Effect.gen(function* () {
     }
     if (standing.kind !== "yours") return standing;
     const target = targetOf(kind, found);
-    yield* askAgent(
-      who,
-      yield* accessQuestion(
+    if (yield* threadAsks(who.bound.threadId)) {
+      yield* askAgent(
         who,
-        [target],
-        `${operation} your ${kind} ${found.name}`,
-        `${who.bound.threadId}\u0000mcp ${tool} ${kind}:${found.id}`,
-      ),
-      `${kind} ${found.name}`,
-    );
+        yield* accessQuestion(
+          who,
+          [target],
+          `${operation} your ${kind} ${found.name}`,
+          `${who.bound.threadId}\u0000mcp ${tool} ${kind}:${found.id}`,
+        ),
+        `${kind} ${found.name}`,
+      );
+    } else {
+      yield* grantUnasked(who, [target]);
+    }
     const grant = accessOf(who, kind, found);
     if (grant === undefined) {
       return yield* new DockerActionRefused({ reason: accessChanged([target]) });
     }
     return { kind: "access", grant } satisfies Standing;
   });
+
+  /** Reading one of yours needs no access; another thread's or project's is refused. */
+  const agentRead = (who: Standpoint, kind: DockerResources.DockerAccessKind, found: Resolved) => {
+    const standing = standingOf(who, kind, found);
+    return standing.kind === "other"
+      ? Effect.fail(
+          new DockerNotOwned({
+            resource: `${kind} ${found.name}`,
+            owner: describeOwner(standing.owner),
+          }),
+        )
+      : Effect.void;
+  };
 
   /** The thread's own container uses resources of yours: starting it needs that access too. */
   const agentTouches = Effect.fnUntraced(function* (
@@ -4113,6 +4235,7 @@ const make = Effect.gen(function* () {
       (target) => accessOf(who, target.kind, target) === undefined,
     );
     if (missing.length === 0) return;
+    if (!(yield* threadAsks(who.bound.threadId))) return yield* grantUnasked(who, missing);
     yield* askAgent(
       who,
       yield* accessQuestion(
@@ -4203,7 +4326,7 @@ const make = Effect.gen(function* () {
       target.kind !== "image" &&
       !(target.kind === "network" && BUILT_IN_NETWORKS.has(found.name))
     ) {
-      yield* agentReach(standpointOf(state, actor), target.kind, found, "inspecting", "inspect");
+      yield* agentRead(standpointOf(state, actor), target.kind, found);
     }
     const json = toJsonText(found.json);
     return json.length <= DOCKER_TOOL_OUTPUT_MAX_BYTES
@@ -4217,15 +4340,7 @@ const make = Effect.gen(function* () {
   ) {
     const state = yield* engineState();
     const found = yield* resolveTarget(state, "container", input.container);
-    if (actor.kind === "agent") {
-      yield* agentReach(
-        standpointOf(state, actor),
-        "container",
-        found,
-        "reading the logs of",
-        "logs",
-      );
-    }
+    if (actor.kind === "agent") yield* agentRead(standpointOf(state, actor), "container", found);
     const tail = Math.min(input.tail ?? 100, DOCKER_TOOL_LOG_LINES_MAX);
     const answer = yield* state.docker.read(
       "container logs",
@@ -4355,17 +4470,19 @@ const make = Effect.gen(function* () {
         return yield* new DockerActionRefused({ reason: `Noli: ${label} is kept; ask the user.` });
       }
       if (target.kind === "volume" && (standing.kind === "yours" || standing.kind === "access")) {
-        yield* askAgent(
-          who,
-          removeVolumeQuestion(
-            found,
-            `${who.bound.threadId}\u0000mcp remove volume:${found.id}:${found.createdAtMs}`,
-          ),
-          label,
-        );
-        const now = yield* resolve(state, "volume", found.name);
-        if (now === null || now.createdAtMs !== found.createdAtMs) {
-          return yield* new DockerActionRefused({ reason: volumeChanged(found) });
+        if (yield* threadAsks(who.bound.threadId)) {
+          yield* askAgent(
+            who,
+            removeVolumeQuestion(
+              found,
+              `${who.bound.threadId}\u0000mcp remove volume:${found.id}:${found.createdAtMs}`,
+            ),
+            label,
+          );
+          const now = yield* resolve(state, "volume", found.name);
+          if (now === null || now.createdAtMs !== found.createdAtMs) {
+            return yield* new DockerActionRefused({ reason: volumeChanged(found) });
+          }
         }
       } else {
         yield* agentReach(who, target.kind, found, "removing", "remove");
