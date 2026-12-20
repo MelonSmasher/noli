@@ -428,6 +428,8 @@ const make = Effect.gen(function* () {
   // One writer, the watcher fiber; every mutation runs without yielding in between.
   const entries = new Map<string, DockerEntry>();
   const sizes = new Map<string, number>();
+  /** The engine `sizes` and the published disk use were counted on. */
+  let countedEngineId: string | null = null;
   let tombstones: Array<{ readonly key: DockerResourceKey; readonly rev: number }> = [];
   // Updates from before this revision cannot be listed; a client must start over.
   let tombstoneFloor = 0;
@@ -823,6 +825,12 @@ const make = Effect.gen(function* () {
     access = yield* resources.access(watched);
     helpers = yield* resources.helpers(watched);
     engineId = watched;
+    // Another engine's disk count must not show under this one; the same engine's stays.
+    const recount = countedEngineId !== null && countedEngineId !== watched;
+    if (recount) {
+      sizes.clear();
+      countedEngineId = null;
+    }
     // A helper's ID or the helper image becomes known after Docker may have reported it.
     const helperChanges = yield* resources.subscribeHelperChanges;
     yield* Effect.forever(
@@ -873,6 +881,7 @@ const make = Effect.gen(function* () {
     yield* publish({
       engine: { status: "connected", endpoint, engine: docker.info },
       listed: true,
+      ...(recount ? { diskUse: null } : {}),
     });
     yield* onListed;
     const applying = Effect.forever(
@@ -1005,6 +1014,7 @@ const make = Effect.gen(function* () {
     };
     sizes.clear();
     for (const [key, bytes] of next) sizes.set(key, bytes);
+    countedEngineId = docker.info.id;
     revision += 1;
     yield* publish({ diskUse });
     return diskUse;
