@@ -50,7 +50,7 @@ import {
   PinIcon,
   ScrollTextIcon,
 } from "lucide-react";
-import { memo, use, useRef, useState, type ReactNode } from "react";
+import { memo, use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { formatBytes, formatFixed } from "../../lib/formatBytes";
@@ -1228,10 +1228,24 @@ function DockerMachine({
   const [countError, setCountError] = useState<string | null>(null);
   const surface = useDockerSurfaceValue(environmentId, scope);
   // Stats follow the lanes with something running that are on screen, while the panel shows.
-  const servesStats =
-    useServerConfigs().get(environmentId)?.environment.capabilities.dockerStats === true;
+  const servesStats = capabilities?.dockerStats === true;
   const visibleLanes = useVisibleDockerLanes();
   const state = resources.data;
+  // The summary is read once; the lanes say when the engine or its disk count (Clean up's too)
+  // changed, so it is read again rather than show the last engine's numbers.
+  const summaryKey =
+    state === null
+      ? null
+      : `${engineKey(state.engine)} ${state.diskCountedAt === null ? "" : DateTime.toEpochMillis(state.diskCountedAt)}`;
+  const summaryReadAt = useRef(summaryKey);
+  const readSummary = useEffectEvent(() => summaryQuery.refresh());
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- the summary is a server query; a new engine or disk count from the lanes reads it again
+  useEffect(() => {
+    if (summaryKey === null) return;
+    const previous = summaryReadAt.current;
+    summaryReadAt.current = summaryKey;
+    if (previous !== null && previous !== summaryKey) readSummary();
+  }, [summaryKey]);
   const engine = state?.engine ?? summaryQuery.data?.engine ?? null;
   // A count belongs to the engine it was made on; another engine's numbers are not shown.
   const counted =
