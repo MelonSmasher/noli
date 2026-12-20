@@ -9,11 +9,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
-import {
-  licenceAttributionSpans,
-  licenceSourceUrls,
-  withinSpans,
-} from "./lib/licence-attribution.ts";
+import { licenceAttributionSpans, licenceRecords, withinSpans } from "./lib/licence-attribution.ts";
 import { isOpaqueToken } from "./lib/rebrand-table.ts";
 import { loadRebrandTable, makeRebrand, readTrackedText } from "./rebrand.ts";
 
@@ -65,15 +61,19 @@ if (values.built === true) {
     NodeFS.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? walk(NodePath.join(dir, entry.name)) : [NodePath.join(dir, entry.name)],
     );
-  // Licence attribution: exact sourceUrl records of the generated licence manifests.
-  const licenceUrls = new Set<string>();
-  for (const records of table.BUILT_LICENCE_RECORDS ?? []) {
-    const file = NodePath.join(ROOT, records);
+  // Licence attribution: exact records of the generated licence manifests.
+  const licences = new Set<string>();
+  for (const manifest of table.BUILT_LICENCE_RECORDS ?? []) {
+    const file = NodePath.join(ROOT, manifest);
     if (!NodeFS.existsSync(file)) {
-      findings.push(`${records}: not built; run the build first`);
+      findings.push(`${manifest}: not built; run the build first`);
       continue;
     }
-    for (const url of licenceSourceUrls(NodeFS.readFileSync(file, "utf8"))) licenceUrls.add(url);
+    try {
+      for (const record of licenceRecords(NodeFS.readFileSync(file, "utf8"))) licences.add(record);
+    } catch (error) {
+      findings.push(`${manifest}: not a licence manifest (${String(error)})`);
+    }
   }
   for (const root of table.BUILT_ROOTS) {
     const dir = NodePath.join(ROOT, root);
@@ -83,7 +83,7 @@ if (values.built === true) {
     }
     for (const file of walk(dir).filter((path) => table.BUILT_EXTENSIONS.test(path))) {
       const text = NodeFS.readFileSync(file, "utf8");
-      const attribution = licenceUrls.size > 0 ? licenceAttributionSpans(text, licenceUrls) : [];
+      const attribution = licences.size > 0 ? licenceAttributionSpans(text, licences) : [];
       // A match inside inlined base64 (wasm, fonts, images) is data, not a name.
       const match = [...text.matchAll(BUILT_IDENTITY)].find((found) => {
         if (withinSpans(found.index, found[0].length, attribution)) return false;
