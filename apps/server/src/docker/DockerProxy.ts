@@ -1380,7 +1380,11 @@ const make = Effect.gen(function* () {
   ) {
     const { rules, roots: ownerRootList } = yield* ownerRoots(owner);
     const roots = [...ownerRootList, ...extraRoots];
-    const paths = yield* Effect.promise(() => resolveAll([...sources, ...roots]));
+    const ownSocket = owner.threadId === null ? "" : socketPath(owner.threadId);
+    // Resolved like the sources: on a Mac the socket's `/var/folders` is `/private/var/folders`.
+    const paths = yield* Effect.promise(() =>
+      resolveAll([...sources, ...roots, ...(ownSocket === "" ? [] : [ownSocket])]),
+    );
     const sockets = yield* Effect.promise(() => engineSocketSet(engineSocket));
     const addresses = machineAddresses();
     return {
@@ -1388,7 +1392,7 @@ const make = Effect.gen(function* () {
       context: {
         rules,
         allowedRoots: [...new Set(roots.map((root) => paths.get(root) ?? root))],
-        ownSocketPath: owner.threadId === null ? "" : socketPath(owner.threadId),
+        ownSocketPath: paths.get(ownSocket) ?? ownSocket,
         engineSockets: sockets,
         resolvedPaths: paths,
         reachable: addresses.reachable,
