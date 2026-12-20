@@ -11,7 +11,9 @@ import {
 import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -224,6 +226,8 @@ const buildProxy = (
     readonly runtimeMode?: RuntimeMode;
     /** Every question raised, by prompt; each is declined. */
     readonly asked?: Array<string>;
+    /** Answers questions instead, when given. */
+    readonly ask?: DockerApprovals.DockerApprovals["Service"]["ask"];
   } = {},
 ) =>
   Layer.build(
@@ -233,11 +237,13 @@ const buildProxy = (
         Layer.succeed(
           DockerApprovals.DockerApprovals,
           DockerApprovals.DockerApprovals.of({
-            ask: (input) =>
-              Effect.sync(() => {
-                options.asked?.push(input.prompt ?? input.detail.operation);
-                return { kind: "refused", message: "Noli: you declined." } as const;
-              }),
+            ask:
+              options.ask ??
+              ((input) =>
+                Effect.sync(() => {
+                  options.asked?.push(input.prompt ?? input.detail.operation);
+                  return { kind: "refused", message: "Noli: you declined." } as const;
+                })),
             askCodex: () => Effect.die("unused"),
             answer: () => Effect.die("unused"),
             closeThread: (threadId) =>
@@ -675,6 +681,136 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
       expect(asked).toEqual(["Give this thread access to your container web?"]);
       expect(sent).not.toContain(`POST /containers/${yoursId}/stop`);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a rebuild whose original is revoked while its access question waits is refused, never made the thread's",
+    () =>
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const enginePath = `${runtimeDir}/engine.sock`;
+        const engineSaw: Array<string> = [];
+        const server = NodeNet.createServer((socket) => {
+          let buffered = "";
+          socket.on("data", (chunk: Buffer) => {
+            buffered += chunk.toString("latin1");
+            const end = buffered.indexOf("\r\n\r\n");
+            if (end < 0) return;
+            const length = Number(/content-length: (\d+)/i.exec(buffered.slice(0, end))?.[1] ?? 0);
+            if (buffered.length < end + 4 + length) return;
+            const line = buffered.slice(0, buffered.indexOf(" HTTP/1.1"));
+            engineSaw.push(line);
+            buffered = buffered.slice(end + 4 + length);
+            if (line.startsWith("DELETE ")) {
+              socket.write("HTTP/1.1 204 No Content\r\n\r\n");
+              return;
+            }
+            const body = `{"Id":"${"5ca1ab1e".padEnd(64, "0")}","Warnings":[]}`;
+            socket.write(
+              `HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+            );
+          });
+        });
+        yield* Effect.acquireRelease(
+          Effect.promise(() => new Promise<void>((resolve) => server.listen(enginePath, resolve))),
+          () => Effect.sync(() => server.close()),
+        );
+        const engine = fakeEngine(
+          (_operation, method, path) =>
+            Effect.sync(() => {
+              if (method === "GET" && path === "/containers/web/json") {
+                return { status: 200, body: { Id: yoursId, Name: "/web", Config: { Env: [] } } };
+              }
+              if (method === "GET" && path === "/volumes/data") {
+                return {
+                  status: 200,
+                  body: { Name: "data", CreatedAt: "2026-12-20T00:00:00Z", Labels: {} },
+                };
+              }
+              return { status: 404, body: { message: "not found" } };
+            }),
+          enginePath,
+        );
+        const accessAsked = yield* Deferred.make<void>();
+        const answered = yield* Deferred.make<void>();
+        const context = yield* buildProxy(runtimeDir, {
+          engine,
+          ask: (input) =>
+            Effect.gen(function* () {
+              if (input.allowance.kind === "access") {
+                yield* Deferred.succeed(accessAsked, undefined);
+                yield* Deferred.await(answered);
+                yield* input.allowance.grant;
+                return { kind: "allowed", answer: "allowThread" } as const;
+              }
+              return { kind: "allowed", answer: "allowOnce" } as const;
+            }),
+        });
+        const proxy = Context.get(context, DockerProxy);
+        const inventory = Context.get(context, DockerInventory.DockerInventory);
+        const resources = Context.get(context, DockerResources.DockerResources);
+        // Listed first, so the inventory's reconcile doesn't drop the access granted below.
+        yield* inventory.acquire;
+        yield* inventory.ready;
+        yield* resources.grantAccess([
+          {
+            engineId: "engine-1",
+            threadId: knownThread,
+            kind: "container",
+            dockerId: yoursId,
+            createdAtMs: 0,
+            grantedAtMs: 0,
+            startChecked: false,
+            bindRoots: [],
+            replacementOf: null,
+          },
+        ]);
+        const binding = yield* proxy.hold(knownThread, "session:a");
+        const call = (method: string, target: string, body = "") =>
+          Effect.promise(
+            () =>
+              new Promise<string>((resolve) => {
+                const client = NodeNet.connect(binding!.socketPath);
+                let received = "";
+                client.on("data", (chunk: Buffer) => {
+                  received += chunk.toString("latin1");
+                  const end = received.indexOf("\r\n\r\n");
+                  if (end < 0) return;
+                  const length = Number(/content-length: (\d+)/i.exec(received)?.[1] ?? 0);
+                  if (received.length < end + 4 + length) return;
+                  client.destroy();
+                  resolve(received);
+                });
+                client.write(
+                  `${method} ${target} HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+                );
+              }),
+          );
+
+        // Removing it opens the rebuild's slot; the create of its name asks for the volume it adds.
+        expect(yield* call("DELETE", "/v1.47/containers/web")).toMatch(/^HTTP\/1\.1 204 /);
+        const creating = yield* Effect.forkChild(
+          call(
+            "POST",
+            "/v1.47/containers/create?name=web",
+            JSON.stringify({ Image: "app:dev", HostConfig: { Binds: ["data:/data"] } }),
+          ),
+        );
+        yield* Deferred.await(accessAsked);
+        yield* proxy.revokeAccess({
+          threadId: knownThread,
+          resources: [{ kind: "container", id: yoursId }],
+        });
+        yield* Deferred.succeed(answered, undefined);
+
+        expect(yield* Fiber.join(creating)).toContain("changed while it was checked");
+        expect(engineSaw).toEqual([`DELETE /v1.47/containers/${yoursId}?v=false`]);
+        const owned = yield* resources.rows("engine-1");
+        expect([...owned.keys()].filter((key) => key.startsWith("container:"))).toEqual([]);
+        expect(yield* accessTo(resources, yoursId)).toEqual([]);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("a thread worktree replaced by a symlink is no bind root", () =>
