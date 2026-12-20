@@ -3654,7 +3654,10 @@ const make = Effect.gen(function* () {
         const view = yield* inventory.ready.pipe(Effect.timeoutOption(ENGINE_WAIT));
         const status = Option.isSome(view) ? view.value.state.engine : null;
         if (status?.status !== "connected") {
-          socket.end(errorResponse(502, "Noli: the Docker engine isn't answering.", true));
+          // Its request was never read, so ending alone could leave the socket half-open.
+          socket.end(errorResponse(502, "Noli: the Docker engine isn't answering.", true), () =>
+            socket.destroy(),
+          );
           return;
         }
         yield* serve(thread, socket, status.endpoint.socketPath);
