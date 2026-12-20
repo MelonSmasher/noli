@@ -19,6 +19,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { collectUint8StreamText } from "@noli/provider-core/server/collectStreamText";
+import type { ProviderCredentialError } from "@noli/provider-core/server/errors";
 import { clampPercent, makeUnavailableUsageLimits } from "@noli/provider-core/server/usageLimits";
 
 import { antigravityCliEnvironment, resolveAntigravityCaBundle } from "./antigravityAuthSupport.ts";
@@ -27,6 +28,7 @@ import {
   antigravityHomeTokenPath,
   antigravityLaunchTokenPath,
   readAntigravityToken,
+  type AntigravityTokenFile,
   writeAntigravityAccessToken,
 } from "./antigravitySignIn.ts";
 
@@ -159,6 +161,11 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   >;
   /** The account's model ids, so each quota window names the models it gates. */
   readonly models?: Effect.Effect<ReadonlyArray<string>>;
+  /**
+   * The sign-in to read with; absent, the launch token. An account's comes from the vault, which a
+   * renewal on this machine updates without rewriting the launch token.
+   */
+  readonly readToken?: Effect.Effect<AntigravityTokenFile | undefined, ProviderCredentialError>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -170,6 +177,12 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   const tokenPath = antigravityLaunchTokenPath(path, input.profileDirectory);
   const usageHome = path.join(input.profileDirectory, "usage-home");
   const usageTokenPath = antigravityHomeTokenPath(path, usageHome);
+  const readToken =
+    input.readToken ??
+    readAntigravityToken(tokenPath).pipe(
+      Effect.map((token) => token?.data),
+      Effect.provideService(FileSystem.FileSystem, fs),
+    );
 
   const read = Effect.gen(function* () {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -177,9 +190,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (input.authMethod !== "oauth-personal") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
-    const token = yield* readAntigravityToken(tokenPath).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-    );
+    const token = yield* readToken;
     if (token === undefined) {
       yield* fs.remove(usageTokenPath, { force: true });
       return makeUnavailableUsageLimits({
@@ -201,7 +212,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }
     // Written each time so the read follows the instance's current sign-in, not an older account.
     // Access-only like the launch file: only the refresher's profile may renew the sign-in.
-    yield* writeAntigravityAccessToken(usageTokenPath, token.data).pipe(
+    yield* writeAntigravityAccessToken(usageTokenPath, token).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
@@ -281,13 +292,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         : Effect.undefined,
     // Sign-out removes the copied credential with the instance's own.
     clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
-    /** Whether this machine can read at all: a launch token, and an `agy` new enough to read. */
+    /** Whether this machine can read at all: a sign-in, and an `agy` new enough to read. */
     canRead: Effect.gen(function* () {
       if (input.authMethod !== "oauth-personal") return true;
-      const token = yield* readAntigravityToken(tokenPath).pipe(
-        Effect.provideService(FileSystem.FileSystem, fs),
-      );
-      if (token === undefined) return false;
+      if ((yield* readToken) === undefined) return false;
       const { version } = yield* Effect.scoped(input.executable);
       return version === null || compareSemverVersions(version, ANTIGRAVITY_USAGE_MIN_VERSION) >= 0;
     }).pipe(Effect.orElseSucceed(() => false)),
