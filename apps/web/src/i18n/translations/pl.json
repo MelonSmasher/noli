@@ -8082,6 +8082,7 @@
   "a6eca6c52b605d23": "Ten wątek nie ma powiązanych elementów.",
   "7c0ef22b4d86d3b2": "Urządzenia są dostępne tylko z wątku.",
   "812a2837be6f89a7": "Ten wątek nie ma jeszcze żadnych subagentów.",
+  "f6e4a99d4fbf9945": "Maszyna tego wątku nie udostępnia Dockera albo to połączenie nie może go odczytać.",
   "55c60f20f43cc38d": "Dostępne tylko w aplikacji desktopowej.",
   "867cd06c54968cc5": "Dostępne, gdy projekt jest otwarty.",
   "087a6522627d7159": "Dostępne dla repozytoriów Git.",
@@ -8090,6 +8091,7 @@
   "386a6a7a91f8971f": "Dostępne z wątku.",
   "af78759c2937cec5": "W tym wątku nie ma jeszcze subagentów.",
   "a431afada3e32d25": "Dostępne po pierwszej wiadomości.",
+  "9fb877a2cde9a70d": "Dostępne, gdy maszyna wątku udostępnia Dockera.",
   "e16e8202786b7d0a": "Wznów dźwięk karty",
   "b9a80f392159f169": "Wycisz kartę",
   "4aade0e144617518": "Przeglądarka",
@@ -8102,6 +8104,8 @@
   "9a471246c0b75e69": "Subagenci",
   "87c43dba480dd8e0": "Obserwuj i otwieraj subagentów działających dla tego wątku.",
   "e00d3a5841d2ccdc": "Zadaj poboczne pytanie, podczas gdy ten wątek dalej pracuje.",
+  "80dc3a632b9bf98a": "Docker",
+  "20904c6966d30a33": "Zobacz kontenery tego wątku i to, czego używają.",
   "39727ba5f67a4a40": ["Wątek na ", ["label"]],
   "f95dc5670367329e": "wymaga zatwierdzenia",
   "89d8a5ccb300286d": "wymaga danych wejściowych",
@@ -13281,69 +13285,6 @@
   "c1b8447a44760005": "zakończony",
   "9573c89ced78b9e0": "martwy",
   "499f5b6994ee7e6e": "zachowany",
-  "c0882526f0e54d9d": "Nie udało się wczytać więcej.",
-  "5dd0ec63bc5ec858": "Usunięty wątek",
-  "fcec2af28d2309e2": [["count"], " działa"],
-  "aa62fd15a33011d9": ["usunięty, ", ["counts"], " czeka"],
-  "abac7d9942e55507": "projekt, zachowane lub pozostawione przez wyłączoną regułę",
-  "2a7dee8e5c0b7d03": "zarchiwizowany",
-  "7f49a40f808485ca": "zatrzymany",
-  "2f18914c8b07a0c2": ["dysk ", ["bytes"]],
-  "4078a564e0e04343": "Przejmij stos do wątku",
-  "1dce4e54b13aec45": "Przejmij do wątku",
-  "02f68c2ea99ae35e": [
-    "i ",
-    [
-      "count",
-      "plural",
-      {
-        "one": ["jeszcze ", ["count"], " kontener"],
-        "few": ["jeszcze ", ["count"], " kontenery"],
-        "many": ["jeszcze ", ["count"], " kontenerów"],
-        "other": ["jeszcze ", ["count"], " kontenera"]
-      }
-    ]
-  ],
-  "d2b3edfa3d5fa305": "Nic tu nie ma.",
-  "65a1d6eb0c79f9eb": "Mapa wróci, gdy silnik odpowie.",
-  "135eb1da2336e604": ["o ", ["count"], " torów więcej, niż mieści jeden widok"],
-  "4d76c55c33a91e34": ["jeszcze ", ["count"]],
-  "d746bd4a6bfba293": [["sampled"], " z ", ["running"], " zmierzonych"],
-  "7bc43c90eacc0916": ["cpu ", ["percent"]],
-  "ace3070cbeb32e31": "Pokaż mniej",
-  "39803c8dc8ede626": [
-    "Znaleziono w worktree wątku ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "93dd081b6577f3cc": [
-    "Stos Compose ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    },
-    " nie ma etykiet Noli. Pozostaje twój i żadna reguła go nie dotyka, dopóki go nie przejmiesz."
-  ],
-  "48845e4eae6a02d6": "Nie mają etykiet Noli. Pozostają twoje i żadna reguła ich nie dotyka, dopóki ich nie przejmiesz.",
-  "60c9fbd18ac29311": [
-    "dostęp: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "9c53ce96f283d197": "Twoje",
-  "853e0d9e538ac6b2": "agenci widzą nazwy, obrazy, stan i porty, nic więcej",
-  "d0f4a89c5579b5db": "aktywna sieć",
-  "99a3c22086ba1974": "bezczynna",
-  "30e1b038fe560a7b": "wolumen",
-  "2a730ba0e65685ea": "Mapa stosów",
   "1d1c1917c99d3ce9": "cpu",
   "13287cdf7cb157be": "pam",
   "4df703c3094a6105": "sieć",
@@ -13368,10 +13309,160 @@
   "941485feaba6e4c8": "pamięć",
   "37b3e3c4a9b6f2c8": [["used"], " z ", ["total"]],
   "ec2930325d79956d": ["zmierzono: ", ["sampled"], " z ", ["running"], " uruchomionych"],
+  "c0882526f0e54d9d": "Nie udało się wczytać więcej.",
+  "cdd50d9352ee2c63": "CPU",
+  "26cdebe8282773d9": "Pam",
+  "f396dd3c4f0fd2be": "Wolumen",
+  "a2abf7c762846f68": "Obraz",
+  "f53936858c49a16b": "Porty",
+  "9f579d95ca6fcf8a": ["Zatrzymaj wszystko w ", ["name"]],
+  "93bcdfdbb1f8538d": ["Uruchom wszystko w ", ["name"]],
+  "446a9e59a6599a94": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zachowany zasób przechodzi do projektu."],
+        "few": [["count"], " zachowane zasoby przechodzą do projektu."],
+        "many": [["count"], " zachowanych zasobów przechodzi do projektu."],
+        "other": [["count"], " zachowanego zasobu przechodzi do projektu."]
+      }
+    ]
+  ],
+  "084ceed2de2775f8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zachowany zasób przechodzi do ", ["project"], "."],
+        "few": [["count"], " zachowane zasoby przechodzą do ", ["project"], "."],
+        "many": [["count"], " zachowanych zasobów przechodzi do ", ["project"], "."],
+        "other": [["count"], " zachowanego zasobu przechodzi do ", ["project"], "."]
+      }
+    ]
+  ],
+  "5dd0ec63bc5ec858": "Usunięty wątek",
+  "aa62fd15a33011d9": ["usunięty, ", ["counts"], " czeka"],
+  "97ad24b09e9ca952": "zachowane w projekcie",
+  "2a7dee8e5c0b7d03": "zarchiwizowany",
+  "7f49a40f808485ca": "zatrzymany",
+  "2f18914c8b07a0c2": ["dysk ", ["bytes"]],
+  "fcec2af28d2309e2": [["count"], " działa"],
+  "0c47cfe6a5dc9cd4": "Przejmij stos…",
+  "0ed4c45833110c4c": "Przejmij…",
+  "02f68c2ea99ae35e": [
+    "i ",
+    [
+      "count",
+      "plural",
+      {
+        "one": ["jeszcze ", ["count"], " kontener"],
+        "few": ["jeszcze ", ["count"], " kontenery"],
+        "many": ["jeszcze ", ["count"], " kontenerów"],
+        "other": ["jeszcze ", ["count"], " kontenera"]
+      }
+    ]
+  ],
+  "8cccdd816828c82c": "Twoje",
+  "09a0b781cb169691": "Pamięć podręczna buildów",
+  "ece67b511bb7b549": "CPU agentów",
+  "3df67ba7648838ee": [
+    ["used"],
+    " z ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " rdzenia"],
+        "few": [["count"], " rdzeni"],
+        "many": [["count"], " rdzeni"],
+        "other": [["count"], " rdzenia"]
+      }
+    ]
+  ],
+  "9a7160012020a576": "Pamięć",
+  "d746bd4a6bfba293": [["sampled"], " z ", ["running"], " zmierzonych"],
+  "767b5cc6ad883a10": "Nie znaleziono silnika Dockera",
+  "f6e72f9bac870c49": "Silnik Dockera",
+  "c0255114addcfb15": "łączenie",
+  "cc0bcf33e8a37cf5": "połączono",
+  "d774e2b4b7568171": "nie odpowiada",
+  "14ca469eb83e29a8": "Nie udało się policzyć użycia dysku.",
+  "36e9ddb6399c1318": [["count"], " właścicieli więcej, niż zmieści jeden widok"],
+  "e44d79d9bc5bb8fa": ["Jeszcze ", ["count"], " właścicieli"],
+  "8cc323e431b833c4": "Pokaż zasoby Dockera dla",
+  "20e5fbbb5bfbc64b": "Wybrany w ustawieniach",
+  "61c5c99ae7ef43c9": "Z DOCKER_HOST",
+  "06cb3c87bd7e483f": "Z bieżącego kontekstu Dockera",
+  "94f5889c6ecc966b": "Znaleziony w znanej ścieżce",
+  "120eb06b162f0b8e": "Ten wątek",
+  "9df697d5f989cd8f": "Ten projekt",
+  "b80b9f86f2172c46": "Wszystkie projekty",
+  "6abef774960f35a2": "Zachowany",
+  "22846f707d082550": "Zatrzymaj wszystko",
+  "61a51a2156de1172": "Uruchom wszystko",
+  "dc7bdbda37b029c9": "Po usunięciu wątku",
+  "ace3070cbeb32e31": "Pokaż mniej",
+  "39803c8dc8ede626": [
+    "Znaleziono w worktree wątku ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "93dd081b6577f3cc": [
+    "Stos Compose ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " nie ma etykiet Noli. Pozostaje twój i żadna reguła go nie dotyka, dopóki go nie przejmiesz."
+  ],
+  "48845e4eae6a02d6": "Nie mają etykiet Noli. Pozostają twoje i żadna reguła ich nie dotyka, dopóki ich nie przejmiesz.",
+  "9c53ce96f283d197": "Twoje",
+  "a117d92eb1d12f25": "Wyłączone z czyszczenia i sum agentów.",
+  "ee4d0490463664a9": [
+    "policzono ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6e423d46c0871815": "Dysk",
+  "2dc9127b09b91f7e": "Współdzielone warstwy obrazów liczą się raz, więc usunięcie obrazów jednego właściciela może zwolnić mniej.",
+  "2b0e5560510f15fa": "Brak uruchomionych kontenerów agentów",
+  "7d41a3e7b66f50a5": "Szczegóły silnika",
+  "eaa661b97cb9dfc9": [
+    "Noli sprawdza ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", bieżący kontekst Dockera oraz gniazda tworzone przez Dockera, rootless Docker, Docker Desktop, Colimę i OrbStack. Uruchom jeden z nich albo wybierz gniazdo w ustawieniach."
+  ],
+  "493fa8c2b81135e3": "Silnik za tym gniazdem nie odpowiada. Uruchom go albo wybierz inne gniazdo w ustawieniach.",
+  "0dfce994fef105e6": "Gniazdo",
+  "e147ee6a5a38e6cd": "Host",
+  "a73163391bad8640": "API",
+  "ea6d73f345392bb7": "Znalezione również",
+  "36af968b96b4fe6a": "Ustawienia silnika",
+  "6dc3384e7424d869": "Zasoby pojawią się tu, gdy silnik odpowie.",
+  "145113db9a8f7054": "Ten wątek nie utworzył jeszcze niczego w Dockerze.",
+  "9d7120071979b631": "Brak zasobów agentów w tym projekcie.",
+  "502470382695e5ca": "Brak zasobów agentów na tej maszynie.",
+  "1d18e785f9e6d4e2": "Zasoby agentów",
+  "4c88b843ba73c1e1": "Sprawdź użycie dysku",
+  "7456bd73ee59bd29": "Noli na tej maszynie nie udostępnia Dockera. Zaktualizuj go, aby zobaczyć tu jego silnik.",
   "cf50136a8e879a33": "odbudowany",
   "9bfb06fb47f757bb": ["i jeszcze ", ["count"]],
   "2c113312f00d1880": "ten wątek",
   "728fadc57397d9ce": "Docker",
+  "7bc43c90eacc0916": ["cpu ", ["percent"]],
   "9b10335c28249d44": "Dostęp do twoich",
   "fed6ae5d55c7ba7a": "Żądanie Dockera czeka na twoją odpowiedź w wątku.",
   "fa94240acdc13887": "Odrzucono",
@@ -13961,7 +14052,6 @@
   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
-  "b80b9f86f2172c46": "Wszystkie projekty",
   "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
   "e339f34bb2e4ad66": "Dowolny",
   "2b234896c0ffea22": [
@@ -17730,7 +17820,6 @@
   "f12e33ac6932d443": "Procesy potomne",
   "ba2773577c0b84a6": "CPU",
   "943e8f73326031c1": "Całkowite CPU wszystkich aktywnych procesów potomnych bieżącego procesu serwera. Shell pulpitu i pozostałe procesy nadrzędne nie są uwzględniane.",
-  "9a7160012020a576": "Pamięć",
   "63bef48529d7bdb4": "Całkowita pamięć rezydentna wszystkich aktywnych procesów potomnych bieżącego procesu serwera. Shell pulpitu i pozostałe procesy nadrzędne nie są uwzględniane.",
   "7497c00d5a23b600": "PID serwera",
   "a62a2e067932d7f9": "Ładowanie aktywnych procesów...",
@@ -17835,32 +17924,35 @@
   "552be3f172ce4e95": "Woluminy ze sterownikiem innym niż local lub z opcjami sterownika, które mogą zamontować dowolny folder tej maszyny.",
   "8723a19185052240": "Porty otwarte na sieć",
   "caff14bd167fa011": "Porty opublikowane na adresie innym niż loopback, na maszynie osiągalnej dla innych hostów.",
+  "cef655b6fbb426f5": "Sięganie do tej maszyny",
+  "6b954df12bef573f": "Sięganie do Twoich plików i sieci",
   "e98484c7155827ed": "Pytaj",
   "3db86d7bcededfc4": "Zezwalaj",
   "a5cc02fc77ea11d3": "Odmawiaj",
   "82de7ad0041378e0": "Nie udało się zapisać dostępu do Dockera. Nadal obowiązują poprzednie reguły.",
-  "3e43261ab9a15409": ["Jak ta maszyna: ", ["mode"]],
+  "cbe2a65a114309b0": ["Przywróć ", ["rule"], " do reguły tej maszyny"],
+  "9bb0845f233cf301": ["Użyj reguły tej maszyny: ", ["mode"]],
+  "8f212596af3dc0a7": [["mode"], ", reguła tej maszyny"],
+  "11857db14efae8eb": ["Usuń ", ["folder"]],
   "44bfdf0d403f4e7e": "Projekty z własnym dostępem do Dockera",
   "4c5231970192bf78": "Otwórz projekt, aby zobaczyć lub usunąć to, na co zezwala.",
   "23916907e1ab3d3c": "reguły",
   "44c60408592b7305": "foldery",
   "0af2f22b4fedb433": "zasoby projektu",
-  "b25b0c6a91c35937": "Co robi Noli, gdy żądanie Dockera od agenta wykracza poza zwykły kontener: pyta cię w wątku, zezwala albo odmawia. W wątkach z pełnym dostępem Pytaj zezwala.",
-  "7ba961a8bcf86540": "Reguły tego projektu. Reguła ustawiona na „Jak ta maszyna” podąża za regułą maszyny.",
+  "d91950b97b41a65b": "Dotyczy żądań wykraczających poza zwykły kontener. Wątki z pełnym dostępem nigdy nie są pytane.",
+  "79e1a5c0fc791071": "Reguły tego projektu. Obrysowany klawisz to reguła tej maszyny, której reguła podlega, dopóki nie wybierzesz innej. Wątki z pełnym dostępem nigdy nie są pytane.",
   "61889506d422e1de": "Daj agentom gniazdo Dockera",
-  "799f7071680a1214": "Każdy wątek dostaje własne gniazdo, które sprawdza jego żądania według tych reguł. Wyłączone: żaden agent nie dostaje gniazda od Noli.",
+  "35096cde74838bdb": "Każdy wątek dostaje własne, które sprawdza każde żądanie według tych reguł.",
   "fd380e2ee0ae2ae5": "Agenci mogą działać na zasobach tego projektu",
   "111fefa903f0c83a": "Nie tylko własnego wątku: kontenery, woluminy i sieci, które zachowuje projekt.",
-  "64b3ef6d02317c8a": "Foldery, które agenci mogą montować",
-  "68cdca3314652bba": "Dozwolone w tym projekcie oprócz jego folderu i worktree jego wątków. Reguła Odmawiaj powyżej nadal ma pierwszeństwo.",
-  "11857db14efae8eb": ["Usuń ", ["folder"]],
   "dc67b74a66a68e76": "Codex: zawsze dla Dockera w tym projekcie",
   "910572ea96f869c1": "W trybie Automatyczne akceptowanie zmian Noli pozwala wątkom Codex tego projektu uruchamiać polecenia Dockera poza piaskownicą Codex bez pytania. Każde nadal przechodzi przez gniazdo Dockera wątku.",
   "6c0dc29b3e8963ad": "Usuń Codex: zawsze dla Dockera w tym projekcie",
+  "2fcb6f3c390980f7": "Foldery, które agenci mogą montować bez pytania, oprócz projektu i jego worktree. Odmawiaj w tej regule nadal ma pierwszeństwo.",
+  "111a44209dc6e701": "Usuń",
   "115c69de3202f664": "Otwórz",
   "fc0044675f8c903d": "Zmiana dostępu do Dockera wymaga pełnego dostępu do tej maszyny; zmień go na tamtej maszynie.",
   "c4bb72dccd606c6e": "Agenci nie dostają gniazda Dockera na tej maszynie. Włącz je, wybierając Wszystkie projekty.",
-  "111a44209dc6e701": "Usuń",
   "be50d58befb8d988": ["Czyszczenie Dockera na ", ["machine"], " wciąż trwa"],
   "d1657569c87b1e91": ["Czyszczenie Dockera na ", ["machine"], " zwolniło ", ["bytes"]],
   "8bfe5b22163b4342": [
@@ -18134,65 +18226,55 @@
       "v": "v"
     }
   ],
-  "feb9b47422d773ef": "Wszystko oznaczone jako Zachowaj",
-  "52c08cbf954bdd2b": "Usuwane przy usunięciu",
-  "194c4a3f58811f3e": "Przenoszone do projektu",
   "bb45f1f3e73b1a88": "Mieszane",
   "322ac4ef68a717f0": "Mieszane na wybranych komputerach",
   "b72714a162df75d7": "Gdy wątek zostanie usunięty",
   "24336fa645696548": "Zaktualizuj wybrane maszyny, aby ustawić reguły usuwania Dockera.",
+  "7923de3e3d7228ed": "Wszystko oznaczone jako Zachowaj przechodzi zamiast tego do projektu.",
   "6fa78f03c6234a10": "Czyszczenie Dockera",
   "d3dad0bdd7613ac8": "Każdy zasób Dockera usuniętego wątku trafia do tego projektu, a archiwizacja niczego nie zatrzymuje.",
   "aefb897336d83a00": "Użyj tych reguł dla tego projektu.",
   "164767b86981acae": "Używaj reguł usuwania Dockera każdej maszyny.",
   "efc2eb36edee473b": "Dziedzicz",
   "a11352ac52199199": "Wył.",
-  "9a1a555d47f803a4": "Usuwaj kontenery",
-  "a62bf75b3e87b69c": "Kontenery stosu compose są usuwane razem.",
-  "e6c641eae64294ac": "Usuwaj sieci",
-  "225c491fc352e7a5": "Gdy żaden kontener już z nich nie korzysta.",
-  "e329469deeb616b9": "Usuwaj wolumeny",
-  "e85c676ecdf81584": "Wolumeny mogą zawierać dane, których potrzebujesz. Czekanie daje czas, by oznaczyć któryś jako Zachowaj.",
-  "3bd42d69fffd52db": "Usuwaj obrazy",
-  "910cb3f803a44fde": "Tylko obrazy zbudowane lub pobrane przez wątek i tylko jeśli nic innego z nich nie korzysta.",
   "755df8cdd5d23267": "Zatrzymuj kontenery po zarchiwizowaniu wątku",
   "0288cb8e04e6d0e0": "Przywrócenie z archiwum uruchamia te same kontenery ponownie.",
   "976608f077d0449e": "Kontenery",
   "f238023949775432": "Sieci",
   "1194418cd2569a83": "Wolumeny",
   "4188ef53a7b02ef1": "Obrazy",
-  "5558452323257b22": "Natychmiast",
-  "a83a4abb7f0fc974": ["Po ", ["days"], " dniach"],
+  "35ab4d82fba717e7": "Usuwane razem z wątkiem",
+  "07f1dbb3f75d49be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usuwane po ", ["count"], " dniu"],
+        "few": ["Usuwane po ", ["count"], " dniach"],
+        "many": ["Usuwane po ", ["count"], " dniach"],
+        "other": ["Usuwane po ", ["count"], " dnia"]
+      }
+    ]
+  ],
+  "2bec3346a4067068": "Zostaje w projekcie",
+  "12df4f116b91362f": "Stos Compose odchodzi w całości.",
+  "1149488355196a99": "Gdy nie ma w nich żadnego kontenera.",
+  "104a88af02f7068d": "Mogą zawierać potrzebne dane; czas oczekiwania pozwala oznaczyć któryś jako Zachowaj.",
+  "2f049296aa17a423": "Tylko te, które wątek zbudował lub pobrał, i tylko gdy nic innego ich nie używa.",
   "9e2be427e443b069": "Dziedzicz",
   "d292627e33bc2cc2": "Niestandardowe",
-  "8cccdd816828c82c": "Twoje",
-  "09a0b781cb169691": "Pamięć podręczna buildów",
-  "f6e72f9bac870c49": "Silnik Dockera",
   "d5eacfca9bdfa62b": "Znajdź automatycznie",
-  "767b5cc6ad883a10": "Nie znaleziono silnika Dockera",
-  "8850363266c40570": [
-    "Dysk policzony: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "085870450777c5a7": "Noli na tej maszynie nie udostępnia Dockera. Zaktualizuj go, aby wybrać silnik.",
+  "4975f2af8e266875": [["engine"], ", połączono"],
+  "515e51144f464bb3": "Nie odpowiada",
+  "812542fcc7dbff3c": "Nie znaleziono silnika Dockera. Noli sprawdza DOCKER_HOST, bieżący kontekst Dockera oraz gniazda tworzone przez Dockera, rootless Docker, Docker Desktop, Colimę i OrbStack.",
+  "9574bf8e7bfba116": "Silnik",
+  "806ad2f6014e0aac": "Jeden na maszynę, dla każdego jej projektu. To, co na nim działa, widać w karcie Docker wątku.",
+  "1ca1a720afaaa01d": "Sprzątanie wątków",
+  "e99be4923d2f93ab": "Ustawienia Dockera",
   "1e664e145cb6c840": "Znajdź automatycznie",
-  "d752047e3a45e9ec": "łączenie",
-  "c3e52c0352a1ba27": "połączono",
-  "37ae64287b15e986": "nie odpowiada",
-  "77a793c16e71a326": [
-    "Noli sprawdza ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "DOCKER_HOST"
-    },
-    ", bieżący kontekst Dockera oraz gniazda tworzone przez Dockera, Dockera rootless, Docker Desktop, Colimę i OrbStack."
-  ],
-  "54b6a804776e4a6e": "Użycie dysku jest liczone przy odświeżeniu",
-  "23aff293278e078b": "Wybierz jedną maszynę, aby zobaczyć jej silnik Dockera, zasoby i dostęp agentów.",
-  "0cffa622d8f58534": "Noli na tej maszynie nie obsługuje Dockera. Zaktualizuj go, aby zobaczyć tu jego silnik.",
+  "179da80a186807e3": "Wybierz jedną maszynę, aby zobaczyć, co jej agenci mogą robić z Dockerem.",
+  "c1838dd9d7845869": "Noli na tej maszynie nie udostępnia Dockera. Zaktualizuj go, aby ustawić dostęp agentów.",
   "b7081d2139dc9690": ["Zalogowano jako ", ["account"], " z tokenem dostępu zapisanym tutaj."],
   "093313bf5d058a1a": ["Zalogowano jako ", ["account"], " z EXPO_TOKEN na serwerze."],
   "3c13e8661fe5ee4c": ["Zalogowano jako ", ["account"], " z loginem eas serwera."],
@@ -21318,7 +21400,6 @@
     "."
   ],
   "c3b322e041dd88da": "Utwórz token",
-  "e147ee6a5a38e6cd": "Host",
   "ded875ce84c22d60": "Token",
   "64f07bc30640ed5c": "Komunikaty commitów oraz tytuły i opisy pull requestów pasują do historii każdego projektu.",
   "ca81a81ea1106af9": "Prefiksy Conventional Commits, z krótkimi tytułami i opisami pull requestów.",
@@ -22591,14 +22672,11 @@
   "d619bbb1d51bb16b": "Używanie urządzeń",
   "3b5beae9541e613b": "centrum urządzeń symulator emulator ios android instalacja start wersja",
   "1b2f5a8deec6762f": "wsparcie symulatora xcode android studio sdk avd środowisko uruchomieniowe",
-  "43071075a2e892da": "Silnik Dockera i użycie dysku",
-  "a0e308f4810f140c": "docker silnik engine gniazdo socket kontekst colima orbstack desktop rootless dysk miejsce odśwież",
-  "8010e7a5248180ed": "Mapa stosów Dockera",
-  "7e6950546ea1eb5f": "kontenery obrazy wolumeny sieci compose twoje tory logi zatrzymaj uruchom wyczyść",
+  "5eeaf14231ac9565": "docker silnik gniazdo kontekst colima orbstack desktop rootless",
   "4cabe8bb55f612b3": "Reguły usuwania Dockera",
   "f73ccd1886abbbfe": "usuń wątek archiwizuj przywróć z archiwum zatrzymaj kontenery sieci wolumeny obrazy zachowaj dni projekt czyszczenie",
   "ebfa0be528ad4d0d": "Dostęp agentów do Dockera",
-  "1ba7d8f5b5ae4ce1": "agenci gniazdo uprzywilejowany uprawnienia urządzenia gpu montowanie bind foldery porty pytaj zezwalaj odmawiaj codex piaskownica zatwierdzenie",
+  "c7cff4380a4bb612": "agenci gniazdo uprzywilejowany uprawnienia urządzenia gpu bind montowanie foldery dozwolone usuń porty pytaj zezwól odmawiaj codex piaskownica zatwierdzenie",
   "57f4ae0cbcf14d19": "Profile przeglądarki",
   "dde823a184dc8596": "Domyślny profil przeglądarki",
   "a271d28a9b70a68d": "podgląd rozmiar szerokość wysokość urządzenie pulpit mobilne obróć",
