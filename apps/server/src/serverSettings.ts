@@ -411,8 +411,8 @@ export interface CredentialState {
 const sameRoutingPolicy = Schema.toEquivalence(RoutingPolicy);
 
 /**
- * Refuses a patch whose `accountRoutingExpected` no longer matches the stored policy. Run under
- * the write lock, on the settings the patch applies to, before anything of it is applied.
+ * Refuses a patch whose `accountRoutingExpected` no longer matches the policy clients see (the
+ * organization's locks included). Run under the write lock, before anything of it is applied.
  */
 function routingStillExpected(current: ServerSettings, patch: ServerSettingsPatch) {
   return patch.accountRoutingExpected === undefined ||
@@ -427,9 +427,11 @@ function applySettingsEdit(
   current: ServerSettings,
   patch: ServerSettingsPatch,
   options: Parameters<ServerSettingsService["Service"]["updateSettings"]>[1],
+  /** The settings as clients see them, which a precondition was read from. */
+  seen: ServerSettings = current,
 ) {
   const accounts = patch.allowUsageFor?.length ? options?.usageAccounts : undefined;
-  return routingStillExpected(current, patch).pipe(
+  return routingStillExpected(seen, patch).pipe(
     Effect.andThen(accounts ?? Effect.undefined),
     Effect.map((list) => applyServerSettingsPatch(current, patch, list)),
   );
@@ -1788,7 +1790,11 @@ const make = Effect.gen(function* () {
 
   const updateAndPersistSettings = (
     patch: ServerSettingsPatch,
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+    update: (
+      current: ServerSettings,
+      /** The settings as clients see them: locks and limits laid over `current`. */
+      seen: ServerSettings,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>,
     scope?: "machine" | "fleet",
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore
@@ -1805,8 +1811,9 @@ const make = Effect.gen(function* () {
           // An older client echoes a reference as the redacted marker; restore it before vetting so
           // a removed provider's reference is cleared below rather than restored by persistence.
           // Replicated values are edited as they show; the fleet journal takes them below.
-          const shown = FleetPolicy.applyPolicySnapshot(current, yield* readFleetSnapshot);
-          const proposed = yield* update(shown);
+          const fleet = yield* readFleetSnapshot;
+          const shown = FleetPolicy.applyPolicySnapshot(current, fleet);
+          const proposed = yield* update(shown, toEffective(current, fleet));
           if (proposed === shown)
             return {
               resolved: yield* getMaterializedSettings,
@@ -2160,18 +2167,18 @@ const make = Effect.gen(function* () {
     updateSettings: (patch, options = {}) =>
       updateAndPersistSettings(
         patch,
-        (current) =>
+        (current, seen) =>
           ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-            Effect.andThen(() => applySettingsEdit(current, patch, options)),
+            Effect.andThen(() => applySettingsEdit(current, patch, options, seen)),
           ),
         options?.scope,
       ),
     updateProviderInstance: (mutation, patch = {}) =>
-      updateAndPersistSettings(patch, (current) =>
+      updateAndPersistSettings(patch, (current, seen) =>
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
-          yield* routingStillExpected(current, patch);
+          yield* routingStillExpected(seen, patch);
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),

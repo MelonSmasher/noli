@@ -338,6 +338,35 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("compares a routing write with the policy as clients see it, locks included", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      // What a client reads: the organization's lock laid over the stored policy.
+      const seen = (yield* serverSettings.getSettings).accountRouting;
+      assert.equal(seen.apiKeyFallback, !DEFAULT_SERVER_SETTINGS.accountRouting.apiKeyFallback);
+      // Built on that, changing only an unlocked part, nothing in between: applied.
+      const mine = { ...seen, schedules: { ...seen.schedules, codex: "lowest_cost" as const } };
+      const saved = yield* serverSettings.updateSettings({
+        accountRouting: mine,
+        accountRoutingExpected: seen,
+      });
+      assert.deepEqual(saved.accountRouting.schedules, mine.schedules);
+    }).pipe(
+      Effect.provide(
+        layerServerSettings({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          settings: {
+            "accountRouting.apiKeyFallback": {
+              value: !DEFAULT_SERVER_SETTINGS.accountRouting.apiKeyFallback,
+              locked: true,
+            },
+          },
+        }),
+      ),
+    ),
+  );
+
   it.effect(
     "shows clients saved OTLP URLs redacted and keeps them when the redacted form is saved back",
     () =>
