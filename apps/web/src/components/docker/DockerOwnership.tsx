@@ -182,6 +182,12 @@ export function AdoptButton({
   );
 }
 
+const stopKeys = (stops: ReadonlyArray<{ readonly id: string }>) =>
+  stops
+    .map((stop) => stop.id)
+    .toSorted()
+    .join(" ");
+
 /** Revoke confirms which of the thread's own containers stop with it; loaded as Adopt's is. */
 export function RevokeButton({
   environmentId,
@@ -214,8 +220,20 @@ export function RevokeButton({
     if (result._tag === "Success") setStops(result.value.stops);
     else setError(failureText(result, gt`Could not read what Revoke would stop.`));
   };
+  // Stops only what the dialog showed: a changed answer is shown to confirm again, as Adopt's is.
   const confirm = async () => {
+    if (stops === null) return;
     setBusy(true);
+    setError(null);
+    const check = await preview({ environmentId, input });
+    if (check._tag !== "Success" || stopKeys(check.value.stops) !== stopKeys(stops)) {
+      setBusy(false);
+      if (check._tag === "Success") {
+        setStops(check.value.stops);
+        setError(gt`What Revoke would stop changed. Check it again.`);
+      } else setError(failureText(check, gt`Could not read what Revoke would stop.`));
+      return;
+    }
     const result = await revoke({ environmentId, input });
     setBusy(false);
     const failure = failureText(result, gt`Revoke failed.`);
