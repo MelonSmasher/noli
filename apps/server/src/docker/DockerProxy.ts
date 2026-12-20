@@ -449,6 +449,8 @@ const BUILT_IN_NETWORKS = DockerPolicy.DOCKER_BUILT_IN_NETWORKS;
 /** Exec IDs a bound socket remembers, for the calls that follow their create. */
 const EXECS_REMEMBERED = 256;
 const NOLI_LABEL = /^codes\.noli\./;
+/** A volume Noli made for a request: which request, so its cleanup finds only those. */
+const NONCE_LABEL = "codes.noli.nonce";
 const toJsonText = (value: unknown): string => JSON.stringify(value) ?? "null";
 const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 
@@ -1767,49 +1769,68 @@ const make = Effect.gen(function* () {
     }
   };
 
-  /** Volumes it names that exist outside the scope refuse it; missing ones Noli creates first. */
-  const createVolumeWithNonce = Effect.fnUntraced(function* (session: Session, body: Json) {
-    const nonce = NodeCrypto.randomBytes(16).toString("hex");
+  /**
+   * Volumes it names that exist outside the scope refuse it; missing ones Noli creates first. The
+   * nonce tells a volume this request made from one Docker already had under that name.
+   */
+  const createVolumeWithNonce = Effect.fnUntraced(function* (
+    session: Session,
+    body: Json,
+    nonce: string,
+  ) {
     const answer = yield* session.docker.send("create volume", "POST", "/volumes/create", {
       ...body,
-      Labels: stampLabels(session, body.Labels, { "codes.noli.nonce": nonce }),
+      Labels: stampLabels(session, body.Labels, { [NONCE_LABEL]: nonce }),
     });
     const json = record(answer.body);
     // Docker silently returns an existing volume of that name; only one it made carries the nonce.
-    const existing = answer.status === 201 && record(json.Labels)["codes.noli.nonce"] !== nonce;
+    const existing = answer.status === 201 && record(json.Labels)[NONCE_LABEL] !== nonce;
     if (answer.status === 201 && !existing) {
       yield* writeRow(
         newRow(session, "volume", text(json.Name), { createdAtMs: timeMs(json.CreatedAt) }),
       );
     }
-    return { answer, existing, nonce };
+    return { answer, existing };
   });
 
   /**
-   * Volumes a create made before Docker refused it: removed with their rows while unused, and
-   * only while the volume of that name is still the one it made (its nonce), not a replacement.
+   * Volumes a container create made before Docker refused it, removed with their rows by one
+   * prune of the unused volumes carrying the request's nonce: a volume made in one's place lacks
+   * it, and one whose create answer was lost still has it. Never fails, so the client always gets
+   * Docker's own error or Noli's refusal.
    */
-  const removeMadeVolumes = Effect.fnUntraced(function* (
-    session: Session,
-    made: ReadonlyArray<{ readonly name: string; readonly nonce: string }>,
-  ) {
-    for (const { name, nonce } of made) {
-      const now = yield* session.docker.send("inspect volume", "GET", INSPECT_PATHS.volume(name));
-      if (now.status !== 404) {
-        if (now.status !== 200) continue;
-        if (record(record(now.body).Labels)["codes.noli.nonce"] !== nonce) continue;
-        const answer = yield* session.docker.send(
-          "remove volume",
-          "DELETE",
-          INSPECT_PATHS.volume(name),
-        );
-        if (answer.status !== 204 && answer.status !== 404) continue;
+  const pruneMadeVolumes = Effect.fn("DockerProxy.pruneMadeVolumes")(
+    function* (session: Session, nonce: string) {
+      // From API 1.42 a prune takes only anonymous volumes unless told `all`; older APIs reject it.
+      const all = DockerEngine.compareVersions(session.docker.info.apiVersion, "1.42") >= 0;
+      const filters = toJsonText({
+        label: [`${NONCE_LABEL}=${nonce}`],
+        ...(all ? { all: ["true"] } : {}),
+      });
+      const answer = yield* session.docker.send(
+        "prune volumes",
+        "POST",
+        `/volumes/prune?filters=${encodeURIComponent(filters)}`,
+      );
+      if (answer.status !== 200) {
+        return yield* Effect.logWarning("Docker would not remove a failed create's volumes.", {
+          status: answer.status,
+        });
       }
-      yield* resources
-        .remove(session.engineId, [{ kind: "volume", dockerId: name }])
-        .pipe(Effect.ignore);
-    }
-  });
+      const deleted = record(answer.body).VolumesDeleted;
+      const names = Array.isArray(deleted)
+        ? deleted.filter((name): name is string => typeof name === "string")
+        : [];
+      if (names.length === 0) return;
+      yield* resources.remove(
+        session.engineId,
+        names.map((dockerId) => ({ kind: "volume" as const, dockerId })),
+      );
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not remove a failed Docker create's volumes.", cause),
+    ),
+  );
 
   /**
    * The built-in networks among `refs` (names or IDs a create or build joins), each as its name:
@@ -1972,18 +1993,18 @@ const make = Effect.gen(function* () {
       verdict = again.verdict;
     }
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
-    const madeVolumes: Array<{ readonly name: string; readonly nonce: string }> = [];
+    const nonce = NodeCrypto.randomBytes(16).toString("hex");
+    const removeMade =
+      checked.missing.length === 0 ? Effect.void : pruneMadeVolumes(session, nonce);
     // Until Docker answers the create, a failure on the way takes what this request made with it.
     const orRemoveMade = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.onError(() => removeMadeVolumes(session, madeVolumes).pipe(Effect.ignore)),
-      );
+      effect.pipe(Effect.onError(() => removeMade));
     for (const volume of checked.missing) {
       const made = yield* orRemoveMade(
-        createVolumeWithNonce(session, DockerPolicy.dockerImplicitVolume(body, volume)),
+        createVolumeWithNonce(session, DockerPolicy.dockerImplicitVolume(body, volume), nonce),
       );
       if (made.existing || made.answer.status !== 201) {
-        yield* removeMadeVolumes(session, madeVolumes);
+        yield* removeMade;
         if (made.existing) {
           return yield* refuse(
             conn,
@@ -2000,7 +2021,6 @@ const make = Effect.gen(function* () {
           detail === "" ? `Noli: could not create volume ${volume}.` : detail,
         );
       }
-      madeVolumes.push({ name: volume, nonce: made.nonce });
     }
 
     const rewritten = record(DockerPolicy.bindPortsToLoopback(body, ipv6Loopback));
@@ -2034,7 +2054,7 @@ const make = Effect.gen(function* () {
     }
     if (result.status !== 201 || id === "") {
       // What this create made for itself goes with it; the CLI's retry after a pull makes it again.
-      if (result.status !== 201) yield* removeMadeVolumes(session, madeVolumes);
+      if (result.status !== 201) yield* removeMade;
       yield* release(conn);
       return outcomeOf(result);
     }
@@ -2118,7 +2138,11 @@ const make = Effect.gen(function* () {
       toJsonText(read.body),
     );
     if ("refused" in settled) return settled.refused;
-    const { answer, existing } = yield* createVolumeWithNonce(session, read.body);
+    const { answer, existing } = yield* createVolumeWithNonce(
+      session,
+      read.body,
+      NodeCrypto.randomBytes(16).toString("hex"),
+    );
     if (existing) {
       // Docker answers with the volume that already has the name: only one in scope is shown.
       const json = record(answer.body);

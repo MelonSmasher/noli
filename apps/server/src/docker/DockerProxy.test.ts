@@ -363,7 +363,7 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
   );
 
   it.effect(
-    "a create Docker refuses removes the volumes it made, never one made in their place since",
+    "a failed create prunes the volumes it made, even one unanswered, never one made in their place",
     () =>
       Effect.gen(function* () {
         const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
@@ -373,6 +373,7 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         // Each volume's labels, as Docker keeps them.
         const volumes = new Map<string, Record<string, unknown>>();
         const sent: Array<string> = [];
+        const prunes: Array<Record<string, string[]>> = [];
         const engineSaw: Array<string> = [];
         // The forwarded create: while it runs, someone replaces `swapped`; then Docker refuses.
         const server = NodeNet.createServer((socket) => {
@@ -402,21 +403,21 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
               sent.push(`${method} ${path}`);
               if (method === "POST" && path === "/volumes/create") {
                 const { Name, Labels } = body as { Name: string; Labels: Record<string, unknown> };
-                if (Name === "broken") return { status: 500, body: { message: "driver failed" } };
                 volumes.set(Name, Labels);
+                // Made, but the answer that says so is lost on the way.
+                if (Name === "broken") return { status: 500, body: { message: "driver failed" } };
                 return { status: 201, body: { Name, Labels, CreatedAt: "2026-12-20T00:00:00Z" } };
               }
-              const volume = /^\/volumes\/([^/?]+)$/.exec(path)?.[1];
-              const labels = volume === undefined ? undefined : volumes.get(volume);
-              if (method === "GET" && labels !== undefined) {
-                return {
-                  status: 200,
-                  body: { Name: volume, Labels: labels, CreatedAt: "2026-12-20T00:00:00Z" },
-                };
-              }
-              if (method === "DELETE" && labels !== undefined) {
-                volumes.delete(volume!);
-                return { status: 204, body: null };
+              const prune = /^\/volumes\/prune\?filters=(.*)$/.exec(path)?.[1];
+              if (method === "POST" && prune !== undefined) {
+                const filters = JSON.parse(decodeURIComponent(prune)) as Record<string, string[]>;
+                prunes.push(filters);
+                const [key = "", value] = filters.label?.[0]?.split("=") ?? [];
+                const deleted = [...volumes]
+                  .filter(([, labels]) => labels[key] === value)
+                  .map(([name]) => name);
+                for (const name of deleted) volumes.delete(name);
+                return { status: 200, body: { VolumesDeleted: deleted, SpaceReclaimed: 0 } };
               }
               return { status: 404, body: { message: "not found" } };
             }),
@@ -453,19 +454,24 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         const answer = yield* post(["kept:/kept", "swapped:/swapped"]);
         expect(answer).toMatch(/^HTTP\/1\.1 404 /);
         expect(engineSaw).toEqual(["POST /v1.47/containers/create?name=app"]);
-        expect(sent).toContain("DELETE /volumes/kept");
+        // One prune by the request's nonce, which takes named volumes only when told `all`.
+        expect(prunes).toEqual([
+          { label: [expect.stringMatching(/^codes\.noli\.nonce=[0-9a-f]{32}$/)], all: ["true"] },
+        ]);
         // Replaced while the create ran: the volume and the record of it are someone else's now.
-        expect(sent).not.toContain("DELETE /volumes/swapped");
         expect([...volumes.keys()]).toEqual(["swapped"]);
         expect((yield* resources.rows("engine-1")).has("volume:kept")).toBe(false);
 
         // A volume Docker won't make refuses the create with Docker's error, and the ones made
-        // before it go: passed on, Docker would make it itself and no one would own it.
+        // before it go, the failed one too if Docker made it after all: passed on, the create
+        // would have Docker make it itself and no one would own it.
         const refused = yield* post(["first:/first", "broken:/broken"]);
         expect(refused).toMatch(/^HTTP\/1\.1 500 /);
         expect(refused).toContain("driver failed");
         expect(engineSaw).toHaveLength(1);
-        expect(sent).toContain("DELETE /volumes/first");
+        expect(prunes).toHaveLength(2);
+        expect(prunes[1]!.label).not.toEqual(prunes[0]!.label);
+        expect(sent.some((line) => line.startsWith("DELETE"))).toBe(false);
         expect([...volumes.keys()]).toEqual(["swapped"]);
         expect((yield* resources.rows("engine-1")).has("volume:first")).toBe(false);
       }).pipe(Effect.scoped),
