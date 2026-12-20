@@ -267,9 +267,16 @@ export async function persistClientSettingsUpdate(
   });
 }
 
-const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettings.fields));
+// Patch keys that are no setting but travel with one: the server checks them before applying it.
+const SERVER_PATCH_ONLY_KEYS = ["accountRoutingExpected"] as const satisfies ReadonlyArray<
+  keyof ServerSettingsPatch
+>;
+const SERVER_SETTINGS_KEYS = new Set<string>([
+  ...Struct.keys(ServerSettings.fields),
+  ...SERVER_PATCH_ONLY_KEYS,
+]);
 
-function splitPatch(patch: UnifiedSettingsPatch): {
+export function splitPatch(patch: UnifiedSettingsPatch): {
   serverPatch: ServerSettingsPatch;
   clientPatch: ClientSettingsPatch;
 } {

@@ -107,7 +107,8 @@ export interface AntigravityAuthOptions<
     result: AcpSessionRuntime.AcpSessionRuntimeStartResult,
     runtime: Runtime,
   ) => Effect.Effect<void>;
-  readonly onSignedOut: Effect.Effect<void>;
+  /** Fails when the sign-in could not be removed, so the sign-out reports it and can be retried. */
+  readonly onSignedOut: Effect.Effect<void, ProviderSetupError>;
   readonly usesBrowser?: boolean;
   /** `agy login`; undefined for an API key or Agent Platform, which ACP `authenticate` checks. */
   readonly codeLogin?: (input: {

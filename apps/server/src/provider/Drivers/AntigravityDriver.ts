@@ -247,10 +247,14 @@ export const AntigravityDriver: ProviderDriver<
     const vaultCredential = signInVault
       ? signInVault.get.pipe(Effect.map(Option.getOrUndefined))
       : Effect.undefined;
+    const vaultToken = vaultCredential.pipe(
+      Effect.map((credential) =>
+        credential === undefined ? undefined : decodeAntigravityCredential(credential),
+      ),
+    );
     // Sessions launch from the vault's sign-in without its refresh token (plan §6.1, S9).
     const writeLaunchToken = Effect.gen(function* () {
-      const credential = yield* vaultCredential;
-      const token = credential === undefined ? undefined : decodeAntigravityCredential(credential);
+      const token = yield* vaultToken;
       if (token === undefined) return false;
       yield* writeAntigravityAccessToken(launchTokenPath, token);
       return true;
@@ -661,13 +665,27 @@ export const AntigravityDriver: ProviderDriver<
           Effect.andThen(publishCatalog(started, runtime)),
         ),
       // A sign-out leaves neither the client's CLI home nor the vault holding the old sign-in.
-      onSignedOut: Effect.suspend(() => provider.onSignedOut).pipe(
+      // The vault goes first: a quota read begun after usage clears must find no sign-in to read.
+      onSignedOut: (signInVault
+        ? signInVault.remove.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderSetupError({
+                  instanceId,
+                  operation: "logout",
+                  detail: "Could not remove the Antigravity sign-in.",
+                  cause,
+                }),
+            ),
+          )
+        : Effect.void
+      ).pipe(
+        Effect.andThen(Effect.suspend(() => provider.onSignedOut)),
         Effect.andThen(
           fileSystem
             .remove(antigravityHomeTokenPath(path, signInHome), { force: true })
             .pipe(Effect.ignore),
         ),
-        Effect.andThen(signInVault ? signInVault.remove.pipe(Effect.ignore) : Effect.void),
       ),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
@@ -716,6 +734,7 @@ export const AntigravityDriver: ProviderDriver<
           Effect.map((snapshot) => snapshot.models.map((model) => model.slug)),
         ),
       ),
+      ...(signInVault ? { readToken: vaultToken } : {}),
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
@@ -759,11 +778,13 @@ export const AntigravityDriver: ProviderDriver<
             yield* fleetUsage.attempt(instanceId, "incapable");
             return yield* unreadable;
           }
-          // Without a launch token or a new enough agy the probe answers before running agy.
+          // A sign-in can land between the capability check and the probe: a probe that read counts.
           const limits = (yield* canRead) ? yield* usage.probe : undefined;
           const probed = limits ?? (yield* usage.probe);
           if ((yield* Ref.get(signInGeneration)) !== generation) return probed;
-          const here = antigravityUnreadableHere(probed) ?? (limits ? undefined : "incapable");
+          const here =
+            antigravityUnreadableHere(probed) ??
+            (limits || probed.unavailable === undefined ? undefined : "incapable");
           const wasSaid = yield* Ref.getAndSet(saidSignInNeeded, here === "needs_sign_in");
           if (here === "needs_sign_in" && !wasSaid) {
             yield* Effect.logWarning("antigravity.limits.sign-in-required", { instanceId });

@@ -406,6 +406,8 @@ export function applyServerSettingsPatch(
   const patch = translateLegacyProjectOverridePatch(current, rawPatch);
   const selectionPatch = patch.textGenerationModelSelection;
   const {
+    // A precondition the server checks before applying the patch, never a setting.
+    accountRoutingExpected: _accountRoutingExpected,
     setProjectForgeAccount,
     allowUsageFor,
     migrateModelPreferences,
