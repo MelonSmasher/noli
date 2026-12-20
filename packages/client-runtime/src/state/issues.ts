@@ -73,7 +73,7 @@ export function clearIssueCommentDraftsEnvironment(
   if (remaining.size !== drafts.size) registry.set(commentDrafts, remaining);
 }
 
-/** The environment's comment drafts with words in them: what clearing it deletes unsent. */
+/** The environment's comment drafts with text to post: what clearing it loses before it is sent. */
 export function countIssueCommentDraftsEnvironment(
   registry: AtomRegistry.AtomRegistry,
   environmentId: EnvironmentId,
