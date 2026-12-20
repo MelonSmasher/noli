@@ -9975,7 +9975,10 @@
   ],
   "9256984fd5c18bff": [
     "pointe vers ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", le dossier qu’autorise « Toujours autoriser »"
   ],
   "a2bf0a2fd737c8ab": "Répondre aux requêtes Docker nécessite un accès terminal à cette machine.",
@@ -12305,6 +12308,7 @@
   "b9c3a5637be6f951": "Supprimer…",
   "4136d5945bff7040": "Nettoyer…",
   "54da6e3aecb976b5": "Impossible de lire ce qu’Adopter déplacerait.",
+  "436c25c695b1330c": "Ce qu’Adopter déplacerait a changé. Vérifiez à nouveau.",
   "379181f49e7c8234": "L’adoption a échoué.",
   "8c1e8bcda51c2ab7": "Impossible de lire ce que Révoquer arrêterait.",
   "28d76a4a84d1f3be": "La révocation a échoué.",

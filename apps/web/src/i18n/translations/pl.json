@@ -10896,7 +10896,10 @@
   ],
   "9256984fd5c18bff": [
     "wskazuje na ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", folder, na który zezwala „Zawsze zezwalaj”"
   ],
   "a2bf0a2fd737c8ab": "Odpowiadanie na żądania Dockera wymaga dostępu do terminala na tej maszynie.",
@@ -13289,6 +13292,7 @@
   "b9c3a5637be6f951": "Usuń…",
   "4136d5945bff7040": "Wyczyść…",
   "54da6e3aecb976b5": "Nie udało się odczytać, co przeniesie przejęcie.",
+  "436c25c695b1330c": "To, co przeniesie przejęcie, zmieniło się. Sprawdź to ponownie.",
   "379181f49e7c8234": "Przejęcie nie powiodło się.",
   "8c1e8bcda51c2ab7": "Nie udało się odczytać, co zatrzyma odebranie.",
   "28d76a4a84d1f3be": "Odebranie nie powiodło się.",

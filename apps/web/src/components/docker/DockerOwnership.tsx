@@ -46,9 +46,17 @@ export function ThreadTitle({
   return <>{shell?.title ?? threadId}</>;
 }
 
+const itemKeys = (items: ReadonlyArray<DockerPolicyBreaks>) =>
+  items
+    .map((item) => `${item.kind}:${item.id}`)
+    .toSorted()
+    .join(" ");
+
 /**
  * Adopt confirms what moves and what each item's config breaks: it never passed the proxy. The
  * preview loads from the button's click: Base UI calls `onOpenChange` only for its own triggers.
+ * The target is fixed at that click, as live lanes reorder; Adopt reads the preview again first,
+ * and a changed answer is shown to confirm rather than moved.
  */
 export function AdoptButton({
   environmentId,
@@ -66,17 +74,29 @@ export function AdoptButton({
   const [items, setItems] = useState<ReadonlyArray<DockerPolicyBreaks> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [target, setTarget] = useState(input);
 
-  const load = async () => {
+  const load = async (shown: DockerAdoptInput) => {
     setItems(null);
     setError(null);
-    const result = await preview({ environmentId, input });
+    const result = await preview({ environmentId, input: shown });
     if (result._tag === "Success") setItems(result.value.items);
     else setError(failureText(result, gt`Could not read what Adopt would move.`));
   };
   const confirm = async () => {
+    if (items === null) return;
     setBusy(true);
-    const result = await adopt({ environmentId, input });
+    setError(null);
+    const check = await preview({ environmentId, input: target });
+    if (check._tag !== "Success" || itemKeys(check.value.items) !== itemKeys(items)) {
+      setBusy(false);
+      if (check._tag === "Success") {
+        setItems(check.value.items);
+        setError(gt`What Adopt would move changed. Check it again.`);
+      } else setError(failureText(check, gt`Could not read what Adopt would move.`));
+      return;
+    }
+    const result = await adopt({ environmentId, input: target });
     setBusy(false);
     const failure = failureText(result, gt`Adopt failed.`);
     if (failure !== null) setError(failure);
@@ -89,8 +109,9 @@ export function AdoptButton({
         size="xs"
         variant="outline"
         onClick={() => {
+          setTarget(input);
           setOpen(true);
-          void load();
+          void load(input);
         }}
       >
         {label}
@@ -98,11 +119,11 @@ export function AdoptButton({
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {input.to.kind === "thread" ? (
+            {target.to.kind === "thread" ? (
               <T>
                 Adopt into{" "}
                 <Var>
-                  <ThreadTitle environmentId={environmentId} threadId={input.to.threadId} />
+                  <ThreadTitle environmentId={environmentId} threadId={target.to.threadId} />
                 </Var>
                 ?
               </T>

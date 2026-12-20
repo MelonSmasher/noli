@@ -9965,7 +9965,10 @@
   ],
   "9256984fd5c18bff": [
     "verweist auf ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", den Ordner, den „Immer erlauben“ freigibt"
   ],
   "a2bf0a2fd737c8ab": "Zum Beantworten von Docker-Anfragen ist Terminalzugriff auf diesen Rechner nötig.",
@@ -12317,6 +12320,7 @@
   "b9c3a5637be6f951": "Entfernen…",
   "4136d5945bff7040": "Aufräumen…",
   "54da6e3aecb976b5": "Konnte nicht lesen, was „Übernehmen“ verschieben würde.",
+  "436c25c695b1330c": "Was „Übernehmen“ verschieben würde, hat sich geändert. Prüfe es noch einmal.",
   "379181f49e7c8234": "Übernehmen fehlgeschlagen.",
   "8c1e8bcda51c2ab7": "Konnte nicht lesen, was „Entziehen“ stoppen würde.",
   "28d76a4a84d1f3be": "Entziehen fehlgeschlagen.",
