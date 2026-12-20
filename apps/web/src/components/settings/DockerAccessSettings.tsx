@@ -19,10 +19,10 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 
 const RULES = {
   privileged: {
@@ -72,7 +72,31 @@ const RULES = {
     ),
   },
 } satisfies Record<DockerPolicyRule, { readonly title: string; readonly description: string }>;
-const RULE_ORDER = Object.keys(RULES) as ReadonlyArray<DockerPolicyRule>;
+/** Opus's two groups: rules that reach into the host, then rules that reach files and network. */
+const RULE_GROUPS = [
+  {
+    id: "machine",
+    title: msg("Reaching into this machine"),
+    rules: [
+      "privileged",
+      "hostNamespaces",
+      "capabilities",
+      "securityOptions",
+      "devices",
+      "gpus",
+      "sysctls",
+    ],
+  },
+  {
+    id: "files",
+    title: msg("Reaching your files and network"),
+    rules: ["bindMounts", "volumeDrivers", "publishedPorts"],
+  },
+] as const satisfies ReadonlyArray<{
+  readonly id: string;
+  readonly title: string;
+  readonly rules: ReadonlyArray<DockerPolicyRule>;
+}>;
 
 const MODE_LABELS = {
   ask: msg({ context: "Docker rule: ask the user in the thread" })`Ask`,
@@ -80,8 +104,6 @@ const MODE_LABELS = {
   refuse: msg({ context: "Docker rule: refuse the request" })`Refuse`,
 } as const;
 const MODES = ["ask", "allow", "refuse"] as const;
-/** The project select's value for a rule the project leaves to the machine. */
-const INHERIT = "inherit";
 
 const isDefaultProject = (project: DockerProjectPolicy) =>
   Object.keys(project.rules).length === 0 &&
@@ -134,7 +156,11 @@ function useDockerPolicy(environmentId: EnvironmentId) {
   return { policy, canWrite, write, error };
 }
 
-function ModeSelect({
+/**
+ * Ask, Allow or Refuse as three keys. At project scope a rule the project leaves alone latches
+ * nothing and outlines the machine's value; Reset returns an overridden rule to it.
+ */
+function ModeSwitch({
   value,
   inherited,
   disabled,
@@ -142,7 +168,7 @@ function ModeSelect({
   onChange,
 }: {
   readonly value: DockerRuleMode | undefined;
-  /** At project scope: the machine's mode, offered as Inherit. */
+  /** At project scope: the machine's mode, which an unset rule follows. */
   readonly inherited?: DockerRuleMode;
   readonly disabled: boolean;
   readonly label: string;
@@ -150,30 +176,84 @@ function ModeSelect({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const inheritLabel =
-    inherited === undefined ? "" : gt`Like this machine: ${{ mode: m(MODE_LABELS[inherited]) }}`;
   return (
-    <Select
-      value={value ?? INHERIT}
-      disabled={disabled}
-      onValueChange={(next) => {
-        if (next === INHERIT) onChange(undefined);
-        const mode = MODES.find((candidate) => candidate === next);
-        if (mode !== undefined) onChange(mode);
-      }}
-    >
-      <SelectTrigger size="sm" aria-label={label}>
-        <SelectValue>{value === undefined ? inheritLabel : m(MODE_LABELS[value])}</SelectValue>
-      </SelectTrigger>
-      <SelectPopup align="end" alignItemWithTrigger={false}>
-        {inherited !== undefined ? <SelectItem value={INHERIT}>{inheritLabel}</SelectItem> : null}
+    <span className="flex items-center gap-1.5">
+      {inherited !== undefined && value !== undefined && !disabled ? (
+        <SettingResetButton
+          ariaLabel={gt`Reset ${{ rule: label }} to this machine's rule`}
+          tooltip={gt`Use this machine's rule: ${{ mode: m(MODE_LABELS[inherited]) }}`}
+          onClick={() => onChange(undefined)}
+        />
+      ) : null}
+      <ToggleGroup
+        variant="latch"
+        aria-label={label}
+        disabled={disabled}
+        value={value === undefined ? [] : [value]}
+        onValueChange={(next) => {
+          const mode = MODES.find((candidate) => candidate === next[0]);
+          // Pressing the latched key again leaves it latched; Reset is the way back to inherit.
+          if (mode !== undefined && mode !== value) onChange(mode);
+        }}
+      >
         {MODES.map((mode) => (
-          <SelectItem key={mode} value={mode}>
+          <Toggle
+            key={mode}
+            value={mode}
+            data-tone={mode}
+            data-inherited={value === undefined && inherited === mode ? "" : undefined}
+            aria-label={
+              value === undefined && inherited === mode
+                ? gt`${{ mode: m(MODE_LABELS[mode]) }}, this machine's rule`
+                : undefined
+            }
+          >
             {m(MODE_LABELS[mode])}
-          </SelectItem>
+          </Toggle>
         ))}
-      </SelectPopup>
-    </Select>
+      </ToggleGroup>
+    </span>
+  );
+}
+
+/** "Always allow this folder" answers: each stays listed, with Remove as its way back. */
+function AllowedFolders({
+  roots,
+  disabled,
+  onRemove,
+}: {
+  readonly roots: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly onRemove: (root: string) => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="mt-2 mb-2 border-s-2 border-border ps-3">
+      <p className="text-xs text-muted-foreground">
+        <T>
+          Folders agents may mount without asking, besides the project and its worktrees. Refuse on
+          this rule still wins.
+        </T>
+      </p>
+      <ul className="mt-1 flex flex-col">
+        {roots.map((root) => (
+          <li key={root} className="flex min-h-7 min-w-0 items-center gap-3">
+            <code className="min-w-0 flex-1 truncate font-chrome text-xs text-foreground">
+              {root}
+            </code>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={disabled}
+              aria-label={gt`Remove ${{ folder: root }}`}
+              onClick={() => onRemove(root)}
+            >
+              <T>Remove</T>
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -273,8 +353,8 @@ export function DockerAccessSettings({
       title={gt`Agent access`}
       description={
         project === null
-          ? gt`What Noli does when an agent's Docker request goes beyond an ordinary container: ask you in the thread, allow it, or refuse it. In Full access threads, Ask allows.`
-          : gt`This project's rules. One left on Like this machine follows the machine's.`
+          ? gt`For requests beyond an ordinary container. Threads in Full access are never asked.`
+          : gt`This project's rules. An outlined key is this machine's rule, which a rule follows until you choose another. Threads in Full access are never asked.`
       }
     >
       {!canWrite ? (
@@ -292,7 +372,7 @@ export function DockerAccessSettings({
       {project === null ? (
         <SettingsRow
           title={gt`Give agents a Docker socket`}
-          description={gt`Each thread gets its own socket, which checks what it asks for against these rules. Off: no agent gets a socket from Noli.`}
+          description={gt`Each thread gets its own, which checks every request against these rules.`}
           control={
             <Switch
               checked={policy.agentSockets}
@@ -327,58 +407,49 @@ export function DockerAccessSettings({
           />
         </>
       )}
-      {RULE_ORDER.map((rule) => (
-        <SettingsRow
-          key={rule}
-          title={m(RULES[rule].title)}
-          description={m(RULES[rule].description)}
-          control={
-            <ModeSelect
-              value={project === null ? policy.rules[rule] : project.rules[rule]}
-              {...(project === null ? {} : { inherited: policy.rules[rule] })}
-              disabled={!canWrite}
-              label={m(RULES[rule].title)}
-              onChange={(mode) => setRule(rule, mode)}
-            />
-          }
-        />
+      {RULE_GROUPS.map((group) => (
+        <div key={group.id} role="group" aria-labelledby={`docker-rules-${group.id}`}>
+          <h3
+            id={`docker-rules-${group.id}`}
+            className="px-3 pt-3 pb-1 font-chrome text-xs text-muted-foreground sm:px-4"
+          >
+            {m(group.title)}
+          </h3>
+          {group.rules.map((rule) => (
+            <SettingsRow
+              key={rule}
+              title={m(RULES[rule].title)}
+              description={m(RULES[rule].description)}
+              control={
+                <ModeSwitch
+                  value={project === null ? policy.rules[rule] : project.rules[rule]}
+                  {...(project === null ? {} : { inherited: policy.rules[rule] })}
+                  disabled={!canWrite}
+                  label={m(RULES[rule].title)}
+                  onChange={(mode) => setRule(rule, mode)}
+                />
+              }
+            >
+              {rule === "bindMounts" && project !== null && project.allowedBindRoots.length > 0 ? (
+                <AllowedFolders
+                  roots={project.allowedBindRoots}
+                  disabled={!canWrite}
+                  onRemove={(root) =>
+                    writeProject({
+                      ...project,
+                      allowedBindRoots: project.allowedBindRoots.filter((entry) => entry !== root),
+                    })
+                  }
+                />
+              ) : null}
+            </SettingsRow>
+          ))}
+        </div>
       ))}
       {project === null ? (
         <ProjectsWithEntries environmentId={environmentId} policy={policy} />
       ) : (
         <>
-          {project.allowedBindRoots.length > 0 ? (
-            <SettingsRow
-              title={gt`Folders agents may mount`}
-              description={gt`Allowed for this project besides its folder and its threads' worktrees. A Refuse rule above still wins.`}
-            >
-              <ul className="flex flex-col gap-1 pb-2">
-                {project.allowedBindRoots.map((root) => (
-                  <li key={root} className="flex min-w-0 items-center gap-3">
-                    <code className="min-w-0 flex-1 truncate font-chrome text-xs text-foreground">
-                      {root}
-                    </code>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={!canWrite}
-                      aria-label={gt`Remove ${{ folder: root }}`}
-                      onClick={() =>
-                        writeProject({
-                          ...project,
-                          allowedBindRoots: project.allowedBindRoots.filter(
-                            (entry) => entry !== root,
-                          ),
-                        })
-                      }
-                    >
-                      <T>Remove</T>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </SettingsRow>
-          ) : null}
           {project.codexDockerApprovals ? (
             <SettingsRow
               title={gt`Codex: Always for Docker in this project`}

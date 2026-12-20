@@ -109,6 +109,10 @@
       "types": "./src/docker/stats.ts",
       "default": "./src/docker/stats.ts"
     },
+    "./docker/fate": {
+      "types": "./src/docker/fate.ts",
+      "default": "./src/docker/fate.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"

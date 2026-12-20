@@ -20,7 +20,11 @@ function ToggleGroup({
   ...props
 }: ToggleGroupPrimitive.Props & VariantProps<typeof toggleVariants>) {
   const size =
-    sizeProp === undefined ? (variant === "segmented" ? "segmented" : "default") : sizeProp;
+    sizeProp === undefined
+      ? variant === "segmented" || variant === "latch"
+        ? "segmented"
+        : "default"
+      : sizeProp;
   const value = { size, variant };
   return (
     <ToggleGroupPrimitive
@@ -29,7 +33,7 @@ function ToggleGroup({
         orientation === "horizontal"
           ? "*:pointer-coarse:after:min-w-auto"
           : "*:pointer-coarse:after:min-h-auto",
-        variant === "segmented"
+        variant === "segmented" || variant === "latch"
           ? "gap-0.5 rounded-sm border border-input p-0.5"
           : variant === "default"
             ? "gap-0.5"

@@ -1339,21 +1339,10 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "docker-engine",
-    title: msg("Docker engine and disk use"),
+    title: msg("Docker engine"),
     to: "/settings/docker",
     dockerOnly: true,
-    searchTerms: [
-      msg("docker engine socket context colima orbstack desktop rootless disk space refresh"),
-    ],
-  },
-  {
-    id: "docker-resources",
-    title: msg("Docker stack map"),
-    to: "/settings/docker",
-    dockerOnly: true,
-    searchTerms: [
-      msg("containers images volumes networks compose yours lanes logs stop start prune clean up"),
-    ],
+    searchTerms: [msg("docker engine socket context colima orbstack desktop rootless")],
   },
   {
     id: "docker-cleanup",
@@ -1373,7 +1362,7 @@ const SETTINGS_SEARCH_ITEMS = [
     dockerOnly: true,
     searchTerms: [
       msg(
-        "agents socket privileged capabilities devices gpu bind mounts folders ports ask allow refuse codex sandbox approval",
+        "agents socket privileged capabilities devices gpu bind mounts folders allowed remove ports ask allow refuse codex sandbox approval",
       ),
     ],
   },
