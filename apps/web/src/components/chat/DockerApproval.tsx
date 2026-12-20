@@ -7,18 +7,20 @@ import {
   approvalTextParts,
   type ApprovalTextLimit,
 } from "@noli/client-runtime/state/thread-requests";
-import type {
-  DockerApprovalAnswer,
-  DockerApprovalAsk,
-  DockerApprovalDetail,
-  DockerPolicyRule,
-  RuntimeRequestId,
-  ScopedThreadRef,
+import {
+  AuthAccessWriteScope,
+  type DockerApprovalAnswer,
+  type DockerApprovalAsk,
+  type DockerApprovalDetail,
+  type DockerPolicyRule,
+  type RuntimeRequestId,
+  type ScopedThreadRef,
 } from "@noli/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState, type ReactNode } from "react";
 import { dockerEnvironment } from "../../state/docker";
 import { useProject, useQuietThreadShell } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOpenDockerSettings } from "../docker/dockerNavigation";
 import { Button, InlineButton } from "../ui/button";
@@ -197,17 +199,19 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
+/** Only for a thread on a known machine whose Docker rules this viewer may change. */
 function ChangeRule({ thread }: { readonly thread: ScopedThreadRef | null }) {
   const openDockerSettings = useOpenDockerSettings();
   const shell = useQuietThreadShell(thread);
+  const canWrite = useEnvironmentScope(shell?.environmentId ?? null, AuthAccessWriteScope);
+  if (shell === null || !canWrite) return null;
   return (
     <InlineButton
       onClick={() =>
         openDockerSettings({
           tab: "access",
-          ...(shell === null
-            ? {}
-            : { environmentId: shell.environmentId, projectId: shell.projectId }),
+          environmentId: shell.environmentId,
+          projectId: shell.projectId,
         })
       }
     >

@@ -80,7 +80,11 @@ export function useCommandPaletteDockerItems(input: {
       searchTerms: ["docker", "containers", "volumes", "stack", "map", "resources", "panel"],
       icon: <ContainerIcon className={ITEM_ICON_CLASS} />,
       run: async () =>
-        openDockerSurface({ threadId: thread.id, environmentId: thread.environmentId }),
+        openDockerSurface({
+          threadId: thread.id,
+          environmentId: thread.environmentId,
+          scope: "thread",
+        }),
     });
   }
   if (thread !== null && canStop) {

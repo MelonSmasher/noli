@@ -313,11 +313,12 @@ describe("rightPanelStore", () => {
     expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
       "docker",
     );
-    // Opening it again without a scope keeps the one chosen.
+    // Opening it again without a scope, as the thread block's Open Docker does, keeps the one chosen.
     store.openDocker(refA);
     expect(dockerTab()).toEqual([{ id: "docker", kind: "docker", scope: "all" }]);
     await reloadRightPanelStore();
     expect(dockerTab()).toEqual([{ id: "docker", kind: "docker", scope: "all" }]);
+    // The palette's "show this thread's resources" always narrows it back to the thread.
     store.openDocker(refA, "thread");
     expect(dockerTab()).toEqual([{ id: "docker", kind: "docker" }]);
   });
