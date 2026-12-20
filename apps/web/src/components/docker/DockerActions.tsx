@@ -37,7 +37,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { openDockerCleanup } from "./dockerCleanupDialogStore";
 import { failureText } from "./DockerOwnership";
-import { useDockerSurface } from "./dockerSurface";
+import { useDocumentVisible, useDockerSurface } from "./dockerSurface";
 
 type CommandResult = AtomCommandResult<unknown, unknown>;
 
@@ -58,11 +58,15 @@ function DockerLogsDialog({
   const m = useMessages();
   const { environmentId } = useDockerSurface();
   const name = dockerResourceName(container);
+  // Followed only while its window shows; shown again, it reads the last lines anew.
+  const visible = useDocumentVisible();
   const logs = useEnvironmentQuery(
-    dockerEnvironment.logs({
-      environmentId,
-      input: { container: container.id, tail: DOCKER_LOG_TAIL_MAX, follow: true },
-    }),
+    visible
+      ? dockerEnvironment.logs({
+          environmentId,
+          input: { container: container.id, tail: DOCKER_LOG_TAIL_MAX, follow: true },
+        })
+      : null,
     m,
   );
   return (
