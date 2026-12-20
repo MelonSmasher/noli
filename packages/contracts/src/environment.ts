@@ -28,6 +28,8 @@ export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
  * without it never receives them and sees a system notice in their place.
  */
 export const DOCKER_APPROVALS_CAPABILITY = "dockerApprovals";
+/** A Docker approval's `asks`, which a client without it never receives. */
+export const DOCKER_APPROVAL_ASKS_CAPABILITY = "dockerApprovalAsks";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",

@@ -9678,30 +9678,105 @@
   "4222a1f88e11aacb": "Always for this project",
   "53ba69bbc26f9ad6": "Allow for this thread",
   "173c8f4c7ea2e6c9": "Always for Docker in this project",
+  "3009d9f29152473f": "command",
+  "e687aa4e4489f266": "why asked",
+  "b2a484a4d811fc07": "request",
+  "1d07fb0eceac1fb5": "rules",
+  "071602ac065beb3b": "after yes",
   "af3ccec767786267": "Docker request",
-  "4ab63dac213f3c11": [
-    "Codex's sandbox blocks Docker. Run",
+  "51a35f758baae988": "It is outside the project and its worktrees, and folders outside the project are set to Ask.",
+  "872112fe0863ccf3": [
+    "It is outside ",
+    ["project"],
+    " and its worktrees, and folders outside the project are set to Ask."
+  ],
+  "d7535c9b96622368": "Privileged containers are set to Ask.",
+  "60f74871386e8efa": "Added capabilities are set to Ask.",
+  "6f396c6c685f8ce7": "Unconfined security options are set to Ask.",
+  "bb1485e10977adb0": "Host devices are set to Ask.",
+  "096548024affd8d1": "GPUs are set to Ask.",
+  "8bbce7a27c66c419": "Kernel parameters are set to Ask.",
+  "d0daf816aca12a26": "Host namespaces are set to Ask.",
+  "ff51e63a32b1ac39": "Volume drivers and options are set to Ask.",
+  "48ad74b687587171": "Ports open to the network are set to Ask.",
+  "9ca53d32661440ca": "folder",
+  "3199e016d67ce584": "privileged",
+  "ad4c6feb7d06ba9e": "capabilities",
+  "40a3aa94b3a38f5a": "security",
+  "da62924120f90918": "devices",
+  "e6372acf966c53e8": "GPUs",
+  "762a234acea58b57": "sysctls",
+  "e911ac54eba0dbf4": "namespaces",
+  "c9dc3e9de0aa9ea3": "volume driver",
+  "0c86869c58ae189c": "ports on",
+  "5b57e51e5156efe3": ["Always allow these in ", ["project"]],
+  "f38f522574796033": ["Always allow this folder in ", ["project"]],
+  "bce00482265234be": ["Always allow these folders in ", ["project"]],
+  "b87c39503aca42e8": ["Always allow privileged containers in ", ["project"]],
+  "a290a0251f145bdc": ["Always allow added capabilities in ", ["project"]],
+  "9eba9a310cfa1675": ["Always allow unconfined security options in ", ["project"]],
+  "5d0c5ff783f8fa1a": ["Always allow host devices in ", ["project"]],
+  "16f6a2794423c921": ["Always allow GPUs in ", ["project"]],
+  "baeef5d15f7bda29": ["Always allow kernel parameters in ", ["project"]],
+  "477e716cda61808e": ["Always allow host namespaces in ", ["project"]],
+  "65a9cd585e12cc93": ["Always allow volume drivers in ", ["project"]],
+  "af1df85aef9f292a": ["Always allow open ports in ", ["project"]],
+  "80c35337d00f6447": "Change the rule",
+  "ed983b6adf30dc2b": "Run this Docker command outside Codex's sandbox?",
+  "494801fd808e1d2a": [
+    "Codex's sandbox blocks Docker. Noli checks what it sends through this thread's Docker socket, but outside the sandbox it can also write files outside the workspace (",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "docker cp"
+    },
+    ",",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "build -o"
+    },
+    ")."
+  ],
+  "5a552b4d8592b1c3": [
+    "Give this thread access to your",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "7860a9a1e5288423": "This thread may act on it until you revoke it in the thread's Docker panel.",
+  "8074a801afa86861": [
+    "Mount",
     " ",
     {
       "i": 1,
       "v": "v"
     },
     " ",
-    "outside it? Noli checks what it sends through this thread's Docker socket, but outside the sandbox it can also write files outside the workspace (",
+    "into",
+    " ",
     {
-      "t": "code",
       "i": 2,
-      "c": "docker cp"
+      "v": "v"
     },
-    ", ",
+    "?"
+  ],
+  "fd408132a3d289e7": [
+    "Allow",
+    " ",
     {
-      "t": "code",
-      "i": 3,
-      "c": "build -o"
+      "i": 1,
+      "v": "v"
     },
-    ")."
+    "?"
   ],
   "a2bf0a2fd737c8ab": "Answering Docker requests needs terminal access to this machine.",
+  "a58d558bd3c667b5": "Nothing else of yours is shared.",
+  "fce7d8e72a9a8abe": "The agent is waiting.",
   "348af08b0abfeedd": "Add a project",
   "4c363d865e9f082e": "Choose a project",
   "3054a3b9fe618eeb": ["In group ", ["name"]],
@@ -12022,52 +12097,16 @@
       }
     ]
   ],
-  "f57e0ce1e6ea57b6": ["Browse files in ", ["name"]],
-  "1bce0f7d43d55820": ["also on ", ["networks"]],
-  "566c5a175ac7e1f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Show ", ["count"], " more container"],
-        "other": ["Show ", ["count"], " more containers"]
-      }
-    ]
-  ],
-  "d40944c294657f50": "no network",
-  "2ed249ed32b51a7b": "shared",
   "42936f4f20eeba61": "running",
   "58196a38a2aa6223": "paused",
   "edb6cbfa9818abed": "created",
   "c1b8447a44760005": "exited",
   "9573c89ced78b9e0": "dead",
-  "499f5b6994ee7e6e": "kept",
-  "1d1c1917c99d3ce9": "cpu",
-  "13287cdf7cb157be": "mem",
-  "4df703c3094a6105": "net",
-  "f6f0277e722cf8cf": "idle",
-  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
-  "25c4920378885d31": "No agent containers running",
-  "679e633b89b19741": "agents’ cpu",
-  "3f01dd869788a5b5": [
-    ["percent"],
-    " of ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " core"],
-        "other": [["count"], " cores"]
-      }
-    ]
-  ],
-  "941485feaba6e4c8": "memory",
-  "37b3e3c4a9b6f2c8": [["used"], " of ", ["total"]],
-  "ec2930325d79956d": ["sampled: ", ["sampled"], " of ", ["running"], " running"],
   "c0882526f0e54d9d": "Could not read more.",
   "cdd50d9352ee2c63": "CPU",
   "26cdebe8282773d9": "Mem",
   "f396dd3c4f0fd2be": "Volume",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
   "a2abf7c762846f68": "Image",
   "f53936858c49a16b": "Ports",
   "9f579d95ca6fcf8a": ["Stop all of ", ["name"]],
@@ -12099,6 +12138,16 @@
   "7f49a40f808485ca": "stopped",
   "2f18914c8b07a0c2": ["disk ", ["bytes"]],
   "fcec2af28d2309e2": [["count"], " running"],
+  "566c5a175ac7e1f1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Show ", ["count"], " more container"],
+        "other": ["Show ", ["count"], " more containers"]
+      }
+    ]
+  ],
   "0c47cfe6a5dc9cd4": "Adopt stack…",
   "0ed4c45833110c4c": "Adopt…",
   "02f68c2ea99ae35e": [
@@ -12128,6 +12177,7 @@
     ]
   ],
   "9a7160012020a576": "Memory",
+  "37b3e3c4a9b6f2c8": [["used"], " of ", ["total"]],
   "d746bd4a6bfba293": [["sampled"], " of ", ["running"], " sampled"],
   "767b5cc6ad883a10": "No Docker engine found",
   "f6e72f9bac870c49": "Docker engine",
@@ -12208,15 +12258,37 @@
   "1d18e785f9e6d4e2": "Agent resources",
   "4c88b843ba73c1e1": "Check disk use",
   "7456bd73ee59bd29": "This machine's Noli does not serve Docker. Update it to see its engine here.",
+  "f57e0ce1e6ea57b6": ["Browse files in ", ["name"]],
+  "fce3769f23e93d03": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " anonymous volume"],
+        "other": ["+ ", ["count"], " anonymous volumes"]
+      }
+    ]
+  ],
+  "04fe3f5b63e7a06d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " anonymous volume, ", ["size"]],
+        "other": ["+ ", ["count"], " anonymous volumes, ", ["size"]]
+      }
+    ]
+  ],
+  "ae0bcd6cfb958191": [["percent"], " cpu"],
+  "857dfa34ea46eba3": [["size"], " disk"],
   "cf50136a8e879a33": "rebuilt",
   "9bfb06fb47f757bb": ["and ", ["count"], " more"],
   "2c113312f00d1880": "this thread",
   "728fadc57397d9ce": "Docker",
-  "7bc43c90eacc0916": ["cpu ", ["percent"]],
-  "9b10335c28249d44": "Access to yours",
-  "fed6ae5d55c7ba7a": "A Docker request waits for your answer in the thread.",
+  "994768e1f298538d": "unknown",
+  "a37b2b04754ae3c2": "Shared with thread",
   "fa94240acdc13887": "Refused",
-  "99c6f52eecfcaacf": "Open map",
+  "bb95dd1ca04d7161": "Open Docker",
   "60332a57e0a1a3fd": "Could not read this folder.",
   "083d5ea0ddfdc86c": "Could not read this file.",
   "3b89afbe41e33667": "Folder path",
@@ -16410,20 +16482,15 @@
     ]
   ],
   "20156e2145f15bc1": ["About ", ["bytes"], ". Each is checked again first."],
-  "c2580c509ce4ff88": "Yours, not removed",
+  "77286e4af874377e": ["Hide ", ["title"]],
+  "66844ccfd63ccbd9": ["Show ", ["title"]],
   "ed0e83be5c4c238b": "Show",
+  "454dfdd24f00b8f2": "A deleted thread",
+  "c9f9489285456503": "project",
   "0b1e1966f05ac46b": "Could not read what a cleanup would remove.",
   "e44b8eb79fd50b03": "The cleanup could not start.",
-  "ee738bf0b1a07711": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Prune ", ["count"], " resource"],
-        "other": ["Prune ", ["count"], " resources"]
-      }
-    ]
-  ],
+  "92e0b8fe2e84aa75": "What to clean up",
+  "a03c824c5f3a5de1": ["Disk counted ", ["when"]],
   "4df9c5d5b8af0696": [
     [
       "count",
@@ -16434,6 +16501,37 @@
       }
     ]
   ],
+  "cb07fe66c35832d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " project resource, which By owner lists"],
+        "other": [["count"], " project resources, which By owner lists"]
+      }
+    ]
+  ],
+  "41e33bc165daaa63": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " of yours (", ["size"], ")"],
+        "other": [["count"], " of yours (", ["size"], ")"]
+      }
+    ]
+  ],
+  "8a2a7164a67ad598": [["size"], " of shared build cache"],
+  "2d410de48d28346b": "Stopped containers",
+  "99e84a4fe763b620": "Unused networks",
+  "b7c9b33c93cec757": "Dangling images",
+  "a2996c3c2f44104f": "Unused images",
+  "3562b992d9d8f2fc": "Unused volumes",
+  "900407294949b878": "Exited containers made by threads",
+  "366878841c379ece": "No container attached",
+  "af69576e1a32591a": "Untagged build layers a thread created",
+  "c326b8b8fa86693e": "Tagged images from one thread; nothing uses them",
+  "62205a1a3cfef36b": "Can hold data you want, so never ticked for you",
   "ed589cce1aa1c1d4": "Removing now",
   "4365f7aae3ba113d": [
     "Removes in ",
@@ -16447,88 +16545,34 @@
     ]
   ],
   "db1d69b105ad8c12": "Stopped, yours",
-  "366878841c379ece": "No container attached",
   "83a1ffc88c0458dd": "Unused",
   "09aeb890a8a684a3": "Dangling",
-  "a1684498bdc8ff8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " stopped container"],
-        "other": [["count"], " stopped containers"]
-      }
-    ]
-  ],
-  "ba4ddf4824acbc95": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " unused network"],
-        "other": [["count"], " unused networks"]
-      }
-    ]
-  ],
-  "cb89720c6e73adc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dangling image"],
-        "other": [["count"], " dangling images"]
-      }
-    ]
-  ],
-  "d0f79ecdf9b5b156": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " unused image"],
-        "other": [["count"], " unused images"]
-      }
-    ]
-  ],
-  "65546451453f8713": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " unused volume"],
-        "other": [["count"], " unused volumes"]
-      }
-    ]
-  ],
-  "2d410de48d28346b": "Stopped containers",
-  "99e84a4fe763b620": "Unused networks",
-  "b7c9b33c93cec757": "Dangling images",
-  "a2996c3c2f44104f": "Unused images",
-  "3562b992d9d8f2fc": "Unused volumes",
-  "2c8c27296aafbcab": "Exited, in a thread",
-  "96fda8b384d5b8c3": "Untagged images a thread built",
-  "9b85477619dc8941": "Tagged, from one thread; nothing uses them",
-  "62205a1a3cfef36b": "Can hold data you want, so never ticked for you",
   "01a4d7a4c86266aa": [["what"], " marked Keep"],
   "2738660db0e099d1": [["what"], " already waiting to be removed"],
   "650b1958f3ae48b4": [["what"], " another thread also uses"],
   "fa142c6df133228e": [["what"], " with tags no thread made"],
   "0d6a631ff262c23a": [["what"], " still in use"],
-  "4177c05df59aa08c": [
-    "Thread ",
+  "97083b0ba4f93632": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Not included:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "7270070123270012": [
+    "Nothing to clean up on ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "5c1d1c0d0a3aa0d2": [
-    "Project ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "7958d20337521715": "Yours, not removed",
+  "00dbb28c9af1f5fd": "What agents made here is running, in use or marked Keep. Your own resources and Docker's built-in networks are never touched.",
   "fa51c92e3f4c281f": [
     "And ",
     {
@@ -16537,83 +16581,7 @@
     },
     " more"
   ],
-  "001131ef0d383ac2": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Yours, not included:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "c047b195cd473c8c": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Build cache, not included:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " that Docker shares between your builds and agents’, so Noli can’t tell whose it is."
-  ],
-  "59154cba386e4363": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Project resources, not included:"
-    },
-    " ",
-    "kept, or left by a rule that was off. Clean up removes them."
-  ],
-  "fb14a746d68fce1f": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Skipped:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "d1a46b9e8ea81c59": "Nothing here can be removed: every resource is in use, kept or yours.",
-  "368f3d21bc69ca17": [
-    "And ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " more of yours"
-  ],
-  "aa3bec8687f83548": [
-    "Skipped: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5d0ded1cd4e26628": "Prune…",
-  "0249510ff93b73f6": [
-    "Prune agent resources on ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "f478648497be357d": [
     "Clean up Docker on ",
     {
@@ -16621,8 +16589,9 @@
       "v": "v"
     }
   ],
-  "8fed0a516d471abc": "Removes what threads made that nothing uses any more. Your own resources are never included.",
-  "16b24aae60525658": "A preview. Nothing is removed until you confirm, and anything that changes before then is skipped.",
+  "7914a56c1a5be4c2": "Preview what can be removed. Nothing goes until you confirm, and your own resources are never included.",
+  "c2f69658dc873736": "Quick prune",
+  "ac11a9235aba44cd": "By owner",
   "b0fbd8fe22381b82": "Counting disk use and reading what can go…",
   "987179363c432d25": [
     "Frees about ",
@@ -16631,6 +16600,7 @@
       "v": "v"
     }
   ],
+  "d5d01ac46812b476": "Nothing selected",
   "bb45f1f3e73b1a88": "Mixed",
   "322ac4ef68a717f0": "Mixed across selected machines",
   "b72714a162df75d7": "When a thread is deleted",

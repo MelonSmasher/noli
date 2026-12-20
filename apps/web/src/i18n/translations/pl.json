@@ -10797,28 +10797,105 @@
   "4222a1f88e11aacb": "Zawsze w tym projekcie",
   "53ba69bbc26f9ad6": "Zezwól dla tego wątku",
   "173c8f4c7ea2e6c9": "Zawsze dla Dockera w tym projekcie",
+  "3009d9f29152473f": "polecenie",
+  "e687aa4e4489f266": "dlaczego pytanie",
+  "b2a484a4d811fc07": "żądanie",
+  "1d07fb0eceac1fb5": "reguły",
+  "071602ac065beb3b": "po zgodzie",
   "af3ccec767786267": "Żądanie Dockera",
-  "4ab63dac213f3c11": [
-    "Piaskownica Codex blokuje Dockera. Uruchomić ",
+  "51a35f758baae988": "Jest poza projektem i jego worktree, a foldery poza projektem mają ustawione Pytaj.",
+  "872112fe0863ccf3": [
+    "Jest poza ",
+    ["project"],
+    " i jego worktree, a foldery poza projektem mają ustawione Pytaj."
+  ],
+  "d7535c9b96622368": "Kontenery uprzywilejowane mają ustawione Pytaj.",
+  "60f74871386e8efa": "Dodane capabilities mają ustawione Pytaj.",
+  "6f396c6c685f8ce7": "Nieograniczone opcje bezpieczeństwa mają ustawione Pytaj.",
+  "bb1485e10977adb0": "Urządzenia hosta mają ustawione Pytaj.",
+  "096548024affd8d1": "GPU mają ustawione Pytaj.",
+  "8bbce7a27c66c419": "Parametry jądra mają ustawione Pytaj.",
+  "d0daf816aca12a26": "Przestrzenie nazw hosta mają ustawione Pytaj.",
+  "ff51e63a32b1ac39": "Sterowniki i opcje woluminów mają ustawione Pytaj.",
+  "48ad74b687587171": "Porty otwarte na sieć mają ustawione Pytaj.",
+  "9ca53d32661440ca": "folder",
+  "3199e016d67ce584": "uprzywilejowany",
+  "ad4c6feb7d06ba9e": "capabilities",
+  "40a3aa94b3a38f5a": "bezpieczeństwo",
+  "da62924120f90918": "urządzenia",
+  "e6372acf966c53e8": "GPU",
+  "762a234acea58b57": "sysctl",
+  "e911ac54eba0dbf4": "przestrzenie nazw",
+  "c9dc3e9de0aa9ea3": "sterownik woluminu",
+  "0c86869c58ae189c": "porty na",
+  "5b57e51e5156efe3": ["Zawsze zezwalaj na to w ", ["project"]],
+  "f38f522574796033": ["Zawsze zezwalaj na ten folder w ", ["project"]],
+  "bce00482265234be": ["Zawsze zezwalaj na te foldery w ", ["project"]],
+  "b87c39503aca42e8": ["Zawsze zezwalaj na kontenery uprzywilejowane w ", ["project"]],
+  "a290a0251f145bdc": ["Zawsze zezwalaj na dodane capabilities w ", ["project"]],
+  "9eba9a310cfa1675": ["Zawsze zezwalaj na nieograniczone opcje bezpieczeństwa w ", ["project"]],
+  "5d0c5ff783f8fa1a": ["Zawsze zezwalaj na urządzenia hosta w ", ["project"]],
+  "16f6a2794423c921": ["Zawsze zezwalaj na GPU w ", ["project"]],
+  "baeef5d15f7bda29": ["Zawsze zezwalaj na parametry jądra w ", ["project"]],
+  "477e716cda61808e": ["Zawsze zezwalaj na przestrzenie nazw hosta w ", ["project"]],
+  "65a9cd585e12cc93": ["Zawsze zezwalaj na sterowniki woluminów w ", ["project"]],
+  "af1df85aef9f292a": ["Zawsze zezwalaj na otwarte porty w ", ["project"]],
+  "80c35337d00f6447": "Zmień regułę",
+  "ed983b6adf30dc2b": "Uruchomić to polecenie Dockera poza piaskownicą Codex?",
+  "494801fd808e1d2a": [
+    "Piaskownica Codex blokuje Dockera. Noli sprawdza, co wysyła przez gniazdo Dockera tego wątku, ale poza piaskownicą może też zapisywać pliki poza obszarem roboczym (",
     {
+      "t": "code",
       "i": 1,
-      "v": "v"
+      "c": "docker cp"
     },
-    " poza nią? Noli sprawdza, co polecenie wysyła przez gniazdo Dockera tego wątku, ale poza piaskownicą może ono też zapisywać pliki poza obszarem roboczym (",
+    ",",
+    " ",
     {
       "t": "code",
       "i": 2,
-      "c": "docker cp"
-    },
-    ", ",
-    {
-      "t": "code",
-      "i": 3,
       "c": "build -o"
     },
     ")."
   ],
+  "5a552b4d8592b1c3": [
+    "Dać temu wątkowi dostęp do twojego zasobu:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "7860a9a1e5288423": "Ten wątek może na tym działać, dopóki nie cofniesz dostępu w panelu Docker wątku.",
+  "8074a801afa86861": [
+    "Zamontować",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "w",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "fd408132a3d289e7": [
+    "Zezwolić na",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
   "a2bf0a2fd737c8ab": "Odpowiadanie na żądania Dockera wymaga dostępu do terminala na tej maszynie.",
+  "a58d558bd3c667b5": "Nic innego twojego nie jest udostępniane.",
+  "fce7d8e72a9a8abe": "Agent czeka.",
   "348af08b0abfeedd": "Dodaj projekt",
   "4c363d865e9f082e": "Wybierz projekt",
   "3054a3b9fe618eeb": ["W grupie ", ["name"]],
@@ -13263,56 +13340,16 @@
       }
     ]
   ],
-  "f57e0ce1e6ea57b6": ["Przeglądaj pliki w ", ["name"]],
-  "1bce0f7d43d55820": ["również w ", ["networks"]],
-  "566c5a175ac7e1f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Pokaż jeszcze ", ["count"], " kontener"],
-        "few": ["Pokaż jeszcze ", ["count"], " kontenery"],
-        "many": ["Pokaż jeszcze ", ["count"], " kontenerów"],
-        "other": ["Pokaż jeszcze ", ["count"], " kontenera"]
-      }
-    ]
-  ],
-  "d40944c294657f50": "brak sieci",
-  "2ed249ed32b51a7b": "współdzielona",
   "42936f4f20eeba61": "działa",
   "58196a38a2aa6223": "wstrzymany",
   "edb6cbfa9818abed": "utworzony",
   "c1b8447a44760005": "zakończony",
   "9573c89ced78b9e0": "martwy",
-  "499f5b6994ee7e6e": "zachowany",
-  "1d1c1917c99d3ce9": "cpu",
-  "13287cdf7cb157be": "pam",
-  "4df703c3094a6105": "sieć",
-  "f6f0277e722cf8cf": "bezczynna",
-  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
-  "25c4920378885d31": "Brak uruchomionych kontenerów agentów",
-  "679e633b89b19741": "cpu agentów",
-  "3f01dd869788a5b5": [
-    ["percent"],
-    " z ",
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " rdzeni"],
-        "many": [["count"], " rdzeni"],
-        "one": [["count"], " rdzenia"],
-        "other": [["count"], " rdzenia"]
-      }
-    ]
-  ],
-  "941485feaba6e4c8": "pamięć",
-  "37b3e3c4a9b6f2c8": [["used"], " z ", ["total"]],
-  "ec2930325d79956d": ["zmierzono: ", ["sampled"], " z ", ["running"], " uruchomionych"],
   "c0882526f0e54d9d": "Nie udało się wczytać więcej.",
   "cdd50d9352ee2c63": "CPU",
   "26cdebe8282773d9": "Pam",
   "f396dd3c4f0fd2be": "Wolumen",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
   "a2abf7c762846f68": "Obraz",
   "f53936858c49a16b": "Porty",
   "9f579d95ca6fcf8a": ["Zatrzymaj wszystko w ", ["name"]],
@@ -13348,6 +13385,18 @@
   "7f49a40f808485ca": "zatrzymany",
   "2f18914c8b07a0c2": ["dysk ", ["bytes"]],
   "fcec2af28d2309e2": [["count"], " działa"],
+  "566c5a175ac7e1f1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pokaż jeszcze ", ["count"], " kontener"],
+        "few": ["Pokaż jeszcze ", ["count"], " kontenery"],
+        "many": ["Pokaż jeszcze ", ["count"], " kontenerów"],
+        "other": ["Pokaż jeszcze ", ["count"], " kontenera"]
+      }
+    ]
+  ],
   "0c47cfe6a5dc9cd4": "Przejmij stos…",
   "0ed4c45833110c4c": "Przejmij…",
   "02f68c2ea99ae35e": [
@@ -13381,6 +13430,7 @@
     ]
   ],
   "9a7160012020a576": "Pamięć",
+  "37b3e3c4a9b6f2c8": [["used"], " z ", ["total"]],
   "d746bd4a6bfba293": [["sampled"], " z ", ["running"], " zmierzonych"],
   "767b5cc6ad883a10": "Nie znaleziono silnika Dockera",
   "f6e72f9bac870c49": "Silnik Dockera",
@@ -13458,15 +13508,41 @@
   "1d18e785f9e6d4e2": "Zasoby agentów",
   "4c88b843ba73c1e1": "Sprawdź użycie dysku",
   "7456bd73ee59bd29": "Noli na tej maszynie nie udostępnia Dockera. Zaktualizuj go, aby zobaczyć tu jego silnik.",
+  "f57e0ce1e6ea57b6": ["Przeglądaj pliki w ", ["name"]],
+  "fce3769f23e93d03": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " anonimowy wolumin"],
+        "few": ["+ ", ["count"], " anonimowe woluminy"],
+        "many": ["+ ", ["count"], " anonimowych woluminów"],
+        "other": ["+ ", ["count"], " anonimowego woluminu"]
+      }
+    ]
+  ],
+  "04fe3f5b63e7a06d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " anonimowy wolumin, ", ["size"]],
+        "few": ["+ ", ["count"], " anonimowe woluminy, ", ["size"]],
+        "many": ["+ ", ["count"], " anonimowych woluminów, ", ["size"]],
+        "other": ["+ ", ["count"], " anonimowego woluminu, ", ["size"]]
+      }
+    ]
+  ],
+  "ae0bcd6cfb958191": [["percent"], " CPU"],
+  "857dfa34ea46eba3": [["size"], " na dysku"],
   "cf50136a8e879a33": "odbudowany",
   "9bfb06fb47f757bb": ["i jeszcze ", ["count"]],
   "2c113312f00d1880": "ten wątek",
   "728fadc57397d9ce": "Docker",
-  "7bc43c90eacc0916": ["cpu ", ["percent"]],
-  "9b10335c28249d44": "Dostęp do twoich",
-  "fed6ae5d55c7ba7a": "Żądanie Dockera czeka na twoją odpowiedź w wątku.",
+  "994768e1f298538d": "nieznany",
+  "a37b2b04754ae3c2": "Udostępnione wątkowi",
   "fa94240acdc13887": "Odrzucono",
-  "99c6f52eecfcaacf": "Otwórz mapę",
+  "bb95dd1ca04d7161": "Otwórz Dockera",
   "60332a57e0a1a3fd": "Nie udało się odczytać tego folderu.",
   "083d5ea0ddfdc86c": "Nie udało się odczytać tego pliku.",
   "3b89afbe41e33667": "Ścieżka folderu",
@@ -17992,22 +18068,15 @@
     ]
   ],
   "20156e2145f15bc1": ["Około ", ["bytes"], ". Każdy jest najpierw sprawdzany ponownie."],
-  "c2580c509ce4ff88": "Twoje, nieusuwane",
+  "77286e4af874377e": ["Ukryj ", ["title"]],
+  "66844ccfd63ccbd9": ["Pokaż ", ["title"]],
   "ed0e83be5c4c238b": "Pokaż",
+  "454dfdd24f00b8f2": "Usunięty wątek",
+  "c9f9489285456503": "projekt",
   "0b1e1966f05ac46b": "Nie udało się odczytać, co usunęłoby czyszczenie.",
   "e44b8eb79fd50b03": "Nie udało się rozpocząć czyszczenia.",
-  "ee738bf0b1a07711": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Wyczyść ", ["count"], " zasób"],
-        "few": ["Wyczyść ", ["count"], " zasoby"],
-        "many": ["Wyczyść ", ["count"], " zasobów"],
-        "other": ["Wyczyść ", ["count"], " zasobu"]
-      }
-    ]
-  ],
+  "92e0b8fe2e84aa75": "Co wyczyścić",
+  "a03c824c5f3a5de1": ["Dysk policzony ", ["when"]],
   "4df9c5d5b8af0696": [
     [
       "count",
@@ -18020,6 +18089,41 @@
       }
     ]
   ],
+  "cb07fe66c35832d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zasób projektu, widoczny w Według właściciela"],
+        "few": [["count"], " zasoby projektu, widoczne w Według właściciela"],
+        "many": [["count"], " zasobów projektu, widocznych w Według właściciela"],
+        "other": [["count"], " zasobu projektu, widocznego w Według właściciela"]
+      }
+    ]
+  ],
+  "41e33bc165daaa63": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " twój (", ["size"], ")"],
+        "few": [["count"], " twoje (", ["size"], ")"],
+        "many": [["count"], " twoich (", ["size"], ")"],
+        "other": [["count"], " twojego (", ["size"], ")"]
+      }
+    ]
+  ],
+  "8a2a7164a67ad598": [["size"], " wspólnej pamięci podręcznej budowania"],
+  "2d410de48d28346b": "Zatrzymane kontenery",
+  "99e84a4fe763b620": "Nieużywane sieci",
+  "b7c9b33c93cec757": "Osierocone obrazy",
+  "a2996c3c2f44104f": "Nieużywane obrazy",
+  "3562b992d9d8f2fc": "Nieużywane woluminy",
+  "900407294949b878": "Zakończone kontenery utworzone przez wątki",
+  "366878841c379ece": "Brak podłączonego kontenera",
+  "af69576e1a32591a": "Warstwy budowania bez tagu utworzone przez wątek",
+  "c326b8b8fa86693e": "Obrazy z tagiem z jednego wątku; nic ich nie używa",
+  "62205a1a3cfef36b": "Mogą zawierać potrzebne dane, więc nigdy nie są zaznaczane za ciebie",
   "ed589cce1aa1c1d4": "Usuwanie teraz",
   "4365f7aae3ba113d": [
     [
@@ -18034,98 +18138,34 @@
     ]
   ],
   "db1d69b105ad8c12": "Zatrzymany, twój",
-  "366878841c379ece": "Brak podłączonego kontenera",
   "83a1ffc88c0458dd": "Nieużywany",
   "09aeb890a8a684a3": "Osierocony",
-  "a1684498bdc8ff8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " zatrzymany kontener"],
-        "few": [["count"], " zatrzymane kontenery"],
-        "many": [["count"], " zatrzymanych kontenerów"],
-        "other": [["count"], " zatrzymanego kontenera"]
-      }
-    ]
-  ],
-  "ba4ddf4824acbc95": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " nieużywana sieć"],
-        "few": [["count"], " nieużywane sieci"],
-        "many": [["count"], " nieużywanych sieci"],
-        "other": [["count"], " nieużywanej sieci"]
-      }
-    ]
-  ],
-  "cb89720c6e73adc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " osierocony obraz"],
-        "few": [["count"], " osierocone obrazy"],
-        "many": [["count"], " osieroconych obrazów"],
-        "other": [["count"], " osieroconego obrazu"]
-      }
-    ]
-  ],
-  "d0f79ecdf9b5b156": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " nieużywany obraz"],
-        "few": [["count"], " nieużywane obrazy"],
-        "many": [["count"], " nieużywanych obrazów"],
-        "other": [["count"], " nieużywanego obrazu"]
-      }
-    ]
-  ],
-  "65546451453f8713": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " nieużywany wolumin"],
-        "few": [["count"], " nieużywane woluminy"],
-        "many": [["count"], " nieużywanych woluminów"],
-        "other": [["count"], " nieużywanego woluminu"]
-      }
-    ]
-  ],
-  "2d410de48d28346b": "Zatrzymane kontenery",
-  "99e84a4fe763b620": "Nieużywane sieci",
-  "b7c9b33c93cec757": "Osierocone obrazy",
-  "a2996c3c2f44104f": "Nieużywane obrazy",
-  "3562b992d9d8f2fc": "Nieużywane woluminy",
-  "2c8c27296aafbcab": "Zakończone, w wątku",
-  "96fda8b384d5b8c3": "Obrazy bez tagu zbudowane przez wątek",
-  "9b85477619dc8941": "Z tagiem, z jednego wątku; nic ich nie używa",
-  "62205a1a3cfef36b": "Mogą zawierać potrzebne dane, więc nigdy nie są zaznaczane za ciebie",
   "01a4d7a4c86266aa": [["what"], " oznaczone jako Zachowaj"],
   "2738660db0e099d1": [["what"], " już czeka na usunięcie"],
   "650b1958f3ae48b4": [["what"], " używane też przez inny wątek"],
   "fa142c6df133228e": [["what"], " z tagami, których nie nadał żaden wątek"],
   "0d6a631ff262c23a": [["what"], " wciąż w użyciu"],
-  "4177c05df59aa08c": [
-    "Wątek ",
+  "97083b0ba4f93632": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Nie uwzględniono:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "7270070123270012": [
+    "Nic do wyczyszczenia na ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "5c1d1c0d0a3aa0d2": [
-    "Projekt ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "7958d20337521715": "Twoje, nieusuwane",
+  "00dbb28c9af1f5fd": "To, co agenci tu utworzyli, działa, jest używane albo oznaczone jako Zachowaj. Twoich zasobów i wbudowanych sieci Dockera nic nie rusza.",
   "fa51c92e3f4c281f": [
     "I jeszcze ",
     {
@@ -18133,82 +18173,7 @@
       "v": "v"
     }
   ],
-  "001131ef0d383ac2": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Twoje, nieuwzględnione:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "c047b195cd473c8c": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Pamięć podręczna budowania, nieuwzględniona:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", którą Docker dzieli między twoje buildy i buildy agentów, więc Noli nie wie, czyja jest."
-  ],
-  "59154cba386e4363": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Zasoby projektu, nieuwzględnione:"
-    },
-    " zachowane lub pozostawione przez wyłączoną regułę. Usuwa je Wyczyść."
-  ],
-  "fb14a746d68fce1f": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Pominięte:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "d1a46b9e8ea81c59": "Nic tu nie da się usunąć: każdy zasób jest w użyciu, zachowany albo twój.",
-  "368f3d21bc69ca17": [
-    "I jeszcze ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " twoich"
-  ],
-  "aa3bec8687f83548": [
-    "Pominięte: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5d0ded1cd4e26628": "Wyczyść nieużywane…",
-  "0249510ff93b73f6": [
-    "Wyczyść nieużywane zasoby agentów na ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "f478648497be357d": [
     "Wyczyść Dockera na ",
     {
@@ -18216,8 +18181,9 @@
       "v": "v"
     }
   ],
-  "8fed0a516d471abc": "Usuwa to, co utworzyły wątki i czego nic już nie używa. Twoje własne zasoby nigdy nie są uwzględniane.",
-  "16b24aae60525658": "Podgląd. Nic nie zostanie usunięte, dopóki nie potwierdzisz, a to, co się do tego czasu zmieni, zostanie pominięte.",
+  "7914a56c1a5be4c2": "Podgląd tego, co można usunąć. Nic nie zniknie, dopóki nie potwierdzisz, a twoje zasoby nigdy nie są uwzględniane.",
+  "c2f69658dc873736": "Szybkie czyszczenie",
+  "ac11a9235aba44cd": "Według właściciela",
   "b0fbd8fe22381b82": "Liczenie zajętości dysku i odczyt tego, co można usunąć…",
   "987179363c432d25": [
     "Zwolni około ",
@@ -18226,6 +18192,7 @@
       "v": "v"
     }
   ],
+  "d5d01ac46812b476": "Nic nie zaznaczono",
   "bb45f1f3e73b1a88": "Mieszane",
   "322ac4ef68a717f0": "Mieszane na wybranych komputerach",
   "b72714a162df75d7": "Gdy wątek zostanie usunięty",

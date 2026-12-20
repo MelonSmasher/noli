@@ -9864,28 +9864,105 @@
   "4222a1f88e11aacb": "Sempre neste projeto",
   "53ba69bbc26f9ad6": "Permitir para este thread",
   "173c8f4c7ea2e6c9": "Sempre para o Docker neste projeto",
+  "3009d9f29152473f": "comando",
+  "e687aa4e4489f266": "por que pergunta",
+  "b2a484a4d811fc07": "pedido",
+  "1d07fb0eceac1fb5": "regras",
+  "071602ac065beb3b": "depois do sim",
   "af3ccec767786267": "Pedido do Docker",
-  "4ab63dac213f3c11": [
-    "A sandbox do Codex bloqueia o Docker. Executar ",
+  "51a35f758baae988": "Está fora do projeto e das worktrees dele, e pastas fora do projeto estão em Perguntar.",
+  "872112fe0863ccf3": [
+    "Está fora de ",
+    ["project"],
+    " e das worktrees dele, e pastas fora do projeto estão em Perguntar."
+  ],
+  "d7535c9b96622368": "Contêineres privilegiados estão em Perguntar.",
+  "60f74871386e8efa": "Capabilities adicionadas estão em Perguntar.",
+  "6f396c6c685f8ce7": "Opções de segurança sem confinamento estão em Perguntar.",
+  "bb1485e10977adb0": "Dispositivos do host estão em Perguntar.",
+  "096548024affd8d1": "GPUs estão em Perguntar.",
+  "8bbce7a27c66c419": "Parâmetros do kernel estão em Perguntar.",
+  "d0daf816aca12a26": "Namespaces do host estão em Perguntar.",
+  "ff51e63a32b1ac39": "Drivers e opções de volume estão em Perguntar.",
+  "48ad74b687587171": "Portas abertas para a rede estão em Perguntar.",
+  "9ca53d32661440ca": "pasta",
+  "3199e016d67ce584": "privilegiado",
+  "ad4c6feb7d06ba9e": "capabilities",
+  "40a3aa94b3a38f5a": "segurança",
+  "da62924120f90918": "dispositivos",
+  "e6372acf966c53e8": "GPUs",
+  "762a234acea58b57": "sysctls",
+  "e911ac54eba0dbf4": "namespaces",
+  "c9dc3e9de0aa9ea3": "driver de volume",
+  "0c86869c58ae189c": "portas em",
+  "5b57e51e5156efe3": ["Sempre permitir isso em ", ["project"]],
+  "f38f522574796033": ["Sempre permitir esta pasta em ", ["project"]],
+  "bce00482265234be": ["Sempre permitir estas pastas em ", ["project"]],
+  "b87c39503aca42e8": ["Sempre permitir contêineres privilegiados em ", ["project"]],
+  "a290a0251f145bdc": ["Sempre permitir capabilities adicionadas em ", ["project"]],
+  "9eba9a310cfa1675": ["Sempre permitir opções de segurança sem confinamento em ", ["project"]],
+  "5d0c5ff783f8fa1a": ["Sempre permitir dispositivos do host em ", ["project"]],
+  "16f6a2794423c921": ["Sempre permitir GPUs em ", ["project"]],
+  "baeef5d15f7bda29": ["Sempre permitir parâmetros do kernel em ", ["project"]],
+  "477e716cda61808e": ["Sempre permitir namespaces do host em ", ["project"]],
+  "65a9cd585e12cc93": ["Sempre permitir drivers de volume em ", ["project"]],
+  "af1df85aef9f292a": ["Sempre permitir portas abertas em ", ["project"]],
+  "80c35337d00f6447": "Mudar a regra",
+  "ed983b6adf30dc2b": "Executar este comando do Docker fora do sandbox do Codex?",
+  "494801fd808e1d2a": [
+    "O sandbox do Codex bloqueia o Docker. O Noli verifica o que ele envia pelo socket do Docker desta conversa, mas fora do sandbox ele também pode gravar arquivos fora do workspace (",
     {
+      "t": "code",
       "i": 1,
-      "v": "v"
+      "c": "docker cp"
     },
-    " fora dela? O Noli confere o que ele envia pelo socket do Docker desta thread, mas fora da sandbox ele também pode gravar arquivos fora do workspace (",
+    ",",
+    " ",
     {
       "t": "code",
       "i": 2,
-      "c": "docker cp"
-    },
-    ", ",
-    {
-      "t": "code",
-      "i": 3,
       "c": "build -o"
     },
     ")."
   ],
+  "5a552b4d8592b1c3": [
+    "Dar a esta conversa acesso ao seu",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "7860a9a1e5288423": "Esta conversa pode agir sobre isso até você revogar no painel do Docker da conversa.",
+  "8074a801afa86861": [
+    "Montar",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "em",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "fd408132a3d289e7": [
+    "Permitir",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
   "a2bf0a2fd737c8ab": "Responder a pedidos do Docker exige acesso ao terminal desta máquina.",
+  "a58d558bd3c667b5": "Nada mais seu é compartilhado.",
+  "fce7d8e72a9a8abe": "O agente está esperando.",
   "348af08b0abfeedd": "Adicione um projeto",
   "4c363d865e9f082e": "Escolha um projeto",
   "3054a3b9fe618eeb": ["No grupo ", ["name"]],
@@ -12234,52 +12311,16 @@
       }
     ]
   ],
-  "f57e0ce1e6ea57b6": ["Navegar pelos arquivos de ", ["name"]],
-  "1bce0f7d43d55820": ["também em ", ["networks"]],
-  "566c5a175ac7e1f1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Mostrar mais ", ["count"], " contêiner"],
-        "other": ["Mostrar mais ", ["count"], " contêineres"]
-      }
-    ]
-  ],
-  "d40944c294657f50": "sem rede",
-  "2ed249ed32b51a7b": "compartilhada",
   "42936f4f20eeba61": "em execução",
   "58196a38a2aa6223": "pausado",
   "edb6cbfa9818abed": "criado",
   "c1b8447a44760005": "encerrado",
   "9573c89ced78b9e0": "morto",
-  "499f5b6994ee7e6e": "mantido",
-  "1d1c1917c99d3ce9": "cpu",
-  "13287cdf7cb157be": "mem",
-  "4df703c3094a6105": "rede",
-  "f6f0277e722cf8cf": "ociosa",
-  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
-  "25c4920378885d31": "Nenhum contêiner de agente em execução",
-  "679e633b89b19741": "cpu dos agentes",
-  "3f01dd869788a5b5": [
-    ["percent"],
-    " de ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " núcleo"],
-        "other": [["count"], " núcleos"]
-      }
-    ]
-  ],
-  "941485feaba6e4c8": "memória",
-  "37b3e3c4a9b6f2c8": [["used"], " de ", ["total"]],
-  "ec2930325d79956d": ["medidos: ", ["sampled"], " de ", ["running"], " em execução"],
   "c0882526f0e54d9d": "Não foi possível ler mais.",
   "cdd50d9352ee2c63": "CPU",
   "26cdebe8282773d9": "Mem",
   "f396dd3c4f0fd2be": "Volume",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
   "a2abf7c762846f68": "Imagem",
   "f53936858c49a16b": "Portas",
   "9f579d95ca6fcf8a": ["Parar tudo de ", ["name"]],
@@ -12311,6 +12352,16 @@
   "7f49a40f808485ca": "parado",
   "2f18914c8b07a0c2": ["disco ", ["bytes"]],
   "fcec2af28d2309e2": [["count"], " em execução"],
+  "566c5a175ac7e1f1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mostrar mais ", ["count"], " contêiner"],
+        "other": ["Mostrar mais ", ["count"], " contêineres"]
+      }
+    ]
+  ],
   "0c47cfe6a5dc9cd4": "Adotar stack…",
   "0ed4c45833110c4c": "Adotar…",
   "02f68c2ea99ae35e": [
@@ -12340,6 +12391,7 @@
     ]
   ],
   "9a7160012020a576": "Memória",
+  "37b3e3c4a9b6f2c8": [["used"], " de ", ["total"]],
   "d746bd4a6bfba293": [["sampled"], " de ", ["running"], " medidos"],
   "767b5cc6ad883a10": "Nenhuma engine do Docker encontrada",
   "f6e72f9bac870c49": "Engine do Docker",
@@ -12417,15 +12469,37 @@
   "1d18e785f9e6d4e2": "Recursos dos agentes",
   "4c88b843ba73c1e1": "Verificar uso de disco",
   "7456bd73ee59bd29": "O Noli desta máquina não oferece Docker. Atualize-o para ver a engine aqui.",
+  "f57e0ce1e6ea57b6": ["Navegar pelos arquivos de ", ["name"]],
+  "fce3769f23e93d03": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " volume anônimo"],
+        "other": ["+ ", ["count"], " volumes anônimos"]
+      }
+    ]
+  ],
+  "04fe3f5b63e7a06d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " volume anônimo, ", ["size"]],
+        "other": ["+ ", ["count"], " volumes anônimos, ", ["size"]]
+      }
+    ]
+  ],
+  "ae0bcd6cfb958191": [["percent"], " CPU"],
+  "857dfa34ea46eba3": [["size"], " em disco"],
   "cf50136a8e879a33": "reconstruído",
   "9bfb06fb47f757bb": ["e mais ", ["count"]],
   "2c113312f00d1880": "este thread",
   "728fadc57397d9ce": "Docker",
-  "7bc43c90eacc0916": ["cpu ", ["percent"]],
-  "9b10335c28249d44": "Acesso ao que é seu",
-  "fed6ae5d55c7ba7a": "Uma solicitação do Docker aguarda sua resposta no thread.",
+  "994768e1f298538d": "desconhecido",
+  "a37b2b04754ae3c2": "Compartilhado com a conversa",
   "fa94240acdc13887": "Recusado",
-  "99c6f52eecfcaacf": "Abrir mapa",
+  "bb95dd1ca04d7161": "Abrir Docker",
   "60332a57e0a1a3fd": "Não foi possível ler esta pasta.",
   "083d5ea0ddfdc86c": "Não foi possível ler este arquivo.",
   "3b89afbe41e33667": "Caminho da pasta",
@@ -16617,20 +16691,15 @@
     ]
   ],
   "20156e2145f15bc1": ["Cerca de ", ["bytes"], ". Cada um é verificado de novo antes."],
-  "c2580c509ce4ff88": "Seus, não removidos",
+  "77286e4af874377e": ["Ocultar ", ["title"]],
+  "66844ccfd63ccbd9": ["Mostrar ", ["title"]],
   "ed0e83be5c4c238b": "Mostrar",
+  "454dfdd24f00b8f2": "Uma conversa excluída",
+  "c9f9489285456503": "projeto",
   "0b1e1966f05ac46b": "Não foi possível ler o que uma limpeza removeria.",
   "e44b8eb79fd50b03": "Não foi possível iniciar a limpeza.",
-  "ee738bf0b1a07711": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Limpar ", ["count"], " recurso"],
-        "other": ["Limpar ", ["count"], " recursos"]
-      }
-    ]
-  ],
+  "92e0b8fe2e84aa75": "O que limpar",
+  "a03c824c5f3a5de1": ["Disco contado ", ["when"]],
   "4df9c5d5b8af0696": [
     [
       "count",
@@ -16641,6 +16710,37 @@
       }
     ]
   ],
+  "cb07fe66c35832d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " recurso do projeto, listado em Por dono"],
+        "other": [["count"], " recursos do projeto, listados em Por dono"]
+      }
+    ]
+  ],
+  "41e33bc165daaa63": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " seu (", ["size"], ")"],
+        "other": [["count"], " seus (", ["size"], ")"]
+      }
+    ]
+  ],
+  "8a2a7164a67ad598": [["size"], " de cache de build compartilhado"],
+  "2d410de48d28346b": "Contêineres parados",
+  "99e84a4fe763b620": "Redes sem uso",
+  "b7c9b33c93cec757": "Imagens órfãs",
+  "a2996c3c2f44104f": "Imagens sem uso",
+  "3562b992d9d8f2fc": "Volumes sem uso",
+  "900407294949b878": "Contêineres encerrados criados por conversas",
+  "366878841c379ece": "Nenhum contêiner conectado",
+  "af69576e1a32591a": "Camadas de build sem tag criadas por uma conversa",
+  "c326b8b8fa86693e": "Imagens com tag de uma conversa; nada as usa",
+  "62205a1a3cfef36b": "Podem guardar dados que você quer, então nunca são marcados por você",
   "ed589cce1aa1c1d4": "Removendo agora",
   "4365f7aae3ba113d": [
     "Removido em ",
@@ -16654,88 +16754,34 @@
     ]
   ],
   "db1d69b105ad8c12": "Parado, seu",
-  "366878841c379ece": "Nenhum contêiner conectado",
   "83a1ffc88c0458dd": "Sem uso",
   "09aeb890a8a684a3": "Órfã",
-  "a1684498bdc8ff8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " contêiner parado"],
-        "other": [["count"], " contêineres parados"]
-      }
-    ]
-  ],
-  "ba4ddf4824acbc95": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " rede sem uso"],
-        "other": [["count"], " redes sem uso"]
-      }
-    ]
-  ],
-  "cb89720c6e73adc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " imagem órfã"],
-        "other": [["count"], " imagens órfãs"]
-      }
-    ]
-  ],
-  "d0f79ecdf9b5b156": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " imagem sem uso"],
-        "other": [["count"], " imagens sem uso"]
-      }
-    ]
-  ],
-  "65546451453f8713": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " volume sem uso"],
-        "other": [["count"], " volumes sem uso"]
-      }
-    ]
-  ],
-  "2d410de48d28346b": "Contêineres parados",
-  "99e84a4fe763b620": "Redes sem uso",
-  "b7c9b33c93cec757": "Imagens órfãs",
-  "a2996c3c2f44104f": "Imagens sem uso",
-  "3562b992d9d8f2fc": "Volumes sem uso",
-  "2c8c27296aafbcab": "Encerrados, em uma thread",
-  "96fda8b384d5b8c3": "Imagens sem tag que uma thread criou",
-  "9b85477619dc8941": "Com tag, de uma thread; nada as usa",
-  "62205a1a3cfef36b": "Podem guardar dados que você quer, então nunca são marcados por você",
   "01a4d7a4c86266aa": [["what"], " marcados como Manter"],
   "2738660db0e099d1": [["what"], " já aguardando remoção"],
   "650b1958f3ae48b4": [["what"], " que outra thread também usa"],
   "fa142c6df133228e": [["what"], " com tags que nenhuma thread criou"],
   "0d6a631ff262c23a": [["what"], " ainda em uso"],
-  "4177c05df59aa08c": [
-    "Thread ",
+  "97083b0ba4f93632": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Não incluído:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "7270070123270012": [
+    "Nada para limpar em ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "5c1d1c0d0a3aa0d2": [
-    "Projeto ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "7958d20337521715": "Seus, não removidos",
+  "00dbb28c9af1f5fd": "O que os agentes criaram aqui está rodando, em uso ou marcado como Manter. Seus próprios recursos e as redes nativas do Docker nunca são tocados.",
   "fa51c92e3f4c281f": [
     "E mais ",
     {
@@ -16743,82 +16789,7 @@
       "v": "v"
     }
   ],
-  "001131ef0d383ac2": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Seus, não incluídos:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "c047b195cd473c8c": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Cache de build, não incluído:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " que o Docker compartilha entre seus builds e os dos agentes, então o Noli não sabe de quem é."
-  ],
-  "59154cba386e4363": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Recursos do projeto, não incluídos:"
-    },
-    " mantidos ou deixados por uma regra desativada. Limpar os remove."
-  ],
-  "fb14a746d68fce1f": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Ignorados:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "d1a46b9e8ea81c59": "Nada aqui pode ser removido: cada recurso está em uso, mantido ou é seu.",
-  "368f3d21bc69ca17": [
-    "E mais ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " seus"
-  ],
-  "aa3bec8687f83548": [
-    "Ignorados: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5d0ded1cd4e26628": "Limpar não usados…",
-  "0249510ff93b73f6": [
-    "Limpar recursos de agentes não usados em ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "f478648497be357d": [
     "Limpar o Docker em ",
     {
@@ -16826,8 +16797,9 @@
       "v": "v"
     }
   ],
-  "8fed0a516d471abc": "Remove o que as threads criaram e nada mais usa. Seus próprios recursos nunca são incluídos.",
-  "16b24aae60525658": "Uma prévia. Nada é removido até você confirmar, e o que mudar antes disso é ignorado.",
+  "7914a56c1a5be4c2": "Prévia do que pode ser removido. Nada sai até você confirmar, e seus próprios recursos nunca são incluídos.",
+  "c2f69658dc873736": "Limpeza rápida",
+  "ac11a9235aba44cd": "Por dono",
   "b0fbd8fe22381b82": "Contando o uso de disco e lendo o que pode sair…",
   "987179363c432d25": [
     "Libera cerca de ",
@@ -16836,6 +16808,7 @@
       "v": "v"
     }
   ],
+  "d5d01ac46812b476": "Nada selecionado",
   "bb45f1f3e73b1a88": "Misto",
   "322ac4ef68a717f0": "Misto entre as máquinas selecionadas",
   "b72714a162df75d7": "Quando uma thread é excluída",

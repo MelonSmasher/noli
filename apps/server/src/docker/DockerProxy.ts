@@ -844,6 +844,7 @@ const make = Effect.gen(function* () {
     });
 
   const POLICY_RULES = new Set<string>(DockerPolicyRuleSchema.literals);
+  const isPolicyRule = (rule: string): rule is DockerPolicyRule => POLICY_RULES.has(rule);
 
   /**
    * Holds a request while the thread asks; races the ask with the client's socket ending. The
@@ -927,14 +928,15 @@ const make = Effect.gen(function* () {
           resource: request.resource,
           ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
           breaks,
+          asks: verdict.findings.flatMap(({ rule, value, detail }) =>
+            isPolicyRule(rule) ? [{ rule, value: value ?? detail }] : [],
+          ),
         },
         key: `${threadId}\u0000${request.key}`,
         needs: breaks,
         allowance: {
           kind: "rules",
-          rules: verdict.findings
-            .map((finding) => finding.rule)
-            .filter((rule): rule is DockerPolicyRule => POLICY_RULES.has(rule)),
+          rules: verdict.findings.map((finding) => finding.rule).filter(isPolicyRule),
           bindRoots: verdict.askedBinds,
         },
       },

@@ -22,6 +22,8 @@ interface DockerPolicyFinding {
   readonly rule: DockerPolicyRule | "engineSocket" | "entitlement";
   readonly mode: DockerRuleMode;
   readonly detail: string;
+  /** What it names, when it names something: a folder, capabilities, addresses. */
+  readonly value?: string;
 }
 
 export type DockerPolicyVerdict =
@@ -414,8 +416,9 @@ function finding(
   rules: DockerPolicyRules,
   rule: DockerPolicyRule,
   detail: string,
+  value?: string,
 ): DockerPolicyFinding {
-  return { rule, mode: rules[rule], detail };
+  return { rule, mode: rules[rule], detail, ...(value === undefined ? {} : { value }) };
 }
 
 function verdictOf(
@@ -466,7 +469,12 @@ function bindFindings(
       roots.push(root);
       continue;
     }
-    const item = finding(context.rules, "bindMounts", `mount ${source} from outside the project`);
+    const item = finding(
+      context.rules,
+      "bindMounts",
+      `mount ${source} from outside the project`,
+      source,
+    );
     findings.push(item);
     if (item.mode === "allow") roots.push(resolved);
     else asked.push(resolved);
@@ -527,7 +535,12 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
   const capabilities = strings(host.CapAdd);
   if (capabilities.length > 0) {
     findings.push(
-      finding(rules, "capabilities", `add the capabilities ${capabilities.join(", ")}`),
+      finding(
+        rules,
+        "capabilities",
+        `add the capabilities ${capabilities.join(", ")}`,
+        capabilities.join(", "),
+      ),
     );
   }
   const unconfined = strings(host.SecurityOpt).filter(loosensConfinement).map(securityOptionText);
@@ -536,7 +549,14 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
     unconfined.push("systempaths=unconfined");
   }
   if (unconfined.length > 0) {
-    findings.push(finding(rules, "securityOptions", `run it with ${unconfined.join(", ")}`));
+    findings.push(
+      finding(
+        rules,
+        "securityOptions",
+        `run it with ${unconfined.join(", ")}`,
+        unconfined.join(", "),
+      ),
+    );
   }
   if (
     (Array.isArray(host.Devices) && host.Devices.length > 0) ||
@@ -552,13 +572,8 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
   }
   const shared = NAMESPACE_FIELDS.filter((field) => host[field] === "host");
   if (shared.length > 0) {
-    findings.push(
-      finding(
-        rules,
-        "hostNamespaces",
-        `share the host's ${shared.map((field) => field.replace(/Mode$/, "").toLowerCase()).join(", ")} namespace`,
-      ),
-    );
+    const names = shared.map((field) => field.replace(/Mode$/, "").toLowerCase()).join(", ");
+    findings.push(finding(rules, "hostNamespaces", `share the host's ${names} namespace`, names));
   }
   const facts = dockerCreateFacts(json);
   const binds = bindFindings(facts.binds, context);
@@ -592,7 +607,9 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
         .map((address) => `${address} (${port})`),
     );
     if (open.length > 0) {
-      findings.push(finding(rules, "publishedPorts", `publish ports on ${open.join(", ")}`));
+      findings.push(
+        finding(rules, "publishedPorts", `publish ports on ${open.join(", ")}`, open.join(", ")),
+      );
     }
   }
   return { findings, binds };

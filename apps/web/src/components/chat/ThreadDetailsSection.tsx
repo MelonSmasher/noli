@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 export function ThreadDetailsSection({
   headingId,
   title,
+  badge,
   actions,
   separated = true,
   showHeading = true,
@@ -13,10 +14,20 @@ export function ThreadDetailsSection({
 }: Omit<ComponentProps<"section">, "className" | "style" | "title" | "aria-labelledby"> & {
   headingId: string;
   title: string;
+  /** Beside the heading, such as a count. */
+  badge?: ReactNode;
   actions?: ReactNode;
   separated?: boolean;
   showHeading?: boolean;
 }) {
+  const heading = (
+    <h3
+      id={headingId}
+      className="min-w-0 truncate text-2xs font-medium text-muted-foreground select-none"
+    >
+      {title}
+    </h3>
+  );
   return (
     <section
       {...props}
@@ -35,12 +46,14 @@ export function ThreadDetailsSection({
           !showHeading && "hidden",
         )}
       >
-        <h3
-          id={headingId}
-          className="min-w-0 truncate text-2xs font-medium text-muted-foreground select-none"
-        >
-          {title}
-        </h3>
+        {badge === undefined ? (
+          heading
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            {heading}
+            {badge}
+          </span>
+        )}
         {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
       </div>
       {children}
