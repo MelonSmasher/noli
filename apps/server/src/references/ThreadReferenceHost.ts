@@ -68,8 +68,8 @@ export class ThreadReferenceHost extends Context.Service<
     readonly thread: (threadId: ThreadId) => Effect.Effect<ThreadPresence>;
     /**
      * The message in `threadId` carrying `referenceId` for `source`: `messageId` once it was
-     * found, else among recent user messages sent while the grant was open, from `sinceMs` until
-     * `untilMs`. A message sent after the grant lapsed never revives it.
+     * found, else among recent user messages sent or edited while the grant was open, from
+     * `sinceMs` until `untilMs`. A message sent after the grant lapsed never revives it.
      */
     readonly submission: (input: {
       readonly threadId: ThreadId;
@@ -114,6 +114,20 @@ export const carriesReference = (
         record.citation.environmentId === source.environmentId &&
         record.citation.threadId === source.threadId,
   );
+
+/**
+ * Whether the user sent this message, or last edited it while queued, while the grant was open:
+ * an edit keeps the message's `createdAt`, so a chip added then is only seen by its `updatedAt`.
+ */
+export const sentWhileOpen = (
+  message: Pick<OrchestrationV2ConversationMessage, "createdAt" | "updatedAt">,
+  sinceMs: number,
+  untilMs: number,
+) =>
+  [message.createdAt, message.updatedAt].some((at) => {
+    const ms = DateTime.toEpochMillis(at);
+    return ms >= sinceMs && ms < untilMs;
+  });
 
 /** A run that started reached the agent; one rolled back is off the conversation's path. */
 export const runState = (
@@ -226,9 +240,8 @@ const make = Effect.gen(function* () {
         );
         let best: ReferenceSubmission = { state: "none", messageId: null };
         for (const message of messages) {
-          const sentAt = DateTime.toEpochMillis(message.createdAt);
           if (
-            (messageId === null && (sentAt < sinceMs || sentAt >= untilMs)) ||
+            (messageId === null && !sentWhileOpen(message, sinceMs, untilMs)) ||
             !carriesReference(message, referenceId, source)
           ) {
             continue;

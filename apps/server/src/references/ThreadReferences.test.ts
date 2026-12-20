@@ -32,6 +32,7 @@ import {
   carriesReference,
   type ReferenceSubmission,
   runState,
+  sentWhileOpen,
   ThreadReferenceHost,
   type ThreadReferenceImage,
 } from "./ThreadReferenceHost.ts";
@@ -608,4 +609,18 @@ describe("live thread references between machines", () => {
       }),
     ),
   );
+});
+
+describe("a reference's message", () => {
+  it("counts when it was sent, or edited while queued, while the grant was open", () => {
+    const at = (ms: number) => DateTime.makeUnsafe(ms);
+    const message = (createdMs: number, updatedMs: number) => ({
+      createdAt: at(createdMs),
+      updatedAt: at(updatedMs),
+    });
+    expect(sentWhileOpen(message(150, 150), 100, 200)).toBe(true);
+    expect(sentWhileOpen(message(50, 150), 100, 200)).toBe(true);
+    expect(sentWhileOpen(message(50, 50), 100, 200)).toBe(false);
+    expect(sentWhileOpen(message(50, 250), 100, 200)).toBe(false);
+  });
 });
