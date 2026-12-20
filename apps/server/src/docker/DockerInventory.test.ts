@@ -139,6 +139,14 @@ function makeFakeDaemon(events: Queue.Queue<DockerEngine.DockerEvent>) {
         Config: { Labels },
       });
     }
+    if (kind === "system" && id === "df") {
+      const usage = (volume: Json) => ({ ...volume, UsageData: { Size: 1024, RefCount: 0 } });
+      return Effect.succeed({
+        Images: [],
+        Containers: [],
+        Volumes: [...volumes.values()].map(usage),
+      });
+    }
     if (kind === "volumes" && id === undefined) {
       return Effect.succeed({ Volumes: [...volumes.values()], Warnings: [] });
     }
@@ -191,7 +199,7 @@ const buildResources = Layer.build(
   DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
 ).pipe(Effect.map((context) => Context.get(context, DockerResources.DockerResources)));
 
-const buildInventory = (
+const buildInventoryWithSettings = (
   engine: DockerEngine.DockerEngine["Service"],
   resources?: DockerResources.DockerResources["Service"],
 ) =>
@@ -204,9 +212,19 @@ const buildInventory = (
       ),
       Layer.provide(Layer.succeed(DockerEngine.DockerEngine, engine)),
       Layer.provide(Layer.succeed(ServerEnvironment.ServerEnvironment, environment)),
-      Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+      Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
     ),
-  ).pipe(Effect.map((context) => Context.get(context, DockerInventory.DockerInventory)));
+  ).pipe(
+    Effect.map((context) => ({
+      inventory: Context.get(context, DockerInventory.DockerInventory),
+      settings: Context.get(context, ServerSettings.ServerSettingsService),
+    })),
+  );
+
+const buildInventory = (
+  engine: DockerEngine.DockerEngine["Service"],
+  resources?: DockerResources.DockerResources["Service"],
+) => buildInventoryWithSettings(engine, resources).pipe(Effect.map(({ inventory }) => inventory));
 
 const indexOf = (view: DockerInventory.DockerInventoryView) =>
   Object.fromEntries([...view.entries].map(([key, entry]) => [key, { ...entry, rev: 0 }]));
@@ -331,6 +349,42 @@ describe("DockerInventory", () => {
       );
       const rows = yield* resources.rows("engine-1");
       expect(rows.has(DockerResources.dockerRowKey("container", "c-db"))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("an engine that fails to connect shows no disk count from the last one", () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<DockerEngine.DockerEvent>();
+      const { daemon, engine } = makeFakeDaemon(events);
+      daemon.createVolume("app_data");
+      const other = { socketPath: "/run/other/docker.sock", source: "known" as const };
+      const { inventory, settings } = yield* buildInventoryWithSettings({
+        ...engine,
+        discover: (setting) =>
+          setting === "other"
+            ? Effect.succeed({ candidates: [other], selected: other })
+            : engine.discover(setting),
+        connect: (endpoint) =>
+          endpoint.socketPath === other.socketPath
+            ? Effect.fail(new DockerRequestError({ operation: "version", status: 0 }))
+            : engine.connect(endpoint),
+      });
+      yield* inventory.acquire;
+      yield* inventory.ready;
+      expect(yield* inventory.refreshDiskUse).toMatchObject({ totalBytes: 1024 });
+
+      yield* settings.updateSettings({ dockerEngine: "other" });
+      const failed = yield* inventory.changes.pipe(
+        Stream.filter(
+          (state) =>
+            state.engine?.status === "unavailable" &&
+            state.engine.endpoint.socketPath === other.socketPath,
+        ),
+        Stream.runHead,
+        Effect.flatMap(Effect.fromOption),
+      );
+      expect(failed.diskUse).toBeNull();
+      expect((yield* inventory.view).sizes.size).toBe(0);
     }).pipe(Effect.scoped),
   );
 });
