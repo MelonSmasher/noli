@@ -445,6 +445,8 @@ const SUSPEND_CONCURRENCY = 4;
 /** Binding waits at most this long to learn the engine's product. */
 const BIND_ENGINE_WAIT = Duration.seconds(3);
 const BUILT_IN_NETWORKS = DockerPolicy.DOCKER_BUILT_IN_NETWORKS;
+/** Exec IDs a bound socket remembers, for the calls that follow their create. */
+const EXECS_REMEMBERED = 256;
 const NOLI_LABEL = /^codes\.noli\./;
 const toJsonText = (value: unknown): string => JSON.stringify(value) ?? "null";
 const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
@@ -2900,7 +2902,12 @@ const make = Effect.gen(function* () {
       mode: { kind: "capture" },
     });
     const id = text(record(parseJson(result.body)).Id);
-    if (id !== "") session.bound.execs.set(id, own.found.id);
+    if (id !== "") {
+      const { execs } = session.bound;
+      execs.set(id, own.found.id);
+      // The oldest goes first; an exec not remembered is looked up from Docker instead.
+      if (execs.size > EXECS_REMEMBERED) execs.delete(execs.keys().next().value!);
+    }
     yield* release(conn);
     return outcomeOf(result);
   });
@@ -3344,7 +3351,8 @@ const make = Effect.gen(function* () {
         }
         const following =
           action === "attach" ||
-          (action === "logs" && /^(1|true)$/i.test(request.query.get("follow") ?? ""));
+          (action === "logs" && /^(1|true)$/i.test(request.query.get("follow") ?? "")) ||
+          (action === "stats" && !/^(0|false)$/i.test(request.query.get("stream") ?? ""));
         const passing = passTo(
           conn,
           request,
