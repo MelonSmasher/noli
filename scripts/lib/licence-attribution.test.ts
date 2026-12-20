@@ -9,6 +9,7 @@ const manifest = `module.exports = ${JSON.stringify({
     { name: "react-native-screens", sourceUrl: FORK, version: "5.0.0-t3.63" },
     { name: "an-unversioned-copy", sourceUrl: `${FORK}/vendor`, version: null },
     { name: "a-custom-notice", sourceUrl: null, version: "1.0.0" },
+    { name: "not-a-url", sourceUrl: "pingdotgg", version: "1.0.0" },
   ],
 })};\n`;
 
@@ -23,6 +24,10 @@ const exempt = (bundle: string, name = "pingdotgg") =>
 it("reads the generated manifest's records", () => {
   expect(licenceRecords(manifest).size).toBe(2);
   expect(() => licenceRecords("module.exports = {};")).toThrow("not a licence manifest");
+  expect(() => licenceRecords("null")).toThrow("not a licence manifest");
+  expect(
+    licenceRecords(JSON.stringify({ entries: [{ sourceUrl: FORK, version: "1" }] })).size,
+  ).toBe(1);
 });
 
 it("exempts a licence record's sourceUrl, as the minifier or JSON writes it", () => {
@@ -46,7 +51,16 @@ it("still fails the same name anywhere else in a bundle", () => {
   expect(exempt(`{sourceUrl:"${FORK}"}`)).toBe(false);
   expect(exempt(`{sourceUrl:"${FORK}",version:"1.0.0"}`)).toBe(false);
   expect(exempt(`const banner='sourceUrl:"${FORK}",version:"5.0.0-t3.63"';`)).toBe(false);
-  const bundle = `{sourceUrl:"${FORK}",version:"5.0.0-t3.63"} // pingdotgg`;
-  const spans = licenceAttributionSpans(bundle, licenceRecords(manifest));
-  expect(withinSpans(bundle.lastIndexOf("pingdotgg"), "pingdotgg".length, spans)).toBe(false);
+  expect(exempt(`cond ? sourceUrl : "${FORK}"`)).toBe(false);
+  expect(exempt(`{"not-sourceUrl":"${FORK}","version":"5.0.0-t3.63"}`)).toBe(false);
+  expect(exempt(`{name:"not-a-url",sourceUrl:"pingdotgg",version:"1.0.0"}`)).toBe(false);
+  const second = (bundle: string) =>
+    withinSpans(
+      bundle.lastIndexOf("pingdotgg"),
+      "pingdotgg".length,
+      licenceAttributionSpans(bundle, licenceRecords(manifest)),
+    );
+  expect(second(`{sourceUrl:"${FORK}",version:"5.0.0-t3.63"} // pingdotgg`)).toBe(false);
+  // An unclosed quote ends at its line, so the real record after it is still found.
+  expect(second(`{sourceUrl:"open\n,sourceUrl:"${FORK}",version:"5.0.0-t3.63"}`)).toBe(true);
 });

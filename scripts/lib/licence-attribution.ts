@@ -8,20 +8,25 @@
 const recordKey = (sourceUrl: string, version: string | null) =>
   JSON.stringify([sourceUrl, version]);
 
-/** The `sourceUrl` and `version` pairs of a generated licence manifest (`module.exports = {…};`, or plain JSON). */
+/**
+ * The `sourceUrl` and `version` pairs of a generated licence manifest (`module.exports = {…};`, or
+ * plain JSON). Only a web URL can be a source.
+ */
 export function licenceRecords(manifestText: string): Set<string> {
   const json = manifestText
     .trim()
     .replace(/^module\.exports\s*=\s*/, "")
     .replace(/;$/, "");
-  const manifest = JSON.parse(json) as { readonly entries?: unknown };
-  if (!Array.isArray(manifest.entries)) throw new Error("not a licence manifest: no entries");
+  const manifest: unknown = JSON.parse(json);
+  const entries: unknown =
+    typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "entries") : null;
+  if (!Array.isArray(entries)) throw new Error("not a licence manifest: no entries");
   const records = new Set<string>();
-  for (const entry of manifest.entries as ReadonlyArray<unknown>) {
+  for (const entry of entries as ReadonlyArray<unknown>) {
     if (typeof entry !== "object" || entry === null) continue;
     const sourceUrl: unknown = Reflect.get(entry, "sourceUrl");
     const version: unknown = Reflect.get(entry, "version");
-    if (typeof sourceUrl !== "string") continue;
+    if (typeof sourceUrl !== "string" || !/^https?:\/\//.test(sourceUrl)) continue;
     if (typeof version !== "string" && version !== null) continue;
     records.add(recordKey(sourceUrl, version));
   }
@@ -29,9 +34,10 @@ export function licenceRecords(manifestText: string): Set<string> {
 }
 
 // A record's fields as the bundle writes them: unquoted keys from the minifier, or JSON's quoted
-// ones, each `sourceUrl` starting a field and followed by its own entry's `version`.
+// ones, each `sourceUrl` starting a field and followed by its own entry's `version`. A string
+// literal ends at its line, so an unclosed quote can't run on into a real record.
 const RECORD =
-  /(?<=[{,]\s*)(?:sourceUrl|"sourceUrl")\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*(?:version|"version")\s*:\s*("(?:[^"\\]|\\.)*"|null)/dg;
+  /(?<=[{,]\s*)(?:sourceUrl|"sourceUrl")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*,\s*(?:version|"version")\s*:\s*("(?:[^"\\\r\n]|\\.)*"|null)/dg;
 
 const decoded = (literal: string): unknown => {
   try {
