@@ -1,54 +1,38 @@
-import {
-  dockerLaneSchematic,
-  type DockerSchematicModule,
-} from "@noli/client-runtime/docker/stack-map";
 import { dockerContainerStats } from "@noli/client-runtime/docker/stats";
-import type { ThreadStructureVisibleTurnItem } from "@noli/client-runtime/state/models";
+import {
+  dockerThreadBlockView,
+  type DockerThreadBlockRow,
+} from "@noli/client-runtime/docker/thread-block";
+import { dockerResourceName } from "@noli/client-runtime/docker/stack-map";
+import { dockerResourcesInput } from "@noli/client-runtime/state/docker";
 import {
   dockerLaneId,
   type DockerAccessEntry,
+  type DockerLaneId,
+  type DockerResource,
   type DockerResourceScope,
   type EnvironmentId,
   type ProjectId,
   type ThreadId,
 } from "@noli/contracts";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import {
-  ContainerIcon,
-  HardDriveIcon,
-  HourglassIcon,
-  NetworkIcon,
-  ShieldAlertIcon,
-} from "lucide-react";
-import { use } from "react";
+import { LockIcon } from "lucide-react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
+import { cn } from "../../lib/utils";
 import { dockerEnvironment } from "../../state/docker";
-import {
-  useQuietThreadShell,
-  useQuietThreadVisibleTurnItems,
-  useServerConfigs,
-} from "../../state/entities";
+import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
-import { Button } from "../ui/button";
 import { HiddenThreadContext } from "../chat/backgroundThread";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
-import { DockerLaneActions } from "./DockerActions";
+import { Button } from "../ui/button";
+import { DockerLaneActions, DockerResourceMenu } from "./DockerActions";
+import { openDockerSurface } from "./dockerNavigation";
 import { RevokeButton } from "./DockerOwnership";
 import {
-  DockerCartridge,
-  DockerModuleCard,
-  DockerMoreCount,
-  DockerStateText,
-  DottedRule,
-  Mono,
-  RailHeading,
-} from "./DockerSchematic";
-import { useOpenDockerMap } from "./dockerNavigation";
-import {
-  DockerModuleStats,
   DockerStatsContext,
-  dockerLaneStatsParts,
+  formatCpuPercent,
   useDockerLaneStats,
   useVisibleDockerLanes,
 } from "./DockerStats";
@@ -57,66 +41,167 @@ import {
   useDocumentVisible,
   useDockerSurface,
   useDockerSurfaceValue,
-} from "./dockerSurface";
+} from "./dockerSurfaceContext";
+import { dockerStateLabel } from "./DockerSchematic";
+import { DockerVolumeFilesDialog } from "./DockerVolumeFilesDialog";
 
-/** Docker notices are system notices with this ID prefix (see `DockerApprovals.notice`). */
-const DOCKER_NOTICE_PREFIX = "turn-item:docker-notice:";
-/** Refusals the block shows, newest first. */
-const NOTICES_SHOWN = 2;
-
-interface DockerThreadSignals {
-  /** Docker questions waiting for your answer in the thread. */
-  readonly waiting: number;
-  readonly notices: ReadonlyArray<{
-    readonly id: string;
-    readonly runId: string | null;
-    readonly message: string;
-  }>;
+/** Lit only while it runs; a dead container, or one waiting to be removed, is warned. */
+function StateDot({ container }: { readonly container: DockerResource }) {
+  const warned = container.state === "dead" || container.removeAfter !== undefined;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "size-1.5 shrink-0 rounded-full",
+        container.state === "running"
+          ? "bg-(--instrument-lit)"
+          : warned
+            ? "bg-(--instrument-warn)"
+            : "bg-(--instrument-dim)",
+      )}
+    />
+  );
 }
 
-const NO_SIGNALS: DockerThreadSignals = { waiting: 0, notices: [] };
-// Read once per change of the thread's item list, not per render.
-const signalsByItems = new WeakMap<
-  ReadonlyArray<ThreadStructureVisibleTurnItem>,
-  DockerThreadSignals
->();
-
-function dockerThreadSignals(
-  items: ReadonlyArray<ThreadStructureVisibleTurnItem>,
-): DockerThreadSignals {
-  const known = signalsByItems.get(items);
-  if (known !== undefined) return known;
-  let waiting = 0;
-  const notices: Array<DockerThreadSignals["notices"][number]> = [];
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const { item } = items[index]!;
-    if (
-      item.type === "approval_request" &&
-      item.docker !== undefined &&
-      item.status === "waiting"
-    ) {
-      waiting += 1;
-    } else if (
-      item.type === "system_notice" &&
-      item.id.startsWith(DOCKER_NOTICE_PREFIX) &&
-      notices.length < NOTICES_SHOWN
-    ) {
-      notices.push({ id: item.id, runId: item.runId, message: item.message });
-    }
-  }
-  const signals = waiting === 0 && notices.length === 0 ? NO_SIGNALS : { waiting, notices };
-  signalsByItems.set(items, signals);
-  return signals;
+/** A named volume beneath its container: name, size, and its files when you may read them. */
+function VolumeChip({
+  name,
+  resource,
+}: {
+  readonly name: string;
+  readonly resource: DockerResource | null;
+}) {
+  const gt = useGT();
+  const { browse } = useDockerSurface();
+  const [browsing, setBrowsing] = useState(false);
+  const owned = resource !== null && resource.owner.kind !== "user";
+  return (
+    <div className="ms-3 flex min-w-0 items-center gap-1.5 rounded-xs border border-dashed border-border bg-background px-1.5 py-px font-chrome text-2xs text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate text-foreground">{name}</span>
+      {resource?.sizeBytes !== undefined ? (
+        <span className="shrink-0 tabular-nums">{formatBytes(resource.sizeBytes)}</span>
+      ) : null}
+      {browse && owned ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="-my-0.5 -me-1"
+          aria-label={gt`Browse files in ${{ name }}`}
+          onClick={() => setBrowsing(true)}
+        >
+          <T>Files</T>
+        </Button>
+      ) : null}
+      {browsing && resource !== null ? (
+        <DockerVolumeFilesDialog volume={resource} onOpenChange={setBrowsing} />
+      ) : null}
+    </div>
+  );
 }
 
-const ACCESS_ICONS = {
-  container: ContainerIcon,
-  volume: HardDriveIcon,
-  network: NetworkIcon,
-} as const;
+/** One container: its state, full name, port and menu; then image, network and memory. */
+function ContainerRow({
+  row,
+  laneId,
+}: {
+  readonly row: DockerThreadBlockRow;
+  readonly laneId: DockerLaneId;
+}) {
+  const gt = useGT();
+  const stats = useDockerLaneStats(laneId);
+  const { container } = row;
+  const name = dockerResourceName(container);
+  const sample =
+    stats.active && container.state === "running"
+      ? dockerContainerStats(stats.stats, container.id)
+      : null;
+  const below = [container.image, row.network].filter(
+    (each) => each !== undefined && each !== null,
+  );
+  return (
+    <li className="flex min-w-0 flex-col gap-0.5 rounded-sm px-2.5 py-1 hover:bg-accent/50">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <StateDot container={container} />
+        <span className="min-w-0 flex-1 truncate font-chrome text-xs font-semibold text-foreground">
+          {name}
+          <span className="sr-only">, {dockerStateLabel(container.state, gt)}</span>
+        </span>
+        {row.port !== null ? (
+          <span
+            className={cn(
+              "shrink-0 rounded-xs border px-1 font-chrome text-2xs font-semibold leading-4 tabular-nums",
+              container.state === "running"
+                ? "border-(--instrument-lit) text-(--instrument-lit-ink)"
+                : "border-border text-muted-foreground",
+            )}
+          >
+            {row.port}
+            {row.ports > 1 ? ` +${row.ports - 1}` : null}
+          </span>
+        ) : null}
+        <DockerResourceMenu resource={container} />
+      </div>
+      {below.length > 0 || sample !== null ? (
+        <div className="flex min-w-0 items-baseline justify-between gap-2 ps-3 font-chrome text-2xs text-muted-foreground tabular-nums">
+          <span className="min-w-0 truncate">{below.join(" · ")}</span>
+          {sample !== null ? (
+            <span className="shrink-0 text-foreground/80">{formatBytes(sample.memoryBytes)}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {row.volumes.map((volume) => (
+        <VolumeChip key={volume.name} name={volume.name} resource={volume.resource} />
+      ))}
+      {row.anonymous.count > 0 ? (
+        <span className="ms-3 font-chrome text-2xs text-muted-foreground">
+          {row.anonymous.bytes === null
+            ? gt`${plural({ count: row.anonymous.count }, { one: part`+ ${{ count: row.anonymous.count }} anonymous volume`, other: part`+ ${{ count: row.anonymous.count }} anonymous volumes` })}`
+            : gt`${plural({ count: row.anonymous.count }, { one: part`+ ${{ count: row.anonymous.count }} anonymous volume, ${{ size: formatBytes(row.anonymous.bytes) }}`, other: part`+ ${{ count: row.anonymous.count }} anonymous volumes, ${{ size: formatBytes(row.anonymous.bytes) }}` })}`}
+        </span>
+      ) : null}
+    </li>
+  );
+}
 
-/** Every resource of yours the thread has access to, stopped ones and volumes included. */
-function AccessList({
+/** "0.5% cpu · 45.9 MB · 227 MB disk", and how many were sampled when the cap left some out. */
+function SummaryLine({
+  laneId,
+  running,
+  diskBytes,
+}: {
+  readonly laneId: DockerLaneId;
+  readonly running: number;
+  readonly diskBytes: number | null;
+}) {
+  const gt = useGT();
+  const { active, stats } = useDockerLaneStats(laneId);
+  const live = active && stats !== null && running > 0;
+  const parts = [
+    ...(live
+      ? [
+          gt({ context: "Docker stats, CPU use" })`${{
+            percent: formatCpuPercent(stats.cpuPercent),
+          }} cpu`,
+          formatBytes(stats.memoryBytes),
+        ]
+      : []),
+    ...(diskBytes === null
+      ? []
+      : [gt({ context: "Docker disk use" })`${{ size: formatBytes(diskBytes) }} disk`]),
+    ...(live && stats.sampled < running
+      ? [gt`${{ sampled: stats.sampled }} of ${{ running }} sampled`]
+      : []),
+  ];
+  if (parts.length === 0) return null;
+  return (
+    <p className="truncate px-2.5 pb-1 font-chrome text-2xs text-muted-foreground tabular-nums">
+      {parts.join(" · ")}
+    </p>
+  );
+}
+
+/** Your resources this thread may act on, each with its way back out. */
+function SharedList({
   environmentId,
   threadId,
   entries,
@@ -131,89 +216,53 @@ function AccessList({
   const { operate } = useDockerSurface();
   if (entries.length === 0) return null;
   return (
-    <section aria-labelledby="thread-details-docker-access" className="flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-2">
+    <section
+      aria-labelledby="thread-details-docker-shared"
+      className="mt-1.5 flex flex-col gap-0.5 border-t border-border/65 pt-1.5"
+    >
+      <div className="flex min-h-6 items-center justify-between gap-2 px-2.5">
         <h4
-          id="thread-details-docker-access"
+          id="thread-details-docker-shared"
           className="font-chrome text-2xs text-muted-foreground"
         >
-          <T>Access to yours</T>
+          <T>Shared with thread</T>
         </h4>
         {operate && entries.length > 1 ? (
           <RevokeButton environmentId={environmentId} threadId={threadId} resources={null} />
         ) : null}
       </div>
-      <ul className="flex flex-col gap-0.5">
-        {entries.map((entry) => {
-          const Icon = ACCESS_ICONS[entry.kind];
-          return (
-            <li key={`${entry.kind}:${entry.id}`} className="flex min-w-0 items-center gap-2">
-              <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate text-sm text-foreground/85">
-                {entry.name}
+      <ul className="flex flex-col">
+        {entries.map((entry) => (
+          <li
+            key={`${entry.kind}:${entry.id}`}
+            className="flex min-w-0 items-center gap-2 px-2.5 py-0.5"
+          >
+            <LockIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate font-chrome text-xs text-foreground">
+              {entry.name}
+            </span>
+            {entry.replacement ? (
+              <span className="shrink-0 font-chrome text-2xs text-muted-foreground">
+                {gt`rebuilt`}
               </span>
-              {entry.replacement ? (
-                <Mono className="shrink-0 text-muted-foreground">{gt`rebuilt`}</Mono>
-              ) : null}
-              <DockerStateText state={entry.state} />
-              {operate ? (
-                <RevokeButton
-                  environmentId={environmentId}
-                  threadId={threadId}
-                  resources={[{ kind: entry.kind, id: entry.id }]}
-                  label={entry.name}
-                />
-              ) : null}
-            </li>
-          );
-        })}
+            ) : null}
+            {operate ? (
+              <RevokeButton
+                environmentId={environmentId}
+                threadId={threadId}
+                resources={[{ kind: entry.kind, id: entry.id }]}
+                label={entry.name}
+              />
+            ) : null}
+          </li>
+        ))}
       </ul>
       {more > 0 ? (
-        <Mono className="text-muted-foreground">{gt`and ${{ count: more }} more`}</Mono>
+        <span className="px-2.5 font-chrome text-2xs text-muted-foreground">
+          {gt`and ${{ count: more }} more`}
+        </span>
       ) : null}
     </section>
-  );
-}
-
-/** The lane's sampled totals and what they cover, while stats are on. */
-function ThreadLaneTotals({
-  laneId,
-  running,
-}: {
-  readonly laneId: string;
-  readonly running: number;
-}) {
-  const gt = useGT();
-  const stats = useDockerLaneStats(laneId);
-  if (!stats.active) return null;
-  return (
-    <Mono className="min-w-0 truncate text-muted-foreground">
-      {dockerLaneStatsParts(stats.stats, running, gt).join(" · ")}
-    </Mono>
-  );
-}
-
-function ThreadModule({
-  module,
-  laneId,
-}: {
-  readonly module: DockerSchematicModule;
-  readonly laneId: string;
-}) {
-  const stats = useDockerLaneStats(laneId);
-  return (
-    <DockerModuleCard
-      module={module}
-      layout="panel"
-      meters={
-        stats.active ? (
-          <DockerModuleStats
-            stats={dockerContainerStats(stats.stats, module.container.id)}
-            layout="panel"
-          />
-        ) : null
-      }
-    />
   );
 }
 
@@ -233,21 +282,39 @@ function DockerThreadBlockBody({
   const visible = useDocumentVisible() && !hiddenThread;
   const scope: DockerResourceScope = { kind: "thread", threadId };
   const surface = useDockerSurfaceValue(environmentId, scope);
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
   const resources = useEnvironmentQuery(
-    visible ? dockerEnvironment.resources({ environmentId, input: { scope } }) : null,
+    visible
+      ? dockerEnvironment.resources({
+          environmentId,
+          input: dockerResourcesInput(scope, capabilities),
+        })
+      : null,
     m,
   );
-  const servesStats =
-    useServerConfigs().get(environmentId)?.environment.capabilities.dockerStats === true;
+  const servesStats = capabilities?.dockerStats === true;
   const onScreen = useVisibleDockerLanes();
   const access = useEnvironmentQuery(
     dockerEnvironment.access({ environmentId, input: { threadId } }),
     m,
   );
+  // The lanes carry a digest of this thread's access, changed here, elsewhere or by Full access.
+  // The last one seen is kept while hidden, so a change made meanwhile still reads the list again.
+  const accessDigest = resources.data?.access ?? null;
+  const readAt = useRef(accessDigest);
+  // The first digest is a change too when the list failed to load, as while Docker was down.
+  const readAccess = useEffectEvent((first: boolean) => {
+    if (!first || access.error !== null) access.refresh();
+  });
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- the access list is a server query; a new digest from the lanes reads it again
+  useEffect(() => {
+    if (accessDigest === null) return;
+    const previous = readAt.current;
+    readAt.current = accessDigest;
+    if (previous !== accessDigest) readAccess(previous === null);
+  }, [accessDigest]);
   const ref = { environmentId, threadId };
   const shell = useQuietThreadShell(ref);
-  const signals = dockerThreadSignals(useQuietThreadVisibleTurnItems(ref));
-  const openMap = useOpenDockerMap();
   const laneId = dockerLaneId({ kind: "thread", threadId, projectId });
   const lane = resources.data?.lanes.find((each) => each.id === laneId) ?? null;
   const stats = {
@@ -262,14 +329,11 @@ function DockerThreadBlockBody({
     observe: onScreen.observe,
   };
   const entries = access.data?.entries ?? [];
-  // A refusal belongs to the work under way; older ones stay in the thread's history.
-  const latestRunId = shell?.latestRun?.runId ?? null;
-  const refusals = signals.notices.filter((notice) => notice.runId === latestRunId);
-  if (lane === null && entries.length === 0 && signals.waiting === 0 && refusals.length === 0) {
-    return null;
-  }
-  const schematic = lane === null ? null : dockerLaneSchematic(lane);
+  if (lane === null && entries.length === 0) return null;
+  const view = lane === null ? null : dockerThreadBlockView(lane);
   const name = shell?.title ?? gt`this thread`;
+  const running = lane?.counts.running ?? 0;
+  const count = running > 0 ? running : (lane?.counts.containers ?? 0);
   return (
     <DockerSurfaceContext value={surface}>
       <DockerStatsContext value={stats}>
@@ -277,6 +341,23 @@ function DockerThreadBlockBody({
           headingId="thread-details-docker-heading"
           data-thread-docker-panel
           title={gt({ context: "thread details section" })`Docker`}
+          badge={
+            count > 0 ? (
+              <span
+                className={cn(
+                  "rounded-xs bg-secondary px-1 font-chrome text-2xs font-semibold leading-4 tabular-nums",
+                  running > 0 ? "text-(--instrument-lit-ink)" : "text-muted-foreground",
+                )}
+              >
+                <span aria-hidden>{count}</span>
+                <span className="sr-only">
+                  {running > 0
+                    ? gt`${{ count: running }} running`
+                    : gt`${plural({ count }, { one: part`${{ count }} container`, other: part`${{ count }} containers` })}`}
+                </span>
+              </span>
+            ) : undefined
+          }
           actions={
             lane === null ? null : (
               <DockerLaneActions
@@ -291,90 +372,48 @@ function DockerThreadBlockBody({
         >
           <div
             ref={lane !== null && lane.counts.running > 0 ? onScreen.observe(laneId) : undefined}
-            className="flex flex-col gap-2 px-2.5"
+            className="flex flex-col"
           >
-            {lane !== null && lane.counts.running > 0 ? (
-              <ThreadLaneTotals laneId={laneId} running={lane.counts.running} />
+            {lane !== null ? (
+              <SummaryLine laneId={laneId} running={running} diskBytes={lane.bytes} />
             ) : null}
-            {schematic?.rails.map((rail) => (
-              <div key={rail.id} className="flex min-w-0 flex-col">
-                <div className="flex min-w-0 items-center gap-2">
-                  <RailHeading name={rail.name} shared={rail.shared} lit={rail.lit} />
-                </div>
-                <div className="relative ms-1.5 flex flex-col gap-1.5 ps-4 pt-1.5">
-                  <DottedRule lit={rail.lit} axis="y" className="absolute inset-y-0 start-0" />
-                  {rail.modules.map((module) => (
-                    <div key={module.container.id} className="relative">
-                      <DottedRule
-                        lit={module.container.state === "running"}
-                        className="absolute top-3 -start-3.5 w-3"
-                      />
-                      <ThreadModule module={module} laneId={laneId} />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-            {schematic !== null && schematic.looseVolumes.length > 0 ? (
-              <div className="flex flex-col gap-1">
-                {schematic.looseVolumes.map((volume) => (
-                  <DockerCartridge key={volume.id} name={volume.name} resource={volume} />
+            {view !== null && view.rows.length > 0 ? (
+              <ul className="flex flex-col gap-0.5">
+                {view.rows.map((row) => (
+                  <ContainerRow key={row.container.id} row={row} laneId={laneId} />
+                ))}
+              </ul>
+            ) : null}
+            {view !== null && view.looseVolumes.length > 0 ? (
+              <div className="mt-1 flex flex-col gap-1 px-2.5">
+                {view.looseVolumes.map((volume) => (
+                  <VolumeChip key={volume.id} name={volume.name} resource={volume} />
                 ))}
               </div>
             ) : null}
-            {lane !== null ? (
-              <div className="flex min-w-0 items-center gap-2">
-                <DockerMoreCount
-                  count={schematic?.hiddenContainers ?? 0}
-                  busy={false}
-                  onExpand={() => openMap(environmentId, projectId)}
-                />
-                {lane.counts.images > 0 || lane.bytes !== null ? (
-                  <Mono className="min-w-0 truncate text-muted-foreground">
-                    {[
-                      lane.counts.images > 0
-                        ? gt`${plural({ count: lane.counts.images }, { one: part`${{ count: lane.counts.images }} image`, other: part`${{ count: lane.counts.images }} images` })}`
-                        : null,
-                      lane.bytes === null ? null : formatBytes(lane.bytes),
-                    ]
-                      .filter((part) => part !== null)
-                      .join(", ")}
-                  </Mono>
-                ) : null}
-              </div>
+            {view !== null && view.hiddenContainers > 0 ? (
+              <span className="px-2.5 pt-0.5 font-chrome text-2xs text-muted-foreground">
+                {gt`and ${{ count: view.hiddenContainers }} more`}
+              </span>
             ) : null}
-            {signals.waiting > 0 ? (
-              <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                <HourglassIcon aria-hidden className="size-3.5 shrink-0" />
-                <T>A Docker request waits for your answer in the thread.</T>
-              </p>
-            ) : null}
-            {refusals.map((notice) => (
-              <div
-                key={notice.id}
-                className="flex items-start gap-2 rounded-sm border border-warning/45 bg-warning/8 px-2 py-1.5"
-              >
-                <ShieldAlertIcon
-                  aria-hidden
-                  className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
-                />
-                <span className="min-w-0 text-2xs leading-4 text-muted-foreground">
-                  <span className="font-chrome text-foreground">
-                    <T>Refused</T>
-                  </span>{" "}
-                  {notice.message}
-                </span>
-              </div>
-            ))}
-            <AccessList
+            <SharedList
               environmentId={environmentId}
               threadId={threadId}
               entries={entries}
               more={access.data?.more ?? 0}
             />
-            <div className="flex justify-end">
-              <Button size="xs" variant="ghost" onClick={() => openMap(environmentId, projectId)}>
-                <T>Open map</T>
+            <div className="mt-1.5 flex min-h-7 items-center justify-between gap-2 border-t border-border/65 ps-2.5 pt-1.5">
+              <span className="font-chrome text-2xs text-muted-foreground">
+                {lane !== null && lane.counts.images > 0
+                  ? gt`${plural({ count: lane.counts.images }, { one: part`${{ count: lane.counts.images }} image`, other: part`${{ count: lane.counts.images }} images` })}`
+                  : null}
+              </span>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => openDockerSurface({ threadId, environmentId })}
+              >
+                <T>Open Docker</T>
               </Button>
             </div>
           </div>
@@ -385,8 +424,9 @@ function DockerThreadBlockBody({
 }
 
 /**
- * A thread's Docker block: its lane of the map turned vertical, refusals inline, what of yours it
- * has access to with Revoke, and Open map. Shown only when there is something to show.
+ * A thread's Docker block, as a flat list like its sibling rows: each container with its port,
+ * image and memory, named volumes beneath, what of yours the thread may act on
+ * with Revoke, and Open Docker. Shown only when there is something to show.
  */
 export function DockerThreadBlock(props: {
   readonly environmentId: EnvironmentId;

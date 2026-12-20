@@ -15,11 +15,13 @@ import {
   type DockerResourcesEvent,
   type DockerResourcesSubscribeInput,
   type DockerResourceScope,
+  type ThreadId,
 } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import { dockerEntryKey, type DockerEntry, type DockerInventoryView } from "./DockerInventory.ts";
+import { DOCKER_BUILT_IN_NETWORKS } from "./DockerPolicy.ts";
 
 /** What a snapshot holds besides its lanes (engine status, framing), allowed for in the budget. */
 const SNAPSHOT_OVERHEAD_BYTES = 2048;
@@ -78,6 +80,13 @@ export function compareDockerEntries(left: DockerEntry, right: DockerEntry): num
     right.createdAtMs - left.createdAtMs ||
     left.id.localeCompare(right.id)
   );
+}
+
+const granted = (entry: DockerEntry) => (entry.access?.length ?? 0) > 0;
+
+/** Yours draws what a thread was given access to first, so its grant can be seen and revoked. */
+function grantedFirst(left: DockerEntry, right: DockerEntry): number {
+  return Number(granted(right)) - Number(granted(left)) || compareDockerEntries(left, right);
 }
 
 const emptyCounts = (): { -readonly [K in keyof DockerResourceCounts]: number } => ({
@@ -205,7 +214,7 @@ function buildLane(
 ): BuiltDockerLane {
   const containers = group.entries
     .filter((entry) => entry.kind === "container")
-    .toSorted(compareDockerEntries)
+    .toSorted(grantedFirst)
     .slice(0, modules);
   const rows: Array<DockerEntry> = [...containers];
   const drawn = new Set(containers.map((entry) => dockerEntryKey(entry.kind, entry.id)));
@@ -222,12 +231,17 @@ function buildLane(
   for (const container of containers) {
     for (const id of container.networks ?? []) draw(dockerEntryKey("network", id));
   }
-  // A deleted thread's waiting volume, or one a project kept, is drawn even with no container.
+  // A deleted thread's waiting volume, one a project kept, or one of yours a thread may use, is
+  // drawn even with no container.
   const loose = group.entries
-    .filter((entry) => entry.kind === "volume" && !drawn.has(dockerEntryKey(entry.kind, entry.id)))
-    .toSorted(compareDockerEntries)
+    .filter(
+      (entry) =>
+        (entry.kind === "volume" || (entry.kind === "network" && granted(entry))) &&
+        !drawn.has(dockerEntryKey(entry.kind, entry.id)),
+    )
+    .toSorted(grantedFirst)
     .slice(0, modules);
-  for (const volume of loose) draw(dockerEntryKey(volume.kind, volume.id));
+  for (const entry of loose) draw(dockerEntryKey(entry.kind, entry.id));
   const ownRows = rows.filter((entry) => dockerEntryLaneId(entry) === group.id).length;
   // Null when none of the lane was in the last count (made after it): 0 B would be a guess.
   let bytes: number | null = null;
@@ -240,7 +254,12 @@ function buildLane(
     owner: group.owner,
     group: laneGroupOf(group),
     ...(group.inferredThreadId === undefined ? {} : { inferredThreadId: group.inferredThreadId }),
-    counts: countDockerEntries(group.entries),
+    // Docker's built-in networks are listed as yours but can never be given to a thread.
+    counts: countDockerEntries(
+      group.entries.filter(
+        (entry) => !(entry.kind === "network" && DOCKER_BUILT_IN_NETWORKS.has(entry.name)),
+      ),
+    ),
     bytes: input.sized ? bytes : null,
     rows: rows.map((entry) => toDockerResource(entry, input.engineId, input.sizes)),
     moreRows: group.entries.length - ownRows,
@@ -332,6 +351,22 @@ export interface DockerResourcesSent {
   readonly moreLanes: number;
   readonly revision: number;
   readonly diskCountedAt: number | null;
+  readonly access: number | null;
+}
+
+/** FNV-1a over what the thread was given access to, by key, name and state. */
+function dockerAccessDigest(view: DockerInventoryView, threadId: ThreadId): number {
+  const held: Array<string> = [];
+  for (const [key, entry] of view.entries) {
+    if (entry.owner.kind === "user" && entry.access?.includes(threadId)) {
+      held.push(`${key}\u0000${entry.name}\u0000${entry.state ?? ""}`);
+    }
+  }
+  let hash = 0x811c9dc5;
+  for (const char of held.toSorted().join("\u0001")) {
+    hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  }
+  return hash >>> 0;
 }
 
 const engineKey = (engine: DockerEngineStatus) =>
@@ -365,12 +400,17 @@ export function nextDockerResourcesEvent(
           budgetBytes: DOCKER_SNAPSHOT_BUDGET_BYTES,
         });
   const diskCountedAt = state.diskUse?.countedAt ?? null;
+  const access =
+    input.access === true && input.scope.kind === "thread" && engineId !== null
+      ? dockerAccessDigest(view, input.scope.threadId)
+      : null;
   const sent: DockerResourcesSent = {
     engine: engineKey(state.engine),
     lanes: new Map(built.lanes.map(({ lane, json }) => [lane.id, json])),
     moreLanes: built.moreLanes,
     revision: state.revision,
     diskCountedAt: diskCountedAt === null ? null : DateTime.toEpochMillis(diskCountedAt),
+    access,
   };
   if (previous === null || previous.engine !== sent.engine) {
     return {
@@ -381,6 +421,7 @@ export function nextDockerResourcesEvent(
         lanes: built.lanes.map(({ lane }) => lane),
         moreLanes: built.moreLanes,
         diskCountedAt,
+        ...(access === null ? {} : { access }),
       },
     };
   }
@@ -413,7 +454,8 @@ export function nextDockerResourcesEvent(
     rows.length === 0 &&
     removedRows.length === 0 &&
     !resync &&
-    previous.moreLanes === built.moreLanes
+    previous.moreLanes === built.moreLanes &&
+    previous.access === access
   ) {
     return { sent, event: null };
   }
@@ -428,6 +470,7 @@ export function nextDockerResourcesEvent(
       removedRows: resync ? [] : removedRows,
       resync,
       diskCountedAt,
+      ...(access === null ? {} : { access }),
     },
   };
 }

@@ -1,9 +1,18 @@
-import type { DockerCleanupRules, DockerRemovalDelayDays } from "@noli/contracts";
+import {
+  dockerDeletionFate,
+  dockerFateKey,
+  dockerFateRules,
+  parseDockerFateKey,
+  type DockerFate,
+  type DockerFateKind,
+} from "@noli/client-runtime/docker/fate";
+import type { DockerCleanupRules } from "@noli/contracts";
 import { resolveDockerCleanup } from "@noli/shared/projectSettings";
 import { T, useGT } from "gt-react";
 
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { dockerFateLabel } from "../docker/dockerFate";
 import type { ScopedSettingsTarget } from "./scopedSettings";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -15,18 +24,22 @@ import {
 } from "./useScopedSettings";
 
 type Gt = ReturnType<typeof useGT>;
-type Kind = "containers" | "networks" | "volumes" | "images";
 
-/** The settings page offers exactly these: off, right away and after 7 days. */
-const DELAY_CHOICES = ["off", "0", "7"] as const;
+/** Waits a select offers besides "with the thread" and "left to the project". */
+const WAIT_DAYS = [7] as const;
 
-function delayLabel(days: DockerRemovalDelayDays, gt: Gt): string {
-  if (days === null) return gt({ context: "setting value" })`Off`;
-  if (days === 0) return gt`Right away`;
-  return gt`After ${{ days }} days`;
+function fateChoices(kind: DockerFateKind, current: DockerFate): ReadonlyArray<DockerFate> {
+  const choices: Array<DockerFate> = [{ kind: "with-thread" }];
+  if (kind === "volumes" || kind === "images") {
+    for (const days of WAIT_DAYS) choices.push({ kind: "after", days });
+  }
+  choices.push({ kind: "project" });
+  // A wait set another way (an API write) stays listed until it is changed.
+  const key = dockerFateKey(current);
+  return choices.some((choice) => dockerFateKey(choice) === key) ? choices : [...choices, current];
 }
 
-function kindLabel(kind: Kind, gt: Gt): string {
+function kindTitle(kind: DockerFateKind, gt: Gt): string {
   switch (kind) {
     case "containers":
       return gt`Containers`;
@@ -39,95 +52,57 @@ function kindLabel(kind: Kind, gt: Gt): string {
   }
 }
 
-/**
- * The strip the rules draw: removed on delete, each waiting delay, and what moves to the project.
- * Without anything waiting it has no waiting column.
- */
-function LifecycleStrip({ rules }: { readonly rules: DockerCleanupRules }) {
-  const gt = useGT();
-  const delays: ReadonlyArray<readonly [Kind, number | null]> = [
-    ["containers", rules.containersOnDelete ? 0 : null],
-    ["networks", rules.networksOnDelete ? 0 : null],
-    ["volumes", rules.volumesOnDelete],
-    ["images", rules.imagesOnDelete],
-  ];
-  const removed = delays.filter(([, days]) => days === 0).map(([kind]) => kindLabel(kind, gt));
-  const waiting = [
-    ...new Set(delays.flatMap(([, days]) => (days !== null && days > 0 ? [days] : []))),
-  ]
-    .toSorted((a, b) => a - b)
-    .map((days) => ({
-      days,
-      kinds: delays.filter(([, each]) => each === days).map(([kind]) => kindLabel(kind, gt)),
-    }));
-  const moved = [
-    ...delays.filter(([, days]) => days === null).map(([kind]) => kindLabel(kind, gt)),
-    gt`Anything marked Keep`,
-  ];
-  const columns = [
-    ...(removed.length > 0
-      ? [{ key: "removed", label: gt`Removed on delete`, items: removed }]
-      : []),
-    ...waiting.map(({ days, kinds }) => ({
-      key: `after-${days}`,
-      label: delayLabel(days, gt),
-      items: kinds,
-    })),
-    { key: "moved", label: gt`Moves to project`, items: moved },
-  ];
-  return (
-    <div
-      className="grid divide-x divide-border border-b border-border bg-card"
-      style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}
-    >
-      {columns.map((column) => (
-        <div key={column.key} className="flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:px-4">
-          <span className="font-chrome text-xs text-muted-foreground">{column.label}</span>
-          <span className="text-sm text-foreground">{column.items.join(", ")}</span>
-        </div>
-      ))}
-    </div>
-  );
+function kindDescription(kind: DockerFateKind, gt: Gt): string {
+  switch (kind) {
+    case "containers":
+      return gt`A compose stack goes together.`;
+    case "networks":
+      return gt`Once no container is on them.`;
+    case "volumes":
+      return gt`Can hold data you want; the wait gives you time to mark one Keep.`;
+    case "images":
+      return gt`Only those the thread built or pulled, and only if nothing else uses them.`;
+  }
 }
 
-function DelaySelect({
-  label,
-  value,
+function FateSelect({
+  kind,
+  fate,
   mixed,
   onChange,
 }: {
-  readonly label: string;
-  readonly value: DockerRemovalDelayDays;
+  readonly kind: DockerFateKind;
+  readonly fate: DockerFate;
   readonly mixed: boolean;
-  readonly onChange: (value: DockerRemovalDelayDays) => void;
+  readonly onChange: (fate: DockerFate) => void;
 }) {
   const gt = useGT();
-  const current = value === null ? "off" : String(value);
+  const current = dockerFateKey(fate);
   return (
     <Select
       value={mixed ? null : current}
       onValueChange={(next) => {
-        if (next === null || next === current) return;
-        onChange(next === "off" ? null : Number(next));
+        // While mixed, the first machine's value is a change for the others.
+        if (next === null || (!mixed && next === current)) return;
+        const parsed = parseDockerFateKey(next);
+        if (parsed !== null) onChange(parsed);
       }}
     >
-      <SelectTrigger size="sm" aria-label={label}>
-        <SelectValue>{mixed ? gt`Mixed` : delayLabel(value, gt)}</SelectValue>
+      <SelectTrigger size="sm" aria-label={kindTitle(kind, gt)}>
+        <SelectValue>{mixed ? gt`Mixed` : dockerFateLabel(fate, gt)}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
-        {/* A value set another way (an API write) stays listed until it is changed. */}
-        {[
-          ...DELAY_CHOICES,
-          ...(DELAY_CHOICES.some((choice) => choice === current) ? [] : [current]),
-        ].map((choice) => (
-          <SelectItem key={choice} value={choice}>
-            {delayLabel(choice === "off" ? null : Number(choice), gt)}
+        {fateChoices(kind, fate).map((choice) => (
+          <SelectItem key={dockerFateKey(choice)} value={dockerFateKey(choice)}>
+            {dockerFateLabel(choice, gt)}
           </SelectItem>
         ))}
       </SelectPopup>
     </Select>
   );
 }
+
+const FATE_KINDS: ReadonlyArray<DockerFateKind> = ["containers", "networks", "volumes", "images"];
 
 const projectMode = (entry: ScopedSettingsTarget | null) =>
   entry?.sources.dockerCleanup === "project"
@@ -171,7 +146,11 @@ export function DockerCleanupSettings() {
 
   const showRules = !isProjectScope || (!mixedModes && mode === "custom");
   return (
-    <SettingsSection id="docker-cleanup" title={gt`When a thread is deleted`}>
+    <SettingsSection
+      id="docker-cleanup"
+      title={gt`When a thread is deleted`}
+      description={gt`Anything marked Keep moves to its project instead.`}
+    >
       {isProjectScope ? (
         <SettingsRow
           title={gt`Docker cleanup`}
@@ -219,63 +198,34 @@ export function DockerCleanupSettings() {
           }
         />
       ) : null}
-      {mixedModes ? null : <LifecycleStrip rules={rules} />}
       {showRules ? (
         <>
-          <SettingsRow
-            title={gt`Remove containers`}
-            description={gt`A compose stack's containers are removed together.`}
-            status={status("containersOnDelete")}
-            serverScoped={!isProjectScope}
-            control={
-              <Switch
-                aria-label={gt`Remove containers`}
-                checked={rules.containersOnDelete}
-                onCheckedChange={(containersOnDelete) => update({ containersOnDelete })}
+          {FATE_KINDS.map((kind) => {
+            const fate = dockerDeletionFate(rules, kind);
+            const fateMixed = targets.some(
+              (entry) =>
+                dockerFateKey(
+                  dockerDeletionFate(resolveDockerCleanup(entry.settings, null), kind),
+                ) !== dockerFateKey(fate),
+            );
+            return (
+              <SettingsRow
+                key={kind}
+                title={kindTitle(kind, gt)}
+                description={kindDescription(kind, gt)}
+                status={fateMixed ? gt`Mixed across selected machines` : undefined}
+                serverScoped={!isProjectScope}
+                control={
+                  <FateSelect
+                    kind={kind}
+                    fate={fate}
+                    mixed={fateMixed}
+                    onChange={(next) => update(dockerFateRules(kind, next))}
+                  />
+                }
               />
-            }
-          />
-          <SettingsRow
-            title={gt`Remove networks`}
-            description={gt`Once no container uses them.`}
-            status={status("networksOnDelete")}
-            serverScoped={!isProjectScope}
-            control={
-              <Switch
-                aria-label={gt`Remove networks`}
-                checked={rules.networksOnDelete}
-                onCheckedChange={(networksOnDelete) => update({ networksOnDelete })}
-              />
-            }
-          />
-          <SettingsRow
-            title={gt`Remove volumes`}
-            description={gt`Volumes can hold data you want. Waiting gives you time to mark one Keep.`}
-            status={status("volumesOnDelete")}
-            serverScoped={!isProjectScope}
-            control={
-              <DelaySelect
-                label={gt`Remove volumes`}
-                value={rules.volumesOnDelete}
-                mixed={mixed("volumesOnDelete")}
-                onChange={(volumesOnDelete) => update({ volumesOnDelete })}
-              />
-            }
-          />
-          <SettingsRow
-            title={gt`Remove images`}
-            description={gt`Only images the thread built or pulled, and only if nothing else uses them.`}
-            status={status("imagesOnDelete")}
-            serverScoped={!isProjectScope}
-            control={
-              <DelaySelect
-                label={gt`Remove images`}
-                value={rules.imagesOnDelete}
-                mixed={mixed("imagesOnDelete")}
-                onChange={(imagesOnDelete) => update({ imagesOnDelete })}
-              />
-            }
-          />
+            );
+          })}
           <SettingsRow
             title={gt`Stop containers when a thread is archived`}
             description={gt`Unarchiving starts the same containers again.`}

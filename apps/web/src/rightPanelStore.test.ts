@@ -299,6 +299,30 @@ describe("rightPanelStore", () => {
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("diff");
   });
 
+  it("widens and narrows the Docker tab in place and reloads it with its scope", async () => {
+    const store = useRightPanelStore.getState();
+    const dockerTab = () =>
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces.filter(
+        (surface) => surface.kind === "docker",
+      );
+    store.openFile(refA, "src/app.ts");
+    store.openDocker(refA);
+    store.openFile(refA, "src/other.ts");
+    store.openDocker(refA, "all");
+    expect(dockerTab()).toEqual([{ id: "docker", kind: "docker", scope: "all" }]);
+    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
+      "docker",
+    );
+    // Opening it again without a scope, as the thread block's Open Docker does, keeps the one chosen.
+    store.openDocker(refA);
+    expect(dockerTab()).toEqual([{ id: "docker", kind: "docker", scope: "all" }]);
+    await reloadRightPanelStore();
+    expect(dockerTab()).toEqual([{ id: "docker", kind: "docker", scope: "all" }]);
+    // The palette's "show this thread's resources" always narrows it back to the thread.
+    store.openDocker(refA, "thread");
+    expect(dockerTab()).toEqual([{ id: "docker", kind: "docker" }]);
+  });
+
   it("opens subagents proactively once per key, preserves dismissal across reload, and allows proactive diff after settle", async () => {
     const store = useRightPanelStore.getState();
     const activePanel = () =>

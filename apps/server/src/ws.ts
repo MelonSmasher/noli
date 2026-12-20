@@ -77,6 +77,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
+  DOCKER_APPROVAL_ASKS_CAPABILITY,
   DOCKER_APPROVALS_CAPABILITY,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
@@ -1167,6 +1168,7 @@ function readSettingsClient(url: URL) {
     secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
     dockerApprovals: capabilities.includes(DOCKER_APPROVALS_CAPABILITY),
+    dockerApprovalAsks: capabilities.includes(DOCKER_APPROVAL_ASKS_CAPABILITY),
   };
 }
 
@@ -1218,8 +1220,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     readonly acceptTextDeltas?: boolean;
     readonly acceptCompactItemBodies?: boolean;
     readonly acceptPrunedOffWindowMessages?: boolean;
-    /** Unless set, Docker approvals reach the subscriber as notices; see `dockerApprovalsWire`. */
-    readonly dockerApprovals?: boolean;
+    /** What the subscriber reads of Docker approvals (notices when unset); see `dockerApprovalsWire`. */
+    readonly dockerApprovals?: DockerApprovalsWire.DockerApprovalsSupport;
   }) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const dedupeBodies = input.acceptDedupedBodies === true;
@@ -1230,10 +1232,10 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
     // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
     const withLiveDedupe = <E, R>(source: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
-      const stream =
-        input.dockerApprovals === true
-          ? source
-          : DockerApprovalsWire.hideDockerApprovalsInThreadStream(source);
+      const stream = DockerApprovalsWire.hideDockerApprovalsInThreadStream(
+        source,
+        input.dockerApprovals,
+      );
       const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
       const compacted = compactItemBodies
         ? Stream.map(withDeltas, compactThreadStreamItemForWire)
@@ -1484,8 +1486,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly compactShell?: boolean;
     readonly compactIds?: boolean;
     readonly acceptShellDeltas?: boolean;
-    /** Unless set, a pending Docker approval is left off the subscriber's shells. */
-    readonly dockerApprovals?: boolean;
+    /** Unless it reads them, a pending Docker approval is left off the subscriber's shells. */
+    readonly dockerApprovals?: DockerApprovalsWire.DockerApprovalsSupport;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1812,9 +1814,11 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     ).pipe(dedupeShellEnrichment);
     // Before the wire options, so shell deltas are taken between the shells this client sees.
     const visible =
-      input.dockerApprovals === true
-        ? deduped
-        : Stream.map(deduped, DockerApprovalsWire.hideDockerApprovalsInShellStreamItem);
+      input.dockerApprovals === undefined || input.dockerApprovals === "notices"
+        ? Stream.map(deduped, (item) =>
+            DockerApprovalsWire.hideDockerApprovalsInShellStreamItem(item),
+          )
+        : deduped;
     return applyShellStreamWireOptions(visible, {
       compactShell: input.compactShell === true,
       compactIds: input.compactIds === true,
@@ -1877,9 +1881,16 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
-      const dockerApprovals = settingsClient.dockerApprovals === true;
-      const shownToClient = <A>(value: A, hide: (value: A) => A): A =>
-        dockerApprovals ? value : hide(value);
+      const dockerApprovals: DockerApprovalsWire.DockerApprovalsSupport =
+        settingsClient.dockerApprovals !== true
+          ? "notices"
+          : settingsClient.dockerApprovalAsks === true
+            ? "asks"
+            : "rows";
+      const shownToClient = <A>(
+        value: A,
+        hide: (value: A, support: DockerApprovalsWire.DockerApprovalsSupport) => A,
+      ): A => hide(value, dockerApprovals);
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<

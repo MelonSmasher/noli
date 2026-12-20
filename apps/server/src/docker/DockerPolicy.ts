@@ -1,9 +1,12 @@
-import type {
-  DockerPolicy,
-  DockerPolicyRule,
-  DockerPolicyRules,
-  DockerRuleMode,
-  ProjectId,
+import {
+  isRuntimeModeAbove,
+  type DockerApprovalAsk,
+  type DockerPolicy,
+  type DockerPolicyRule,
+  type DockerPolicyRules,
+  type DockerRuleMode,
+  type ProjectId,
+  type RuntimeMode,
 } from "@noli/contracts";
 
 /**
@@ -20,6 +23,10 @@ interface DockerPolicyFinding {
   readonly rule: DockerPolicyRule | "engineSocket" | "entitlement";
   readonly mode: DockerRuleMode;
   readonly detail: string;
+  /** What it names, when it names something: a folder, capabilities, addresses. */
+  readonly value?: string;
+  /** A folder whose path resolves elsewhere: where it resolves. */
+  readonly resolved?: string;
 }
 
 export type DockerPolicyVerdict =
@@ -40,7 +47,7 @@ export type DockerPolicyVerdict =
 
 export interface DockerPolicyContext {
   readonly rules: DockerPolicyRules;
-  /** Resolved: the thread's worktree, the project root, and the project's allowed bind roots. */
+  /** Resolved: the thread's and its project's worktrees, the project root and its allowed bind roots. */
   readonly allowedRoots: ReadonlyArray<string>;
   /** The thread's own proxy socket, which Testcontainers mounts into Ryuk. */
   readonly ownSocketPath: string;
@@ -50,6 +57,16 @@ export interface DockerPolicyContext {
   readonly resolvedPaths: ReadonlyMap<string, string>;
   /** Some interface has an address other hosts can reach. */
   readonly reachable: boolean;
+}
+
+/**
+ * Whether Docker asks the person in a thread in this runtime mode (under the managed ceiling, if
+ * any). Only Full access runs every shell command unasked, so only there does an Ask rule, access
+ * to yours or removing your volume go ahead without a question; a Refuse still refuses.
+ */
+export function dockerAsksIn(mode: RuntimeMode | undefined, ceiling?: RuntimeMode): boolean {
+  if (mode === undefined) return true;
+  return (isRuntimeModeAbove(mode, ceiling) ? ceiling : mode) !== "full-access";
 }
 
 /** The machine's rules with the project's on top; a project's Refuse also drops its bind roots. */
@@ -122,9 +139,61 @@ export const isWithin = (root: string, path: string) => {
   return path === base || path.startsWith(`${base}/`);
 };
 
-/** `NetworkMode` values that name no network; `EndpointsConfig` keys name networks, so fewer. */
-const BUILT_IN_NETWORK_MODES = new Set(["", "default", "bridge", "none", "host"]);
-const BUILT_IN_ENDPOINTS = new Set(["bridge", "none", "host"]);
+/** The networks every engine has, which belong to no one; a client may name them by ID too. */
+export const DOCKER_BUILT_IN_NETWORKS: ReadonlySet<string> = new Set(["bridge", "none", "host"]);
+
+/**
+ * `NetworkMode` values and `EndpointsConfig` keys that name no network. A plain `docker run` keys
+ * its endpoint `default`, a name Docker reserves.
+ */
+const BUILT_IN_NETWORK_MODES = new Set(["", "default", ...DOCKER_BUILT_IN_NETWORKS]);
+const BUILT_IN_ENDPOINTS = new Set(["default", ...DOCKER_BUILT_IN_NETWORKS]);
+
+/**
+ * The networks a create joins, by name or ID, that are built in. Docker turns a built-in
+ * network's ID into its mode (`host` by ID shares the host's network), so the rules must see it.
+ */
+export function dockerNetworkRefs(body: unknown): ReadonlyArray<string> {
+  const json = record(body);
+  const mode = dockerNetworkModeTarget(text(record(json.HostConfig).NetworkMode));
+  return [
+    ...new Set([
+      ...(mode?.kind === "network" ? [mode.ref] : []),
+      ...Object.keys(record(record(json.NetworkingConfig).EndpointsConfig)).filter(
+        (name) => !BUILT_IN_ENDPOINTS.has(name),
+      ),
+    ]),
+  ];
+}
+
+/** The create with each network reference in `names` (an ID of a built-in) spelled by its name. */
+export function dockerNetworksByName(body: unknown, names: ReadonlyMap<string, string>): unknown {
+  if (names.size === 0) return body;
+  const json = record(body);
+  const host = record(json.HostConfig);
+  const networking = record(json.NetworkingConfig);
+  const mode = text(host.NetworkMode);
+  const endpoints = networking.EndpointsConfig;
+  return {
+    ...json,
+    ...(json.HostConfig === undefined
+      ? {}
+      : { HostConfig: { ...host, NetworkMode: names.get(mode) ?? host.NetworkMode } }),
+    ...(endpoints === undefined
+      ? {}
+      : {
+          NetworkingConfig: {
+            ...networking,
+            EndpointsConfig: Object.fromEntries(
+              Object.entries(record(endpoints)).map(([key, value]) => [
+                names.get(key) ?? key,
+                value,
+              ]),
+            ),
+          },
+        }),
+  };
+}
 
 /**
  * Where a body names fields the proxy reads, by Docker's spelling: a nested shape is a struct,
@@ -292,6 +361,29 @@ export function dockerCreateFacts(body: unknown): DockerCreateFacts {
 }
 
 /**
+ * The volume Docker would make for a named volume a create mounts, with the driver, options and
+ * labels the mount asks for (the rules have already seen them): Docker would apply them.
+ */
+export function dockerImplicitVolume(body: unknown, name: string) {
+  const host = record(record(body).HostConfig);
+  const mount = (Array.isArray(host.Mounts) ? host.Mounts.map(record) : []).find(
+    (each) => each.Type === "volume" && text(each.Source) === name,
+  );
+  if (mount !== undefined) {
+    const options = record(mount.VolumeOptions);
+    const driver = record(options.DriverConfig);
+    return {
+      Name: name,
+      ...(text(driver.Name) === "" ? {} : { Driver: text(driver.Name) }),
+      ...(driver.Options === undefined ? {} : { DriverOpts: record(driver.Options) }),
+      ...(options.Labels === undefined ? {} : { Labels: record(options.Labels) }),
+    };
+  }
+  const driver = text(host.VolumeDriver);
+  return { Name: name, ...(driver === "" ? {} : { Driver: driver }) };
+}
+
+/**
  * Security options that keep the default confinement or add to it; any other loosens it: a
  * custom seccomp or AppArmor profile, `label=type:spc_t`, `label=disable` (or a bare `disable`).
  * Docker splits an option at its first `=`, or at its first `:` when it has no `=`.
@@ -327,8 +419,9 @@ function finding(
   rules: DockerPolicyRules,
   rule: DockerPolicyRule,
   detail: string,
+  value?: string,
 ): DockerPolicyFinding {
-  return { rule, mode: rules[rule], detail };
+  return { rule, mode: rules[rule], detail, ...(value === undefined ? {} : { value }) };
 }
 
 function verdictOf(
@@ -379,12 +472,33 @@ function bindFindings(
       roots.push(root);
       continue;
     }
-    const item = finding(context.rules, "bindMounts", `mount ${source} from outside the project`);
+    const item = {
+      ...finding(context.rules, "bindMounts", `mount ${source} from outside the project`, source),
+      ...(resolved === source ? {} : { resolved }),
+    };
     findings.push(item);
     if (item.mode === "allow") roots.push(resolved);
     else asked.push(resolved);
   }
   return { findings, roots, asked };
+}
+
+/** An approval's `asks`: each finding a rule asks about, by what it names. */
+export function dockerApprovalAsks(
+  findings: ReadonlyArray<DockerPolicyFinding>,
+): ReadonlyArray<DockerApprovalAsk> {
+  return findings.flatMap(({ rule, value, detail, resolved }) =>
+    rule === "engineSocket" || rule === "entitlement"
+      ? []
+      : [{ rule, value: value ?? detail, ...(resolved === undefined ? {} : { resolved }) }],
+  );
+}
+
+/** An access question's `asks`: each compose stack the answer shares, with its members. */
+export function dockerStackAsks(
+  stacks: ReadonlyArray<{ readonly name: string; readonly members: ReadonlyArray<string> }>,
+): ReadonlyArray<DockerApprovalAsk> {
+  return stacks.map(({ name, members }) => ({ rule: "stack", value: name, members }));
 }
 
 /** The checks a container create's body needs, in the order they are worded. */
@@ -440,7 +554,12 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
   const capabilities = strings(host.CapAdd);
   if (capabilities.length > 0) {
     findings.push(
-      finding(rules, "capabilities", `add the capabilities ${capabilities.join(", ")}`),
+      finding(
+        rules,
+        "capabilities",
+        `add the capabilities ${capabilities.join(", ")}`,
+        capabilities.join(", "),
+      ),
     );
   }
   const unconfined = strings(host.SecurityOpt).filter(loosensConfinement).map(securityOptionText);
@@ -449,7 +568,14 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
     unconfined.push("systempaths=unconfined");
   }
   if (unconfined.length > 0) {
-    findings.push(finding(rules, "securityOptions", `run it with ${unconfined.join(", ")}`));
+    findings.push(
+      finding(
+        rules,
+        "securityOptions",
+        `run it with ${unconfined.join(", ")}`,
+        unconfined.join(", "),
+      ),
+    );
   }
   if (
     (Array.isArray(host.Devices) && host.Devices.length > 0) ||
@@ -465,13 +591,8 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
   }
   const shared = NAMESPACE_FIELDS.filter((field) => host[field] === "host");
   if (shared.length > 0) {
-    findings.push(
-      finding(
-        rules,
-        "hostNamespaces",
-        `share the host's ${shared.map((field) => field.replace(/Mode$/, "").toLowerCase()).join(", ")} namespace`,
-      ),
-    );
+    const names = shared.map((field) => field.replace(/Mode$/, "").toLowerCase()).join(", ");
+    findings.push(finding(rules, "hostNamespaces", `share the host's ${names} namespace`, names));
   }
   const facts = dockerCreateFacts(json);
   const binds = bindFindings(facts.binds, context);
@@ -505,7 +626,9 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
         .map((address) => `${address} (${port})`),
     );
     if (open.length > 0) {
-      findings.push(finding(rules, "publishedPorts", `publish ports on ${open.join(", ")}`));
+      findings.push(
+        finding(rules, "publishedPorts", `publish ports on ${open.join(", ")}`, open.join(", ")),
+      );
     }
   }
   return { findings, binds };

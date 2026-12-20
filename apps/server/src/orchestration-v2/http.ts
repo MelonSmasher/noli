@@ -58,8 +58,8 @@ const encodeBoundedThreadSnapshotJson = Schema.encodeEffect(
 );
 
 // Not in the endpoints' query schemas, which older servers decode: they ignore the extra key.
-const acceptsDockerApprovals = (request: { readonly url: string }) =>
-  DockerApprovalsWire.acceptsDockerApprovals(
+const dockerApprovalsSupport = (request: { readonly url: string }) =>
+  DockerApprovalsWire.dockerApprovalsSupport(
     new URLSearchParams(request.url.split("?", 2)[1] ?? ""),
   );
 
@@ -220,12 +220,12 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const dockerApprovals = acceptsDockerApprovals(args.request);
+          const support = dockerApprovalsSupport(args.request);
           return yield* answerShellSnapshot(args.query).pipe(
             Effect.map((answer) =>
-              dockerApprovals || "resumable" in answer
+              "resumable" in answer
                 ? answer
-                : DockerApprovalsWire.hideDockerApprovalsInShells(answer),
+                : DockerApprovalsWire.hideDockerApprovalsInShells(answer, support),
             ),
             Effect.catch((cause) =>
               failEnvironmentInternal("orchestration_snapshot_failed", cause),
@@ -238,7 +238,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const dockerApprovals = acceptsDockerApprovals(args.request);
+          const support = dockerApprovalsSupport(args.request);
           const body = yield* loadThreadSnapshot(
             args.params.threadId,
             "orchestration_thread_snapshot_failed",
@@ -246,9 +246,10 @@ export const layer = HttpApiBuilder.group(
             Effect.flatMap((snapshot) =>
               encodeThreadSnapshotBody({
                 snapshotSequence: snapshot.snapshotSequence,
-                projection: dockerApprovals
-                  ? snapshot.projection
-                  : DockerApprovalsWire.hideDockerApprovalsInProjection(snapshot.projection),
+                projection: DockerApprovalsWire.hideDockerApprovalsInProjection(
+                  snapshot.projection,
+                  support,
+                ),
               }).pipe(
                 // The same defect, and the same empty 500, as a failed response encoding.
                 Effect.catch((cause) =>
@@ -265,13 +266,11 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadTranscript")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          const dockerApprovals = acceptsDockerApprovals(args.request);
+          const support = dockerApprovalsSupport(args.request);
           return yield* threadManagement.getThreadTranscript(args.params.threadId).pipe(
             Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
             Effect.map((transcript) =>
-              dockerApprovals
-                ? transcript
-                : DockerApprovalsWire.hideDockerApprovalsInItems(transcript),
+              DockerApprovalsWire.hideDockerApprovalsInItems(transcript, support),
             ),
             Effect.catch(
               Effect.fnUntraced(function* (error) {
@@ -309,9 +308,10 @@ export const layer = HttpApiBuilder.group(
             pruneOffWindowMessages,
           );
           const bounded = buildBoundedThreadProjection({
-            projection: acceptsDockerApprovals(args.request)
-              ? snapshot.projection
-              : DockerApprovalsWire.hideDockerApprovalsInProjection(snapshot.projection),
+            projection: DockerApprovalsWire.hideDockerApprovalsInProjection(
+              snapshot.projection,
+              dockerApprovalsSupport(args.request),
+            ),
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
           });
@@ -384,9 +384,10 @@ export const layer = HttpApiBuilder.group(
             )
             .pipe(
               Effect.map((loaded) => {
-                const page = acceptsDockerApprovals(args.request)
-                  ? loaded
-                  : DockerApprovalsWire.hideDockerApprovalsInItems(loaded);
+                const page = DockerApprovalsWire.hideDockerApprovalsInItems(
+                  loaded,
+                  dockerApprovalsSupport(args.request),
+                );
                 const compacted =
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;
                 const deduped =

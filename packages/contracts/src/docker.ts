@@ -270,12 +270,32 @@ export const DockerApprovalAnswer = Schema.Literals([
 ]);
 export type DockerApprovalAnswer = typeof DockerApprovalAnswer.Type;
 
+/**
+ * One thing a request asks for that a rule asks about: a folder, capabilities, addresses. On an
+ * access question, `stack` is a compose stack of yours the answer shares too.
+ */
+export const DockerApprovalAsk = Schema.Struct({
+  rule: Schema.Union([DockerPolicyRule, Schema.Literal("stack")]),
+  /** As the request names it (a path, a list, a stack); the rule's own words where it names nothing. */
+  value: Schema.String,
+  /** A folder that resolves elsewhere (a symlink): where, which is what Always allows. */
+  resolved: Schema.optional(Schema.String),
+  /** A stack: the resources of yours in it that the answer shares. */
+  members: Schema.optional(Schema.Array(Schema.String)),
+});
+export type DockerApprovalAsk = typeof DockerApprovalAsk.Type;
+
 /** The `docker` field of a thread's `approval_request` item. */
 export const DockerApprovalDetail = Schema.Struct({
   operation: Schema.String,
   resource: Schema.String,
   rule: Schema.optional(Schema.String),
   breaks: Schema.Array(Schema.String),
+  /**
+   * What `breaks` says, one entry per rule asked about, for a client to show in its own words.
+   * Sent only to clients that advertise `DOCKER_APPROVAL_ASKS_CAPABILITY`.
+   */
+  asks: Schema.optional(Schema.Array(DockerApprovalAsk)),
   /** `proxy`: a call held on the thread's Docker socket; `codex`: a Docker command Codex's sandbox blocks. */
   source: Schema.Literals(["proxy", "codex"]),
   /** The answers it takes; a client offers those its scopes allow. */
@@ -480,6 +500,8 @@ export const DockerResourcesSubscribeInput = Schema.Struct({
   scope: DockerResourceScope,
   /** Lanes of each kind to send; `DOCKER_LANES_PER_KIND` unless "N more" was expanded. */
   laneLimit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  /** A thread scope: send `access` with each message. Only to a server with `dockerAccessDigest`. */
+  access: Schema.optional(Schema.Boolean),
 });
 export type DockerResourcesSubscribeInput = typeof DockerResourcesSubscribeInput.Type;
 
@@ -501,6 +523,11 @@ export const DockerResourcesEvent = Schema.Union([
     /** Lanes in scope not sent, behind "N more". */
     moreLanes: NonNegativeInt,
     diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
+    /**
+     * Asked for with `access`: a digest of the thread's access to yours (what, and its state). It
+     * changes whenever that does, wherever it changed, so a client reads the access list again.
+     */
+    access: Schema.optional(NonNegativeInt),
   }),
   /** What changed since the last message, coalesced. */
   Schema.Struct({
@@ -517,6 +544,7 @@ export const DockerResourcesEvent = Schema.Union([
     diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
     /** Cleanups that finished on this machine since the last message, for their notice. */
     cleanups: Schema.optional(Schema.Array(DockerCleanupResult)),
+    access: Schema.optional(NonNegativeInt),
   }),
 ]);
 export type DockerResourcesEvent = typeof DockerResourcesEvent.Type;

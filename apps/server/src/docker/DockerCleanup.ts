@@ -8,6 +8,7 @@ import type {
 } from "@noli/contracts";
 
 import { dockerEntryKey, type DockerEntry } from "./DockerInventory.ts";
+import { DOCKER_BUILT_IN_NETWORKS } from "./DockerPolicy.ts";
 import * as DockerResources from "./DockerResources.ts";
 
 /** A resource the plan may remove: the owners asked about have it and nothing else uses it. */
@@ -89,7 +90,9 @@ export function planDockerCleanup(input: {
   for (const entry of input.entries) {
     if (entry.kind === "container") containers.push(entry);
     if (entry.owner.kind === "user") {
-      if (input.yours) yoursEntries.push(entry);
+      // The engine's own networks can't be removed, so they are never offered.
+      const builtIn = entry.kind === "network" && DOCKER_BUILT_IN_NETWORKS.has(entry.name);
+      if (input.yours && !builtIn) yoursEntries.push(entry);
       continue;
     }
     if (input.removes(entry)) {

@@ -16,6 +16,11 @@ export const loadThreadPullRequestsPanel = () =>
     default: module.ThreadPullRequestsPanel,
   }));
 
+export const loadDockerSurface = () =>
+  import("../docker/DockerSurface").then((module) => ({
+    default: module.DockerSurface,
+  }));
+
 export function preloadPullRequestDetailPanel(): void {
   preloadChunk(loadPullRequestDetailPanel);
 }
@@ -38,6 +43,9 @@ export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void 
       return;
     case "pull-requests":
       preloadThreadPullRequestsPanel();
+      return;
+    case "docker":
+      preloadChunk(loadDockerSurface);
       return;
     default:
       return;

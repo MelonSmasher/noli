@@ -537,6 +537,7 @@ import {
   DockerScheduleRemovalInput,
   DockerThreadDeletionInput,
   DockerThreadDeletionPreview,
+  DockerActionRefused,
   DockerAdoptInput,
   DockerAdoptPreview,
   DockerAnswerApprovalInput,
@@ -2637,7 +2638,7 @@ const WsDockerSetKeepRpc = Rpc.make(WS_METHODS.dockerSetKeep, {
 const WsDockerListAccessRpc = Rpc.make(WS_METHODS.dockerListAccess, {
   payload: DockerListAccessInput,
   success: DockerAccessList,
-  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+  error: Schema.Union([DockerError, DockerActionRefused, EnvironmentAuthorizationError]),
 });
 
 /** The thread's own containers Revoke would stop, for its confirmation. */

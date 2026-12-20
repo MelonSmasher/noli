@@ -104,7 +104,7 @@ const streamRoute = HttpRouter.add(
       ...(admitted.params.get("compactTurnItems") === "1" ? { acceptCompactTurnItems: true } : {}),
       ...(admitted.params.get("dedupeBodies") === "1" ? { acceptDedupedBodies: true } : {}),
       ...(admitted.params.get("compactIds") === "1" ? { acceptCompactIds: true } : {}),
-      dockerApprovals: DockerApprovalsWire.acceptsDockerApprovals(admitted.params),
+      dockerApprovals: DockerApprovalsWire.dockerApprovalsSupport(admitted.params),
     }).pipe(Effect.option);
     if (items._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
@@ -131,11 +131,9 @@ const historyRoute = HttpRouter.add(
     if (!cursor) return refusal(400, "invalid_request");
     const threads = yield* ThreadManagement.ThreadManagementService;
     const compactIds = admitted.params.get("compactIds") === "1";
-    const dockerApprovals = DockerApprovalsWire.acceptsDockerApprovals(admitted.params);
+    const support = DockerApprovalsWire.dockerApprovalsSupport(admitted.params);
     const body = yield* threads.getThreadHistoryPage(admitted.threadId, cursor).pipe(
-      Effect.map((page) =>
-        dockerApprovals ? page : DockerApprovalsWire.hideDockerApprovalsInItems(page),
-      ),
+      Effect.map((page) => DockerApprovalsWire.hideDockerApprovalsInItems(page, support)),
       Effect.map((page) => (compactIds ? { ...page, idTable: true as const } : page)),
       Effect.flatMap(encodeHistoryPage),
       Effect.option,
@@ -157,14 +155,14 @@ const itemRoute = HttpRouter.add(
     const itemId = admitted.params.get("item");
     if (!itemId) return refusal(400, "invalid_request");
     const threads = yield* ThreadManagement.ThreadManagementService;
-    const dockerApprovals = DockerApprovalsWire.acceptsDockerApprovals(admitted.params);
+    const support = DockerApprovalsWire.dockerApprovalsSupport(admitted.params);
     const body = yield* threads
       .getTurnItem({ threadId: admitted.threadId, itemId: TurnItemId.make(itemId) })
       .pipe(
         Effect.map((result) =>
-          dockerApprovals || result.item === null
+          result.item === null
             ? result
-            : { item: DockerApprovalsWire.hideDockerApprovalTurnItem(result.item) },
+            : { item: DockerApprovalsWire.hideDockerApprovalTurnItem(result.item, support) },
         ),
         Effect.flatMap(encodeItem),
         Effect.option,

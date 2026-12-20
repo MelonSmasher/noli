@@ -7330,6 +7330,7 @@
   "a6eca6c52b605d23": "Ce fil n’a aucun élément associé.",
   "7c0ef22b4d86d3b2": "Les appareils ne sont disponibles que depuis un fil.",
   "812a2837be6f89a7": "Ce fil n’a pas encore de sous-agents.",
+  "f6e4a99d4fbf9945": "La machine de ce fil ne fournit pas Docker, ou cette connexion ne peut pas le lire.",
   "55c60f20f43cc38d": "Disponible uniquement dans l’app desktop.",
   "867cd06c54968cc5": "Disponible lorsqu’un projet est ouvert.",
   "087a6522627d7159": "Disponible pour les dépôts Git.",
@@ -7338,6 +7339,7 @@
   "386a6a7a91f8971f": "Disponible depuis un fil.",
   "af78759c2937cec5": "Aucun sous-agent dans ce fil pour le moment.",
   "a431afada3e32d25": "Disponible après le premier message.",
+  "9fb877a2cde9a70d": "Disponible quand la machine du fil fournit Docker.",
   "e16e8202786b7d0a": "Réactiver le son de l’onglet",
   "b9a80f392159f169": "Couper le son de l’onglet",
   "4aade0e144617518": "Navigateur",
@@ -7350,6 +7352,8 @@
   "9a471246c0b75e69": "Sous-agents",
   "87c43dba480dd8e0": "Suivez et ouvrez les sous-agents en cours pour ce fil.",
   "e00d3a5841d2ccdc": "Posez une question annexe pendant que ce fil continue de travailler.",
+  "80dc3a632b9bf98a": "Docker",
+  "20904c6966d30a33": "Voir les conteneurs de ce fil et ce qu’ils utilisent.",
   "39727ba5f67a4a40": ["Fil sur ", ["label"]],
   "f95dc5670367329e": "approbation requise",
   "89d8a5ccb300286d": "réponse requise",
@@ -9869,28 +9873,117 @@
   "4222a1f88e11aacb": "Toujours pour ce projet",
   "53ba69bbc26f9ad6": "Autoriser pour ce fil",
   "173c8f4c7ea2e6c9": "Toujours pour Docker dans ce projet",
+  "3009d9f29152473f": "commande",
+  "e687aa4e4489f266": "pourquoi la question",
+  "b2a484a4d811fc07": "demande",
+  "0b1920479ae39419": "stack",
+  "1d07fb0eceac1fb5": "règles",
+  "071602ac065beb3b": "après oui",
   "af3ccec767786267": "Requête Docker",
-  "4ab63dac213f3c11": [
-    "La sandbox de Codex bloque Docker. Exécuter ",
+  "51a35f758baae988": "Il est hors du projet et de ses worktrees, et les dossiers hors du projet sont réglés sur Demander.",
+  "872112fe0863ccf3": [
+    "Il est hors de ",
+    ["project"],
+    " et de ses worktrees, et les dossiers hors du projet sont réglés sur Demander."
+  ],
+  "d7535c9b96622368": "Les conteneurs privilégiés sont réglés sur Demander.",
+  "60f74871386e8efa": "Les capabilities ajoutées sont réglées sur Demander.",
+  "6f396c6c685f8ce7": "Les options de sécurité non confinées sont réglées sur Demander.",
+  "bb1485e10977adb0": "Les périphériques de l’hôte sont réglés sur Demander.",
+  "096548024affd8d1": "Les GPU sont réglés sur Demander.",
+  "8bbce7a27c66c419": "Les paramètres du noyau sont réglés sur Demander.",
+  "d0daf816aca12a26": "Les namespaces de l’hôte sont réglés sur Demander.",
+  "ff51e63a32b1ac39": "Les pilotes et options de volume sont réglés sur Demander.",
+  "48ad74b687587171": "Les ports ouverts sur le réseau sont réglés sur Demander.",
+  "9ca53d32661440ca": "dossier",
+  "3199e016d67ce584": "privilégié",
+  "ad4c6feb7d06ba9e": "capabilities",
+  "40a3aa94b3a38f5a": "sécurité",
+  "da62924120f90918": "périphériques",
+  "e6372acf966c53e8": "GPU",
+  "762a234acea58b57": "sysctls",
+  "e911ac54eba0dbf4": "namespaces",
+  "c9dc3e9de0aa9ea3": "pilote de volume",
+  "0c86869c58ae189c": "ports sur",
+  "5b57e51e5156efe3": ["Toujours autoriser ceci dans ", ["project"]],
+  "f38f522574796033": ["Toujours autoriser ce dossier dans ", ["project"]],
+  "bce00482265234be": ["Toujours autoriser ces dossiers dans ", ["project"]],
+  "b87c39503aca42e8": ["Toujours autoriser les conteneurs privilégiés dans ", ["project"]],
+  "a290a0251f145bdc": ["Toujours autoriser les capabilities ajoutées dans ", ["project"]],
+  "9eba9a310cfa1675": [
+    "Toujours autoriser les options de sécurité non confinées dans ",
+    ["project"]
+  ],
+  "5d0c5ff783f8fa1a": ["Toujours autoriser les périphériques de l’hôte dans ", ["project"]],
+  "16f6a2794423c921": ["Toujours autoriser les GPU dans ", ["project"]],
+  "baeef5d15f7bda29": ["Toujours autoriser les paramètres du noyau dans ", ["project"]],
+  "477e716cda61808e": ["Toujours autoriser les namespaces de l’hôte dans ", ["project"]],
+  "65a9cd585e12cc93": ["Toujours autoriser les pilotes de volume dans ", ["project"]],
+  "af1df85aef9f292a": ["Toujours autoriser les ports ouverts dans ", ["project"]],
+  "80c35337d00f6447": "Modifier la règle",
+  "ed983b6adf30dc2b": "Exécuter cette commande Docker hors du bac à sable de Codex ?",
+  "494801fd808e1d2a": [
+    "Le bac à sable de Codex bloque Docker. Noli vérifie ce qu’il envoie par le socket Docker de ce fil, mais hors du bac à sable il peut aussi écrire des fichiers hors de l’espace de travail (",
     {
+      "t": "code",
       "i": 1,
-      "v": "v"
+      "c": "docker cp"
     },
-    " en dehors ? Noli vérifie ce qu’elle envoie par le socket Docker de ce fil, mais hors de la sandbox elle peut aussi écrire des fichiers hors de l’espace de travail (",
+    ",",
+    " ",
     {
       "t": "code",
       "i": 2,
-      "c": "docker cp"
-    },
-    ", ",
-    {
-      "t": "code",
-      "i": 3,
       "c": "build -o"
     },
     ")."
   ],
+  "5a552b4d8592b1c3": [
+    "Donner à ce fil l’accès à votre",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ?"
+  ],
+  "7860a9a1e5288423": "Ce fil peut agir dessus jusqu’à ce que vous le révoquiez dans le panneau Docker du fil.",
+  "8074a801afa86861": [
+    "Monter",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "dans",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " ?"
+  ],
+  "fd408132a3d289e7": [
+    "Autoriser",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ?"
+  ],
+  "9256984fd5c18bff": [
+    "pointe vers ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", le dossier qu’autorise « Toujours autoriser »"
+  ],
   "a2bf0a2fd737c8ab": "Répondre aux requêtes Docker nécessite un accès terminal à cette machine.",
+  "a58d558bd3c667b5": "Rien d’autre à vous n’est partagé.",
+  "fce7d8e72a9a8abe": "L’agent attend.",
   "348af08b0abfeedd": "Ajouter un projet",
   "4c363d865e9f082e": "Choisir un projet",
   "3054a3b9fe618eeb": ["Dans le groupe ", ["name"]],
@@ -12215,8 +12308,9 @@
   "b9c3a5637be6f951": "Supprimer…",
   "4136d5945bff7040": "Nettoyer…",
   "54da6e3aecb976b5": "Impossible de lire ce qu’Adopter déplacerait.",
+  "436c25c695b1330c": "Ce qu’Adopter déplacerait a changé. Vérifiez à nouveau.",
   "379181f49e7c8234": "L’adoption a échoué.",
-  "8c1e8bcda51c2ab7": "Impossible de lire ce que Révoquer arrêterait.",
+  "a281b8f71c2a7be2": "Ce que Révoquer arrêterait a changé. Vérifiez à nouveau.",
   "28d76a4a84d1f3be": "La révocation a échoué.",
   "2dbf2703ed071cc2": ["Révoquer l’accès à ", ["name"]],
   "7a2388859c34fd10": "Tout révoquer",
@@ -12249,7 +12343,8 @@
     },
     " ?"
   ],
-  "86b2c6ef41030258": "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Aucun de ses propres conteneurs ne les utilise.",
+  "708b29f9816c76e4": "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Noli n’a pas pu lire lesquels de ses propres conteneurs les utilisent ; ce qu’il ne peut pas arrêter est signalé au fil.",
+  "a57ccde1edc334de": "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Noli n’a trouvé aucun de ses propres conteneurs qui les utilise ; ceux qu’il n’a pas pu vérifier sont signalés au fil.",
   "dd2e369eb6955533": [
     "Le fil perd l’accès immédiatement et ses journaux et shells ouverts dessus se ferment. Ces conteneurs à lui les utilisent et sont arrêtés : ",
     {
@@ -12270,8 +12365,48 @@
       }
     ]
   ],
-  "f57e0ce1e6ea57b6": ["Parcourir les fichiers de ", ["name"]],
-  "1bce0f7d43d55820": ["aussi sur ", ["networks"]],
+  "42936f4f20eeba61": "en cours",
+  "58196a38a2aa6223": "en pause",
+  "edb6cbfa9818abed": "créé",
+  "c1b8447a44760005": "arrêté",
+  "9573c89ced78b9e0": "mort",
+  "994768e1f298538d": "inconnu",
+  "c0882526f0e54d9d": "Impossible d’en lire davantage.",
+  "cdd50d9352ee2c63": "CPU",
+  "26cdebe8282773d9": "Mém",
+  "f396dd3c4f0fd2be": "Volume",
+  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
+  "a2abf7c762846f68": "Image",
+  "f53936858c49a16b": "Ports",
+  "9f579d95ca6fcf8a": ["Tout arrêter pour ", ["name"]],
+  "93bcdfdbb1f8538d": ["Tout démarrer pour ", ["name"]],
+  "446a9e59a6599a94": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ressource gardée passe à son projet."],
+        "other": [["count"], " ressources gardées passent à leur projet."]
+      }
+    ]
+  ],
+  "084ceed2de2775f8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ressource gardée passe à ", ["project"], "."],
+        "other": [["count"], " ressources gardées passent à ", ["project"], "."]
+      }
+    ]
+  ],
+  "5dd0ec63bc5ec858": "Fil supprimé",
+  "aa62fd15a33011d9": ["supprimé, ", ["counts"], " en attente"],
+  "97ad24b09e9ca952": "gardé dans le projet",
+  "2a7dee8e5c0b7d03": "archivé",
+  "7f49a40f808485ca": "arrêté",
+  "2f18914c8b07a0c2": ["disque ", ["bytes"]],
+  "fcec2af28d2309e2": [["count"], " en cours"],
   "566c5a175ac7e1f1": [
     [
       "count",
@@ -12282,41 +12417,47 @@
       }
     ]
   ],
-  "d40944c294657f50": "aucun réseau",
-  "2ed249ed32b51a7b": "partagé",
-  "42936f4f20eeba61": "en cours",
-  "58196a38a2aa6223": "en pause",
-  "edb6cbfa9818abed": "créé",
-  "c1b8447a44760005": "arrêté",
-  "9573c89ced78b9e0": "mort",
-  "499f5b6994ee7e6e": "conservé",
-  "c0882526f0e54d9d": "Impossible d’en lire davantage.",
-  "5dd0ec63bc5ec858": "Fil supprimé",
-  "fcec2af28d2309e2": [["count"], " en cours"],
-  "aa62fd15a33011d9": ["supprimé, ", ["counts"], " en attente"],
-  "abac7d9942e55507": "projet, conservé ou laissé par une règle désactivée",
-  "2a7dee8e5c0b7d03": "archivé",
-  "7f49a40f808485ca": "arrêté",
-  "2f18914c8b07a0c2": ["disque ", ["bytes"]],
-  "4078a564e0e04343": "Adopter la pile dans le fil",
-  "1dce4e54b13aec45": "Adopter dans le fil",
-  "02f68c2ea99ae35e": [
-    "et ",
+  "0c47cfe6a5dc9cd4": "Adopter la stack…",
+  "0ed4c45833110c4c": "Adopter…",
+  "ab3243d7278d784c": ["Non affichés : ", ["counts"]],
+  "8cccdd816828c82c": "Les vôtres",
+  "09a0b781cb169691": "Cache de build",
+  "ece67b511bb7b549": "CPU des agents",
+  "3df67ba7648838ee": [
+    ["used"],
+    " sur ",
     [
       "count",
       "plural",
       {
-        "one": [["count"], " conteneur de plus"],
-        "other": [["count"], " conteneurs de plus"]
+        "one": [["count"], " cœur"],
+        "other": [["count"], " cœurs"]
       }
     ]
   ],
-  "d2b3edfa3d5fa305": "Rien ici.",
-  "65a1d6eb0c79f9eb": "La carte revient quand le moteur répond.",
-  "135eb1da2336e604": [["count"], " couloirs de plus qu’une vue ne peut en contenir"],
-  "4d76c55c33a91e34": [["count"], " de plus"],
+  "9a7160012020a576": "Mémoire",
+  "37b3e3c4a9b6f2c8": [["used"], " sur ", ["total"]],
   "d746bd4a6bfba293": [["sampled"], " sur ", ["running"], " mesurés"],
-  "7bc43c90eacc0916": ["cpu ", ["percent"]],
+  "767b5cc6ad883a10": "Aucun moteur Docker trouvé",
+  "f6e72f9bac870c49": "Moteur Docker",
+  "c0255114addcfb15": "connexion",
+  "cc0bcf33e8a37cf5": "connecté",
+  "d774e2b4b7568171": "ne répond pas",
+  "14ca469eb83e29a8": "Impossible de compter l’espace disque.",
+  "36e9ddb6399c1318": [["count"], " propriétaires de plus qu’une vue ne peut en contenir"],
+  "e44d79d9bc5bb8fa": [["count"], " propriétaires de plus"],
+  "8cc323e431b833c4": "Afficher les ressources Docker de",
+  "20e5fbbb5bfbc64b": "Choisi dans les réglages",
+  "61c5c99ae7ef43c9": "Depuis DOCKER_HOST",
+  "06cb3c87bd7e483f": "Depuis le contexte Docker actuel",
+  "94f5889c6ecc966b": "Trouvé à un emplacement connu",
+  "120eb06b162f0b8e": "Ce fil",
+  "9df697d5f989cd8f": "Ce projet",
+  "b80b9f86f2172c46": "Tous les projets",
+  "6abef774960f35a2": "Gardé",
+  "22846f707d082550": "Tout arrêter",
+  "61a51a2156de1172": "Tout démarrer",
+  "dc7bdbda37b029c9": "À la suppression du fil",
   "ace3070cbeb32e31": "Afficher moins",
   "39803c8dc8ede626": [
     "Trouvé dans un worktree de ",
@@ -12338,49 +12479,70 @@
     " n’a pas d’étiquettes Noli. Elle reste à vous, et aucune règle n’y touche, jusqu’à ce que vous l’adoptiez."
   ],
   "48845e4eae6a02d6": "Ils n’ont pas d’étiquettes Noli. Ils restent à vous, et aucune règle n’y touche, jusqu’à ce que vous les adoptiez.",
-  "60c9fbd18ac29311": [
-    "accès : ",
+  "9c53ce96f283d197": "Les vôtres",
+  "a117d92eb1d12f25": "Exclus du nettoyage et des totaux des agents.",
+  "ee4d0490463664a9": [
+    "compté ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "9c53ce96f283d197": "Les vôtres",
-  "853e0d9e538ac6b2": "les agents voient noms, images, état et ports, rien de plus",
-  "d0f4a89c5579b5db": "réseau actif",
-  "99a3c22086ba1974": "inactif",
-  "30e1b038fe560a7b": "volume",
-  "2a730ba0e65685ea": "Carte des piles",
-  "1d1c1917c99d3ce9": "cpu",
-  "13287cdf7cb157be": "mém",
-  "4df703c3094a6105": "rés",
-  "f6f0277e722cf8cf": "inactif",
-  "6f60f6478ab96a81": ["↓ ", ["received"], " ↑ ", ["sent"]],
-  "25c4920378885d31": "Aucun conteneur d’agent en cours d’exécution",
-  "679e633b89b19741": "cpu des agents",
-  "3f01dd869788a5b5": [
-    ["percent"],
-    " de ",
+  "6e423d46c0871815": "Disque",
+  "2dc9127b09b91f7e": "Les couches d’image partagées comptent une fois : supprimer les images d’un propriétaire peut libérer moins.",
+  "2b0e5560510f15fa": "Aucun conteneur d’agent en cours",
+  "7d41a3e7b66f50a5": "Détails du moteur",
+  "eaa661b97cb9dfc9": [
+    "Noli regarde ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", le contexte Docker actuel et les sockets que créent Docker, Docker rootless, Docker Desktop, Colima et OrbStack. Démarrez-en un ou choisissez un socket dans les réglages."
+  ],
+  "493fa8c2b81135e3": "Le moteur derrière ce socket ne répond pas. Démarrez-le ou choisissez un autre socket dans les réglages.",
+  "0dfce994fef105e6": "Socket",
+  "e147ee6a5a38e6cd": "Hôte",
+  "a73163391bad8640": "API",
+  "ea6d73f345392bb7": "Également trouvés",
+  "36af968b96b4fe6a": "Réglages du moteur",
+  "6dc3384e7424d869": "Les ressources apparaissent ici dès que le moteur répond.",
+  "145113db9a8f7054": "Ce fil n’a encore rien créé dans Docker.",
+  "9d7120071979b631": "Aucune ressource d’agent dans ce projet.",
+  "502470382695e5ca": "Aucune ressource d’agent sur cette machine.",
+  "1d18e785f9e6d4e2": "Ressources des agents",
+  "4c88b843ba73c1e1": "Vérifier l’espace disque",
+  "7456bd73ee59bd29": "Le Noli de cette machine ne fournit pas Docker. Mettez-le à jour pour voir son moteur ici.",
+  "f57e0ce1e6ea57b6": ["Parcourir les fichiers de ", ["name"]],
+  "fce3769f23e93d03": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " cœur"],
-        "other": [["count"], " cœurs"]
+        "one": ["+ ", ["count"], " volume anonyme"],
+        "other": ["+ ", ["count"], " volumes anonymes"]
       }
     ]
   ],
-  "941485feaba6e4c8": "mémoire",
-  "37b3e3c4a9b6f2c8": [["used"], " sur ", ["total"]],
-  "ec2930325d79956d": ["mesurés : ", ["sampled"], " sur ", ["running"], " en cours"],
+  "04fe3f5b63e7a06d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " volume anonyme, ", ["size"]],
+        "other": ["+ ", ["count"], " volumes anonymes, ", ["size"]]
+      }
+    ]
+  ],
+  "ae0bcd6cfb958191": [["percent"], " CPU"],
+  "857dfa34ea46eba3": [["size"], " sur disque"],
   "cf50136a8e879a33": "reconstruit",
   "9bfb06fb47f757bb": ["et ", ["count"], " de plus"],
   "2c113312f00d1880": "ce fil",
   "728fadc57397d9ce": "Docker",
-  "9b10335c28249d44": "Accès à vos ressources",
-  "fed6ae5d55c7ba7a": "Une demande Docker attend votre réponse dans le fil.",
-  "fa94240acdc13887": "Refusé",
-  "99c6f52eecfcaacf": "Ouvrir la carte",
+  "a37b2b04754ae3c2": "Partagé avec le fil",
+  "bb95dd1ca04d7161": "Ouvrir Docker",
   "60332a57e0a1a3fd": "Impossible de lire ce dossier.",
   "083d5ea0ddfdc86c": "Impossible de lire ce fichier.",
   "3b89afbe41e33667": "Chemin du dossier",
@@ -12930,7 +13092,6 @@
   "9d82ebf35bfb4043": "Rien ne s’est encore passé ici.",
   "72676bb6ee0259c2": "État",
   "b41dac24853bef0c": "Participation",
-  "b80b9f86f2172c46": "Tous les projets",
   "5bcb1854d06fdb27": [["hidden"], " masqués"],
   "e339f34bb2e4ad66": "Tous",
   "2b234896c0ffea22": [
@@ -16408,7 +16569,6 @@
   "f12e33ac6932d443": "Processus enfants",
   "ba2773577c0b84a6": "CPU",
   "943e8f73326031c1": "CPU total des processus enfants actifs du processus serveur actuel. Le shell de bureau et les autres processus parents ne sont pas inclus.",
-  "9a7160012020a576": "Mémoire",
   "63bef48529d7bdb4": "Mémoire résidente totale des processus enfants actifs du processus serveur actuel. Le shell de bureau et les autres processus parents ne sont pas inclus.",
   "7497c00d5a23b600": "PID du serveur",
   "a62a2e067932d7f9": "Chargement des processus actifs...",
@@ -16511,32 +16671,35 @@
   "552be3f172ce4e95": "Volumes avec un pilote autre que local, ou avec des options de pilote, qui peuvent monter n’importe quel dossier de cette machine.",
   "8723a19185052240": "Ports ouverts sur le réseau",
   "caff14bd167fa011": "Ports publiés sur une adresse autre que loopback, sur une machine que d’autres hôtes peuvent joindre.",
+  "cef655b6fbb426f5": "Ce qui atteint cette machine",
+  "6b954df12bef573f": "Ce qui atteint vos fichiers et votre réseau",
   "e98484c7155827ed": "Demander",
   "3db86d7bcededfc4": "Autoriser",
   "a5cc02fc77ea11d3": "Refuser",
   "82de7ad0041378e0": "L’accès Docker n’a pas pu être enregistré. Les règles précédentes restent en vigueur.",
-  "3e43261ab9a15409": ["Comme cette machine : ", ["mode"]],
+  "cbe2a65a114309b0": ["Rétablir ", ["rule"], " sur la règle de cette machine"],
+  "9bb0845f233cf301": ["Utiliser la règle de cette machine : ", ["mode"]],
+  "8f212596af3dc0a7": [["mode"], ", règle de cette machine"],
+  "11857db14efae8eb": ["Retirer ", ["folder"]],
   "44bfdf0d403f4e7e": "Projets avec leur propre accès Docker",
   "4c5231970192bf78": "Ouvrez un projet pour voir ou retirer ce qu’il autorise.",
   "23916907e1ab3d3c": "règles",
   "44c60408592b7305": "dossiers",
   "0af2f22b4fedb433": "ressources du projet",
-  "d7db00b88a8f515e": "Ce que fait Noli quand la requête Docker d’un agent va au-delà d’un conteneur ordinaire : vous demander dans le fil, l’autoriser ou la refuser.",
-  "7ba961a8bcf86540": "Les règles de ce projet. Une règle laissée sur « Comme cette machine » suit celle de la machine.",
+  "d91950b97b41a65b": "Pour les demandes qui dépassent un conteneur ordinaire. Les fils en accès complet ne sont jamais sollicités.",
+  "79e1a5c0fc791071": "Les règles de ce projet. Une touche entourée est la règle de cette machine, que la règle suit tant que vous n’en choisissez pas une autre. Les fils en accès complet ne sont jamais sollicités.",
   "61889506d422e1de": "Donner aux agents un socket Docker",
-  "799f7071680a1214": "Chaque fil reçoit son propre socket, qui vérifie ce qu’il demande selon ces règles. Désactivé : aucun agent ne reçoit de socket de Noli.",
+  "35096cde74838bdb": "Chaque fil reçoit le sien, qui vérifie chaque demande selon ces règles.",
   "fd380e2ee0ae2ae5": "Les agents peuvent agir sur les ressources de ce projet",
   "111fefa903f0c83a": "Pas seulement celles de leur propre fil : conteneurs, volumes et réseaux que le projet conserve.",
-  "64b3ef6d02317c8a": "Dossiers que les agents peuvent monter",
-  "3f35976e300255ad": "Autorisés pour ce projet en plus de son dossier et du worktree de chaque fil. Une règle Refuser ci-dessus reste prioritaire.",
-  "11857db14efae8eb": ["Retirer ", ["folder"]],
   "dc67b74a66a68e76": "Codex : toujours pour Docker dans ce projet",
   "910572ea96f869c1": "Noli laisse les fils Codex de ce projet exécuter des commandes Docker hors de la sandbox de Codex sans demander, en mode Accepter les modifications automatiquement. Chacune passe toujours par le socket Docker du fil.",
   "6c0dc29b3e8963ad": "Retirer Codex : toujours pour Docker dans ce projet",
+  "2fcb6f3c390980f7": "Dossiers que les agents peuvent monter sans demander, en plus du projet et de ses worktrees. Refuser sur cette règle l’emporte toujours.",
+  "111a44209dc6e701": "Supprimer",
   "115c69de3202f664": "Ouvrir",
   "fc0044675f8c903d": "Modifier l’accès Docker nécessite un accès complet à cette machine ; modifiez-le sur cette machine.",
   "c4bb72dccd606c6e": "Les agents ne reçoivent pas de socket Docker sur cette machine. Activez-le avec Tous les projets sélectionné.",
-  "111a44209dc6e701": "Supprimer",
   "be50d58befb8d988": ["Le nettoyage Docker sur ", ["machine"], " est toujours en cours"],
   "d1657569c87b1e91": ["Le nettoyage Docker sur ", ["machine"], " a libéré ", ["bytes"]],
   "8bfe5b22163b4342": [
@@ -16573,20 +16736,15 @@
     ]
   ],
   "20156e2145f15bc1": ["Environ ", ["bytes"], ". Chacune est revérifiée d’abord."],
-  "c2580c509ce4ff88": "Les vôtres, non supprimées",
+  "77286e4af874377e": ["Masquer ", ["title"]],
+  "66844ccfd63ccbd9": ["Afficher ", ["title"]],
   "ed0e83be5c4c238b": "Afficher",
+  "454dfdd24f00b8f2": "Un fil supprimé",
+  "c9f9489285456503": "projet",
   "0b1e1966f05ac46b": "Impossible de lire ce qu’un nettoyage supprimerait.",
   "e44b8eb79fd50b03": "Le nettoyage n’a pas pu démarrer.",
-  "ee738bf0b1a07711": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Élaguer ", ["count"], " ressource"],
-        "other": ["Élaguer ", ["count"], " ressources"]
-      }
-    ]
-  ],
+  "92e0b8fe2e84aa75": "Que nettoyer",
+  "a03c824c5f3a5de1": ["Disque compté ", ["when"]],
   "4df9c5d5b8af0696": [
     [
       "count",
@@ -16597,6 +16755,37 @@
       }
     ]
   ],
+  "cb07fe66c35832d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ressource du projet, listée dans Par propriétaire"],
+        "other": [["count"], " ressources du projet, listées dans Par propriétaire"]
+      }
+    ]
+  ],
+  "41e33bc165daaa63": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " à vous (", ["size"], ")"],
+        "other": [["count"], " à vous (", ["size"], ")"]
+      }
+    ]
+  ],
+  "8a2a7164a67ad598": [["size"], " de cache de build partagé"],
+  "2d410de48d28346b": "Conteneurs arrêtés",
+  "99e84a4fe763b620": "Réseaux inutilisés",
+  "b7c9b33c93cec757": "Images orphelines",
+  "a2996c3c2f44104f": "Images inutilisées",
+  "3562b992d9d8f2fc": "Volumes inutilisés",
+  "900407294949b878": "Conteneurs arrêtés créés par des fils",
+  "366878841c379ece": "Aucun conteneur connecté",
+  "af69576e1a32591a": "Couches de build sans tag créées par un fil",
+  "c326b8b8fa86693e": "Images avec tag d’un fil ; rien ne les utilise",
+  "62205a1a3cfef36b": "Peuvent contenir des données utiles, donc jamais cochés pour vous",
   "ed589cce1aa1c1d4": "Suppression en cours",
   "4365f7aae3ba113d": [
     "Supprimé dans ",
@@ -16610,88 +16799,34 @@
     ]
   ],
   "db1d69b105ad8c12": "Arrêté, le vôtre",
-  "366878841c379ece": "Aucun conteneur connecté",
   "83a1ffc88c0458dd": "Inutilisé",
   "09aeb890a8a684a3": "Orpheline",
-  "a1684498bdc8ff8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " conteneur arrêté"],
-        "other": [["count"], " conteneurs arrêtés"]
-      }
-    ]
-  ],
-  "ba4ddf4824acbc95": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " réseau inutilisé"],
-        "other": [["count"], " réseaux inutilisés"]
-      }
-    ]
-  ],
-  "cb89720c6e73adc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " image orpheline"],
-        "other": [["count"], " images orphelines"]
-      }
-    ]
-  ],
-  "d0f79ecdf9b5b156": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " image inutilisée"],
-        "other": [["count"], " images inutilisées"]
-      }
-    ]
-  ],
-  "65546451453f8713": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " volume inutilisé"],
-        "other": [["count"], " volumes inutilisés"]
-      }
-    ]
-  ],
-  "2d410de48d28346b": "Conteneurs arrêtés",
-  "99e84a4fe763b620": "Réseaux inutilisés",
-  "b7c9b33c93cec757": "Images orphelines",
-  "a2996c3c2f44104f": "Images inutilisées",
-  "3562b992d9d8f2fc": "Volumes inutilisés",
-  "2c8c27296aafbcab": "Terminés, dans un fil",
-  "96fda8b384d5b8c3": "Images sans tag qu’un fil a construites",
-  "9b85477619dc8941": "Avec tag, d’un fil ; rien ne les utilise",
-  "62205a1a3cfef36b": "Peuvent contenir des données utiles, donc jamais cochés pour vous",
   "01a4d7a4c86266aa": [["what"], " marqués Conserver"],
   "2738660db0e099d1": [["what"], " déjà en attente de suppression"],
   "650b1958f3ae48b4": [["what"], " qu’un autre fil utilise aussi"],
   "fa142c6df133228e": [["what"], " avec des tags qu’aucun fil n’a posés"],
   "0d6a631ff262c23a": [["what"], " encore utilisés"],
-  "4177c05df59aa08c": [
-    "Fil ",
+  "97083b0ba4f93632": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Non inclus :"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "7270070123270012": [
+    "Rien à nettoyer sur ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "5c1d1c0d0a3aa0d2": [
-    "Projet ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "7958d20337521715": "Les vôtres, non supprimées",
+  "00dbb28c9af1f5fd": "Ce que les agents ont créé ici tourne, est utilisé ou est marqué Conserver. Vos propres ressources et les réseaux intégrés de Docker ne sont jamais touchés.",
   "fa51c92e3f4c281f": [
     "Et ",
     {
@@ -16700,82 +16835,6 @@
     },
     " de plus"
   ],
-  "001131ef0d383ac2": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Les vôtres, non inclus :"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "c047b195cd473c8c": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Cache de build, non inclus :"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " que Docker partage entre vos builds et ceux des agents, donc Noli ne peut pas savoir à qui il appartient."
-  ],
-  "59154cba386e4363": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Ressources du projet, non incluses :"
-    },
-    " conservées, ou laissées par une règle désactivée. Nettoyer les supprime."
-  ],
-  "fb14a746d68fce1f": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Ignorés :"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "d1a46b9e8ea81c59": "Rien ne peut être supprimé ici : chaque ressource est utilisée, conservée ou à vous.",
-  "368f3d21bc69ca17": [
-    "Et ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " autres à vous"
-  ],
-  "aa3bec8687f83548": [
-    "Ignorés : ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "5d0ded1cd4e26628": "Élaguer…",
-  "0249510ff93b73f6": [
-    "Élaguer les ressources des agents sur ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "f478648497be357d": [
     "Nettoyer Docker sur ",
     {
@@ -16783,8 +16842,9 @@
       "v": "v"
     }
   ],
-  "8fed0a516d471abc": "Supprime ce que les fils ont créé et que plus rien n’utilise. Vos propres ressources ne sont jamais incluses.",
-  "16b24aae60525658": "Un aperçu. Rien n’est supprimé avant votre confirmation, et ce qui change d’ici là est ignoré.",
+  "7914a56c1a5be4c2": "Aperçu de ce qui peut être supprimé. Rien n’est supprimé avant votre confirmation, et vos propres ressources ne sont jamais incluses.",
+  "c2f69658dc873736": "Nettoyage rapide",
+  "ac11a9235aba44cd": "Par propriétaire",
   "b0fbd8fe22381b82": "Calcul de l’espace disque et lecture de ce qui peut partir…",
   "987179363c432d25": [
     "Libère environ ",
@@ -16793,65 +16853,54 @@
       "v": "v"
     }
   ],
-  "feb9b47422d773ef": "Tout ce qui est marqué Conserver",
-  "52c08cbf954bdd2b": "Supprimé à la suppression",
-  "194c4a3f58811f3e": "Passe dans le projet",
+  "d5d01ac46812b476": "Rien de sélectionné",
   "bb45f1f3e73b1a88": "Mixte",
   "322ac4ef68a717f0": "Varie selon les machines sélectionnées",
   "b72714a162df75d7": "Quand un fil est supprimé",
   "24336fa645696548": "Mettez à jour les machines sélectionnées pour définir les règles de suppression Docker.",
+  "7923de3e3d7228ed": "Tout ce qui est marqué Garder passe à son projet.",
   "6fa78f03c6234a10": "Nettoyage Docker",
   "d3dad0bdd7613ac8": "Toutes les ressources Docker d’un fil supprimé passent dans ce projet, et l’archivage n’arrête rien.",
   "aefb897336d83a00": "Utilise ces règles pour ce projet.",
   "164767b86981acae": "Utiliser les règles de suppression Docker de chaque machine.",
   "efc2eb36edee473b": "Hériter",
   "a11352ac52199199": "Désactivé",
-  "9a1a555d47f803a4": "Supprimer les conteneurs",
-  "a62bf75b3e87b69c": "Les conteneurs d’une pile compose sont supprimés ensemble.",
-  "e6c641eae64294ac": "Supprimer les réseaux",
-  "225c491fc352e7a5": "Une fois qu’aucun conteneur ne les utilise.",
-  "e329469deeb616b9": "Supprimer les volumes",
-  "e85c676ecdf81584": "Les volumes peuvent contenir des données utiles. Attendre vous laisse le temps d’en marquer un Conserver.",
-  "3bd42d69fffd52db": "Supprimer les images",
-  "910cb3f803a44fde": "Uniquement les images que le fil a construites ou téléchargées, et seulement si rien d’autre ne les utilise.",
   "755df8cdd5d23267": "Arrêter les conteneurs quand un fil est archivé",
   "0288cb8e04e6d0e0": "Le désarchivage redémarre les mêmes conteneurs.",
   "976608f077d0449e": "Conteneurs",
   "f238023949775432": "Réseaux",
   "1194418cd2569a83": "Volumes",
   "4188ef53a7b02ef1": "Images",
-  "5558452323257b22": "Immédiatement",
-  "a83a4abb7f0fc974": ["Après ", ["days"], " jours"],
+  "35ab4d82fba717e7": "Supprimé avec le fil",
+  "07f1dbb3f75d49be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Supprimé après ", ["count"], " jour"],
+        "other": ["Supprimé après ", ["count"], " jours"]
+      }
+    ]
+  ],
+  "2bec3346a4067068": "Laissé au projet",
+  "12df4f116b91362f": "Une stack Compose part d’un bloc.",
+  "1149488355196a99": "Dès qu’aucun conteneur n’y est relié.",
+  "104a88af02f7068d": "Peuvent contenir des données utiles ; le délai vous laisse le temps d’en marquer un Garder.",
+  "2f049296aa17a423": "Seulement celles que le fil a construites ou tirées, et seulement si rien d’autre ne les utilise.",
   "9e2be427e443b069": "Hériter",
   "d292627e33bc2cc2": "Personnalisé",
-  "8cccdd816828c82c": "Les vôtres",
-  "09a0b781cb169691": "Cache de build",
-  "f6e72f9bac870c49": "Moteur Docker",
   "d5eacfca9bdfa62b": "Trouver automatiquement",
-  "767b5cc6ad883a10": "Aucun moteur Docker trouvé",
-  "8850363266c40570": [
-    "Disque compté : ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
+  "085870450777c5a7": "Le Noli de cette machine ne fournit pas Docker. Mettez-le à jour pour choisir un moteur.",
+  "4975f2af8e266875": [["engine"], ", connecté"],
+  "515e51144f464bb3": "Ne répond pas",
+  "812542fcc7dbff3c": "Aucun moteur Docker trouvé. Noli regarde DOCKER_HOST, le contexte Docker actuel et les sockets que créent Docker, Docker rootless, Docker Desktop, Colima et OrbStack.",
+  "9574bf8e7bfba116": "Moteur",
+  "806ad2f6014e0aac": "Un par machine, pour tous ses projets. Ce qui y tourne apparaît dans l’onglet Docker d’un fil.",
+  "1ca1a720afaaa01d": "Nettoyage des fils",
+  "e99be4923d2f93ab": "Réglages Docker",
   "1e664e145cb6c840": "Trouver automatiquement",
-  "d752047e3a45e9ec": "connexion",
-  "c3e52c0352a1ba27": "connecté",
-  "37ae64287b15e986": "ne répond pas",
-  "77a793c16e71a326": [
-    "Noli regarde ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "DOCKER_HOST"
-    },
-    ", le contexte Docker actuel et les sockets que créent Docker, Docker rootless, Docker Desktop, Colima et OrbStack."
-  ],
-  "54b6a804776e4a6e": "L’espace disque est compté quand vous actualisez",
-  "23aff293278e078b": "Choisissez une machine pour voir son moteur Docker, ses ressources et l’accès des agents.",
-  "0cffa622d8f58534": "Noli sur cette machine ne propose pas Docker. Mettez-le à jour pour voir son moteur ici.",
+  "179da80a186807e3": "Choisissez une machine pour voir ce que ses agents peuvent faire avec Docker.",
+  "c1838dd9d7845869": "Le Noli de cette machine ne fournit pas Docker. Mettez-le à jour pour régler l’accès des agents.",
   "b7081d2139dc9690": [
     "Connecté en tant que ",
     ["account"],
@@ -19917,7 +19966,6 @@
     "."
   ],
   "c3b322e041dd88da": "Créer un jeton",
-  "e147ee6a5a38e6cd": "Hôte",
   "ded875ce84c22d60": "Jeton",
   "64f07bc30640ed5c": "Les messages de commit ainsi que les titres et descriptions des pull requests suivent l’historique de chaque projet.",
   "ca81a81ea1106af9": "Préfixes Conventional Commits, avec des titres et descriptions de pull request courts.",
@@ -21152,14 +21200,11 @@
   "d619bbb1d51bb16b": "Utiliser les appareils",
   "3b5beae9541e613b": "hub d’appareils simulateur émulateur ios android installer démarrer version",
   "1b2f5a8deec6762f": "prise en charge simulateur xcode android studio sdk avd runtime",
-  "43071075a2e892da": "Moteur Docker et espace disque",
-  "a0e308f4810f140c": "docker moteur engine socket contexte colima orbstack desktop rootless disque espace actualiser",
-  "8010e7a5248180ed": "Carte des piles Docker",
-  "7e6950546ea1eb5f": "conteneurs images volumes réseaux compose vôtres couloirs journaux arrêter démarrer élaguer nettoyer",
+  "5eeaf14231ac9565": "docker moteur socket contexte colima orbstack desktop rootless",
   "4cabe8bb55f612b3": "Règles de suppression Docker",
   "f73ccd1886abbbfe": "supprimer fil archiver désarchiver arrêter conteneurs réseaux volumes images retirer conserver jours projet nettoyage",
   "ebfa0be528ad4d0d": "Accès des agents à Docker",
-  "1ba7d8f5b5ae4ce1": "agents socket privilégié capacités périphériques gpu montages bind dossiers ports demander autoriser refuser codex sandbox approbation",
+  "c7cff4380a4bb612": "agents socket privilégié capacités périphériques gpu bind montages dossiers autorisés retirer ports demander autoriser refuser codex sandbox approbation",
   "57f4ae0cbcf14d19": "Profils du navigateur",
   "dde823a184dc8596": "Profil de navigateur par défaut",
   "a271d28a9b70a68d": "aperçu taille largeur hauteur appareil bureau mobile pivoter",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   DOCKER_LANES_PER_KIND,
+  DOCKER_MODULES_PER_LANE,
   DOCKER_SNAPSHOT_BUDGET_BYTES,
   DockerEngineId,
   DockerResourcesEvent,
@@ -184,5 +185,119 @@ describe("Docker resource lanes", () => {
     expect(event.lanes.find((lane) => lane.group === "user")?.rows.map((row) => row.id)).toEqual([
       "mine",
     ]);
+  });
+
+  it("draws what a thread may use of yours before the rest of Yours", () => {
+    const view = hugeDaemon();
+    const threadId = ThreadId.make("granted");
+    const entries = new Map<string, DockerEntry>();
+    const add = (entry: DockerEntry) => entries.set(`${entry.kind}:${entry.id}`, entry);
+    const user = { kind: "user" as const };
+    for (let index = 0; index < DOCKER_MODULES_PER_LANE; index += 1) {
+      const id = `running-${index}`;
+      add({
+        kind: "container",
+        id,
+        name: id,
+        createdAtMs: 10,
+        owner: user,
+        ...proxied,
+        state: "running",
+        rev: 1,
+      });
+    }
+    add({
+      kind: "container",
+      id: "shared",
+      name: "shared",
+      createdAtMs: 1,
+      owner: user,
+      ...proxied,
+      access: [threadId],
+      state: "exited",
+      rev: 1,
+    });
+    add({
+      kind: "network",
+      id: "shared-net",
+      name: "shared-net",
+      createdAtMs: 1,
+      owner: user,
+      ...proxied,
+      access: [threadId],
+      rev: 1,
+    });
+    const result = nextDockerResourcesEvent({ ...view, entries }, { scope: { kind: "all" } }, null);
+    if (result?.event?.type !== "snapshot") throw new Error("expected a snapshot");
+    const yours = result.event.lanes.find((lane) => lane.group === "user");
+    expect(yours?.rows.map((row) => row.id)).toEqual(
+      expect.arrayContaining(["shared", "shared-net"]),
+    );
+    expect(yours?.rows.filter((row) => row.kind === "container")).toHaveLength(
+      DOCKER_MODULES_PER_LANE,
+    );
+
+    // Granted networks past the limit, with no container drawn, are counted for "Not shown".
+    const networks = new Map<string, DockerEntry>();
+    for (let index = 0; index < DOCKER_MODULES_PER_LANE + 2; index += 1) {
+      const id = `granted-net-${index}`;
+      networks.set(`network:${id}`, {
+        kind: "network",
+        id,
+        name: id,
+        createdAtMs: index,
+        owner: user,
+        ...proxied,
+        access: [threadId],
+        rev: 1,
+      });
+    }
+    const loose = nextDockerResourcesEvent(
+      { ...view, entries: networks },
+      { scope: { kind: "all" } },
+      null,
+    );
+    if (loose?.event?.type !== "snapshot") throw new Error("expected a snapshot");
+    const looseYours = loose.event.lanes.find((lane) => lane.group === "user");
+    const shown = looseYours?.rows.filter((row) => row.kind === "network").length;
+    expect(shown).toBe(DOCKER_MODULES_PER_LANE);
+    expect((looseYours?.counts.networks ?? 0) - (shown ?? 0)).toBe(2);
+  });
+
+  it("sends a thread's access digest only when asked, and an update when only it changed", () => {
+    const view = hugeDaemon();
+    const threadId = ThreadId.make("granted");
+    const scope = { kind: "thread" as const, threadId };
+    const withAccess = (access: ReadonlyArray<ThreadId>, revision: number) => {
+      const entries = new Map<string, DockerEntry>();
+      entries.set("container:yours", {
+        kind: "container",
+        id: "yours",
+        name: "yours",
+        createdAtMs: 1,
+        owner: { kind: "user" },
+        ...proxied,
+        access,
+        state: "running",
+        rev: revision,
+      });
+      return { ...view, state: { ...view.state, revision }, entries };
+    };
+
+    const unasked = nextDockerResourcesEvent(withAccess([threadId], 1), { scope }, null);
+    expect(unasked?.event).not.toHaveProperty("access");
+
+    const input = { scope, access: true };
+    const first = nextDockerResourcesEvent(withAccess([], 1), input, null);
+    if (first?.event?.type !== "snapshot") throw new Error("expected a snapshot");
+    expect(first.event.access).toEqual(expect.any(Number));
+    // Granting yours to the thread changes nothing the thread's lanes draw.
+    const granted = nextDockerResourcesEvent(withAccess([threadId], 2), input, first.sent);
+    if (granted?.event?.type !== "update") throw new Error("expected an update");
+    expect(granted.event.lanes).toEqual([]);
+    expect(granted.event.access).not.toBe(first.event.access);
+    expect(nextDockerResourcesEvent(withAccess([threadId], 3), input, granted.sent)?.event).toBe(
+      null,
+    );
   });
 });

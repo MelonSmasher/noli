@@ -428,6 +428,8 @@ const make = Effect.gen(function* () {
   // One writer, the watcher fiber; every mutation runs without yielding in between.
   const entries = new Map<string, DockerEntry>();
   const sizes = new Map<string, number>();
+  /** The engine `sizes` and the published disk use were counted on, and where it was reached. */
+  let counted: { readonly engineId: string; readonly socketPath: string } | null = null;
   let tombstones: Array<{ readonly key: DockerResourceKey; readonly rev: number }> = [];
   // Updates from before this revision cannot be listed; a client must start over.
   let tombstoneFloor = 0;
@@ -812,15 +814,29 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const forgetDiskUse = Effect.suspend(() => {
+    sizes.clear();
+    counted = null;
+    return publish({ diskUse: null });
+  });
+
   /** Connects, opens the event stream before listing, then applies events until it drops. */
   const runConnected = Effect.fnUntraced(function* (
     endpoint: DockerEndpoint,
     onListed: Effect.Effect<void>,
   ) {
+    // Another engine's disk count must not show under this one; the same engine's stays. Its
+    // totals go with the marker, and another endpoint's go before connecting, so a connection
+    // that fails at any step leaves neither behind.
+    if (counted !== null && counted.socketPath !== endpoint.socketPath) yield* forgetDiskUse;
     const docker = yield* engine.connect(endpoint);
     const watched = docker.info.id;
+    if (counted !== null && counted.engineId !== watched) yield* forgetDiskUse;
     rows = yield* resources.rows(watched);
-    access = yield* resources.access(watched);
+    // Unread access would classify every grant away; the connection retries with backoff instead.
+    access = yield* resources
+      .access(watched)
+      .pipe(Effect.tapError((cause) => Effect.logWarning("Could not read Docker access.", cause)));
     helpers = yield* resources.helpers(watched);
     engineId = watched;
     // A helper's ID or the helper image becomes known after Docker may have reported it.
@@ -896,6 +912,8 @@ const make = Effect.gen(function* () {
       const attempt = Effect.gen(function* () {
         const { selected } = yield* engine.discover(setting);
         if (selected === null) {
+          // No engine: the last one's disk count must not show beside "No Docker engine found".
+          if (counted !== null) yield* forgetDiskUse;
           yield* publish({ engine: { status: "none" }, listed: false });
         } else {
           yield* Effect.scoped(
@@ -1003,8 +1021,13 @@ const make = Effect.gen(function* () {
       userBytes: owners.user,
       buildCacheBytes: Math.round(buildCacheBytes),
     };
+    // Watching another engine (or none) since the count started: it must not land there.
+    if (engineId !== docker.info.id) {
+      return yield* new DockerEngineUnavailable({ endpoint: docker.endpoint.socketPath });
+    }
     sizes.clear();
     for (const [key, bytes] of next) sizes.set(key, bytes);
+    counted = { engineId: docker.info.id, socketPath: docker.endpoint.socketPath };
     revision += 1;
     yield* publish({ diskUse });
     return diskUse;

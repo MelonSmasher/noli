@@ -1,4 +1,8 @@
-import { CLIENT_CAPABILITIES_QUERY_PARAM, DOCKER_APPROVALS_CAPABILITY } from "@noli/contracts";
+import {
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  DOCKER_APPROVAL_ASKS_CAPABILITY,
+  DOCKER_APPROVALS_CAPABILITY,
+} from "@noli/contracts";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ProjectedTurnItem,
@@ -13,29 +17,44 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 /**
- * Docker approvals for a client that did not advertise `DOCKER_APPROVALS_CAPABILITY` (an older
- * app or peer). It would fail to decode them, so it never receives their runtime requests and
- * sees each approval as a notice (Noli rule 7). Callers skip all of this for capable clients.
+ * Docker approvals as a client reads them (Noli rule 7). One that did not advertise
+ * `DOCKER_APPROVALS_CAPABILITY` (an older app or peer) would fail to decode them, so it never
+ * receives their runtime requests and sees each approval as a notice. One that reads approvals but
+ * not `DOCKER_APPROVAL_ASKS_CAPABILITY` gets each approval without its `asks`.
  */
+export type DockerApprovalsSupport = "notices" | "rows" | "asks";
 
 export const DOCKER_APPROVAL_WAITING_NOTICE =
   "A Docker request is waiting for an answer in an up-to-date Noli app.";
 export const DOCKER_APPROVAL_ANSWERED_NOTICE =
   "A Docker request was answered in an up-to-date Noli app.";
 
-export function acceptsDockerApprovals(params: URLSearchParams): boolean {
-  return (
-    params
-      .get(CLIENT_CAPABILITIES_QUERY_PARAM)
-      ?.split(",")
-      .includes(DOCKER_APPROVALS_CAPABILITY) === true
-  );
+export function dockerApprovalsSupport(params: URLSearchParams): DockerApprovalsSupport {
+  return dockerApprovalsSupportOf(params.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(",") ?? []);
+}
+
+export function dockerApprovalsSupportOf(
+  capabilities: ReadonlyArray<string>,
+): DockerApprovalsSupport {
+  if (!capabilities.includes(DOCKER_APPROVALS_CAPABILITY)) return "notices";
+  return capabilities.includes(DOCKER_APPROVAL_ASKS_CAPABILITY) ? "asks" : "rows";
 }
 
 const isDockerRequest = (request: OrchestrationV2RuntimeRequest) =>
   request.kind === "docker" || request.responseCapability.type === "server";
 
-export function hideDockerApprovalTurnItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+function withoutAsks(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "approval_request" || item.docker?.asks === undefined) return item;
+  const { asks: _asks, ...docker } = item.docker;
+  return { ...item, docker };
+}
+
+export function hideDockerApprovalTurnItem(
+  item: OrchestrationV2TurnItem,
+  support: DockerApprovalsSupport = "notices",
+): OrchestrationV2TurnItem {
+  if (support === "asks") return item;
+  if (support === "rows") return withoutAsks(item);
   if (item.type !== "approval_request" || item.requestKind !== "docker") return item;
   const {
     type: _type,
@@ -76,19 +95,22 @@ function hideInProjectedItems<T extends OrchestrationV2ProjectedTurnItem>(
 
 export function hideDockerApprovalsInProjection(
   projection: OrchestrationV2ThreadProjection,
+  support: DockerApprovalsSupport = "notices",
 ): OrchestrationV2ThreadProjection {
+  if (support === "asks") return projection;
   // Shared so an item in both lists stays one object, as the wire projection leaves it.
   const hidden = new Map<OrchestrationV2TurnItem, OrchestrationV2TurnItem>();
   const hide = (item: OrchestrationV2TurnItem) => {
     const cached = hidden.get(item);
     if (cached !== undefined) return cached;
-    const next = hideDockerApprovalTurnItem(item);
+    const next = hideDockerApprovalTurnItem(item, support);
     if (next !== item) hidden.set(item, next);
     return next;
   };
   const turnItems = projection.turnItems.map(hide);
   const visibleTurnItems = hideInProjectedItems(projection.visibleTurnItems, hide);
-  const hasDockerRequest = projection.runtimeRequests.some(isDockerRequest);
+  const hasDockerRequest =
+    support === "notices" && projection.runtimeRequests.some(isDockerRequest);
   if (hidden.size === 0 && !hasDockerRequest) return projection;
   return {
     ...projection,
@@ -103,25 +125,28 @@ export function hideDockerApprovalsInProjection(
 /** Undefined when the client must not receive the event at all. */
 export function hideDockerApprovalsInEvent(
   event: OrchestrationV2DomainEvent,
+  support: DockerApprovalsSupport = "notices",
 ): OrchestrationV2DomainEvent | undefined {
+  if (support === "asks") return event;
   if (event.type === "runtime-request.updated") {
-    return isDockerRequest(event.payload) ? undefined : event;
+    return support === "notices" && isDockerRequest(event.payload) ? undefined : event;
   }
   if (event.type !== "turn-item.updated") return event;
-  const payload = hideDockerApprovalTurnItem(event.payload);
+  const payload = hideDockerApprovalTurnItem(event.payload, support);
   return payload === event.payload ? event : { ...event, payload };
 }
 
 export function hideDockerApprovalsInThreadStreamItem(
   item: OrchestrationV2ThreadStreamItem,
+  support: DockerApprovalsSupport = "notices",
 ): OrchestrationV2ThreadStreamItem | undefined {
   switch (item.kind) {
     case "snapshot": {
-      const projection = hideDockerApprovalsInProjection(item.projection);
+      const projection = hideDockerApprovalsInProjection(item.projection, support);
       return projection === item.projection ? item : { ...item, projection };
     }
     case "event": {
-      const event = hideDockerApprovalsInEvent(item.event);
+      const event = hideDockerApprovalsInEvent(item.event, support);
       if (event === undefined) return undefined;
       return event === item.event ? item : { ...item, event };
     }
@@ -132,20 +157,27 @@ export function hideDockerApprovalsInThreadStreamItem(
 
 export const hideDockerApprovalsInThreadStream = <E, R>(
   stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>,
+  support: DockerApprovalsSupport = "notices",
 ): Stream.Stream<OrchestrationV2ThreadStreamItem, E, R> =>
-  Stream.filterMap(stream, (item) => {
-    const hidden = hideDockerApprovalsInThreadStreamItem(item);
-    return hidden === undefined ? Result.failVoid : Result.succeed(hidden);
-  });
+  support === "asks"
+    ? stream
+    : Stream.filterMap(stream, (item) => {
+        const hidden = hideDockerApprovalsInThreadStreamItem(item, support);
+        return hidden === undefined ? Result.failVoid : Result.succeed(hidden);
+      });
 
 /** For history pages and transcripts: any value whose `items` are projected turn items. */
 export function hideDockerApprovalsInItems<
   T extends { readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem> },
->(value: T): T {
-  const items = hideInProjectedItems(value.items, hideDockerApprovalTurnItem);
+>(value: T, support: DockerApprovalsSupport = "notices"): T {
+  if (support === "asks") return value;
+  const items = hideInProjectedItems(value.items, (item) =>
+    hideDockerApprovalTurnItem(item, support),
+  );
   return items === value.items ? value : { ...value, items };
 }
 
+/** Shells name a pending request's kind only, so a client that reads rows sees them whole. */
 export function hideDockerApprovalInShell(
   shell: OrchestrationV2ThreadShell,
 ): OrchestrationV2ThreadShell {
@@ -165,7 +197,8 @@ export function hideDockerApprovalsInShells<
     readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly archivedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
   },
->(value: T): T {
+>(value: T, support: DockerApprovalsSupport = "notices"): T {
+  if (support !== "notices") return value;
   const threads = hideInShells(value.threads);
   const archivedThreads =
     value.archivedThreads === undefined ? undefined : hideInShells(value.archivedThreads);
@@ -179,7 +212,9 @@ export function hideDockerApprovalsInShells<
 
 export function hideDockerApprovalsInShellStreamItem(
   item: OrchestrationV2ShellStreamItem,
+  support: DockerApprovalsSupport = "notices",
 ): OrchestrationV2ShellStreamItem {
+  if (support !== "notices") return item;
   switch (item.kind) {
     case "snapshot": {
       const snapshot = hideDockerApprovalsInShells(item.snapshot);

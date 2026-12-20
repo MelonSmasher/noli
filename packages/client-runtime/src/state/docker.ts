@@ -6,8 +6,11 @@ import {
   type DockerEngineStatus,
   type DockerLane,
   type DockerResource,
+  type DockerResourceScope,
   type DockerResourcesEvent,
+  type DockerResourcesSubscribeInput,
   type EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
 } from "@noli/contracts";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -45,7 +48,23 @@ export interface DockerResourcesState {
   readonly pagesEpoch: number;
   /** Cleanups that finished on this machine while subscribed, newest last. */
   readonly finishedCleanups: ReadonlyArray<DockerCleanupResult>;
+  /** A thread scope's digest of its access to yours; null from a server that sends none. */
+  readonly access: number | null;
 }
+
+/**
+ * A subscription's input. A thread's also follows its access to yours, on a server that
+ * advertises `dockerAccessDigest`, the same for every view of it, so they share one subscription.
+ */
+export const dockerResourcesInput = (
+  scope: DockerResourceScope,
+  capabilities: ExecutionEnvironmentCapabilities | null | undefined,
+  laneLimit?: number,
+): DockerResourcesSubscribeInput => ({
+  scope,
+  ...(laneLimit === undefined ? {} : { laneLimit }),
+  ...(scope.kind === "thread" && capabilities?.dockerAccessDigest === true ? { access: true } : {}),
+});
 
 const LANE_GROUP_ORDER = ["thread", "inferred", "deleted", "project", "user"] as const;
 const laneGroup = (lane: DockerLane) => LANE_GROUP_ORDER.indexOf(lane.group);
@@ -82,6 +101,7 @@ export function applyDockerResourcesEvent(
       patchedRows: new Map(),
       pagesEpoch: (state?.pagesEpoch ?? 0) + 1,
       finishedCleanups: state?.finishedCleanups ?? [],
+      access: event.access ?? null,
     };
   }
   const removed = new Set(event.removedLanes);
@@ -124,6 +144,7 @@ export function applyDockerResourcesEvent(
       event.cleanups === undefined || event.cleanups.length === 0
         ? state.finishedCleanups
         : [...state.finishedCleanups, ...event.cleanups].slice(-FINISHED_CLEANUPS_MAX),
+    access: event.access ?? state.access,
   };
 }
 

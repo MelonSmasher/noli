@@ -130,7 +130,7 @@ export class DockerService extends Context.Service<
     ) => Effect.Effect<void, DockerOwnershipError>;
     readonly listAccess: (
       input: DockerListAccessInput,
-    ) => Effect.Effect<DockerAccessList, DockerEngineUnavailable>;
+    ) => Effect.Effect<DockerAccessList, DockerEngineUnavailable | DockerActionRefused>;
     /** The thread's own containers Revoke would stop, for its confirmation. */
     readonly previewRevoke: (
       input: DockerRevokeAccessInput,

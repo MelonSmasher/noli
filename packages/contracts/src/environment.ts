@@ -28,6 +28,8 @@ export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
  * without it never receives them and sees a system notice in their place.
  */
 export const DOCKER_APPROVALS_CAPABILITY = "dockerApprovals";
+/** A Docker approval's `asks`, which a client without it never receives. */
+export const DOCKER_APPROVAL_ASKS_CAPABILITY = "dockerApprovalAsks";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",
@@ -145,6 +147,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   docker: Schema.optionalKey(Schema.Boolean),
   /** Serves `subscribeDockerStats`: live CPU, memory and network of agents' containers. */
   dockerStats: Schema.optionalKey(Schema.Boolean),
+  /** Sends a thread's access digest on `subscribeDockerResources` when asked with `access`. */
+  dockerAccessDigest: Schema.optionalKey(Schema.Boolean),
   /** Serves browsing a thread's or project's Docker volume, read-only. */
   dockerVolumeFiles: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),

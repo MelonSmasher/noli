@@ -403,8 +403,11 @@ class LineSplitter {
 }
 
 export type ResponseMode =
-  /** Passed on as it arrives, headers first. */
-  | { readonly kind: "pass" }
+  /**
+   * Passed on as it arrives, headers first. `streaming`: an answer with no natural end (`logs -f`,
+   * a live `stats`, `wait`), where a client that half-closes has left.
+   */
+  | { readonly kind: "pass"; readonly streaming?: boolean }
   /**
    * Read whole and held until `release`, so the proxy records what Docker made before the
    * client can use it (a create's answer: the CLI attaches the moment it has the ID).
@@ -416,7 +419,12 @@ export type ResponseMode =
    * A 200 is passed on line by line, each through `filter` (null drops it); its end is held
    * until `endLines`, so the proxy can add lines once Docker has finished.
    */
-  | { readonly kind: "lines"; readonly filter: (line: string) => string | null }
+  | {
+      readonly kind: "lines";
+      readonly filter: (line: string) => string | null;
+      /** As for `pass`: `events` without `until`. */
+      readonly streaming?: boolean;
+    }
   /** A hijacked call: once Docker answers it, both connections become a raw byte pipe. */
   | { readonly kind: "hijack" }
   /**
@@ -451,7 +459,7 @@ export class ProxyConnection {
     null;
 
   readonly clientSocket: NodeNet.Socket;
-  private readonly engineSocketPath: string;
+  private engineSocketPath: string;
   private held: Buffer | null = null;
 
   constructor(clientSocket: NodeNet.Socket, engineSocketPath: string) {
@@ -485,6 +493,16 @@ export class ProxyConnection {
     socket.on("error", () => socket.destroy());
     this.upstream = { socket, reader: new SocketReader(socket) };
     return this.upstream;
+  }
+
+  /**
+   * The engine the next request was checked against: after a switch, the open engine connection
+   * is dropped so the request isn't forwarded to the engine it wasn't checked against.
+   */
+  useEngine(socketPath: string): void {
+    if (socketPath === this.engineSocketPath) return;
+    this.closeEngine();
+    this.engineSocketPath = socketPath;
   }
 
   async respond(data: Buffer): Promise<void> {
@@ -522,14 +540,45 @@ export class ProxyConnection {
     })();
     // Docker may answer before the body is sent; a failure then must not go unheard.
     sending.catch(() => undefined);
-    const [, result] = await Promise.all([sending, this.answer(head, engine, mode)]);
-    return result;
+    // A client that leaves mid-answer (a quiet `logs -f`) would otherwise hold the engine's
+    // connection until the engine next writes. The server is half-open, so leaving shows as `end`,
+    // but so does a client that half-closes after its request: `end` counts only for a streaming
+    // call once its answer has begun. A full close counts always; a captured answer is read whole.
+    const gone = () => engine.socket.destroy();
+    const unwatch = () => {
+      this.clientSocket.off("end", gone);
+      this.clientSocket.off("close", gone);
+    };
+    const watching = mode.kind !== "capture";
+    const streaming = (mode.kind === "pass" || mode.kind === "lines") && mode.streaming === true;
+    const openEnded = () => {
+      if (!watching || !streaming) return;
+      if (this.clientSocket.readableEnded) gone();
+      else this.clientSocket.on("end", gone);
+    };
+    if (watching) {
+      if (this.clientSocket.destroyed) gone();
+      this.clientSocket.on("close", gone);
+    }
+    try {
+      const [, result] = await Promise.all([
+        sending,
+        this.answer(head, engine, mode, unwatch, openEnded),
+      ]);
+      return result;
+    } finally {
+      unwatch();
+    }
   }
 
   private async answer(
     request: RequestHead,
     engine: { readonly socket: NodeNet.Socket; readonly reader: SocketReader },
     mode: ResponseMode,
+    /** Stops treating the client's `end` as leaving: a raw pipe's client half-closes for stdin. */
+    piping: () => void,
+    /** Starts treating the client's `end` as leaving, for an answer with no set length. */
+    openEnded: () => void,
   ): Promise<ForwardResult> {
     let head: ResponseHead;
     for (;;) {
@@ -547,12 +596,14 @@ export class ProxyConnection {
       mode.kind === "hijack" &&
       (head.status === 101 || (head.status === 200 && framing.kind === "close"))
     ) {
+      piping();
       await writeTo(this.clientSocket, serializeResponseHead(head));
       await this.pipeRaw(engine);
       return { status: head.status, body: null, linesOpen: false, finished: true };
     }
 
     if (mode.kind === "upgrade" && head.status === 101) {
+      piping();
       await writeTo(this.clientSocket, serializeResponseHead(head));
       // The daemon sends its HTTP/2 SETTINGS in the same read as its 101.
       const fromClient = this.client.release();
@@ -564,6 +615,8 @@ export class ProxyConnection {
       );
       return { status: head.status, body: null, linesOpen: false, finished: true };
     }
+
+    if (framing.kind === "chunked" || framing.kind === "close") openEnded();
 
     if (mode.kind === "rewrite" && head.status === 200) {
       const whole = await readWholeBody(engine.reader, framing, REWRITE_MAX_BYTES);
@@ -704,14 +757,21 @@ export class ProxyConnection {
         open -= 1;
         if (open === 0) resolve();
       };
-      client.once("close", () => {
+      // A side already destroyed (reset while the head was read) emits no further `close`.
+      const onClose = (socket: NodeNet.Socket, done: () => void) => {
+        if (socket.destroyed) queueMicrotask(done);
+        else socket.once("close", done);
+      };
+      onClose(client, () => {
         upstream.destroy();
         closed();
       });
-      upstream.once("close", () => {
+      onClose(upstream, () => {
         if (!client.writableEnded) client.end();
         closed();
       });
+      // An engine that already ended (a fast `exec … true`) ends the client through `pipe`,
+      // which ends its destination at once for a source whose `end` was already emitted.
       client.pipe(upstream);
       upstream.pipe(client);
     });

@@ -51,6 +51,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   CircleDotIcon,
+  ContainerIcon,
   Smartphone,
   ChevronDown,
   ChevronLeft,
@@ -191,6 +192,8 @@ export interface RightPanelTabsProps {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Absent where Docker is not offered (non-thread pages). */
+  onAddDocker?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -200,6 +203,7 @@ export interface RightPanelTabsProps {
   deviceAvailable: boolean;
   subagentsAvailable?: boolean;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  dockerAvailable?: boolean;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
@@ -231,6 +235,7 @@ const SURFACE_DISABLED_REASONS = {
   device: msg("Devices are only available from a thread."),
   subagents: msg("This thread has no subagents yet."),
   sideChat: msg("Side chats start after the first message."),
+  docker: msg("This thread's machine does not serve Docker, or this connection may not read it."),
 } as const;
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
@@ -258,6 +263,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   device: msg("Available from a thread."),
   subagents: msg("No subagents in this thread yet."),
   sideChat: msg("Available after the first message."),
+  docker: msg("Available where the thread's machine serves Docker."),
 } as const;
 
 type TabContextMenuAction =
@@ -385,6 +391,8 @@ function RightPanelEmptyState(props: {
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
+  /** Absent where Docker is not offered. */
+  onAddDocker?: (() => void) | undefined;
   browserAvailable: boolean;
   terminalAvailable: boolean;
   diffAvailable: boolean;
@@ -395,6 +403,7 @@ function RightPanelEmptyState(props: {
   subagentsAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
+  dockerAvailable: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -484,6 +493,19 @@ function RightPanelEmptyState(props: {
             disabledReason:
               props.sideChatDisabledReason ?? messages(SURFACE_UNAVAILABLE_HINTS.sideChat),
             onClick: props.onAddSideChat,
+          },
+        ]
+      : []),
+    ...(props.onAddDocker
+      ? [
+          {
+            label: msg("Docker"),
+            description: msg("See this thread's containers and what they use."),
+            icon: ContainerIcon,
+            shortcut: "C",
+            available: props.dockerAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.docker),
+            onClick: props.onAddDocker,
           },
         ]
       : []),
@@ -683,6 +705,8 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "subagents":
       return resolve(msg("Subagents"));
+    case "docker":
+      return resolve(msg("Docker"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -796,6 +820,8 @@ function SurfaceIcon({
           ) : null}
         </>
       );
+    case "docker":
+      return <ContainerIcon className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":
@@ -1447,6 +1473,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddDocker
+      ? [
+          {
+            label: msg("Docker"),
+            icon: ContainerIcon,
+            shortcut: "C",
+            available: props.dockerAvailable === true,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.docker),
+            onClick: props.onAddDocker,
+          },
+        ]
+      : []),
   ] as const;
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
@@ -1987,6 +2025,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
+            onAddDocker={props.onAddDocker}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
@@ -1997,6 +2036,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             subagentsAvailable={props.subagentsAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
+            dockerAvailable={props.dockerAvailable === true}
           />
         ) : (
           props.children

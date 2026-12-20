@@ -1,47 +1,38 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthSettingsWriteScope,
-  DOCKER_STATS_LANES_MAX,
-  type DockerDiskUse,
-  type DockerEngineStatus,
   type DockerResourceScope,
   type DockerSummary,
   type EnvironmentId,
 } from "@noli/contracts";
-import * as DateTime from "effect/DateTime";
-import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
-import { formatBytes } from "../../lib/formatBytes";
+import { cn } from "../../lib/utils";
 import { dockerEnvironment } from "../../state/docker";
 import { useServerConfigs } from "../../state/entities";
-import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { BrailleColumns } from "../motion/BrailleMeter";
-import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { DOCKER_ALL_LANES, DockerStackMap } from "../docker/DockerStackMap";
-import { DockerLiveLine, DockerStatsContext, useVisibleDockerLanes } from "../docker/DockerStats";
-import {
-  DockerSurfaceContext,
-  useDocumentVisible,
-  useDockerSurfaceValue,
-} from "../docker/dockerSurface";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { dockerEngineName } from "../docker/DockerSchematic";
+import { useDocumentVisible } from "../docker/dockerSurfaceContext";
 import { DockerAccessSettings } from "./DockerAccessSettings";
 import { DockerCleanupSettings } from "./DockerCleanupSettings";
+import { DOCKER_SETTINGS_TABS, type DockerSettingsTab } from "./dockerSettingsTabs";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingsPageContainer } from "./settingsLayout";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
-/** Dot columns in the disk bar. */
-const DISK_BAR_COLUMNS = 96;
+/** Spaced re-reads of the summary after the engine setting changes, about ten seconds in all. */
+const ENGINE_REREAD_DELAYS_MS = [1000, 2000, 3000, 4000];
 
 /**
- * The page follows one machine: a named one, or the only one the scope covers. At project scope
- * it shows that project's resources.
+ * Agent access is one machine's policy: a named machine, or the only one the scope covers. At
+ * project scope it is that project's part of it.
  */
 function dockerTarget(
   scope: ResolvedSettingsScope,
@@ -69,63 +60,6 @@ function dockerTarget(
   }
 }
 
-function engineLabel(engine: DockerEngineStatus): string | null {
-  if (engine.status !== "connected") return null;
-  const product = {
-    linux: "Docker Engine",
-    desktop: "Docker Desktop",
-    colima: "Colima",
-    orbstack: "OrbStack",
-    unknown: "Docker",
-  }[engine.engine.product];
-  return `${product} ${engine.engine.serverVersion}`;
-}
-
-function DiskBar({ diskUse }: { readonly diskUse: DockerDiskUse }) {
-  const gt = useGT();
-  const segments = [
-    { label: gt`Threads`, bytes: diskUse.threadBytes, ink: "var(--foreground)" },
-    { label: gt`Projects`, bytes: diskUse.projectBytes, ink: "var(--info)" },
-    { label: gt`Yours`, bytes: diskUse.userBytes, ink: "var(--instrument-dim)" },
-    { label: gt`Build cache`, bytes: diskUse.buildCacheBytes, ink: "var(--muted-foreground)" },
-  ].filter((segment) => segment.bytes > 0);
-  const total = segments.reduce((sum, segment) => sum + segment.bytes, 0);
-  const columns = segments.map((segment) =>
-    Math.max(1, Math.round((segment.bytes / Math.max(total, 1)) * DISK_BAR_COLUMNS)),
-  );
-  const fills = segments.flatMap((segment, index) => [
-    ...(index > 0 ? [null] : []),
-    ...Array.from({ length: columns[index]! }, () => segment.ink),
-  ]);
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      {fills.length > 0 ? <BrailleColumns fills={fills} className="h-4 w-auto max-w-full" /> : null}
-      <dl className="flex flex-wrap gap-x-5 gap-y-1">
-        {segments.map((segment) => (
-          <div key={segment.label} className="flex items-baseline gap-1.5">
-            <dt className="text-xs text-foreground/85">{segment.label}</dt>
-            <dd className="font-chrome text-xs tabular-nums text-muted-foreground">
-              {formatBytes(segment.bytes)}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-function CountedAt({ countedAt }: { readonly countedAt: DateTime.Utc }) {
-  const relative = useRelativeTimeState(DateTime.formatIso(countedAt));
-  const when = relative.status === "relative" ? relative.label : "";
-  return (
-    <span className="font-chrome text-xs text-muted-foreground">
-      <T>
-        Disk counted <Var>{when}</Var>
-      </T>
-    </span>
-  );
-}
-
 function EngineSelect({
   environmentId,
   summary,
@@ -133,7 +67,8 @@ function EngineSelect({
 }: {
   readonly environmentId: EnvironmentId;
   readonly summary: DockerSummary;
-  readonly onChanged: () => void;
+  /** Saved; the engine should move to this socket, or to none. */
+  readonly onChanged: (socketPath: string | null) => void;
 }) {
   const gt = useGT();
   const setting = useAtomValue(
@@ -143,7 +78,6 @@ function EngineSelect({
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const save = useAtomCommand(serverEnvironment.updateSettings);
   const sockets = summary.candidates.map((candidate) => candidate.socketPath);
-  if (sockets.length < 2 && setting === "") return null;
   const options = setting === "" || sockets.includes(setting) ? sockets : [...sockets, setting];
   // The setting's empty value is "find automatically"; the select needs a value of its own.
   const AUTOMATIC = "automatic";
@@ -155,7 +89,9 @@ function EngineSelect({
         const value = next === AUTOMATIC ? "" : next;
         if (value === null || value === setting) return;
         const result = await save({ environmentId, input: { patch: { dockerEngine: value } } });
-        if (result._tag === "Success") onChanged();
+        if (result._tag !== "Success") return;
+        // Find automatically picks the first candidate, as the server does.
+        onChanged(value === "" ? (summary.candidates[0]?.socketPath ?? null) : value);
       }}
     >
       <SelectTrigger size="sm" aria-label={gt`Docker engine`}>
@@ -175,220 +111,211 @@ function EngineSelect({
   );
 }
 
-function DockerReadout({
+/** One machine's engine: what answers, at which socket, and the socket choice. */
+function EngineLine({
   environmentId,
-  engine,
-  summary,
-  summaryError,
-  onSummary,
-  onEngineChanged,
+  label,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly engine: DockerEngineStatus | null;
-  readonly summary: DockerSummary | null;
-  readonly summaryError: string | null;
-  readonly onSummary: (summary: DockerSummary) => void;
-  readonly onEngineChanged: () => void;
+  readonly label: string;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const refresh = useAtomCommand(dockerEnvironment.refreshDiskUse, { reportFailure: false });
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-  const label = engine === null ? null : engineLabel(engine);
-  const diskUse = summary?.diskUse ?? null;
-
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    setRefreshError(null);
-    const result = await refresh({ environmentId, input: {} });
-    setRefreshing(false);
-    if (result._tag === "Success") onSummary(result.value);
-    else setRefreshError(formatEnvironmentQueryError(result.cause, m));
-  };
-
-  return (
-    <section
-      id="docker-engine"
-      aria-label={gt`Docker engine`}
-      className="flex flex-col gap-3 rounded-sm border border-border bg-card px-4 py-3"
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-sm font-medium text-foreground">
-          {label ?? (engine?.status === "none" ? gt`No Docker engine found` : gt`Docker engine`)}
-        </span>
-        {engine === null ? (
-          <span className="font-chrome text-xs text-muted-foreground">
-            <T>connecting</T>
-          </span>
-        ) : engine.status === "connected" ? (
-          <span className="font-chrome text-xs text-(--instrument-lit-ink)">
-            <T>connected</T>
-          </span>
-        ) : engine.status === "unavailable" ? (
-          <span className="font-chrome text-xs text-warning-foreground">
-            <T>not answering</T>
-          </span>
-        ) : null}
-        {engine !== null && engine.status !== "none" ? (
-          <span className="min-w-0 truncate font-chrome text-xs text-muted-foreground">
-            {engine.endpoint.socketPath}
-          </span>
-        ) : null}
-        <span aria-hidden className="flex-1" />
-        {summary !== null ? (
-          <EngineSelect
-            environmentId={environmentId}
-            summary={summary}
-            onChanged={onEngineChanged}
-          />
-        ) : null}
-        {diskUse !== null ? (
-          <span className="text-2xl font-medium tabular-nums text-foreground">
-            {formatBytes(diskUse.totalBytes)}
-          </span>
-        ) : null}
-      </div>
-      {engine?.status === "none" ? (
-        <p className="text-sm text-muted-foreground">
-          <T>
-            Noli looks at <code>DOCKER_HOST</code>, the current Docker context, and the sockets that
-            Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.
-          </T>
-        </p>
-      ) : null}
-      {diskUse !== null ? <DiskBar diskUse={diskUse} /> : null}
-      {engine?.status === "connected" ? <DockerLiveLine /> : null}
-      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
-        {refreshError !== null || summaryError !== null ? (
-          <span className="me-auto text-xs text-destructive-foreground">
-            {refreshError ?? summaryError}
-          </span>
-        ) : null}
-        {diskUse !== null ? (
-          <CountedAt countedAt={diskUse.countedAt} />
-        ) : (
-          <span className="font-chrome text-xs text-muted-foreground">
-            <T>Disk use is counted when you refresh</T>
-          </span>
-        )}
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={refreshing || engine?.status !== "connected"}
-          onClick={() => void handleRefresh()}
-        >
-          <T>Refresh</T>
-        </Button>
-      </div>
-    </section>
-  );
-}
-
-function DockerMachine({
-  environmentId,
-  scope,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly scope: DockerResourceScope;
-}) {
-  const m = useMessages();
-  // Hidden surfaces drop the subscription, and the server stops watching soon after.
+  const serves = useServerConfigs().get(environmentId)?.environment.capabilities.docker === true;
   const visible = useDocumentVisible();
-  const summaryQuery = useEnvironmentQuery(
-    dockerEnvironment.summary({ environmentId, input: {} }),
+  // Dropped while the page is hidden, so it is read again when the page shows.
+  const summary = useEnvironmentQuery(
+    visible && serves ? dockerEnvironment.summary({ environmentId, input: {} }) : null,
     m,
   );
-  // "N more" asks for every lane again: a fresh snapshot, still within the budget.
-  const [allLanes, setAllLanes] = useState(false);
-  const resourcesAtom = dockerEnvironment.resources({
-    environmentId,
-    input: allLanes ? { scope, laneLimit: DOCKER_ALL_LANES } : { scope },
-  });
-  const resources = useEnvironmentQuery(visible ? resourcesAtom : null, m);
-  const [refreshed, setRefreshed] = useState<DockerSummary | null>(null);
-  const summary = refreshed ?? summaryQuery.data;
-  const surface = useDockerSurfaceValue(environmentId, scope);
-  // Stats follow the lanes with something running that are on screen, while the page shows.
-  const servesStats =
-    useServerConfigs().get(environmentId)?.environment.capabilities.dockerStats === true;
-  const visibleLanes = useVisibleDockerLanes();
-  const liveLanes = new Set(
-    (resources.data?.lanes ?? [])
-      .filter((lane) => lane.counts.running > 0 && lane.owner.kind !== "user")
-      .map((lane) => lane.id),
-  );
-  const statsAtom =
-    visible && servesStats && resources.data?.engine.status === "connected"
-      ? dockerEnvironment.stats({
-          environmentId,
-          input: {
-            scope,
-            lanes: visibleLanes.lanes
-              .filter((laneId) => liveLanes.has(laneId))
-              .slice(0, DOCKER_STATS_LANES_MAX),
-          },
-        })
-      : null;
-  const stats = { atom: statsAtom, observe: visibleLanes.observe };
+  const engine = summary.data?.engine ?? null;
+  // A new engine setting applies after the save answers: read again until the engine is the one
+  // chosen, a few times over about ten seconds, and only while the page shows.
+  const [awaited, setAwaited] = useState<{ readonly socketPath: string | null } | null>(null);
+  const reads = useRef(0);
+  const arrived =
+    awaited !== null &&
+    (awaited.socketPath === null
+      ? engine?.status === "none"
+      : engine !== null &&
+        engine.status !== "none" &&
+        engine.endpoint.socketPath === awaited.socketPath);
+  const readAgain = useEffectEvent(() => summary.refresh());
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- timers re-read a server query until the engine setting has applied
+  useEffect(() => {
+    if (awaited === null || arrived || !visible) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      const delay = ENGINE_REREAD_DELAYS_MS[reads.current];
+      if (delay === undefined) return setAwaited(null);
+      timer = setTimeout(() => {
+        reads.current += 1;
+        readAgain();
+        next();
+      }, delay);
+    };
+    next();
+    return () => clearTimeout(timer);
+  }, [awaited, arrived, visible]);
+  const connected = engine?.status === "connected";
+  const state = !serves
+    ? gt`This machine's Noli does not serve Docker. Update it to choose an engine.`
+    : summary.error !== null
+      ? summary.error
+      : engine === null
+        ? gt`Connecting…`
+        : engine.status === "connected"
+          ? gt`${{ engine: `${dockerEngineName(engine) ?? ""} ${engine.engine.serverVersion}` }}, connected`
+          : engine.status === "unavailable"
+            ? gt`Not answering`
+            : gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the sockets Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.`;
   return (
-    <DockerSurfaceContext value={surface}>
-      <DockerStatsContext value={stats}>
-        <DockerReadout
-          environmentId={environmentId}
-          engine={resources.data?.engine ?? summary?.engine ?? null}
-          summary={summary}
-          summaryError={summaryQuery.error}
-          onSummary={setRefreshed}
-          onEngineChanged={() => {
-            setRefreshed(null);
-            summaryQuery.refresh();
-          }}
-        />
-        <DockerStackMap
-          scope={scope}
-          state={resources.data}
-          error={resources.error}
-          resources={resourcesAtom}
-          allLanes={allLanes}
-          onShowAllLanes={() => setAllLanes(true)}
-        />
-        <DockerCleanupSettings />
-        <DockerAccessSettings
-          environmentId={environmentId}
-          projectId={scope.kind === "project" ? scope.projectId : null}
-        />
-      </DockerStatsContext>
-    </DockerSurfaceContext>
+    <SettingsRow
+      title={
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              connected ? "bg-(--instrument-lit)" : "bg-(--instrument-unlit)",
+            )}
+          />
+          <span className="min-w-0 truncate">{label}</span>
+        </span>
+      }
+      description={
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <span
+            className={cn(
+              engine?.status === "unavailable" && "text-warning-foreground",
+              summary.error !== null && "text-destructive-foreground",
+            )}
+          >
+            {state}
+          </span>
+          {engine !== null && engine.status !== "none" ? (
+            <span className="min-w-0 truncate font-chrome">{engine.endpoint.socketPath}</span>
+          ) : null}
+        </span>
+      }
+      control={
+        summary.data === null ? null : (
+          <EngineSelect
+            environmentId={environmentId}
+            summary={summary.data}
+            onChanged={(socketPath) => {
+              reads.current = 0;
+              setAwaited({ socketPath });
+              summary.refresh();
+            }}
+          />
+        )
+      }
+    />
   );
 }
 
-export function DockerSettingsPanel() {
+function EngineSection() {
+  const gt = useGT();
+  const { connectedEnvironments } = useSettingsScope();
+  if (connectedEnvironments.length === 0) return null;
+  return (
+    <SettingsSection
+      id="docker-engine"
+      title={gt`Engine`}
+      description={gt`One per machine, for every project on it. What runs on it shows in a thread's Docker tab.`}
+    >
+      {connectedEnvironments.map((environment) => (
+        <EngineLine
+          key={environment.environmentId}
+          environmentId={environment.environmentId}
+          label={environment.label}
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function DockerSettingsTabs({ tab }: { readonly tab: DockerSettingsTab }) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const labels: Record<DockerSettingsTab, string> = {
+    cleanup: gt`Thread cleanup`,
+    access: gt`Agent access`,
+  };
+  return (
+    <nav aria-label={gt`Docker settings`} className="px-3 sm:px-4">
+      <ToggleGroup
+        variant="segmented"
+        value={[tab]}
+        onValueChange={(next) => {
+          const chosen = DOCKER_SETTINGS_TABS.find((candidate) => candidate === next[0]);
+          if (chosen === undefined || chosen === tab) return;
+          void navigate({
+            to: "/settings/docker",
+            search: (previous) => ({ ...previous, tab: chosen }),
+            hash: "",
+            replace: true,
+            resetScroll: false,
+          });
+        }}
+      >
+        {DOCKER_SETTINGS_TABS.map((value) => (
+          <Toggle key={value} value={value}>
+            {labels[value]}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </nav>
+  );
+}
+
+function AgentAccessTab() {
   const { scope } = useSettingsScope();
   const target = dockerTarget(scope);
   const configs = useServerConfigs();
   const serves =
     target !== null && configs.get(target.environmentId)?.environment.capabilities.docker === true;
+  if (target === null) {
+    return (
+      <p className="px-3 text-sm text-muted-foreground sm:px-4">
+        <T>Choose one machine to see what its agents may do with Docker.</T>
+      </p>
+    );
+  }
+  if (!serves) {
+    return (
+      <p className="px-3 text-sm text-muted-foreground sm:px-4">
+        <T>This machine's Noli does not serve Docker. Update it to set agent access.</T>
+      </p>
+    );
+  }
   return (
-    <SettingsPageContainer width="expanded">
-      {target === null ? (
-        <>
-          <p className="text-sm text-muted-foreground">
-            <T>Choose one machine to see its Docker engine, resources and agent access.</T>
-          </p>
-          {/* Deletion rules apply across machines, like worktree cleanup. */}
-          {scope.kind === "unavailable" ? null : <DockerCleanupSettings />}
-        </>
-      ) : !serves ? (
-        <p className="text-sm text-muted-foreground">
-          <T>This machine’s Noli does not serve Docker. Update it to see its engine here.</T>
-        </p>
+    <DockerAccessSettings
+      key={`${target.environmentId}:${JSON.stringify(target.scope)}`}
+      environmentId={target.environmentId}
+      projectId={target.scope.kind === "project" ? target.scope.projectId : null}
+    />
+  );
+}
+
+/**
+ * Settings › Agents › Docker: configuration only. Each machine's engine, then what a thread's
+ * deletion does to its resources, and what agents may ask for. What runs is in a thread's
+ * Docker tab.
+ */
+export function DockerSettingsPanel({ tab }: { readonly tab: DockerSettingsTab }) {
+  const { scope } = useSettingsScope();
+  return (
+    <SettingsPageContainer>
+      {scope.kind === "unavailable" ? null : <EngineSection />}
+      <DockerSettingsTabs tab={tab} />
+      {tab === "cleanup" ? (
+        scope.kind === "unavailable" ? null : (
+          <DockerCleanupSettings />
+        )
       ) : (
-        <DockerMachine
-          key={`${target.environmentId}:${JSON.stringify(target.scope)}`}
-          environmentId={target.environmentId}
-          scope={target.scope}
-        />
+        <AgentAccessTab />
       )}
     </SettingsPageContainer>
   );

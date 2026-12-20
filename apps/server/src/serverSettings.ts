@@ -196,6 +196,8 @@ export interface SettingsClient {
   readonly httpUsageLimitSources?: boolean;
   /** Reads Docker approvals; without it a socket sees them as notices (`dockerApprovalsWire`). */
   readonly dockerApprovals?: boolean;
+  /** Reads a Docker approval's `asks`; without it they are left off. */
+  readonly dockerApprovalAsks?: boolean;
 }
 
 export function redactServerSettingsForClient(
