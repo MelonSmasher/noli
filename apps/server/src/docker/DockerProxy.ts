@@ -575,6 +575,8 @@ interface BoundThread {
 }
 
 interface ReplacementSlot {
+  /** The engine the original was on: a create on another engine is never its replacement. */
+  readonly engineId: string;
   readonly originalId: string;
   /** What the original used (`volume:<name>`, `network:<id>`, `container:<id>`): the replacement may too. */
   readonly uses: ReadonlySet<string>;
@@ -1906,14 +1908,18 @@ const make = Effect.gen(function* () {
     // One-shot: the create that succeeds uses it up (a create that 404s for a missing image is
     // tried again by the CLI once it has pulled).
     const slot = session.bound.slots.get(name);
-    if (slot !== undefined) return slot;
+    if (slot !== undefined && slot.engineId === session.engineId) return slot;
     const parsed = dockerReplacementName(name);
     if (parsed === null) return null;
     const original = yield* resolve(session, "container", parsed.original);
     if (original === null || !original.id.startsWith(parsed.idPrefix)) return null;
     if (accessOf(session, "container", original) === undefined) return null;
     if (hasReplacement(session, original.id)) return null;
-    return { originalId: original.id, uses: usesOf(session.view, original.json) } as const;
+    return {
+      engineId: session.engineId,
+      originalId: original.id,
+      uses: usesOf(session.view, original.json),
+    } as const;
   });
 
   /** The thread already rebuilt this container: an original has one replacement at a time. */
@@ -1922,7 +1928,7 @@ const make = Effect.gen(function* () {
       if (grants.get(session.bound.threadId)?.replacementOf === originalId) return true;
     }
     for (const slot of session.bound.slots.values()) {
-      if (slot.originalId === originalId) return true;
+      if (slot.engineId === session.engineId && slot.originalId === originalId) return true;
     }
     return false;
   };
@@ -1946,6 +1952,7 @@ const make = Effect.gen(function* () {
     }
     if (hasReplacement(session, container.id)) return;
     session.bound.slots.set(container.name, {
+      engineId: session.engineId,
       originalId: container.id,
       uses: usesOf(session.view, container.json),
     });
@@ -3611,6 +3618,9 @@ const make = Effect.gen(function* () {
       ((method === "GET" || method === "HEAD") && request.path === "/_ping") ||
       (method === "GET" && (request.path === "/version" || request.path === "/info"))
     ) {
+      // A kept-alive connection asks the engine selected now, as every other call does.
+      const engine = (yield* inventory.view).state.engine;
+      if (engine?.status === "connected") conn.useEngine(engine.endpoint.socketPath);
       return yield* pass(conn, request);
     }
     const session = yield* sessionFor(thread);
