@@ -12285,17 +12285,7 @@
   ],
   "0c47cfe6a5dc9cd4": "Ta över stacken…",
   "0ed4c45833110c4c": "Ta över…",
-  "02f68c2ea99ae35e": [
-    "och ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " container till"],
-        "other": [["count"], " containrar till"]
-      }
-    ]
-  ],
+  "ab3243d7278d784c": ["Visas inte: ", ["counts"]],
   "8cccdd816828c82c": "Dina",
   "09a0b781cb169691": "Byggcache",
   "ece67b511bb7b549": "Agent-CPU",

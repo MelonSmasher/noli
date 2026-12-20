@@ -12375,17 +12375,7 @@
   ],
   "0c47cfe6a5dc9cd4": "Adotar stack…",
   "0ed4c45833110c4c": "Adotar…",
-  "02f68c2ea99ae35e": [
-    "e ",
-    [
-      "count",
-      "plural",
-      {
-        "one": ["mais ", ["count"], " contêiner"],
-        "other": ["mais ", ["count"], " contêineres"]
-      }
-    ]
-  ],
+  "ab3243d7278d784c": ["Não exibidos: ", ["counts"]],
   "8cccdd816828c82c": "Seus",
   "09a0b781cb169691": "Cache de build",
   "ece67b511bb7b549": "CPU dos agentes",

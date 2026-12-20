@@ -24,6 +24,7 @@ import {
   type DockerEngineStatus,
   type DockerLane,
   type DockerResource,
+  type DockerResourceCounts,
   type DockerResourceScope,
   type DockerSummary,
   type EnvironmentId,
@@ -118,8 +119,8 @@ function scopeLabel(scope: DockerSurfaceScope, gt: Gt): string {
 }
 
 /** "1 container, 2 volumes", leaving out what a lane has none of. */
-function countsText(lane: DockerLane, gt: Gt): string {
-  const { containers, volumes, images, networks } = lane.counts;
+function countsText(counts: DockerResourceCounts, gt: Gt): string {
+  const { containers, volumes, images, networks } = counts;
   return [
     containers === 0
       ? null
@@ -656,7 +657,7 @@ const OwnedLane = memo(function OwnedLane({
     live
       ? null
       : deleted
-        ? gt`deleted, ${{ counts: countsText(lane, gt) }} waiting`
+        ? gt`deleted, ${{ counts: countsText(lane.counts, gt) }} waiting`
         : lane.owner.kind === "project"
           ? gt`kept in the project`
           : shell?.archivedAt
@@ -664,7 +665,7 @@ const OwnedLane = memo(function OwnedLane({
             : lane.counts.containers > 0
               ? gt`stopped`
               : null,
-    countsText(lane, gt),
+    countsText(lane.counts, gt),
     lane.bytes === null ? null : gt`disk ${{ bytes: formatBytes(lane.bytes) }}`,
   ].filter((text) => text !== null && text !== "");
   return (
@@ -767,6 +768,27 @@ const OwnedLane = memo(function OwnedLane({
   );
 });
 
+/** Each thread given access to one of yours, with Revoke. */
+function AccessLines({ resource }: { readonly resource: DockerResource }) {
+  const { environmentId, operate } = useDockerSurface();
+  return resource.access?.map((threadId) => (
+    <span key={threadId} className="flex min-w-0 items-center gap-1.5 ps-6">
+      <KeyRoundIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        <ThreadTitle environmentId={environmentId} threadId={threadId} />
+      </span>
+      {operate ? (
+        <RevokeButton
+          environmentId={environmentId}
+          threadId={threadId}
+          resources={[{ kind: resource.kind, id: resource.id }]}
+          label={dockerResourceName(resource)}
+        />
+      ) : null}
+    </span>
+  ));
+}
+
 /** Yours whose evidence points at one thread: yours until you adopt it. */
 function InferredLane({ lane }: { readonly lane: DockerLane }) {
   const gt = useGT();
@@ -774,6 +796,10 @@ function InferredLane({ lane }: { readonly lane: DockerLane }) {
   const threadId = lane.inferredThreadId;
   const containers = lane.rows.filter((row) => row.kind === "container");
   const stack = containers.find((row) => row.compose !== undefined)?.compose?.project;
+  const shown = [
+    ...containers,
+    ...lane.rows.filter((row) => row.kind !== "container" && (row.access?.length ?? 0) > 0),
+  ];
   const first = lane.rows[0];
   const headingId = `docker-lane-heading-${lane.id}`;
   if (threadId === undefined) return null;
@@ -825,15 +851,18 @@ function InferredLane({ lane }: { readonly lane: DockerLane }) {
           </T>
         )}
       </p>
-      {containers.length > 0 ? (
+      {shown.length > 0 ? (
         <ul className="mt-1.5 flex flex-col">
-          {containers.map((container) => (
-            <li key={container.id} className="flex min-h-7 min-w-0 items-center gap-3">
-              <span className="min-w-0 flex-1 truncate text-sm text-foreground/85">
-                {dockerResourceName(container)}
+          {shown.map((row) => (
+            <li key={row.id} className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex min-h-7 min-w-0 items-center gap-3">
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground/85">
+                  {dockerResourceName(row)}
+                </span>
+                <DockerStateText state={row.state} />
+                <DockerResourceMenu resource={row} />
               </span>
-              <DockerStateText state={container.state} />
-              <DockerResourceMenu resource={container} />
+              <AccessLines resource={row} />
             </li>
           ))}
         </ul>
@@ -845,15 +874,21 @@ function InferredLane({ lane }: { readonly lane: DockerLane }) {
 /** Yours: what agents may see, which thread was given access, and Revoke. */
 function YoursSection({ lane }: { readonly lane: DockerLane }) {
   const gt = useGT();
-  const { environmentId, operate } = useDockerSurface();
   const running = lane.rows.filter((row) => row.kind === "container" && row.state === "running");
   const granted = lane.rows.filter(
     (row) => row.access !== undefined && row.access.length > 0 && !running.includes(row),
   );
   const rows = [...running, ...granted];
-  const rest = Math.max(
-    0,
-    lane.counts.containers - rows.filter((row) => row.kind === "container").length,
+  const shown = (kind: DockerResource["kind"]) => rows.filter((row) => row.kind === kind).length;
+  const rest = countsText(
+    {
+      ...lane.counts,
+      containers: Math.max(0, lane.counts.containers - shown("container")),
+      volumes: Math.max(0, lane.counts.volumes - shown("volume")),
+      images: Math.max(0, lane.counts.images - shown("image")),
+      networks: Math.max(0, lane.counts.networks - shown("network")),
+    },
+    gt,
   );
   return (
     <section aria-labelledby="docker-yours-heading" className="mt-5 border-t border-border pt-3">
@@ -892,30 +927,13 @@ function YoursSection({ lane }: { readonly lane: DockerLane }) {
               <DockerStateText state={row.state} />
               <DockerResourceMenu resource={row} />
             </span>
-            {row.access?.map((threadId) => (
-              <span key={threadId} className="flex min-w-0 items-center gap-1.5 ps-6">
-                <KeyRoundIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  <ThreadTitle environmentId={environmentId} threadId={threadId} />
-                </span>
-                {operate ? (
-                  <RevokeButton
-                    environmentId={environmentId}
-                    threadId={threadId}
-                    resources={[{ kind: row.kind, id: row.id }]}
-                    label={dockerResourceName(row)}
-                  />
-                ) : null}
-              </span>
-            ))}
+            <AccessLines resource={row} />
           </li>
         ))}
-        {rest > 0 ? (
+        {rest !== "" ? (
           <li className="py-1.5">
             <Mono className="text-muted-foreground">
-              {rows.length === 0
-                ? countsText(lane, gt)
-                : gt`and ${plural({ count: rest }, { one: part`${{ count: rest }} more container`, other: part`${{ count: rest }} more containers` })}`}
+              {rows.length === 0 ? rest : gt`Not shown: ${{ counts: rest }}`}
             </Mono>
           </li>
         ) : null}

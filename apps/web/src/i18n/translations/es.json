@@ -12335,17 +12335,7 @@
   ],
   "0c47cfe6a5dc9cd4": "Adoptar stack…",
   "0ed4c45833110c4c": "Adoptar…",
-  "02f68c2ea99ae35e": [
-    "y ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " contenedor más"],
-        "other": [["count"], " contenedores más"]
-      }
-    ]
-  ],
+  "ab3243d7278d784c": ["No se muestran: ", ["counts"]],
   "8cccdd816828c82c": "Tuyos",
   "09a0b781cb169691": "Caché de compilación",
   "ece67b511bb7b549": "CPU de agentes",

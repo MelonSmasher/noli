@@ -12430,17 +12430,7 @@
   ],
   "0c47cfe6a5dc9cd4": "Stack übernehmen…",
   "0ed4c45833110c4c": "Übernehmen…",
-  "02f68c2ea99ae35e": [
-    "und ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " weiterer Container"],
-        "other": [["count"], " weitere Container"]
-      }
-    ]
-  ],
+  "ab3243d7278d784c": ["Nicht angezeigt: ", ["counts"]],
   "8cccdd816828c82c": "Deine",
   "09a0b781cb169691": "Build-Cache",
   "ece67b511bb7b549": "Agenten-CPU",

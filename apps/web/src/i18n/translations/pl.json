@@ -13410,19 +13410,7 @@
   ],
   "0c47cfe6a5dc9cd4": "Przejmij stos…",
   "0ed4c45833110c4c": "Przejmij…",
-  "02f68c2ea99ae35e": [
-    "i ",
-    [
-      "count",
-      "plural",
-      {
-        "one": ["jeszcze ", ["count"], " kontener"],
-        "few": ["jeszcze ", ["count"], " kontenery"],
-        "many": ["jeszcze ", ["count"], " kontenerów"],
-        "other": ["jeszcze ", ["count"], " kontenera"]
-      }
-    ]
-  ],
+  "ab3243d7278d784c": ["Nie pokazano: ", ["counts"]],
   "8cccdd816828c82c": "Twoje",
   "09a0b781cb169691": "Pamięć podręczna buildów",
   "ece67b511bb7b549": "CPU agentów",

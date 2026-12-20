@@ -12162,17 +12162,7 @@
   ],
   "0c47cfe6a5dc9cd4": "Adopt stack…",
   "0ed4c45833110c4c": "Adopt…",
-  "02f68c2ea99ae35e": [
-    "and ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " more container"],
-        "other": [["count"], " more containers"]
-      }
-    ]
-  ],
+  "ab3243d7278d784c": ["Not shown: ", ["counts"]],
   "8cccdd816828c82c": "Yours",
   "09a0b781cb169691": "Build cache",
   "ece67b511bb7b549": "Agent CPU",

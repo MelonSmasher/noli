@@ -236,6 +236,32 @@ describe("Docker resource lanes", () => {
     expect(yours?.rows.filter((row) => row.kind === "container")).toHaveLength(
       DOCKER_MODULES_PER_LANE,
     );
+
+    // Granted networks past the limit, with no container drawn, are counted for "Not shown".
+    const networks = new Map<string, DockerEntry>();
+    for (let index = 0; index < DOCKER_MODULES_PER_LANE + 2; index += 1) {
+      const id = `granted-net-${index}`;
+      networks.set(`network:${id}`, {
+        kind: "network",
+        id,
+        name: id,
+        createdAtMs: index,
+        owner: user,
+        ...proxied,
+        access: [threadId],
+        rev: 1,
+      });
+    }
+    const loose = nextDockerResourcesEvent(
+      { ...view, entries: networks },
+      { scope: { kind: "all" } },
+      null,
+    );
+    if (loose?.event?.type !== "snapshot") throw new Error("expected a snapshot");
+    const looseYours = loose.event.lanes.find((lane) => lane.group === "user");
+    const shown = looseYours?.rows.filter((row) => row.kind === "network").length;
+    expect(shown).toBe(DOCKER_MODULES_PER_LANE);
+    expect((looseYours?.counts.networks ?? 0) - (shown ?? 0)).toBe(2);
   });
 
   it("sends a thread's access digest only when asked, and an update when only it changed", () => {
