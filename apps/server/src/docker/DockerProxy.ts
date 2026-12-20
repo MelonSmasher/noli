@@ -3636,8 +3636,11 @@ const make = Effect.gen(function* () {
         );
         if ("refused" in own) return own.refused;
         if ("missing" in own) return yield* noSuchContainer(conn, request, container);
-        // Attach and archive on the thread's own container reach what it uses of yours.
-        if (own.standing.kind === "own" && (action === "attach" || action === "archive")) {
+        // Attach, archive and unpause on the thread's own container reach what it uses of yours.
+        if (
+          own.standing.kind === "own" &&
+          (action === "attach" || action === "archive" || action === "unpause")
+        ) {
           const refused = yield* touchesCheck(session, conn, request, own.found, operation);
           if (refused !== null) return refused;
         }
