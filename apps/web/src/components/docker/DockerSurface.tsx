@@ -10,7 +10,11 @@ import {
   type DockerLaneStats,
 } from "@noli/client-runtime/docker/stats";
 import { dockerHostPortOf } from "@noli/client-runtime/docker/thread-block";
-import { dockerResourceKey, type DockerResourcesState } from "@noli/client-runtime/state/docker";
+import {
+  dockerResourceKey,
+  dockerResourcesInput,
+  type DockerResourcesState,
+} from "@noli/client-runtime/state/docker";
 import {
   DOCKER_LIST_PAGE_MAX,
   DOCKER_STATS_LANES_MAX,
@@ -1214,7 +1218,7 @@ function DockerMachine({
   const [allLanes, setAllLanes] = useState(false);
   const resourcesAtom = dockerEnvironment.resources({
     environmentId,
-    input: allLanes ? { scope, laneLimit: DOCKER_ALL_LANES } : { scope },
+    input: dockerResourcesInput(scope, allLanes ? DOCKER_ALL_LANES : undefined),
   });
   const resources = useEnvironmentQuery(live ? resourcesAtom : null, m);
   const refreshDiskUse = useAtomCommand(dockerEnvironment.refreshDiskUse, { reportFailure: false });

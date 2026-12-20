@@ -15,6 +15,7 @@ import {
   type DockerResourcesEvent,
   type DockerResourcesSubscribeInput,
   type DockerResourceScope,
+  type ThreadId,
 } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -332,6 +333,22 @@ export interface DockerResourcesSent {
   readonly moreLanes: number;
   readonly revision: number;
   readonly diskCountedAt: number | null;
+  readonly access: number | null;
+}
+
+/** FNV-1a over what the thread was given access to, by key, name and state. */
+function dockerAccessDigest(view: DockerInventoryView, threadId: ThreadId): number {
+  const held: Array<string> = [];
+  for (const [key, entry] of view.entries) {
+    if (entry.owner.kind === "user" && entry.access?.includes(threadId)) {
+      held.push(`${key}\u0000${entry.name}\u0000${entry.state ?? ""}`);
+    }
+  }
+  let hash = 0x811c9dc5;
+  for (const char of held.toSorted().join("\u0001")) {
+    hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  }
+  return hash >>> 0;
 }
 
 const engineKey = (engine: DockerEngineStatus) =>
@@ -365,12 +382,17 @@ export function nextDockerResourcesEvent(
           budgetBytes: DOCKER_SNAPSHOT_BUDGET_BYTES,
         });
   const diskCountedAt = state.diskUse?.countedAt ?? null;
+  const access =
+    input.access === true && input.scope.kind === "thread" && engineId !== null
+      ? dockerAccessDigest(view, input.scope.threadId)
+      : null;
   const sent: DockerResourcesSent = {
     engine: engineKey(state.engine),
     lanes: new Map(built.lanes.map(({ lane, json }) => [lane.id, json])),
     moreLanes: built.moreLanes,
     revision: state.revision,
     diskCountedAt: diskCountedAt === null ? null : DateTime.toEpochMillis(diskCountedAt),
+    access,
   };
   if (previous === null || previous.engine !== sent.engine) {
     return {
@@ -381,6 +403,7 @@ export function nextDockerResourcesEvent(
         lanes: built.lanes.map(({ lane }) => lane),
         moreLanes: built.moreLanes,
         diskCountedAt,
+        ...(access === null ? {} : { access }),
       },
     };
   }
@@ -413,7 +436,8 @@ export function nextDockerResourcesEvent(
     rows.length === 0 &&
     removedRows.length === 0 &&
     !resync &&
-    previous.moreLanes === built.moreLanes
+    previous.moreLanes === built.moreLanes &&
+    previous.access === access
   ) {
     return { sent, event: null };
   }
@@ -428,6 +452,7 @@ export function nextDockerResourcesEvent(
       removedRows: resync ? [] : removedRows,
       resync,
       diskCountedAt,
+      ...(access === null ? {} : { access }),
     },
   };
 }

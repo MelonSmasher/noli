@@ -493,6 +493,8 @@ export const DockerResourcesSubscribeInput = Schema.Struct({
   scope: DockerResourceScope,
   /** Lanes of each kind to send; `DOCKER_LANES_PER_KIND` unless "N more" was expanded. */
   laneLimit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
+  /** A thread scope: send `access` with each message. A server that predates it sends none. */
+  access: Schema.optional(Schema.Boolean),
 });
 export type DockerResourcesSubscribeInput = typeof DockerResourcesSubscribeInput.Type;
 
@@ -514,6 +516,11 @@ export const DockerResourcesEvent = Schema.Union([
     /** Lanes in scope not sent, behind "N more". */
     moreLanes: NonNegativeInt,
     diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
+    /**
+     * Asked for with `access`: a digest of the thread's access to yours (what, and its state). It
+     * changes whenever that does, wherever it changed, so a client reads the access list again.
+     */
+    access: Schema.optional(NonNegativeInt),
   }),
   /** What changed since the last message, coalesced. */
   Schema.Struct({
@@ -530,6 +537,7 @@ export const DockerResourcesEvent = Schema.Union([
     diskCountedAt: Schema.NullOr(Schema.DateTimeUtc),
     /** Cleanups that finished on this machine since the last message, for their notice. */
     cleanups: Schema.optional(Schema.Array(DockerCleanupResult)),
+    access: Schema.optional(NonNegativeInt),
   }),
 ]);
 export type DockerResourcesEvent = typeof DockerResourcesEvent.Type;

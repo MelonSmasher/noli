@@ -4,6 +4,7 @@ import {
   type DockerThreadBlockRow,
 } from "@noli/client-runtime/docker/thread-block";
 import { dockerResourceName } from "@noli/client-runtime/docker/stack-map";
+import { dockerResourcesInput } from "@noli/client-runtime/state/docker";
 import type { ThreadStructureVisibleTurnItem } from "@noli/client-runtime/state/models";
 import {
   dockerLaneId,
@@ -17,7 +18,7 @@ import {
 } from "@noli/contracts";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { LockIcon, ShieldAlertIcon } from "lucide-react";
-import { use, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
@@ -323,7 +324,9 @@ function DockerThreadBlockBody({
   const scope: DockerResourceScope = { kind: "thread", threadId };
   const surface = useDockerSurfaceValue(environmentId, scope);
   const resources = useEnvironmentQuery(
-    visible ? dockerEnvironment.resources({ environmentId, input: { scope } }) : null,
+    visible
+      ? dockerEnvironment.resources({ environmentId, input: dockerResourcesInput(scope) })
+      : null,
     m,
   );
   const servesStats =
@@ -333,6 +336,18 @@ function DockerThreadBlockBody({
     dockerEnvironment.access({ environmentId, input: { threadId } }),
     m,
   );
+  // The lanes carry a digest of this thread's access, changed here, elsewhere or by Full access.
+  // The last one seen is kept while hidden, so a change made meanwhile still reads the list again.
+  const accessDigest = resources.data?.access ?? null;
+  const readAt = useRef(accessDigest);
+  const readAccess = useEffectEvent(() => access.refresh());
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- the access list is a server query; a new digest from the lanes reads it again
+  useEffect(() => {
+    if (accessDigest === null) return;
+    const previous = readAt.current;
+    readAt.current = accessDigest;
+    if (previous !== null && previous !== accessDigest) readAccess();
+  }, [accessDigest]);
   const ref = { environmentId, threadId };
   const shell = useQuietThreadShell(ref);
   const notices = dockerNotices(useQuietThreadVisibleTurnItems(ref));

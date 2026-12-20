@@ -1,3 +1,4 @@
+import { dockerResourcesInput } from "@noli/client-runtime/state/docker";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -469,7 +470,7 @@ function noticeWhenFinished(input: {
   };
   timer = setTimeout(() => finish(null), DOCKER_CLEANUP_PLAN_TTL_MS);
   const stop = appAtomRegistry.subscribe(
-    dockerEnvironment.resources({ environmentId, input: { scope } }),
+    dockerEnvironment.resources({ environmentId, input: dockerResourcesInput(scope) }),
     (value) => {
       if (!AsyncResult.isSuccess(value)) return;
       const result = value.value?.finishedCleanups.find((entry) => entry.cleanupId === cleanupId);
