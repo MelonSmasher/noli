@@ -449,10 +449,7 @@ function DockerThreadBlockBody({
                   className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
                 />
                 <span className="min-w-0 text-2xs leading-4 text-muted-foreground">
-                  <span className="font-chrome text-foreground">
-                    <T>Refused</T>
-                  </span>{" "}
-                  {notice.message}
+                  {notice.message.charAt(0).toUpperCase() + notice.message.slice(1)}
                 </span>
               </div>
             ))}
