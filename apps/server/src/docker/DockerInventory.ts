@@ -825,11 +825,12 @@ const make = Effect.gen(function* () {
     access = yield* resources.access(watched);
     helpers = yield* resources.helpers(watched);
     engineId = watched;
-    // Another engine's disk count must not show under this one; the same engine's stays.
-    const recount = countedEngineId !== null && countedEngineId !== watched;
-    if (recount) {
+    // Another engine's disk count must not show under this one; the same engine's stays. Its
+    // totals go with the marker, so a connection that fails before listing leaves neither behind.
+    if (countedEngineId !== null && countedEngineId !== watched) {
       sizes.clear();
       countedEngineId = null;
+      yield* publish({ diskUse: null });
     }
     // A helper's ID or the helper image becomes known after Docker may have reported it.
     const helperChanges = yield* resources.subscribeHelperChanges;
@@ -881,7 +882,6 @@ const make = Effect.gen(function* () {
     yield* publish({
       engine: { status: "connected", endpoint, engine: docker.info },
       listed: true,
-      ...(recount ? { diskUse: null } : {}),
     });
     yield* onListed;
     const applying = Effect.forever(
@@ -1012,6 +1012,10 @@ const make = Effect.gen(function* () {
       userBytes: owners.user,
       buildCacheBytes: Math.round(buildCacheBytes),
     };
+    // Watching another engine (or none) since the count started: it must not land there.
+    if (engineId !== docker.info.id) {
+      return yield* new DockerEngineUnavailable({ endpoint: docker.endpoint.socketPath });
+    }
     sizes.clear();
     for (const [key, bytes] of next) sizes.set(key, bytes);
     countedEngineId = docker.info.id;
