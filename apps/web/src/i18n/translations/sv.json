@@ -9774,28 +9774,105 @@
   "4222a1f88e11aacb": "Alltid för det här projektet",
   "53ba69bbc26f9ad6": "Tillåt för den här tråden",
   "173c8f4c7ea2e6c9": "Alltid för Docker i det här projektet",
+  "3009d9f29152473f": "kommando",
+  "e687aa4e4489f266": "varför frågan",
+  "b2a484a4d811fc07": "begäran",
+  "1d07fb0eceac1fb5": "regler",
+  "071602ac065beb3b": "efter ja",
   "af3ccec767786267": "Docker-begäran",
-  "4ab63dac213f3c11": [
-    "Codex sandlåda blockerar Docker. Köra ",
+  "51a35f758baae988": "Den ligger utanför projektet och dess worktrees, och mappar utanför projektet är inställda på Fråga.",
+  "872112fe0863ccf3": [
+    "Den ligger utanför ",
+    ["project"],
+    " och dess worktrees, och mappar utanför projektet är inställda på Fråga."
+  ],
+  "d7535c9b96622368": "Privilegierade containrar är inställda på Fråga.",
+  "60f74871386e8efa": "Tillagda capabilities är inställda på Fråga.",
+  "6f396c6c685f8ce7": "Obegränsade säkerhetsalternativ är inställda på Fråga.",
+  "bb1485e10977adb0": "Värdens enheter är inställda på Fråga.",
+  "096548024affd8d1": "GPU:er är inställda på Fråga.",
+  "8bbce7a27c66c419": "Kärnparametrar är inställda på Fråga.",
+  "d0daf816aca12a26": "Värdens namnrymder är inställda på Fråga.",
+  "ff51e63a32b1ac39": "Volymdrivrutiner och alternativ är inställda på Fråga.",
+  "48ad74b687587171": "Portar öppna mot nätverket är inställda på Fråga.",
+  "9ca53d32661440ca": "mapp",
+  "3199e016d67ce584": "privilegierad",
+  "ad4c6feb7d06ba9e": "capabilities",
+  "40a3aa94b3a38f5a": "säkerhet",
+  "da62924120f90918": "enheter",
+  "e6372acf966c53e8": "GPU:er",
+  "762a234acea58b57": "sysctls",
+  "e911ac54eba0dbf4": "namnrymder",
+  "c9dc3e9de0aa9ea3": "volymdrivrutin",
+  "0c86869c58ae189c": "portar på",
+  "5b57e51e5156efe3": ["Tillåt alltid dessa i ", ["project"]],
+  "f38f522574796033": ["Tillåt alltid den här mappen i ", ["project"]],
+  "bce00482265234be": ["Tillåt alltid de här mapparna i ", ["project"]],
+  "b87c39503aca42e8": ["Tillåt alltid privilegierade containrar i ", ["project"]],
+  "a290a0251f145bdc": ["Tillåt alltid tillagda capabilities i ", ["project"]],
+  "9eba9a310cfa1675": ["Tillåt alltid obegränsade säkerhetsalternativ i ", ["project"]],
+  "5d0c5ff783f8fa1a": ["Tillåt alltid värdens enheter i ", ["project"]],
+  "16f6a2794423c921": ["Tillåt alltid GPU:er i ", ["project"]],
+  "baeef5d15f7bda29": ["Tillåt alltid kärnparametrar i ", ["project"]],
+  "477e716cda61808e": ["Tillåt alltid värdens namnrymder i ", ["project"]],
+  "65a9cd585e12cc93": ["Tillåt alltid volymdrivrutiner i ", ["project"]],
+  "af1df85aef9f292a": ["Tillåt alltid öppna portar i ", ["project"]],
+  "80c35337d00f6447": "Ändra regeln",
+  "ed983b6adf30dc2b": "Köra det här Docker-kommandot utanför Codex sandlåda?",
+  "494801fd808e1d2a": [
+    "Codex sandlåda blockerar Docker. Noli kontrollerar vad den skickar via trådens Docker-socket, men utanför sandlådan kan den också skriva filer utanför arbetsytan (",
     {
+      "t": "code",
       "i": 1,
-      "v": "v"
+      "c": "docker cp"
     },
-    " utanför den? Noli kontrollerar vad den skickar via trådens Docker-socket, men utanför sandlådan kan den också skriva filer utanför arbetsytan (",
+    ",",
+    " ",
     {
       "t": "code",
       "i": 2,
-      "c": "docker cp"
-    },
-    ", ",
-    {
-      "t": "code",
-      "i": 3,
       "c": "build -o"
     },
     ")."
   ],
+  "5a552b4d8592b1c3": [
+    "Ge den här tråden åtkomst till din",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
+  "7860a9a1e5288423": "Den här tråden kan agera på den tills du återkallar det i trådens Docker-panel.",
+  "8074a801afa86861": [
+    "Montera",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "i",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "fd408132a3d289e7": [
+    "Tillåt",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "?"
+  ],
   "a2bf0a2fd737c8ab": "Att svara på Docker-begäranden kräver terminalåtkomst till den här datorn.",
+  "a58d558bd3c667b5": "Inget annat av ditt delas.",
+  "fce7d8e72a9a8abe": "Agenten väntar.",
   "348af08b0abfeedd": "Lägg till ett projekt",
   "4c363d865e9f082e": "Välj ett projekt",
   "3054a3b9fe618eeb": ["I gruppen ", ["name"]],
@@ -12243,14 +12320,36 @@
   "941485feaba6e4c8": "minne",
   "37b3e3c4a9b6f2c8": [["used"], " av ", ["total"]],
   "ec2930325d79956d": ["mätta: ", ["sampled"], " av ", ["running"], " igång"],
+  "fce3769f23e93d03": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " anonym volym"],
+        "other": ["+ ", ["count"], " anonyma volymer"]
+      }
+    ]
+  ],
+  "04fe3f5b63e7a06d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+ ", ["count"], " anonym volym, ", ["size"]],
+        "other": ["+ ", ["count"], " anonyma volymer, ", ["size"]]
+      }
+    ]
+  ],
+  "ae0bcd6cfb958191": [["percent"], " CPU"],
+  "857dfa34ea46eba3": [["size"], " disk"],
   "cf50136a8e879a33": "återskapad",
   "9bfb06fb47f757bb": ["och ", ["count"], " till"],
   "2c113312f00d1880": "den här tråden",
   "728fadc57397d9ce": "Docker",
-  "9b10335c28249d44": "Åtkomst till dina",
-  "fed6ae5d55c7ba7a": "En Docker-begäran väntar på ditt svar i tråden.",
+  "994768e1f298538d": "okänt",
+  "a37b2b04754ae3c2": "Delat med tråden",
   "fa94240acdc13887": "Nekad",
-  "99c6f52eecfcaacf": "Öppna kartan",
+  "bb95dd1ca04d7161": "Öppna Docker",
   "60332a57e0a1a3fd": "Det gick inte att läsa mappen.",
   "083d5ea0ddfdc86c": "Kunde inte läsa den här filen.",
   "3b89afbe41e33667": "Mappsökväg",
@@ -16430,20 +16529,16 @@
     ]
   ],
   "20156e2145f15bc1": ["Ungefär ", ["bytes"], ". Var och en kontrolleras igen först."],
-  "c2580c509ce4ff88": "Dina, tas inte bort",
+  "77286e4af874377e": ["Dölj ", ["title"]],
+  "66844ccfd63ccbd9": ["Visa ", ["title"]],
   "ed0e83be5c4c238b": "Visa",
+  "454dfdd24f00b8f2": "En borttagen tråd",
+  "8cccdd816828c82c": "Dina",
+  "c9f9489285456503": "projekt",
   "0b1e1966f05ac46b": "Kunde inte läsa vad en rensning skulle ta bort.",
   "e44b8eb79fd50b03": "Rensningen kunde inte starta.",
-  "ee738bf0b1a07711": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Rensa ", ["count"], " resurs"],
-        "other": ["Rensa ", ["count"], " resurser"]
-      }
-    ]
-  ],
+  "92e0b8fe2e84aa75": "Vad som ska rensas",
+  "a03c824c5f3a5de1": ["Disk räknad ", ["when"]],
   "4df9c5d5b8af0696": [
     [
       "count",
@@ -16454,6 +16549,37 @@
       }
     ]
   ],
+  "cb07fe66c35832d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projektresurs, som Efter ägare listar"],
+        "other": [["count"], " projektresurser, som Efter ägare listar"]
+      }
+    ]
+  ],
+  "41e33bc165daaa63": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " av dina (", ["size"], ")"],
+        "other": [["count"], " av dina (", ["size"], ")"]
+      }
+    ]
+  ],
+  "8a2a7164a67ad598": [["size"], " delad byggcache"],
+  "2d410de48d28346b": "Stoppade containrar",
+  "99e84a4fe763b620": "Oanvända nätverk",
+  "b7c9b33c93cec757": "Dinglande images",
+  "a2996c3c2f44104f": "Oanvända images",
+  "3562b992d9d8f2fc": "Oanvända volymer",
+  "900407294949b878": "Avslutade containrar som trådar skapat",
+  "366878841c379ece": "Ingen container ansluten",
+  "af69576e1a32591a": "Bygglager utan tagg som en tråd skapat",
+  "c326b8b8fa86693e": "Taggade images från en tråd; inget använder dem",
+  "62205a1a3cfef36b": "Kan innehålla data du vill ha, så de bockas aldrig i åt dig",
   "ed589cce1aa1c1d4": "Tas bort nu",
   "4365f7aae3ba113d": [
     "Tas bort om ",
@@ -16467,88 +16593,34 @@
     ]
   ],
   "db1d69b105ad8c12": "Stoppad, din",
-  "366878841c379ece": "Ingen container ansluten",
   "83a1ffc88c0458dd": "Oanvänd",
   "09aeb890a8a684a3": "Dinglande",
-  "a1684498bdc8ff8c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " stoppad container"],
-        "other": [["count"], " stoppade containrar"]
-      }
-    ]
-  ],
-  "ba4ddf4824acbc95": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " oanvänt nätverk"],
-        "other": [["count"], " oanvända nätverk"]
-      }
-    ]
-  ],
-  "cb89720c6e73adc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dinglande image"],
-        "other": [["count"], " dinglande images"]
-      }
-    ]
-  ],
-  "d0f79ecdf9b5b156": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " oanvänd image"],
-        "other": [["count"], " oanvända images"]
-      }
-    ]
-  ],
-  "65546451453f8713": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " oanvänd volym"],
-        "other": [["count"], " oanvända volymer"]
-      }
-    ]
-  ],
-  "2d410de48d28346b": "Stoppade containrar",
-  "99e84a4fe763b620": "Oanvända nätverk",
-  "b7c9b33c93cec757": "Dinglande images",
-  "a2996c3c2f44104f": "Oanvända images",
-  "3562b992d9d8f2fc": "Oanvända volymer",
-  "2c8c27296aafbcab": "Avslutade, i en tråd",
-  "96fda8b384d5b8c3": "Images utan tagg som en tråd byggde",
-  "9b85477619dc8941": "Taggade, från en tråd; inget använder dem",
-  "62205a1a3cfef36b": "Kan innehålla data du vill ha, så de bockas aldrig i åt dig",
   "01a4d7a4c86266aa": [["what"], " markerade med Behåll"],
   "2738660db0e099d1": [["what"], " väntar redan på att tas bort"],
   "650b1958f3ae48b4": [["what"], " som en annan tråd också använder"],
   "fa142c6df133228e": [["what"], " med taggar som ingen tråd satte"],
   "0d6a631ff262c23a": [["what"], " används fortfarande"],
-  "4177c05df59aa08c": [
-    "Tråd ",
+  "97083b0ba4f93632": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": "Ingår inte:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "7270070123270012": [
+    "Inget att rensa på ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "5c1d1c0d0a3aa0d2": [
-    "Projekt ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "7958d20337521715": "Dina, tas inte bort",
+  "00dbb28c9af1f5fd": "Det agenter skapat här körs, används eller är markerat Behåll. Dina egna resurser och Dockers inbyggda nätverk rörs aldrig.",
   "fa51c92e3f4c281f": [
     "Och ",
     {
@@ -16557,82 +16629,7 @@
     },
     " till"
   ],
-  "001131ef0d383ac2": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Dina, inte med:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "c047b195cd473c8c": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Byggcache, inte med:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " som Docker delar mellan dina och agenternas byggen, så Noli kan inte avgöra vems den är."
-  ],
-  "59154cba386e4363": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Projektresurser, inte med:"
-    },
-    " behållna, eller kvar efter en regel som var av. Rensa upp tar bort dem."
-  ],
-  "fb14a746d68fce1f": [
-    {
-      "t": "strong",
-      "i": 1,
-      "c": "Hoppades över:"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "d1a46b9e8ea81c59": "Inget här kan tas bort: varje resurs används, är behållen eller din.",
-  "368f3d21bc69ca17": [
-    "Och ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " till av dina"
-  ],
-  "aa3bec8687f83548": [
-    "Hoppades över: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5d0ded1cd4e26628": "Rensa…",
-  "0249510ff93b73f6": [
-    "Rensa agentresurser på ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "f478648497be357d": [
     "Rensa upp Docker på ",
     {
@@ -16640,8 +16637,9 @@
       "v": "v"
     }
   ],
-  "8fed0a516d471abc": "Tar bort det trådar skapat som inget längre använder. Dina egna resurser tas aldrig med.",
-  "16b24aae60525658": "En förhandsvisning. Inget tas bort förrän du bekräftar, och det som ändras innan dess hoppas över.",
+  "7914a56c1a5be4c2": "Förhandsvisning av vad som kan tas bort. Inget tas bort innan du bekräftar, och dina egna resurser ingår aldrig.",
+  "c2f69658dc873736": "Snabbrensning",
+  "ac11a9235aba44cd": "Efter ägare",
   "b0fbd8fe22381b82": "Räknar diskanvändning och läser vad som kan tas bort…",
   "987179363c432d25": [
     "Frigör ungefär ",
@@ -16650,6 +16648,7 @@
       "v": "v"
     }
   ],
+  "d5d01ac46812b476": "Inget valt",
   "feb9b47422d773ef": "Allt som är markerat Behåll",
   "52c08cbf954bdd2b": "Tas bort vid borttagning",
   "194c4a3f58811f3e": "Flyttas till projektet",
@@ -16681,7 +16680,6 @@
   "a83a4abb7f0fc974": ["Efter ", ["days"], " dagar"],
   "9e2be427e443b069": "Ärv",
   "d292627e33bc2cc2": "Anpassat",
-  "8cccdd816828c82c": "Dina",
   "09a0b781cb169691": "Byggcache",
   "f6e72f9bac870c49": "Docker-motor",
   "d5eacfca9bdfa62b": "Hitta automatiskt",
