@@ -165,6 +165,9 @@ export async function reopenClosedView(
       break;
     case "workflow-run":
       return false;
+    case "docker":
+      panels.openDocker(ref, surface.scope);
+      break;
     default:
       panels.open(ref, surface.kind);
   }

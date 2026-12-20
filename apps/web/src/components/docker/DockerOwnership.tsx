@@ -94,7 +94,8 @@ export function AdoptButton({
   };
   const confirm = async () => {
     if (items === null) return;
-    const shown = session.current;
+    // A confirm starts a new session: a preview still loading must not overwrite its outcome.
+    const shown = ++session.current;
     setBusy(true);
     setError(null);
     const check = await preview({ environmentId, input: target });
@@ -112,7 +113,7 @@ export function AdoptButton({
     setBusy(false);
     const failure = failureText(result, gt`Adopt failed.`);
     if (failure !== null) setError(failure);
-    else if (result._tag === "Success") setOpen(false);
+    else if (result._tag === "Success") openChange(false);
   };
 
   return (
@@ -249,7 +250,8 @@ export function RevokeButton({
   // is. A revoke always takes effect: with no list yet, or none readable, it goes straight on,
   // and the server says in the thread what it couldn't check or stop.
   const confirm = async () => {
-    const shown = session.current;
+    // A confirm starts a new session: a preview still loading must not overwrite its outcome.
+    const shown = ++session.current;
     setBusy(true);
     setError(null);
     const check = stops === null || unread ? null : await preview({ environmentId, input });
@@ -274,7 +276,7 @@ export function RevokeButton({
       setError(failure);
       return;
     }
-    setOpen(false);
+    openChange(false);
   };
 
   return (

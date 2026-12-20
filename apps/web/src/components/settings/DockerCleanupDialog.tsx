@@ -549,7 +549,14 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
   const loadCounted = useEffectEvent(() => void load(preset, kinds, toggled));
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- counts disk use and reads the first plan from the machine when the dialog opens
   useEffect(() => {
-    void countDisk().then(loadCounted);
+    // Closed during the count: no plan for a dialog that is gone.
+    let open = true;
+    void countDisk().then(() => {
+      if (open) loadCounted();
+    });
+    return () => {
+      open = false;
+    };
   }, []);
 
   const switchTab = (next: DockerCleanupPreset) => {

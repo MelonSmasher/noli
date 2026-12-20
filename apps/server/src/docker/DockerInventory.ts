@@ -912,6 +912,8 @@ const make = Effect.gen(function* () {
       const attempt = Effect.gen(function* () {
         const { selected } = yield* engine.discover(setting);
         if (selected === null) {
+          // No engine: the last one's disk count must not show beside "No Docker engine found".
+          if (counted !== null) yield* forgetDiskUse;
           yield* publish({ engine: { status: "none" }, listed: false });
         } else {
           yield* Effect.scoped(
