@@ -218,8 +218,8 @@ export class DockerResources extends Context.Service<
       never,
       Scope.Scope
     >;
-    /** The engine's access rows by resource key (`kind:id`), live like `rows`. */
-    readonly access: (engineId: string) => Effect.Effect<DockerAccessRows>;
+    /** The engine's access rows by resource key (`kind:id`), live like `rows`; fails unread. */
+    readonly access: (engineId: string) => Effect.Effect<DockerAccessRows, PersistenceSqlError>;
     /** `grantAccessNow` that waits for its write: live in the mirror even if the write fails. */
     readonly grantAccess: (
       rows: ReadonlyArray<DockerAccessRow>,
@@ -303,7 +303,7 @@ export class DockerResources extends Context.Service<
       readonly write: ReadonlyArray<DockerResourceRow>;
       readonly remove: ReadonlyArray<DockerRowChange>;
     }) => Effect.Effect<void, PersistenceSqlError>;
-    /** Any engine has a row whose starts must be checked, so the watcher has to run. */
+    /** Any engine has a row or unsaved grant whose starts must be checked, so the watcher runs. */
     readonly anyStartChecked: Effect.Effect<boolean, PersistenceSqlError>;
     /**
      * Runs `effect` holding each key's turn on the engine, taken in the order given. Every
@@ -451,8 +451,8 @@ const accessFromDb = (row: DbAccessRow): DockerAccessRow => ({
 const sameAccessRow = (left: DockerAccessRow, right: DockerAccessRow) =>
   JSON.stringify(left) === JSON.stringify(right);
 
-/** Access changes kept for a retry while the database fails; past this the oldest goes. */
-const DOCKER_PENDING_ACCESS_MAX = 1024;
+/** Past this many access changes kept for a retry, one warning says the database keeps failing. */
+const DOCKER_PENDING_ACCESS_WARN = 1024;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -505,7 +505,7 @@ const make = Effect.gen(function* () {
   }
   const pendingAccess = new Map<string, PendingAccess>();
   let pendingGeneration = 0;
-  let pendingDropped = 0;
+  let pendingWarned = false;
   const pendingKey = (row: DockerAccessRow) =>
     `${row.engineId}\u0000${dockerAccessThreadKey(row.threadId)}\u0000${dockerRowKey(row.kind, row.dockerId)}`;
 
@@ -516,16 +516,10 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const again = accessMirrors.get(engineId);
         if (again !== undefined) return again as DockerAccessRows;
+        // Unread is not empty: a revoke would find nothing to end and answer success.
         const found = yield* sql<DbAccessRow>`
           SELECT * FROM docker_access WHERE engine_id = ${engineId}
-        `.pipe(
-          NodeSqliteClient.readOnly,
-          // Unreadable rows give no access, the safe side, until the next read.
-          Effect.catch((cause) =>
-            Effect.logWarning("Could not read Docker access rows.", cause).pipe(Effect.as(null)),
-          ),
-        );
-        if (found === null) return new Map() as DockerAccessRows;
+        `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readDockerAccess")));
         const mirror = new Map<string, Map<string, DockerAccessRow>>();
         for (const row of found.map(accessFromDb)) {
           const key = dockerRowKey(row.kind, row.dockerId);
@@ -589,16 +583,10 @@ const make = Effect.gen(function* () {
     else mirror.set(key, byThread);
   };
 
+  // Never capped: one entry per access row changed while writes fail, so the rows bound it, and
+  // a dropped end would let a revoked grant come back from the database.
   const markPending = (at: DockerAccessRow, intended: DockerAccessRow | undefined) => {
-    const key = pendingKey(at);
-    pendingAccess.delete(key);
-    pendingAccess.set(key, { at, intended, generation: (pendingGeneration += 1) });
-    // Only while the database keeps failing; the oldest change stays in the mirror alone.
-    for (const oldest of pendingAccess.keys()) {
-      if (pendingAccess.size <= DOCKER_PENDING_ACCESS_MAX) break;
-      pendingAccess.delete(oldest);
-      pendingDropped += 1;
-    }
+    pendingAccess.set(pendingKey(at), { at, intended, generation: (pendingGeneration += 1) });
   };
   const liveAccess = (at: DockerAccessRow) =>
     accessMirrors
@@ -608,15 +596,9 @@ const make = Effect.gen(function* () {
 
   const flushAccess: Effect.Effect<void, PersistenceSqlError> = Effect.suspend(() => {
     const taken = [...pendingAccess.values()];
-    const dropped = pendingDropped;
-    pendingDropped = 0;
-    const warnDropped =
-      dropped === 0
-        ? Effect.void
-        : Effect.logWarning("Dropped Docker access changes that could not be recorded.", {
-            dropped,
-          });
-    if (taken.length === 0) return warnDropped;
+    if (taken.length === 0) return Effect.void;
+    const quiet = pendingWarned || taken.length <= DOCKER_PENDING_ACCESS_WARN;
+    if (!quiet) pendingWarned = true;
     return sql
       .withTransaction(
         Effect.forEach(
@@ -643,12 +625,17 @@ const make = Effect.gen(function* () {
               const key = pendingKey(at);
               if (pendingAccess.get(key)?.generation === generation) pendingAccess.delete(key);
             }
+            if (pendingAccess.size === 0) pendingWarned = false;
           }),
         ),
         Effect.mapError(sqlError("writeDockerAccess")),
         Effect.ensuring(
           Effect.andThen(
-            warnDropped,
+            quiet
+              ? Effect.void
+              : Effect.logWarning("Many Docker access changes are waiting to be recorded.", {
+                  pending: taken.length,
+                }),
             PubSub.publishAll(
               changes,
               taken.map(({ at }) => ({
@@ -1001,17 +988,23 @@ const make = Effect.gen(function* () {
     ]);
   });
 
-  const anyStartChecked = sql<{ readonly found: number }>`
-    SELECT 1 AS found FROM docker_resources WHERE start_checked = 1
-    UNION ALL
-    SELECT 1 AS found FROM docker_access WHERE start_checked = 1
-    LIMIT 1
-  `.pipe(
-    NodeSqliteClient.readOnly,
-    Effect.map((found) => found.length > 0),
-    Effect.mapError(sqlError("findStartCheckedDockerResources")),
-    Effect.withSpan("DockerResources.anyStartChecked"),
-  );
+  // A start-checked grant still pending is in the mirror only: SQL alone would let the watcher go.
+  const anyStartChecked = Effect.suspend(() => {
+    for (const { at, intended } of pendingAccess.values()) {
+      const row = accessMirrors.has(at.engineId) ? liveAccess(at) : intended;
+      if (row?.startChecked === true) return Effect.succeed(true);
+    }
+    return sql<{ readonly found: number }>`
+      SELECT 1 AS found FROM docker_resources WHERE start_checked = 1
+      UNION ALL
+      SELECT 1 AS found FROM docker_access WHERE start_checked = 1
+      LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((found) => found.length > 0),
+      Effect.mapError(sqlError("findStartCheckedDockerResources")),
+    );
+  }).pipe(Effect.withSpan("DockerResources.anyStartChecked"));
 
   // One semaphore per key while anyone holds or waits for it, so idle keys cost nothing.
   const turns = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();

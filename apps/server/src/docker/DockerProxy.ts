@@ -198,7 +198,7 @@ export class DockerProxy extends Context.Service<
     ) => Effect.Effect<void, DockerOwnershipError>;
     readonly listAccess: (
       input: DockerListAccessInput,
-    ) => Effect.Effect<DockerAccessList, DockerEngineUnavailable>;
+    ) => Effect.Effect<DockerAccessList, DockerEngineUnavailable | DockerActionRefused>;
     /** The thread's own running containers Revoke would stop. */
     readonly previewRevoke: (
       input: DockerRevokeAccessInput,
@@ -260,12 +260,12 @@ export class DockerProxy extends Context.Service<
       rows: ReadonlyArray<DockerResources.DockerResourceRow>,
     ) => Effect.Effect<
       { readonly stopped: ReadonlyArray<string>; readonly removedByDocker: ReadonlyArray<string> },
-      DockerEngineUnavailable
+      DockerEngineUnavailable | DockerActionRefused
     >;
     /** Starts what archive stopped; answers the starts that failed, in words. */
     readonly resumeThread: (
       rows: ReadonlyArray<DockerResources.DockerResourceRow>,
-    ) => Effect.Effect<ReadonlyArray<string>, DockerEngineUnavailable>;
+    ) => Effect.Effect<ReadonlyArray<string>, DockerEngineUnavailable | DockerActionRefused>;
     readonly previewThreadDeletion: (
       threadId: ThreadId,
       rules: DockerCleanupRules,
@@ -447,6 +447,8 @@ const SUSPEND_CONCURRENCY = 4;
 /** Binding waits at most this long to learn the engine's product. */
 const BIND_ENGINE_WAIT = Duration.seconds(3);
 const BUILT_IN_NETWORKS = DockerPolicy.DOCKER_BUILT_IN_NETWORKS;
+/** Unread access isn't no access: whatever needs it is refused with this. */
+const ACCESS_UNREAD = "Noli: the Docker access records couldn't be read; try again.";
 /** Exec IDs a bound socket remembers, for the calls that follow their create. */
 const EXECS_REMEMBERED = 256;
 const NOLI_LABEL = /^codes\.noli\./;
@@ -2265,7 +2267,7 @@ const make = Effect.gen(function* () {
             Effect.andThen(
               approvals.notice(
                 session.bound.threadId,
-                `Noli could not save access to rebuilt container ${name}. It is retried with the next Docker access change; if Noli restarts first, the container's bind mounts are no longer checked when Docker starts it.`,
+                `Noli could not save this thread's access to rebuilt container ${name} and keeps retrying; if Noli restarts first, the thread loses that access${grant.startChecked ? " and Docker can start the container without its bind mount checks" : ""}.`,
               ),
             ),
           ),
@@ -3354,6 +3356,7 @@ const make = Effect.gen(function* () {
           )
         : passed;
     }
+    if (typeof session === "string") return names.length > 0 ? refused(session) : passed;
     // The image store's ID: the config digest with the classic store, the index's with containerd.
     let image: Resolved | null = null;
     for (const digest of [
@@ -3397,6 +3400,7 @@ const make = Effect.gen(function* () {
     }
     const session = yield* sessionFor(thread);
     if (session === null) return refused("Noli: the Docker engine isn't answering.");
+    if (typeof session === "string") return refused(session);
     const decided = yield* decide(
       session,
       policyFor(thread.projectId).pipe(
@@ -3695,6 +3699,15 @@ const make = Effect.gen(function* () {
     const docker = yield* connectionFor(status).pipe(Effect.orElseSucceed(() => null));
     if (docker === null) return null;
     const rows = yield* resources.rows(status.engine.id);
+    // Refused, not checked against nothing.
+    const access = yield* resources
+      .access(status.engine.id)
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not read Docker access.", cause).pipe(Effect.as(null)),
+        ),
+      );
+    if (access === null) return ACCESS_UNREAD;
     const { agentProjectScope } = yield* policyFor(thread.projectId);
     return {
       docker,
@@ -3703,7 +3716,7 @@ const make = Effect.gen(function* () {
       engineSocket: status.endpoint.socketPath,
       rows,
       view,
-      access: yield* resources.access(status.engine.id),
+      access,
       helpers: yield* resources.helpers(status.engine.id),
       bound: thread,
       projectScope: agentProjectScope,
@@ -3766,6 +3779,7 @@ const make = Effect.gen(function* () {
     if (session === null) {
       return yield* respond(conn, request, 502, "Noli: the Docker engine isn't answering.");
     }
+    if (typeof session === "string") return yield* respond(conn, request, 502, session);
     conn.useEngine(session.engineSocket);
     return yield* route(session, conn, request).pipe(
       Effect.catchTags({
@@ -4172,7 +4186,10 @@ const make = Effect.gen(function* () {
       engineId: status.engine.id,
       engineSocket: status.endpoint.socketPath,
       rows: yield* resources.rows(status.engine.id),
-      access: yield* resources.access(status.engine.id),
+      access: yield* resources.access(status.engine.id).pipe(
+        Effect.tapError((cause) => Effect.logWarning("Could not read Docker access.", cause)),
+        Effect.mapError(() => new DockerActionRefused({ reason: ACCESS_UNREAD })),
+      ),
       helpers: yield* resources.helpers(status.engine.id),
     };
   });
@@ -4984,8 +5001,12 @@ const make = Effect.gen(function* () {
     shared: boolean,
     stop: boolean,
   ) {
-    const state = yield* engineState();
-    if (state.engineId !== planned.engineId) return { kind: "unavailable" } as const;
+    const state = yield* engineState().pipe(
+      Effect.catchTags({ DockerActionRefused: () => Effect.succeed(null) }),
+    );
+    if (state === null || state.engineId !== planned.engineId) {
+      return { kind: "unavailable" } as const;
+    }
     const row = state.rows.get(DockerResources.dockerRowKey(planned.kind, planned.dockerId));
     if (row === undefined) return { kind: "gone" } as const;
     if (!still(row)) return { kind: "skipped" } as const;
@@ -5299,7 +5320,7 @@ const make = Effect.gen(function* () {
   );
 
   // Docker can restart a `start_checked` container on its own, so the watcher runs while any
-  // row has it, and stops with nothing else holding it once none does.
+  // row or unsaved grant has it, and stops with nothing else holding it once none does.
   const checking = yield* Effect.gen(function* () {
     const changes = yield* resources.subscribeChanges;
     let hold: Scope.Closeable | null = null;

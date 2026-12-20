@@ -721,6 +721,76 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("a start-checked grant the database missed still keeps the start watcher", () =>
+    Effect.gen(function* () {
+      const { resources, sql, grant } = yield* grantedYours();
+
+      yield* sql`ALTER TABLE docker_access RENAME TO docker_access_away`;
+      const update = resources.updateAccess(grant, { startChecked: true });
+      expect((yield* Effect.exit(update))._tag).toBe("Failure");
+      // Answered from the pending grant: the database can't be read here at all.
+      expect(yield* resources.anyStartChecked).toBe(true);
+      yield* sql`ALTER TABLE docker_access_away RENAME TO docker_access`;
+    }).pipe(Effect.scoped),
+  );
+
+  /** The services with no engine listed, so no engine's access is loaded yet. */
+  const unlisted = Effect.fnUntraced(function* () {
+    const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+      prefix: "noli-docker-proxy-",
+    });
+    const context = yield* buildProxy(runtimeDir);
+    return {
+      resources: Context.get(context, DockerResources.DockerResources),
+      sql: Context.get(context, SqlClient.SqlClient),
+    };
+  });
+
+  it.effect("an access read that fails is an error, never an empty list kept for later", () =>
+    Effect.gen(function* () {
+      const { resources, sql } = yield* unlisted();
+      yield* sql`
+        INSERT INTO docker_access (
+          engine_id, thread_id, kind, docker_id, created_at, granted_at
+        ) VALUES ('engine-1', ${knownThread}, 'container', ${yoursId}, 0, 0)
+      `;
+
+      yield* sql`ALTER TABLE docker_access RENAME TO docker_access_away`;
+      expect((yield* Effect.exit(resources.access("engine-1")))._tag).toBe("Failure");
+      yield* sql`ALTER TABLE docker_access_away RENAME TO docker_access`;
+      expect(yield* accessTo(resources, yoursId)).toEqual([knownThread]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("every end of a bulk Revoke the database missed is recorded on retry", () =>
+    Effect.gen(function* () {
+      const { resources, sql } = yield* unlisted();
+      // More than the 1024 pending changes the old cap kept.
+      const grants = Array.from({ length: 1100 }, (_, index): DockerResources.DockerAccessRow => ({
+        engineId: "engine-1",
+        threadId: knownThread,
+        kind: "container",
+        dockerId: String(index).padStart(64, "0"),
+        createdAtMs: 0,
+        grantedAtMs: 0,
+        startChecked: false,
+        bindRoots: [],
+        replacementOf: null,
+      }));
+      yield* resources.grantAccess(grants);
+
+      yield* sql`ALTER TABLE docker_access RENAME TO docker_access_away`;
+      const persist = yield* resources.endAccessNow(knownThread, grants);
+      expect((yield* Effect.exit(persist))._tag).toBe("Failure");
+      yield* sql`ALTER TABLE docker_access_away RENAME TO docker_access`;
+
+      yield* resources.flushAccess;
+      expect(
+        yield* sql<{ readonly remaining: number }>`SELECT COUNT(*) AS remaining FROM docker_access`,
+      ).toEqual([{ remaining: 0 }]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("reading one of yours asks nothing and gives no access; acting on it still asks", () =>
     Effect.gen(function* () {
       const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({

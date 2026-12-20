@@ -833,7 +833,10 @@ const make = Effect.gen(function* () {
     const watched = docker.info.id;
     if (counted !== null && counted.engineId !== watched) yield* forgetDiskUse;
     rows = yield* resources.rows(watched);
-    access = yield* resources.access(watched);
+    // Unread access would classify every grant away; the connection retries with backoff instead.
+    access = yield* resources
+      .access(watched)
+      .pipe(Effect.tapError((cause) => Effect.logWarning("Could not read Docker access.", cause)));
     helpers = yield* resources.helpers(watched);
     engineId = watched;
     // A helper's ID or the helper image becomes known after Docker may have reported it.
