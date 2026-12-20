@@ -1736,6 +1736,24 @@ const make = Effect.gen(function* () {
     return { answer, existing };
   });
 
+  /** Volumes a create made before Docker refused it: removed with their rows while unused. */
+  const removeMadeVolumes = Effect.fnUntraced(function* (
+    session: Session,
+    names: ReadonlyArray<string>,
+  ) {
+    for (const name of names) {
+      const answer = yield* session.docker.send(
+        "remove volume",
+        "DELETE",
+        INSPECT_PATHS.volume(name),
+      );
+      if (answer.status !== 204 && answer.status !== 404) continue;
+      yield* resources
+        .remove(session.engineId, [{ kind: "volume", dockerId: name }])
+        .pipe(Effect.ignore);
+    }
+  });
+
   /**
    * The built-in networks among `refs` (names or IDs a create or build joins), each as its name:
    * by ID they would pass the rules' checks for the built-in modes unseen.
@@ -1759,12 +1777,10 @@ const make = Effect.gen(function* () {
    */
   const replacementFor = Effect.fnUntraced(function* (session: Session, name: string) {
     if (name === "") return null;
+    // One-shot: the create that succeeds uses it up (a create that 404s for a missing image is
+    // tried again by the CLI once it has pulled).
     const slot = session.bound.slots.get(name);
-    if (slot !== undefined) {
-      // One-shot: this create uses it up, whatever comes of it.
-      session.bound.slots.delete(name);
-      return slot;
-    }
+    if (slot !== undefined) return slot;
     const parsed = dockerReplacementName(name);
     if (parsed === null) return null;
     const original = yield* resolve(session, "container", parsed.original);
@@ -1899,9 +1915,15 @@ const make = Effect.gen(function* () {
       verdict = again.verdict;
     }
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
+    const madeVolumes: Array<string> = [];
     for (const volume of checked.missing) {
-      const made = yield* createVolumeWithNonce(session, { Name: volume });
+      const made = yield* createVolumeWithNonce(
+        session,
+        DockerPolicy.dockerImplicitVolume(body, volume),
+      );
+      if (made.answer.status === 201 && !made.existing) madeVolumes.push(volume);
       if (made.existing) {
+        yield* removeMadeVolumes(session, madeVolumes);
         return yield* refuse(
           conn,
           request,
@@ -1934,7 +1956,12 @@ const make = Effect.gen(function* () {
       mode: { kind: "capture" },
     });
     const id = text(record(parseJson(result.body)).Id);
+    if (result.status === 201 && session.bound.slots.get(name) === replacing) {
+      session.bound.slots.delete(name);
+    }
     if (result.status !== 201 || id === "") {
+      // What this create made for itself goes with it; the CLI's retry after a pull makes it again.
+      if (result.status !== 201) yield* removeMadeVolumes(session, madeVolumes);
       yield* release(conn);
       return outcomeOf(result);
     }

@@ -356,6 +356,29 @@ export function dockerCreateFacts(body: unknown): DockerCreateFacts {
 }
 
 /**
+ * The volume Docker would make for a named volume a create mounts, with the driver, options and
+ * labels the mount asks for (the rules have already seen them): Docker would apply them.
+ */
+export function dockerImplicitVolume(body: unknown, name: string) {
+  const host = record(record(body).HostConfig);
+  const mount = (Array.isArray(host.Mounts) ? host.Mounts.map(record) : []).find(
+    (each) => each.Type === "volume" && text(each.Source) === name,
+  );
+  if (mount !== undefined) {
+    const options = record(mount.VolumeOptions);
+    const driver = record(options.DriverConfig);
+    return {
+      Name: name,
+      ...(text(driver.Name) === "" ? {} : { Driver: text(driver.Name) }),
+      ...(driver.Options === undefined ? {} : { DriverOpts: record(driver.Options) }),
+      ...(options.Labels === undefined ? {} : { Labels: record(options.Labels) }),
+    };
+  }
+  const driver = text(host.VolumeDriver);
+  return { Name: name, ...(driver === "" ? {} : { Driver: driver }) };
+}
+
+/**
  * Security options that keep the default confinement or add to it; any other loosens it: a
  * custom seccomp or AppArmor profile, `label=type:spc_t`, `label=disable` (or a bare `disable`).
  * Docker splits an option at its first `=`, or at its first `:` when it has no `=`.
