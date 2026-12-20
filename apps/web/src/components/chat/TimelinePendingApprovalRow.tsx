@@ -86,26 +86,28 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           </span>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-2 rounded-sm border border-border bg-background px-2.5 py-2 font-chrome">
-        {docker ? (
-          <DockerApprovalQuestion detail={docker} prompt={approval.detail} />
-        ) : pushHooks ? (
-          <>
-            <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
-              {m(PUSH_HOOKS_APPROVAL_QUESTION)}
-            </span>
-            <PushHooksApprovalDetails pushHooks={pushHooks} />
-          </>
-        ) : (
-          <ApprovalText
-            text={approval.detail || m(presentation.label)}
-            label={m(presentation.detailLabel)}
-            {...(approval.requestKind === "command"
-              ? {}
-              : { className: "font-sans text-muted-foreground" })}
-          />
-        )}
-      </div>
+      {docker ? (
+        <DockerApprovalQuestion detail={docker} prompt={approval.detail} thread={threadRef} />
+      ) : (
+        <div className="flex min-w-0 flex-col gap-2 rounded-sm border border-border bg-background px-2.5 py-2 font-chrome">
+          {pushHooks ? (
+            <>
+              <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
+                {m(PUSH_HOOKS_APPROVAL_QUESTION)}
+              </span>
+              <PushHooksApprovalDetails pushHooks={pushHooks} />
+            </>
+          ) : (
+            <ApprovalText
+              text={approval.detail || m(presentation.label)}
+              label={m(presentation.detailLabel)}
+              {...(approval.requestKind === "command"
+                ? {}
+                : { className: "font-sans text-muted-foreground" })}
+            />
+          )}
+        </div>
+      )}
       {approval.reason ? (
         <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
       ) : null}

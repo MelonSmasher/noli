@@ -34,7 +34,11 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         </T>
       </p>
       {approval.docker ? (
-        <DockerApprovalQuestion detail={approval.docker} prompt={approval.detail} />
+        <DockerApprovalQuestion
+          detail={approval.docker}
+          prompt={approval.detail}
+          thread={entry.thread}
+        />
       ) : approval.pushHooks ? (
         <>
           <p className="mb-1">{messages(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
