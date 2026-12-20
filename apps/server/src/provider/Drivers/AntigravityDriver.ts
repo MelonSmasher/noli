@@ -666,7 +666,20 @@ export const AntigravityDriver: ProviderDriver<
         ),
       // A sign-out leaves neither the client's CLI home nor the vault holding the old sign-in.
       // The vault goes first: a quota read begun after usage clears must find no sign-in to read.
-      onSignedOut: (signInVault ? signInVault.remove.pipe(Effect.ignore) : Effect.void).pipe(
+      onSignedOut: (signInVault
+        ? signInVault.remove.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderSetupError({
+                  instanceId,
+                  operation: "logout",
+                  detail: "Could not remove the Antigravity sign-in.",
+                  cause,
+                }),
+            ),
+          )
+        : Effect.void
+      ).pipe(
         Effect.andThen(Effect.suspend(() => provider.onSignedOut)),
         Effect.andThen(
           fileSystem
