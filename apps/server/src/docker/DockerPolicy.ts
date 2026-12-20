@@ -134,12 +134,61 @@ export const isWithin = (root: string, path: string) => {
   return path === base || path.startsWith(`${base}/`);
 };
 
+/** The networks every engine has, which belong to no one; a client may name them by ID too. */
+export const DOCKER_BUILT_IN_NETWORKS: ReadonlySet<string> = new Set(["bridge", "none", "host"]);
+
 /**
  * `NetworkMode` values and `EndpointsConfig` keys that name no network. A plain `docker run` keys
  * its endpoint `default`, a name Docker reserves.
  */
-const BUILT_IN_NETWORK_MODES = new Set(["", "default", "bridge", "none", "host"]);
-const BUILT_IN_ENDPOINTS = new Set(["default", "bridge", "none", "host"]);
+const BUILT_IN_NETWORK_MODES = new Set(["", "default", ...DOCKER_BUILT_IN_NETWORKS]);
+const BUILT_IN_ENDPOINTS = new Set(["default", ...DOCKER_BUILT_IN_NETWORKS]);
+
+/**
+ * The networks a create joins, by name or ID, that are built in. Docker turns a built-in
+ * network's ID into its mode (`host` by ID shares the host's network), so the rules must see it.
+ */
+export function dockerNetworkRefs(body: unknown): ReadonlyArray<string> {
+  const json = record(body);
+  const mode = dockerNetworkModeTarget(text(record(json.HostConfig).NetworkMode));
+  return [
+    ...new Set([
+      ...(mode?.kind === "network" ? [mode.ref] : []),
+      ...Object.keys(record(record(json.NetworkingConfig).EndpointsConfig)).filter(
+        (name) => !BUILT_IN_ENDPOINTS.has(name),
+      ),
+    ]),
+  ];
+}
+
+/** The create with each network reference in `names` (an ID of a built-in) spelled by its name. */
+export function dockerNetworksByName(body: unknown, names: ReadonlyMap<string, string>): unknown {
+  if (names.size === 0) return body;
+  const json = record(body);
+  const host = record(json.HostConfig);
+  const networking = record(json.NetworkingConfig);
+  const mode = text(host.NetworkMode);
+  const endpoints = networking.EndpointsConfig;
+  return {
+    ...json,
+    ...(json.HostConfig === undefined
+      ? {}
+      : { HostConfig: { ...host, NetworkMode: names.get(mode) ?? host.NetworkMode } }),
+    ...(endpoints === undefined
+      ? {}
+      : {
+          NetworkingConfig: {
+            ...networking,
+            EndpointsConfig: Object.fromEntries(
+              Object.entries(record(endpoints)).map(([key, value]) => [
+                names.get(key) ?? key,
+                value,
+              ]),
+            ),
+          },
+        }),
+  };
+}
 
 /**
  * Where a body names fields the proxy reads, by Docker's spelling: a nested shape is a struct,

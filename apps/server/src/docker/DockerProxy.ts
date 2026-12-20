@@ -444,7 +444,7 @@ const ENGINE_WAIT = Duration.seconds(10);
 const SUSPEND_CONCURRENCY = 4;
 /** Binding waits at most this long to learn the engine's product. */
 const BIND_ENGINE_WAIT = Duration.seconds(3);
-const BUILT_IN_NETWORKS = new Set(["bridge", "none"]);
+const BUILT_IN_NETWORKS = DockerPolicy.DOCKER_BUILT_IN_NETWORKS;
 const NOLI_LABEL = /^codes\.noli\./;
 const toJsonText = (value: unknown): string => JSON.stringify(value) ?? "null";
 const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
@@ -1737,6 +1737,22 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * The built-in networks among `refs` (names or IDs a create or build joins), each as its name:
+   * by ID they would pass the rules' checks for the built-in modes unseen.
+   */
+  const builtInNetworkNames = Effect.fnUntraced(function* (
+    session: Session,
+    refs: ReadonlyArray<string>,
+  ) {
+    const names = new Map<string, string>();
+    for (const ref of refs) {
+      const found = yield* lookup(session, "network", ref);
+      if (found !== null && BUILT_IN_NETWORKS.has(found.name)) names.set(ref, found.name);
+    }
+    return names;
+  });
+
+  /**
    * A create that rebuilds a container of yours the thread has access to, one for one: compose's
    * recreate (`<12 hex digits of the original's ID>_<name>` while the original runs), or the next
    * create of a name the thread renamed or removed. Null for any other create.
@@ -1800,7 +1816,8 @@ const make = Effect.gen(function* () {
   ) {
     const read = yield* readJson(conn, request, DockerPolicy.DOCKER_BODY_KEYS.containerCreate);
     if ("refused" in read) return read.refused;
-    const body = read.body;
+    const builtIn = yield* builtInNetworkNames(session, DockerPolicy.dockerNetworkRefs(read.body));
+    const body = record(DockerPolicy.dockerNetworksByName(read.body, builtIn));
     const facts = DockerPolicy.dockerCreateFacts(body);
     const name = request.query.get("name") ?? "";
     const label = name === "" ? `a container from ${text(body.Image)}` : `container ${name}`;
@@ -2244,20 +2261,26 @@ const make = Effect.gen(function* () {
         "Noli: BuildKit builds over /build aren't supported through this socket; build with docker buildx (the default) or the classic builder.",
       );
     }
+    const query = new URLSearchParams(request.query);
+    // A built-in network named by ID is checked, and passed on, by its name.
+    const mode = DockerPolicy.dockerNetworkModeTarget(query.get("networkmode") ?? "");
+    if (mode?.kind === "network") {
+      const builtIn = yield* builtInNetworkNames(session, [mode.ref]);
+      for (const name of builtIn.values()) query.set("networkmode", name);
+    }
     const settled = yield* settle(
       session,
       conn,
       request,
       policyFor(session.bound.projectId).pipe(
-        Effect.map(({ rules }) => DockerPolicy.evaluateBuild(request.query, rules)),
+        Effect.map(({ rules }) => DockerPolicy.evaluateBuild(query, rules)),
       ),
       "this build",
       "build",
     );
     if ("refused" in settled) return settled.refused;
-    const query = new URLSearchParams(request.query);
     // Build steps join that network or container: in scope, or yours once you give access.
-    const joins = DockerPolicy.dockerNetworkModeTarget(request.query.get("networkmode") ?? "");
+    const joins = DockerPolicy.dockerNetworkModeTarget(query.get("networkmode") ?? "");
     const joined = joins === null ? null : yield* lookup(session, joins.kind, joins.ref);
     if (joins !== null && joined === null) {
       return yield* noSuch(

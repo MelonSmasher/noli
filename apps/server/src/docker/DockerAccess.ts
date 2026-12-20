@@ -1,6 +1,6 @@
 import type { ThreadId } from "@noli/contracts";
 
-import { isWithin } from "./DockerPolicy.ts";
+import { DOCKER_BUILT_IN_NETWORKS, isWithin } from "./DockerPolicy.ts";
 
 /**
  * Pure pieces of access to yours and inference (PLAN §1): which thread a stack started by hand
@@ -63,7 +63,6 @@ export function dockerReplacementName(
 }
 
 const NAMESPACE_MODES = ["NetworkMode", "PidMode", "IpcMode", "UTSMode", "CgroupnsMode"] as const;
-const BUILT_IN_NETWORKS = new Set(["bridge", "none", "host"]);
 
 /**
  * What a container's inspect says it uses of other resources: volumes it mounts by name, the
@@ -81,7 +80,7 @@ export function dockerContainerUses(inspect: unknown): {
     .map((mount) => text(mount.Name))
     .filter((name) => name !== "");
   const networks = Object.entries(record(record(json.NetworkSettings).Networks))
-    .filter(([name]) => !BUILT_IN_NETWORKS.has(name))
+    .filter(([name]) => !DOCKER_BUILT_IN_NETWORKS.has(name))
     .map(([name, network]) => ({ id: text(record(network).NetworkID), name }))
     .filter((network) => network.id !== "");
   const containers = new Set<string>();

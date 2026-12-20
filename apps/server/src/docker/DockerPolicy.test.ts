@@ -202,6 +202,22 @@ describe("DockerPolicy.dockerCreateFacts", () => {
     expect(facts.networks).toEqual(["private", "shareable"]);
   });
 
+  it("asks for the host's network named by its ID once the proxy spells it by name", () => {
+    const hostId = "f00d".padEnd(64, "0");
+    const body = {
+      Image: "alpine",
+      HostConfig: { NetworkMode: hostId },
+      NetworkingConfig: { EndpointsConfig: { [hostId]: {} } },
+    };
+    expect(DockerPolicy.dockerNetworkRefs(body)).toEqual([hostId]);
+    const named = DockerPolicy.dockerNetworksByName(body, new Map([[hostId, "host"]]));
+    expect(DockerPolicy.dockerCreateFacts(named).networks).toEqual([]);
+    expect(DockerPolicy.evaluateContainerCreate(named, context())).toMatchObject({
+      kind: "ask",
+      findings: [{ rule: "hostNamespaces" }],
+    });
+  });
+
   it.each([
     ["", null],
     ["default", null],
