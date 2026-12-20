@@ -11,7 +11,7 @@ import {
   type ThreadId,
 } from "@noli/contracts";
 import { T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { dockerEnvironment } from "../../state/docker";
 import { useQuietThreadShell } from "../../state/entities";
@@ -75,6 +75,12 @@ export function AdoptButton({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState(input);
+  // Each close starts a new session, so a confirm still awaiting after Cancel does nothing.
+  const session = useRef(0);
+  const openChange = (next: boolean) => {
+    if (!next) session.current += 1;
+    setOpen(next);
+  };
 
   const load = async (shown: DockerAdoptInput) => {
     setItems(null);
@@ -85,9 +91,11 @@ export function AdoptButton({
   };
   const confirm = async () => {
     if (items === null) return;
+    const shown = session.current;
     setBusy(true);
     setError(null);
     const check = await preview({ environmentId, input: target });
+    if (session.current !== shown) return;
     if (check._tag !== "Success" || itemKeys(check.value.items) !== itemKeys(items)) {
       setBusy(false);
       if (check._tag === "Success") {
@@ -97,6 +105,7 @@ export function AdoptButton({
       return;
     }
     const result = await adopt({ environmentId, input: target });
+    if (session.current !== shown) return;
     setBusy(false);
     const failure = failureText(result, gt`Adopt failed.`);
     if (failure !== null) setError(failure);
@@ -104,12 +113,13 @@ export function AdoptButton({
   };
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog open={open} onOpenChange={openChange}>
       <Button
         size="xs"
         variant="outline"
         onClick={() => {
           setTarget(input);
+          setBusy(false);
           setOpen(true);
           void load(input);
         }}
@@ -208,6 +218,11 @@ export function RevokeButton({
   const [stops, setStops] = useState<ReadonlyArray<{ id: string; name: string }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const session = useRef(0);
+  const openChange = (next: boolean) => {
+    if (!next) session.current += 1;
+    setOpen(next);
+  };
   const input = {
     threadId,
     ...(resources === null ? {} : { resources: resources.map(({ kind, id }) => ({ kind, id })) }),
@@ -223,9 +238,11 @@ export function RevokeButton({
   // Stops only what the dialog showed: a changed answer is shown to confirm again, as Adopt's is.
   const confirm = async () => {
     if (stops === null) return;
+    const shown = session.current;
     setBusy(true);
     setError(null);
     const check = await preview({ environmentId, input });
+    if (session.current !== shown) return;
     if (check._tag !== "Success" || stopKeys(check.value.stops) !== stopKeys(stops)) {
       setBusy(false);
       if (check._tag === "Success") {
@@ -235,6 +252,7 @@ export function RevokeButton({
       return;
     }
     const result = await revoke({ environmentId, input });
+    if (session.current !== shown) return;
     setBusy(false);
     const failure = failureText(result, gt`Revoke failed.`);
     if (failure !== null) {
@@ -245,12 +263,13 @@ export function RevokeButton({
   };
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog open={open} onOpenChange={openChange}>
       <Button
         size="xs"
         variant="ghost"
         aria-label={label === undefined ? undefined : gt`Revoke access to ${{ name: label }}`}
         onClick={() => {
+          setBusy(false);
           setOpen(true);
           void load();
         }}
