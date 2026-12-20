@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   DockerEngineId,
+  DockerEngineUnavailable,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -276,6 +277,29 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         NOLI_THREAD_ID: knownThread,
       });
       expect(proxy.boundSocket(knownThread)).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a session that starts before the engine answers still gets the thread's socket", () =>
+    Effect.gen(function* () {
+      const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "noli-docker-proxy-",
+      });
+      const starting = DockerEngine.DockerEngine.of({
+        ...fakeEngine(),
+        connect: (endpoint) =>
+          Effect.fail(new DockerEngineUnavailable({ endpoint: endpoint.socketPath })),
+      });
+      const context = yield* buildProxy(runtimeDir, { engine: starting });
+      const proxy = Context.get(context, DockerProxy);
+      const path = proxy.socketPath(knownThread);
+
+      // Its environment is read once, at spawn: without the socket its Docker calls would go
+      // straight to the engine, unchecked, for the whole session.
+      expect(yield* proxy.hold(knownThread, "session:a")).toEqual({
+        socketPath: path,
+        environment: dockerAgentEnvironment("unknown", path),
+      });
     }).pipe(Effect.scoped),
   );
 

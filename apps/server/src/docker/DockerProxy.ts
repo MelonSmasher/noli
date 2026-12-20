@@ -3483,18 +3483,26 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
   });
 
+  const socketsOn = settings.getSettings.pipe(
+    Effect.map((current) => current.dockerPolicy.agentSockets),
+    Effect.orElseSucceed(() => true),
+  );
+
   const hold = Effect.fn("DockerProxy.hold")(function* (threadId: ThreadId, holder: string) {
-    const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
-    if (current !== null && !current.dockerPolicy.agentSockets) return null;
+    if (!(yield* socketsOn)) return null;
     // Waited for outside the lock, so one slow engine doesn't hold up other threads' sessions.
     const engineStatus = yield* engineNow;
-    if (engineStatus?.status !== "connected") return null;
+    // Sessions and terminals read their environment once, so an engine still starting (or not
+    // listed yet) gets the socket too: its requests wait for the engine, then answer a 502.
+    if (engineStatus?.status === "none") return null;
     const thread = yield* threadRoots(threadId);
     // Terminals that belong to no thread (sign-in terminals) get no socket.
     if (thread === null) return null;
     const path = yield* binding
       .withPermit(
         Effect.gen(function* () {
+          // Read again under the lock: turning the setting off unbinds under it.
+          if (!(yield* socketsOn)) return null;
           const opened = bound.get(threadId) ?? (yield* open(threadId, thread.projectId));
           bound.set(threadId, opened);
           opened.holders.add(holder);
@@ -3512,7 +3520,10 @@ const make = Effect.gen(function* () {
     if (path === null) return null;
     return {
       socketPath: path,
-      environment: dockerAgentEnvironment(engineStatus.engine.product, path),
+      environment: dockerAgentEnvironment(
+        engineStatus?.status === "connected" ? engineStatus.engine.product : "unknown",
+        path,
+      ),
     } satisfies DockerProxyBinding;
   });
 
@@ -3560,6 +3571,19 @@ const make = Effect.gen(function* () {
     Effect.forEach([...bound.values()], close, { discard: true }).pipe(
       Effect.andThen(Effect.sync(() => bound.clear())),
     ),
+  );
+
+  // Turning "Give agents a Docker socket" off closes every thread's socket, not only new binds;
+  // turned on again, the next session or terminal binds.
+  const changes = yield* settings.subscribeChanges;
+  yield* changes.pipe(
+    Stream.map((next) => next.dockerPolicy.agentSockets),
+    Stream.changes,
+    Stream.filter((on) => !on),
+    Stream.runForEach(() =>
+      binding.withPermit(Effect.forEach([...bound.values()], closeBound, { discard: true })),
+    ),
+    Effect.forkScoped,
   );
 
   /**
