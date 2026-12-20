@@ -685,7 +685,14 @@ const make = Effect.gen(function* () {
         ),
       )
       .pipe(Effect.mapError(sqlError("removeDockerResources")));
-    for (const { kind, dockerId } of present) mirror.delete(dockerRowKey(kind, dockerId));
+    // A row recorded for a replacement while the delete awaited SQL stays, as it did in SQL.
+    for (const { kind, dockerId, createdAtMs } of present) {
+      const key = dockerRowKey(kind, dockerId);
+      const row = mirror.get(key);
+      if (row !== undefined && (createdAtMs === undefined || row.createdAtMs === createdAtMs)) {
+        mirror.delete(key);
+      }
+    }
     yield* PubSub.publishAll(
       changes,
       present.map(({ kind, dockerId }) => ({ engineId, kind, dockerId })),

@@ -1796,18 +1796,21 @@ const make = Effect.gen(function* () {
 
   /**
    * One volume a failed create may have made: removed, and its row with it, only while it still
-   * carries the request's nonce. Answers why it stayed when that is a failure, null otherwise.
+   * carries the request's nonce and, when Docker's answer said, the time it was made then. Answers
+   * why it stayed when that is a failure, null otherwise.
    */
   const removeMadeVolume = Effect.fnUntraced(function* (
     session: Session,
     nonce: string,
     name: string,
+    madeAt: string | undefined,
   ) {
     const now = yield* session.docker.send("inspect volume", "GET", INSPECT_PATHS.volume(name));
     if (now.status === 404) return null;
     if (now.status !== 200) return { volume: name, inspected: now.status };
     const json = record(now.body);
     if (record(json.Labels)[NONCE_LABEL] !== nonce) return null;
+    if (madeAt !== undefined && text(json.CreatedAt) !== madeAt) return null;
     // Docker has no conditional delete, so a volume made under this name after the check above
     // would go too. Accepted: the window is one round trip, and Docker's own prune has it as well.
     const answer = yield* session.docker.send(
@@ -1829,7 +1832,13 @@ const make = Effect.gen(function* () {
    * Never fails, so the client gets Docker's error or Noli's refusal; what stays is logged once.
    */
   const removeMadeVolumes = Effect.fn("DockerProxy.removeMadeVolumes")(
-    function* (session: Session, nonce: string, names: ReadonlyArray<string>) {
+    function* (
+      session: Session,
+      nonce: string,
+      names: ReadonlyArray<string>,
+      /** Each volume Docker answered it made, by name, with the `CreatedAt` it gave. */
+      made: ReadonlyMap<string, string>,
+    ) {
       const candidates = new Set(names);
       const filters = toJsonText({ label: [`${NONCE_LABEL}=${nonce}`] });
       const listed = yield* session.docker
@@ -1847,7 +1856,7 @@ const make = Effect.gen(function* () {
         failures.push({ listed: Option.isSome(listed) ? listed.value.status : "unreachable" });
       }
       for (const name of candidates) {
-        const failure = yield* removeMadeVolume(session, nonce, name).pipe(
+        const failure = yield* removeMadeVolume(session, nonce, name, made.get(name)).pipe(
           Effect.catchCause((cause) =>
             Effect.succeed({ volume: name, cause: Cause.pretty(cause) }),
           ),
@@ -2027,10 +2036,11 @@ const make = Effect.gen(function* () {
     }
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
     const nonce = NodeCrypto.randomBytes(16).toString("hex");
+    const madeAt = new Map<string, string>();
     const removeMade =
       checked.missing.length === 0
         ? Effect.void
-        : removeMadeVolumes(session, nonce, checked.missing);
+        : removeMadeVolumes(session, nonce, checked.missing, madeAt);
     // Until Docker answers the create, a failure on the way takes what this request made with it.
     const orRemoveMade = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(Effect.onError(() => removeMade));
@@ -2038,6 +2048,9 @@ const make = Effect.gen(function* () {
       const made = yield* orRemoveMade(
         createVolumeWithNonce(session, DockerPolicy.dockerImplicitVolume(body, volume), nonce),
       );
+      if (made.answer.status === 201 && !made.existing) {
+        madeAt.set(volume, text(record(made.answer.body).CreatedAt));
+      }
       if (made.existing || made.answer.status !== 201) {
         yield* removeMade;
         if (made.existing) {

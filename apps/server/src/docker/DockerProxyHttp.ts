@@ -533,20 +533,29 @@ export class ProxyConnection {
     // Docker may answer before the body is sent; a failure then must not go unheard.
     sending.catch(() => undefined);
     // A client that leaves mid-answer (a quiet `logs -f`) would otherwise hold the engine's
-    // connection until the engine next writes; the server is half-open, so leaving shows as `end`.
-    // A captured answer is still read whole: the proxy records what Docker made either way.
+    // connection until the engine next writes. The server is half-open, so leaving shows as `end`,
+    // but so does a client that half-closes after its request: `end` counts only once the answer
+    // is open-ended (chunked or until close). A captured answer is still read whole.
     const gone = () => engine.socket.destroy();
     const unwatch = () => {
       this.clientSocket.off("end", gone);
       this.clientSocket.off("close", gone);
     };
-    if (mode.kind !== "capture") {
-      if (this.clientSocket.readableEnded || this.clientSocket.destroyed) gone();
-      this.clientSocket.on("end", gone);
+    const watching = mode.kind !== "capture";
+    const openEnded = () => {
+      if (!watching) return;
+      if (this.clientSocket.readableEnded) gone();
+      else this.clientSocket.on("end", gone);
+    };
+    if (watching) {
+      if (this.clientSocket.destroyed) gone();
       this.clientSocket.on("close", gone);
     }
     try {
-      const [, result] = await Promise.all([sending, this.answer(head, engine, mode, unwatch)]);
+      const [, result] = await Promise.all([
+        sending,
+        this.answer(head, engine, mode, unwatch, openEnded),
+      ]);
       return result;
     } finally {
       unwatch();
@@ -559,6 +568,8 @@ export class ProxyConnection {
     mode: ResponseMode,
     /** Stops treating the client's `end` as leaving: a raw pipe's client half-closes for stdin. */
     piping: () => void,
+    /** Starts treating the client's `end` as leaving, for an answer with no set length. */
+    openEnded: () => void,
   ): Promise<ForwardResult> {
     let head: ResponseHead;
     for (;;) {
@@ -595,6 +606,8 @@ export class ProxyConnection {
       );
       return { status: head.status, body: null, linesOpen: false, finished: true };
     }
+
+    if (framing.kind === "chunked" || framing.kind === "close") openEnded();
 
     if (mode.kind === "rewrite" && head.status === 200) {
       const whole = await readWholeBody(engine.reader, framing, REWRITE_MAX_BYTES);

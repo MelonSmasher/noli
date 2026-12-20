@@ -479,10 +479,9 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         );
         // Replaced while the create ran: the volume and the record of it are someone else's now.
         expect(sent).not.toContain("DELETE /volumes/swapped");
-        // Still the request's by its label, so it goes; its row records an earlier creation, so
-        // the row isn't the removed volume's and stays.
-        expect(sent).toContain("DELETE /volumes/recreated");
-        expect([...volumes.keys()]).toEqual(["swapped"]);
+        // Same labels, but made after the one Docker answered for: not the request's, so it stays.
+        expect(sent).not.toContain("DELETE /volumes/recreated");
+        expect([...volumes.keys()]).toEqual(["swapped", "recreated"]);
         expect(yield* rows).toEqual(["volume:recreated", "volume:swapped"]);
 
         // A volume Docker won't make refuses the create with Docker's error, and the ones made
@@ -497,7 +496,7 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         expect(sent).toContain("DELETE /volumes/first");
         expect(sent).toContain("DELETE /volumes/broken");
         expect(sent).not.toContain("DELETE /volumes/swapped");
-        expect([...volumes.keys()]).toEqual(["swapped", "busy"]);
+        expect([...volumes.keys()]).toEqual(["swapped", "recreated", "busy"]);
         expect(yield* rows).toEqual(["volume:busy", "volume:recreated", "volume:swapped"]);
       }).pipe(Effect.scoped),
   );
