@@ -1813,7 +1813,10 @@ const make = Effect.gen(function* () {
           // Replicated values are edited as they show; the fleet journal takes them below.
           const fleet = yield* readFleetSnapshot;
           const shown = FleetPolicy.applyPolicySnapshot(current, fleet);
-          const proposed = yield* update(shown, toEffective(current, fleet));
+          // The clients' view costs a full overlay: only a routing precondition reads it.
+          const seen =
+            patch.accountRoutingExpected === undefined ? shown : toEffective(current, fleet);
+          const proposed = yield* update(shown, seen);
           if (proposed === shown)
             return {
               resolved: yield* getMaterializedSettings,

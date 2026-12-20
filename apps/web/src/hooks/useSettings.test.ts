@@ -166,12 +166,13 @@ describe("persistClientSettingsPatch", () => {
 
 describe("splitPatch", () => {
   it("sends a routing write's precondition to the server with the policy", () => {
-    const policy = DEFAULT_SERVER_SETTINGS.accountRouting;
+    const read = DEFAULT_SERVER_SETTINGS.accountRouting;
+    const next = { ...read, apiKeyFallback: !read.apiKeyFallback };
     const { serverPatch, clientPatch } = splitPatch({
-      accountRouting: policy,
-      accountRoutingExpected: policy,
+      accountRouting: next,
+      accountRoutingExpected: read,
     });
-    expect(serverPatch).toEqual({ accountRouting: policy, accountRoutingExpected: policy });
+    expect(serverPatch).toEqual({ accountRouting: next, accountRoutingExpected: read });
     expect(clientPatch).toEqual({});
   });
 });

@@ -2387,10 +2387,9 @@ export const ServerSettingsPatch = Schema.Struct({
   /** Replaces the whole policy. */
   accountRouting: Schema.optionalKey(RoutingPolicy),
   /**
-   * The policy `accountRouting` was built from, exactly as read from the server (not rebuilt): the
-   * whole patch is refused (`routing-changed`) unless the policy clients see still equals it, so
-   * concurrent writers cannot undo each other's changes. Servers advertising `routingCompareAndSet`
-   * honor it; older ones ignore it.
+   * The routing policy exactly as read: the whole patch is refused (`routing-changed`) unless the
+   * policy clients see still equals it. On a refusal, read the settings again before writing.
+   * Honored by servers advertising `routingCompareAndSet`; older ones ignore it.
    */
   accountRoutingExpected: Schema.optionalKey(RoutingPolicy),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
