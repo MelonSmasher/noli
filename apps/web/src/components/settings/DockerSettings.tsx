@@ -7,6 +7,7 @@ import {
 } from "@noli/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { dockerEnvironment } from "../../state/docker";
@@ -25,6 +26,9 @@ import { DOCKER_SETTINGS_TABS, type DockerSettingsTab } from "./dockerSettingsTa
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import type { ResolvedSettingsScope } from "./settingsScope";
+
+/** Spaced re-reads of the summary after the engine setting changes, about ten seconds in all. */
+const ENGINE_REREAD_DELAYS_MS = [1000, 2000, 3000, 4000];
 
 /**
  * Agent access is one machine's policy: a named machine, or the only one the scope covers. At
@@ -63,7 +67,8 @@ function EngineSelect({
 }: {
   readonly environmentId: EnvironmentId;
   readonly summary: DockerSummary;
-  readonly onChanged: () => void;
+  /** Saved; the engine should move to this socket, or to none. */
+  readonly onChanged: (socketPath: string | null) => void;
 }) {
   const gt = useGT();
   const setting = useAtomValue(
@@ -84,7 +89,9 @@ function EngineSelect({
         const value = next === AUTOMATIC ? "" : next;
         if (value === null || value === setting) return;
         const result = await save({ environmentId, input: { patch: { dockerEngine: value } } });
-        if (result._tag === "Success") onChanged();
+        if (result._tag !== "Success") return;
+        // Find automatically picks the first candidate, as the server does.
+        onChanged(value === "" ? (summary.candidates[0]?.socketPath ?? null) : value);
       }}
     >
       <SelectTrigger size="sm" aria-label={gt`Docker engine`}>
@@ -116,22 +123,40 @@ function EngineLine({
   const m = useMessages();
   const serves = useServerConfigs().get(environmentId)?.environment.capabilities.docker === true;
   const visible = useDocumentVisible();
+  // Dropped while the page is hidden, so it is read again when the page shows.
   const summary = useEnvironmentQuery(
     visible && serves ? dockerEnvironment.summary({ environmentId, input: {} }) : null,
     m,
   );
-  // The summary is read once and a new engine setting applies later, so the engine itself comes
-  // from the live lanes, cut to one per kind; nothing here asks for stats.
-  const lanes = useEnvironmentQuery(
-    visible && serves
-      ? dockerEnvironment.resources({
-          environmentId,
-          input: { scope: { kind: "all" }, laneLimit: 1 },
-        })
-      : null,
-    m,
-  );
-  const engine = lanes.data?.engine ?? summary.data?.engine ?? null;
+  const engine = summary.data?.engine ?? null;
+  // A new engine setting applies after the save answers: read again until the engine is the one
+  // chosen, a few times over about ten seconds, and only while the page shows.
+  const [awaited, setAwaited] = useState<{ readonly socketPath: string | null } | null>(null);
+  const reads = useRef(0);
+  const arrived =
+    awaited !== null &&
+    (awaited.socketPath === null
+      ? engine?.status === "none"
+      : engine !== null &&
+        engine.status !== "none" &&
+        engine.endpoint.socketPath === awaited.socketPath);
+  const readAgain = useEffectEvent(() => summary.refresh());
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- timers re-read a server query until the engine setting has applied
+  useEffect(() => {
+    if (awaited === null || arrived || !visible) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      const delay = ENGINE_REREAD_DELAYS_MS[reads.current];
+      if (delay === undefined) return setAwaited(null);
+      timer = setTimeout(() => {
+        reads.current += 1;
+        readAgain();
+        next();
+      }, delay);
+    };
+    next();
+    return () => clearTimeout(timer);
+  }, [awaited, arrived, visible]);
   const connected = engine?.status === "connected";
   const state = !serves
     ? gt`This machine's Noli does not serve Docker. Update it to choose an engine.`
@@ -178,7 +203,11 @@ function EngineLine({
           <EngineSelect
             environmentId={environmentId}
             summary={summary.data}
-            onChanged={summary.refresh}
+            onChanged={(socketPath) => {
+              reads.current = 0;
+              setAwaited({ socketPath });
+              summary.refresh();
+            }}
           />
         )
       }
