@@ -10800,6 +10800,7 @@
   "3009d9f29152473f": "polecenie",
   "e687aa4e4489f266": "dlaczego pytanie",
   "b2a484a4d811fc07": "żądanie",
+  "0b1920479ae39419": "stack",
   "1d07fb0eceac1fb5": "reguły",
   "071602ac065beb3b": "po zgodzie",
   "af3ccec767786267": "Żądanie Dockera",
@@ -10892,6 +10893,11 @@
       "v": "v"
     },
     "?"
+  ],
+  "9256984fd5c18bff": [
+    "wskazuje na ",
+    { "i": 1, "v": "v" },
+    ", folder, na który zezwala „Zawsze zezwalaj”"
   ],
   "a2bf0a2fd737c8ab": "Odpowiadanie na żądania Dockera wymaga dostępu do terminala na tej maszynie.",
   "a58d558bd3c667b5": "Nic innego twojego nie jest udostępniane.",

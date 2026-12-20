@@ -1,5 +1,6 @@
 import {
   isRuntimeModeAbove,
+  type DockerApprovalAsk,
   type DockerPolicy,
   type DockerPolicyRule,
   type DockerPolicyRules,
@@ -24,6 +25,8 @@ interface DockerPolicyFinding {
   readonly detail: string;
   /** What it names, when it names something: a folder, capabilities, addresses. */
   readonly value?: string;
+  /** A folder whose path resolves elsewhere: where it resolves. */
+  readonly resolved?: string;
 }
 
 export type DockerPolicyVerdict =
@@ -469,17 +472,33 @@ function bindFindings(
       roots.push(root);
       continue;
     }
-    const item = finding(
-      context.rules,
-      "bindMounts",
-      `mount ${source} from outside the project`,
-      source,
-    );
+    const item = {
+      ...finding(context.rules, "bindMounts", `mount ${source} from outside the project`, source),
+      ...(resolved === source ? {} : { resolved }),
+    };
     findings.push(item);
     if (item.mode === "allow") roots.push(resolved);
     else asked.push(resolved);
   }
   return { findings, roots, asked };
+}
+
+/** An approval's `asks`: each finding a rule asks about, by what it names. */
+export function dockerApprovalAsks(
+  findings: ReadonlyArray<DockerPolicyFinding>,
+): ReadonlyArray<DockerApprovalAsk> {
+  return findings.flatMap(({ rule, value, detail, resolved }) =>
+    rule === "engineSocket" || rule === "entitlement"
+      ? []
+      : [{ rule, value: value ?? detail, ...(resolved === undefined ? {} : { resolved }) }],
+  );
+}
+
+/** An access question's `asks`: each compose stack the answer shares, with its members. */
+export function dockerStackAsks(
+  stacks: ReadonlyArray<{ readonly name: string; readonly members: ReadonlyArray<string> }>,
+): ReadonlyArray<DockerApprovalAsk> {
+  return stacks.map(({ name, members }) => ({ rule: "stack", value: name, members }));
 }
 
 /** The checks a container create's body needs, in the order they are worded. */

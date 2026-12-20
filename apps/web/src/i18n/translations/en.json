@@ -9681,6 +9681,7 @@
   "3009d9f29152473f": "command",
   "e687aa4e4489f266": "why asked",
   "b2a484a4d811fc07": "request",
+  "0b1920479ae39419": "stack",
   "1d07fb0eceac1fb5": "rules",
   "071602ac065beb3b": "after yes",
   "af3ccec767786267": "Docker request",
@@ -9773,6 +9774,15 @@
       "v": "v"
     },
     "?"
+  ],
+  "9256984fd5c18bff": [
+    "resolves to",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", the folder Always allows"
   ],
   "a2bf0a2fd737c8ab": "Answering Docker requests needs terminal access to this machine.",
   "a58d558bd3c667b5": "Nothing else of yours is shared.",

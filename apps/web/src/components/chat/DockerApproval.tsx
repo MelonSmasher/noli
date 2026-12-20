@@ -84,6 +84,10 @@ function useApprovalProjectTitle(thread: ScopedThreadRef | null): string | null 
 
 const isAccess = (detail: DockerApprovalDetail) => detail.rule === "access";
 
+type PolicyAsk = DockerApprovalAsk & { readonly rule: DockerPolicyRule };
+const isPolicyAsk = (ask: DockerApprovalAsk): ask is PolicyAsk => ask.rule !== "stack";
+const isStackAsk = (ask: DockerApprovalAsk) => ask.rule === "stack";
+
 function factLabel(rule: DockerPolicyRule, gt: Gt): string {
   switch (rule) {
     case "bindMounts":
@@ -138,7 +142,7 @@ function whyAsked(rule: DockerPolicyRule, project: string | null, gt: Gt): strin
 }
 
 /** What Always allows, named: "Always allow this folder in catalog". */
-function lastingLabel(asks: ReadonlyArray<DockerApprovalAsk>, project: string, gt: Gt): string {
+function lastingLabel(asks: ReadonlyArray<PolicyAsk>, project: string, gt: Gt): string {
   const rules = [...new Set(asks.map((ask) => ask.rule))];
   const [rule] = rules;
   if (rules.length !== 1 || rule === undefined) return gt`Always allow these in ${{ project }}`;
@@ -253,6 +257,7 @@ export function DockerApprovalQuestion({
     );
   }
   if (isAccess(detail)) {
+    const stacks = (detail.asks ?? []).filter(isStackAsk);
     return (
       <div className="flex min-w-0 flex-col gap-2.5">
         <Headline>
@@ -268,6 +273,19 @@ export function DockerApprovalQuestion({
           <Fact label={gt({ context: "Docker approval fact: what the agent asks to do" })`request`}>
             <Exact text={detail.operation} />
           </Fact>
+          {stacks.map((stack) => (
+            <Fact
+              key={stack.value}
+              label={gt({ context: "Docker approval fact: a compose stack shared too" })`stack`}
+            >
+              <Exact text={stack.value} className="font-chrome text-xs" />
+              {stack.members !== undefined && stack.members.length > 0 ? (
+                <span className="block text-muted-foreground">
+                  <Exact text={stack.members.join(", ")} />
+                </span>
+              ) : null}
+            </Fact>
+          ))}
           {detail.breaks.length > 0 ? (
             <Fact label={gt({ context: "Docker approval fact: what the Docker rules say" })`rules`}>
               <Exact text={detail.breaks.join("; ")} />
@@ -280,7 +298,7 @@ export function DockerApprovalQuestion({
       </div>
     );
   }
-  const asks = detail.asks;
+  const asks = detail.asks?.filter(isPolicyAsk);
   if (asks === undefined || asks.length === 0) {
     return (
       <div className="flex min-w-0 flex-col gap-2 rounded-sm border border-border bg-background px-2.5 py-2 font-chrome">
@@ -329,6 +347,17 @@ export function DockerApprovalQuestion({
               text={ask.value}
               className={ask.rule === "bindMounts" ? "font-chrome text-xs" : undefined}
             />
+            {ask.resolved !== undefined ? (
+              <span className="block text-muted-foreground">
+                <T>
+                  resolves to{" "}
+                  <Var>
+                    <Exact text={ask.resolved} className="font-chrome text-xs" />
+                  </Var>
+                  , the folder Always allows
+                </T>
+              </span>
+            ) : null}
           </Fact>
         ))}
         <Fact label={gt({ context: "Docker approval fact" })`why asked`}>
@@ -396,8 +425,9 @@ export function DockerApprovalActions({
   const label = (choice: DockerApprovalAnswer) => {
     if (choice !== "allowProject") return m(ANSWER_LABELS[choice]);
     if (detail.source === "codex") return m(ANSWER_LABELS.allowProjectCodex);
-    return detail.asks !== undefined && detail.asks.length > 0 && project !== null
-      ? lastingLabel(detail.asks, project, gt)
+    const asks = detail.asks?.filter(isPolicyAsk) ?? [];
+    return asks.length > 0 && project !== null
+      ? lastingLabel(asks, project, gt)
       : m(ANSWER_LABELS.allowProject);
   };
 
@@ -412,7 +442,8 @@ export function DockerApprovalActions({
     <>
       <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-dashed border-warning/40 pt-2.5">
         <span className="me-auto text-xs text-muted-foreground">
-          {isAccess(detail) ? (
+          {/* Only a server that lists the stacks a grant shares can say nothing else is. */}
+          {isAccess(detail) && detail.asks !== undefined && !detail.asks.some(isStackAsk) ? (
             <T>Nothing else of yours is shared.</T>
           ) : (
             <T>The agent is waiting.</T>

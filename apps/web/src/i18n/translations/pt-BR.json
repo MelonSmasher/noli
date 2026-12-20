@@ -9867,6 +9867,7 @@
   "3009d9f29152473f": "comando",
   "e687aa4e4489f266": "por que pergunta",
   "b2a484a4d811fc07": "pedido",
+  "0b1920479ae39419": "stack",
   "1d07fb0eceac1fb5": "regras",
   "071602ac065beb3b": "depois do sim",
   "af3ccec767786267": "Pedido do Docker",
@@ -9959,6 +9960,11 @@
       "v": "v"
     },
     "?"
+  ],
+  "9256984fd5c18bff": [
+    "aponta para ",
+    { "i": 1, "v": "v" },
+    ", a pasta que “Sempre permitir” libera"
   ],
   "a2bf0a2fd737c8ab": "Responder a pedidos do Docker exige acesso ao terminal desta máquina.",
   "a58d558bd3c667b5": "Nada mais seu é compartilhado.",

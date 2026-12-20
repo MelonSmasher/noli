@@ -9781,6 +9781,7 @@
   "3009d9f29152473f": "kommando",
   "e687aa4e4489f266": "varför frågan",
   "b2a484a4d811fc07": "begäran",
+  "0b1920479ae39419": "stack",
   "1d07fb0eceac1fb5": "regler",
   "071602ac065beb3b": "efter ja",
   "af3ccec767786267": "Docker-begäran",
@@ -9874,6 +9875,7 @@
     },
     "?"
   ],
+  "9256984fd5c18bff": ["pekar på ", { "i": 1, "v": "v" }, ", mappen som ”Tillåt alltid” tillåter"],
   "a2bf0a2fd737c8ab": "Att svara på Docker-begäranden kräver terminalåtkomst till den här datorn.",
   "a58d558bd3c667b5": "Inget annat av ditt delas.",
   "fce7d8e72a9a8abe": "Agenten väntar.",

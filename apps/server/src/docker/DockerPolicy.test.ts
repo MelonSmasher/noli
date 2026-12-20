@@ -96,6 +96,54 @@ describe("DockerPolicy.evaluateContainerCreate", () => {
   });
 });
 
+describe("DockerPolicy.dockerApprovalAsks", () => {
+  const asking = context({ rules: decodePolicy({}).rules });
+  it.each([
+    [
+      "a folder",
+      { Binds: ["/home/me/data:/data"] },
+      { rule: "bindMounts", value: "/home/me/data" },
+    ],
+    // Written one way, resolved another: Always allows the resolved folder, so both are shown.
+    [
+      "a folder through a symlink",
+      { Binds: ["/work/tree/link:/x"] },
+      { rule: "bindMounts", value: "/work/tree/link", resolved: "/etc" },
+    ],
+    [
+      "capabilities",
+      { CapAdd: ["NET_ADMIN", "SYS_TIME"] },
+      { rule: "capabilities", value: "NET_ADMIN, SYS_TIME" },
+    ],
+    [
+      "addresses",
+      { PortBindings: { "80/tcp": [{ HostIp: "0.0.0.0" }] } },
+      { rule: "publishedPorts", value: "0.0.0.0 (80/tcp)" },
+    ],
+    [
+      "namespaces",
+      { PidMode: "host", IpcMode: "host" },
+      { rule: "hostNamespaces", value: "pid, ipc" },
+    ],
+    [
+      "a rule that names nothing",
+      { Privileged: true },
+      { rule: "privileged", value: "run it privileged" },
+    ],
+  ] as const)("%s", (_name, host, ask) => {
+    const verdict = DockerPolicy.evaluateContainerCreate(create(host), asking);
+    expect(verdict.kind).toBe("ask");
+    if (verdict.kind !== "ask") return;
+    expect(DockerPolicy.dockerApprovalAsks(verdict.findings)).toEqual([ask]);
+  });
+
+  it("names each compose stack an access answer shares, with its members", () => {
+    expect(
+      DockerPolicy.dockerStackAsks([{ name: "shop", members: ["shop-db-1", "shop_data"] }]),
+    ).toEqual([{ rule: "stack", value: "shop", members: ["shop-db-1", "shop_data"] }]);
+  });
+});
+
 describe("DockerPolicy.bindPortsToLoopback", () => {
   it("binds no-address ports to loopback, and to ::1 only with a fixed host port", () => {
     const body = create({

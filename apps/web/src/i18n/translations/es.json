@@ -9818,6 +9818,7 @@
   "3009d9f29152473f": "comando",
   "e687aa4e4489f266": "por qué se pregunta",
   "b2a484a4d811fc07": "solicitud",
+  "0b1920479ae39419": "stack",
   "1d07fb0eceac1fb5": "reglas",
   "071602ac065beb3b": "tras el sí",
   "af3ccec767786267": "Solicitud de Docker",
@@ -9910,6 +9911,11 @@
       "v": "v"
     },
     "?"
+  ],
+  "9256984fd5c18bff": [
+    "apunta a ",
+    { "i": 1, "v": "v" },
+    ", la carpeta que permite «Permitir siempre»"
   ],
   "a2bf0a2fd737c8ab": "Responder solicitudes de Docker requiere acceso de terminal a esta máquina.",
   "a58d558bd3c667b5": "No se comparte nada más tuyo.",

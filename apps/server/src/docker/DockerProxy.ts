@@ -928,9 +928,7 @@ const make = Effect.gen(function* () {
           resource: request.resource,
           ...(verdict.findings[0] === undefined ? {} : { rule: verdict.findings[0].rule }),
           breaks,
-          asks: verdict.findings.flatMap(({ rule, value, detail }) =>
-            isPolicyRule(rule) ? [{ rule, value: value ?? detail }] : [],
-          ),
+          asks: DockerPolicy.dockerApprovalAsks(verdict.findings),
         },
         key: `${threadId}\u0000${request.key}`,
         needs: breaks,
@@ -1117,11 +1115,11 @@ const make = Effect.gen(function* () {
     const stacks = stacksOf(targets);
     const listed = new Map<string, AccessTarget>();
     for (const target of targets) listed.set(`${target.kind}:${target.id}`, target);
-    for (const project of stacks) {
-      for (const entry of stackOf(session.view, project)) {
-        listed.set(`${entry.kind}:${entry.id}`, entryTarget(entry));
-      }
-    }
+    const stackMembers = stacks.map((project) => {
+      const members = stackOf(session.view, project);
+      for (const entry of members) listed.set(`${entry.kind}:${entry.id}`, entryTarget(entry));
+      return { name: project, members: members.map((entry) => entry.name) };
+    });
     const described = yield* describeBreaks(
       { threadId, projectId: session.bound.projectId },
       session.docker,
@@ -1142,6 +1140,7 @@ const make = Effect.gen(function* () {
         resource: listText(targets.map((target) => `${target.kind} ${target.name}`)),
         rule: "access",
         breaks,
+        asks: DockerPolicy.dockerStackAsks(stackMembers),
       },
       key,
       needs: [],

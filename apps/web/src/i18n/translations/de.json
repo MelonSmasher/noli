@@ -9873,6 +9873,7 @@
   "3009d9f29152473f": "Befehl",
   "e687aa4e4489f266": "warum gefragt",
   "b2a484a4d811fc07": "Anfrage",
+  "0b1920479ae39419": "Stack",
   "1d07fb0eceac1fb5": "Regeln",
   "071602ac065beb3b": "nach Ja",
   "af3ccec767786267": "Docker-Anfrage",
@@ -9961,6 +9962,11 @@
       "v": "v"
     },
     " erlauben?"
+  ],
+  "9256984fd5c18bff": [
+    "verweist auf ",
+    { "i": 1, "v": "v" },
+    ", den Ordner, den „Immer erlauben“ freigibt"
   ],
   "a2bf0a2fd737c8ab": "Zum Beantworten von Docker-Anfragen ist Terminalzugriff auf diesen Rechner nötig.",
   "a58d558bd3c667b5": "Nichts weiteres von Ihnen wird geteilt.",

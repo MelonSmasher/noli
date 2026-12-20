@@ -270,11 +270,18 @@ export const DockerApprovalAnswer = Schema.Literals([
 ]);
 export type DockerApprovalAnswer = typeof DockerApprovalAnswer.Type;
 
-/** One thing a request asks for that a rule asks about: a folder, capabilities, addresses. */
+/**
+ * One thing a request asks for that a rule asks about: a folder, capabilities, addresses. On an
+ * access question, `stack` is a compose stack of yours the answer shares too.
+ */
 export const DockerApprovalAsk = Schema.Struct({
-  rule: DockerPolicyRule,
-  /** As the request names it (a path, a list); the rule's own words where it names nothing. */
+  rule: Schema.Union([DockerPolicyRule, Schema.Literal("stack")]),
+  /** As the request names it (a path, a list, a stack); the rule's own words where it names nothing. */
   value: Schema.String,
+  /** A folder that resolves elsewhere (a symlink): where, which is what Always allows. */
+  resolved: Schema.optional(Schema.String),
+  /** A stack: the resources of yours in it that the answer shares. */
+  members: Schema.optional(Schema.Array(Schema.String)),
 });
 export type DockerApprovalAsk = typeof DockerApprovalAsk.Type;
 

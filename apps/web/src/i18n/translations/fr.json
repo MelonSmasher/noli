@@ -9876,6 +9876,7 @@
   "3009d9f29152473f": "commande",
   "e687aa4e4489f266": "pourquoi la question",
   "b2a484a4d811fc07": "demande",
+  "0b1920479ae39419": "stack",
   "1d07fb0eceac1fb5": "règles",
   "071602ac065beb3b": "après oui",
   "af3ccec767786267": "Requête Docker",
@@ -9971,6 +9972,11 @@
       "v": "v"
     },
     " ?"
+  ],
+  "9256984fd5c18bff": [
+    "pointe vers ",
+    { "i": 1, "v": "v" },
+    ", le dossier qu’autorise « Toujours autoriser »"
   ],
   "a2bf0a2fd737c8ab": "Répondre aux requêtes Docker nécessite un accès terminal à cette machine.",
   "a58d558bd3c667b5": "Rien d’autre à vous n’est partagé.",
