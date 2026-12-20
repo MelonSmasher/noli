@@ -3174,11 +3174,12 @@ const make = Effect.gen(function* () {
     logs: "reading the logs of",
     top: "listing the processes of",
     stats: "reading the stats of",
+    changes: "listing the changed files of",
     export: "exporting",
     archive: "copying files from",
   };
   /** Reads that never ask about one of yours; export and archive can carry its secrets, so they do. */
-  const UNASKED_READS = new Set(["json", "logs", "top", "stats"]);
+  const UNASKED_READS = new Set(["json", "logs", "top", "stats", "changes"]);
   const CONTAINER_WRITES: Readonly<Record<string, string>> = {
     wait: "waiting on",
     resize: "resizing",
@@ -3275,13 +3276,19 @@ const make = Effect.gen(function* () {
       );
     }
     if (is(["GET", "HEAD"], /^\/images\/.+\/(json|history)$/)) return yield* pass(conn, request);
+    // `docker inspect <name>` tries plugins last: a missing name must end in Docker's 404, and a
+    // plugin's settings can hold credentials, so none is shown.
+    const plugin = is("GET", /^\/plugins\/.+\/json$/) ? param(/^\/plugins\/(.+)\/json$/) : null;
+    if (plugin !== null) return yield* noSuch(conn, request, `plugin "${plugin}" not found`);
     const tagged = is("POST", /^\/images\/.+\/tag$/) ? param(/^\/images\/(.+)\/tag$/) : null;
     if (tagged !== null) return yield* imageTag(session, conn, request, tagged);
     const removedImage = is("DELETE", /^\/images\/.+$/) ? param(/^\/images\/(.+)$/) : null;
     if (removedImage !== null) return yield* imageRemove(session, conn, request, removedImage);
 
+    // `GET /containers/json` and `POST /containers/create` were answered above: any other call
+    // naming `json` or `create` names a container.
     const container = param(/^\/containers\/([^/]+)(?:\/[^/]+)?$/);
-    if (container !== null && container !== "json" && container !== "create") {
+    if (container !== null) {
       const action = path.split("/")[3] ?? "";
       if (method === "DELETE" && action === "") {
         return yield* containerRemove(session, conn, request, container);
