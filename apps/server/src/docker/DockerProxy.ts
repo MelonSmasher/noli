@@ -4539,16 +4539,28 @@ const make = Effect.gen(function* () {
   ) {
     const state = yield* engineState();
     const thread = bound.get(input.threadId);
+    // An earlier Revoke of these that the database missed counts again, so a retry records it.
+    const names = revokeNames(input);
+    const unsavedEnds = resources
+      .unsavedAccessEnds(input.threadId)
+      .pipe(
+        Effect.map((rows) =>
+          rows.filter(
+            (row) =>
+              row.engineId === state.engineId &&
+              names(DockerResources.dockerRowKey(row.kind, row.dockerId)),
+          ),
+        ),
+      );
+    // Read before anything ends: if Docker can't answer, the revoke fails unchanged and can retry.
+    const before = yield* accessUsers(state, input.threadId, [
+      ...revokedRows(state, input),
+      ...(yield* unsavedEnds),
+    ]);
     // Read from the live mirror and ended there in one step, under the thread's lock: a grant
     // recorded before it is revoked with it, and a request after it finds no access and no slot.
     const end = Effect.gen(function* () {
-      // An earlier Revoke of these that the database missed counts again, so a retry records it.
-      const names = revokeNames(input);
-      const unsaved = (yield* resources.unsavedAccessEnds(input.threadId)).filter(
-        (row) =>
-          row.engineId === state.engineId &&
-          names(DockerResources.dockerRowKey(row.kind, row.dockerId)),
-      );
+      const unsaved = yield* unsavedEnds;
       const live = revokedRows(state, input);
       const revoked = [...live, ...unsaved];
       if (revoked.length === 0) return null;
@@ -4576,7 +4588,11 @@ const make = Effect.gen(function* () {
     // Ended in memory already, so what used it stops either way; a missed write answers an error
     // once that is done, and stays pending for a retry.
     const persisted = yield* Effect.result(ended.persist);
-    const stops = yield* accessUsers(state, input.threadId, revoked);
+    // Read again, best effort, for a consumer started in between.
+    const after = yield* accessUsers(state, input.threadId, revoked).pipe(
+      Effect.orElseSucceed((): typeof before => []),
+    );
+    const stops = [...new Map([...before, ...after].map((stop) => [stop.id, stop])).values()];
     const closing = new Set([
       ...revoked.filter((grant) => grant.kind === "container").map((grant) => grant.dockerId),
       ...stops.map((stop) => stop.id),
@@ -4590,12 +4606,28 @@ const make = Effect.gen(function* () {
     runFork(
       Effect.forEach(
         stops,
-        (stop) => state.docker.send("stop container", "POST", `/containers/${stop.id}/stop`),
+        (stop) =>
+          state.docker.send("stop container", "POST", `/containers/${stop.id}/stop`).pipe(
+            Effect.map(
+              (answer) => answer.status === 304 || (answer.status >= 200 && answer.status < 300),
+            ),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((stopped) =>
+              stopped
+                ? Effect.void
+                : Effect.logWarning("Could not stop a container after revoking Docker access.", {
+                    containerId: stop.id,
+                  }).pipe(
+                    Effect.andThen(
+                      approvals.notice(
+                        input.threadId,
+                        `Couldn't stop container ${stop.name}; it still uses what you revoked.`,
+                      ),
+                    ),
+                  ),
+            ),
+          ),
         { concurrency: 4, discard: true },
-      ).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not stop a container after revoking Docker access.", cause),
-        ),
       ),
     );
     if (persisted._tag === "Failure") return yield* unrecorded(persisted.failure);
