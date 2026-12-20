@@ -71,6 +71,7 @@ describe("normalizeImageReference", () => {
     ["docker.io/tianon/sleeping-beauty", "sha256:1b19", "tianon/sleeping-beauty@sha256:1b19"],
     // Neither a tag nor a digest: every tag, which can't be keyed before Docker applies them.
     ["docker.io/tianon/true", "", null],
+    ["localhost:5000/app", "", null],
   ] as const)("%s + %s", (fromImage, tag, expected) => {
     expect(normalizeImageReference(fromImage, tag)).toBe(expected);
   });

@@ -382,8 +382,10 @@ export function normalizeImageReference(fromImage: string, tag = ""): string | n
     rest = rest.slice(0, at);
   }
   let named = "";
+  // A colon before the last slash is a registry's port, not a tag.
   const colon = rest.lastIndexOf(":");
-  if (colon > rest.lastIndexOf("/")) {
+  const tagged = colon > rest.lastIndexOf("/");
+  if (tagged) {
     named = rest.slice(colon + 1);
     rest = rest.slice(0, colon);
   }
@@ -403,7 +405,7 @@ export function normalizeImageReference(fromImage: string, tag = ""): string | n
   const repository = parts.join("/").toLowerCase();
   if (digest !== "") return `${repository}@${digest}`;
   if (named !== "") return `${repository}:${named}`;
-  return fromImage.includes(":") || tag !== "" ? `${repository}:latest` : null;
+  return tagged || tag !== "" ? `${repository}:latest` : null;
 }
 
 /** A tag name as a client writes it, `latest` when none is given. */
