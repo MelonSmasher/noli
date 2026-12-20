@@ -453,6 +453,12 @@ const NOLI_LABEL = /^codes\.noli\./;
 /** A volume Noli made for a request: which request, so its cleanup finds only those. */
 const NONCE_LABEL = "codes.noli.nonce";
 const toJsonText = (value: unknown): string => JSON.stringify(value) ?? "null";
+/** A query flag as Docker reads it: absent is `fallback`; empty, 0, no, false and none are off. */
+export const dockerQueryFlag = (query: URLSearchParams, key: string, fallback = false) => {
+  const value = query.get(key);
+  if (value === null) return fallback;
+  return !["", "0", "no", "false", "none"].includes(value.trim().toLowerCase());
+};
 const sha256 = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
 
 type Json = Record<string, unknown>;
@@ -3383,7 +3389,8 @@ const make = Effect.gen(function* () {
         mode: {
           kind: "lines",
           filter: (line) => (line.trim() !== "" && eventInScope(session, line) ? line : null),
-          streaming: !request.query.has("until"),
+          // Docker reads an empty `until` as none.
+          streaming: (request.query.get("until") ?? "").trim() === "",
         },
       });
       // `--until` ends the stream: its end was held for lines the proxy adds, and it adds none.
@@ -3469,8 +3476,8 @@ const make = Effect.gen(function* () {
         }
         const following =
           action === "attach" ||
-          (action === "logs" && /^(1|true)$/i.test(request.query.get("follow") ?? "")) ||
-          (action === "stats" && !/^(0|false)$/i.test(request.query.get("stream") ?? ""));
+          (action === "logs" && dockerQueryFlag(request.query, "follow")) ||
+          (action === "stats" && dockerQueryFlag(request.query, "stream", true));
         const passing = passTo(
           conn,
           request,

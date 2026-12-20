@@ -30,6 +30,7 @@ import {
   classicBuildSteps,
   dockerAgentEnvironment,
   dockerLogText,
+  dockerQueryFlag,
   layer as layerDockerProxy,
   layerAgentThreadEnvironment,
   normalizeImageReference,
@@ -74,6 +75,23 @@ describe("normalizeImageReference", () => {
     ["localhost:5000/app", "", null],
   ] as const)("%s + %s", (fromImage, tag, expected) => {
     expect(normalizeImageReference(fromImage, tag)).toBe(expected);
+  });
+});
+
+describe("dockerQueryFlag", () => {
+  // Docker's form parsing: whether a `logs`, `stats` or `events` call streams turns on it.
+  it.each([
+    ["follow=yes", "follow", false, true],
+    ["follow=1", "follow", false, true],
+    ["follow=no", "follow", false, false],
+    ["follow=", "follow", false, false],
+    ["stdout=1", "follow", false, false],
+    ["stream=no", "stream", true, false],
+    ["stream=None", "stream", true, false],
+    ["stream=false", "stream", true, false],
+    ["", "stream", true, true],
+  ] as const)("%s: %s", (search, key, fallback, expected) => {
+    expect(dockerQueryFlag(new URLSearchParams(search), key, fallback)).toBe(expected);
   });
 });
 
