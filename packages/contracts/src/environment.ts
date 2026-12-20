@@ -147,6 +147,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   docker: Schema.optionalKey(Schema.Boolean),
   /** Serves `subscribeDockerStats`: live CPU, memory and network of agents' containers. */
   dockerStats: Schema.optionalKey(Schema.Boolean),
+  /** Sends a thread's access digest on `subscribeDockerResources` when asked with `access`. */
+  dockerAccessDigest: Schema.optionalKey(Schema.Boolean),
   /** Serves browsing a thread's or project's Docker volume, read-only. */
   dockerVolumeFiles: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),

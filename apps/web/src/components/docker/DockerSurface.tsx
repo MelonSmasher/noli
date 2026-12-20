@@ -1216,9 +1216,10 @@ function DockerMachine({
     m,
   );
   const [allLanes, setAllLanes] = useState(false);
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
   const resourcesAtom = dockerEnvironment.resources({
     environmentId,
-    input: dockerResourcesInput(scope, allLanes ? DOCKER_ALL_LANES : undefined),
+    input: dockerResourcesInput(scope, capabilities, allLanes ? DOCKER_ALL_LANES : undefined),
   });
   const resources = useEnvironmentQuery(live ? resourcesAtom : null, m);
   const refreshDiskUse = useAtomCommand(dockerEnvironment.refreshDiskUse, { reportFailure: false });

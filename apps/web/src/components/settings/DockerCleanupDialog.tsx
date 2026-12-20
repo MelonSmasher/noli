@@ -17,6 +17,7 @@ import {
   type DockerResourceKey,
   type DockerResourceScope,
   type EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
 } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
@@ -30,7 +31,7 @@ import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { dockerEnvironment } from "../../state/docker";
 import { closeDockerCleanup, type DockerCleanupRequest } from "../docker/dockerCleanupDialogStore";
-import { useProject, useThreadShell } from "../../state/entities";
+import { useProject, useServerConfigs, useThreadShell } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -426,11 +427,12 @@ function failureText(result: AtomCommandResult<unknown, unknown>, fallback: stri
 function noticeWhenFinished(input: {
   readonly environmentId: EnvironmentId;
   readonly scope: DockerResourceScope;
+  readonly capabilities: ExecutionEnvironmentCapabilities | undefined;
   readonly cleanupId: string;
   readonly machine: string;
   readonly toastId: ReturnType<typeof toastManager.add>;
 }) {
-  const { environmentId, scope, cleanupId, machine, toastId } = input;
+  const { environmentId, scope, capabilities, cleanupId, machine, toastId } = input;
   let done = false;
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -470,7 +472,10 @@ function noticeWhenFinished(input: {
   };
   timer = setTimeout(() => finish(null), DOCKER_CLEANUP_PLAN_TTL_MS);
   const stop = appAtomRegistry.subscribe(
-    dockerEnvironment.resources({ environmentId, input: dockerResourcesInput(scope) }),
+    dockerEnvironment.resources({
+      environmentId,
+      input: dockerResourcesInput(scope, capabilities),
+    }),
     (value) => {
       if (!AsyncResult.isSuccess(value)) return;
       const result = value.value?.finishedCleanups.find((entry) => entry.cleanupId === cleanupId);
@@ -495,6 +500,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
   const machine =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     environmentId;
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
   const refreshDiskUse = useAtomCommand(dockerEnvironment.refreshDiskUse, { reportFailure: false });
   const preview = useAtomCommand(dockerEnvironment.previewCleanup, { reportFailure: false });
   const apply = useAtomCommand(dockerEnvironment.applyCleanup, { reportFailure: false });
@@ -596,6 +602,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
     noticeWhenFinished({
       environmentId,
       scope,
+      capabilities,
       cleanupId: result.value.cleanupId,
       machine,
       toastId,

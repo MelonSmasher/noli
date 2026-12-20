@@ -185,4 +185,41 @@ describe("Docker resource lanes", () => {
       "mine",
     ]);
   });
+
+  it("sends a thread's access digest only when asked, and an update when only it changed", () => {
+    const view = hugeDaemon();
+    const threadId = ThreadId.make("granted");
+    const scope = { kind: "thread" as const, threadId };
+    const withAccess = (access: ReadonlyArray<ThreadId>, revision: number) => {
+      const entries = new Map<string, DockerEntry>();
+      entries.set("container:yours", {
+        kind: "container",
+        id: "yours",
+        name: "yours",
+        createdAtMs: 1,
+        owner: { kind: "user" },
+        ...proxied,
+        access,
+        state: "running",
+        rev: revision,
+      });
+      return { ...view, state: { ...view.state, revision }, entries };
+    };
+
+    const unasked = nextDockerResourcesEvent(withAccess([threadId], 1), { scope }, null);
+    expect(unasked?.event).not.toHaveProperty("access");
+
+    const input = { scope, access: true };
+    const first = nextDockerResourcesEvent(withAccess([], 1), input, null);
+    if (first?.event?.type !== "snapshot") throw new Error("expected a snapshot");
+    expect(first.event.access).toEqual(expect.any(Number));
+    // Granting yours to the thread changes nothing the thread's lanes draw.
+    const granted = nextDockerResourcesEvent(withAccess([threadId], 2), input, first.sent);
+    if (granted?.event?.type !== "update") throw new Error("expected an update");
+    expect(granted.event.lanes).toEqual([]);
+    expect(granted.event.access).not.toBe(first.event.access);
+    expect(nextDockerResourcesEvent(withAccess([threadId], 3), input, granted.sent)?.event).toBe(
+      null,
+    );
+  });
 });

@@ -323,14 +323,17 @@ function DockerThreadBlockBody({
   const visible = useDocumentVisible() && !hiddenThread;
   const scope: DockerResourceScope = { kind: "thread", threadId };
   const surface = useDockerSurfaceValue(environmentId, scope);
+  const capabilities = useServerConfigs().get(environmentId)?.environment.capabilities;
   const resources = useEnvironmentQuery(
     visible
-      ? dockerEnvironment.resources({ environmentId, input: dockerResourcesInput(scope) })
+      ? dockerEnvironment.resources({
+          environmentId,
+          input: dockerResourcesInput(scope, capabilities),
+        })
       : null,
     m,
   );
-  const servesStats =
-    useServerConfigs().get(environmentId)?.environment.capabilities.dockerStats === true;
+  const servesStats = capabilities?.dockerStats === true;
   const onScreen = useVisibleDockerLanes();
   const access = useEnvironmentQuery(
     dockerEnvironment.access({ environmentId, input: { threadId } }),

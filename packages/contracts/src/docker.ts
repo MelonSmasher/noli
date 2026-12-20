@@ -500,7 +500,7 @@ export const DockerResourcesSubscribeInput = Schema.Struct({
   scope: DockerResourceScope,
   /** Lanes of each kind to send; `DOCKER_LANES_PER_KIND` unless "N more" was expanded. */
   laneLimit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
-  /** A thread scope: send `access` with each message. A server that predates it sends none. */
+  /** A thread scope: send `access` with each message. Only to a server with `dockerAccessDigest`. */
   access: Schema.optional(Schema.Boolean),
 });
 export type DockerResourcesSubscribeInput = typeof DockerResourcesSubscribeInput.Type;

@@ -10,6 +10,7 @@ import {
   type DockerResourcesEvent,
   type DockerResourcesSubscribeInput,
   type EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
 } from "@noli/contracts";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -52,16 +53,17 @@ export interface DockerResourcesState {
 }
 
 /**
- * A subscription's input. A thread's also follows its access to yours, the same for every view
- * of it, so they share one subscription.
+ * A subscription's input. A thread's also follows its access to yours, on a server that
+ * advertises `dockerAccessDigest`, the same for every view of it, so they share one subscription.
  */
 export const dockerResourcesInput = (
   scope: DockerResourceScope,
+  capabilities: ExecutionEnvironmentCapabilities | null | undefined,
   laneLimit?: number,
 ): DockerResourcesSubscribeInput => ({
   scope,
   ...(laneLimit === undefined ? {} : { laneLimit }),
-  ...(scope.kind === "thread" ? { access: true } : {}),
+  ...(scope.kind === "thread" && capabilities?.dockerAccessDigest === true ? { access: true } : {}),
 });
 
 const LANE_GROUP_ORDER = ["thread", "inferred", "deleted", "project", "user"] as const;
