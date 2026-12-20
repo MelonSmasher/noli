@@ -280,6 +280,7 @@ export const make = Effect.gen(function* () {
       triage: true,
       oneTimeSchedules: true,
       freshContext: true,
+      routingCompareAndSet: true,
       scheduledTaskThreadModes: true,
       scheduledTaskGateScripts: true,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),

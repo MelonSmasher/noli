@@ -29,6 +29,7 @@ import {
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
+  RoutingPolicy,
   ServerSettings,
   ServerSettingsError,
   type SourceControlLoginKind,
@@ -407,14 +408,30 @@ export interface CredentialState {
   readonly credentialEpoch: (kind?: string) => number;
 }
 
+const sameRoutingPolicy = Schema.toEquivalence(RoutingPolicy);
+
+/**
+ * Refuses a patch whose `accountRoutingExpected` no longer matches the stored policy. Run under
+ * the write lock, on the settings the patch applies to, before anything of it is applied.
+ */
+function routingStillExpected(current: ServerSettings, patch: ServerSettingsPatch) {
+  return patch.accountRoutingExpected === undefined ||
+    sameRoutingPolicy(current.accountRouting, patch.accountRoutingExpected)
+    ? Effect.void
+    : Effect.fail(
+        new ServerSettingsError({ settingsPath: "accountRouting", operation: "routing-changed" }),
+      );
+}
+
 function applySettingsEdit(
   current: ServerSettings,
   patch: ServerSettingsPatch,
   options: Parameters<ServerSettingsService["Service"]["updateSettings"]>[1],
 ) {
   const accounts = patch.allowUsageFor?.length ? options?.usageAccounts : undefined;
-  return Effect.map(accounts ?? Effect.undefined, (list) =>
-    applyServerSettingsPatch(current, patch, list),
+  return routingStillExpected(current, patch).pipe(
+    Effect.andThen(accounts ?? Effect.undefined),
+    Effect.map((list) => applyServerSettingsPatch(current, patch, list)),
   );
 }
 
@@ -649,6 +666,7 @@ export const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
+          yield* routingStillExpected(currentSettings, patch);
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
@@ -2153,6 +2171,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
+          yield* routingStillExpected(current, patch);
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),

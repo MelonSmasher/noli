@@ -2211,6 +2211,7 @@ export const ServerSettingsOperation = Schema.Literals([
   "write-managed-setting",
   "use-disallowed-provider",
   "write-fleet-setting",
+  "routing-changed",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
@@ -2235,6 +2236,9 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   override get message(): string {
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
+    }
+    if (this.operation === "routing-changed") {
+      return "The routing settings changed since this client read them, so this change was not saved.";
     }
     if (this.operation === "use-disallowed-provider") {
       return disallowedProviderMessage(
@@ -2382,6 +2386,12 @@ export const ServerSettingsPatch = Schema.Struct({
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   /** Replaces the whole policy. */
   accountRouting: Schema.optionalKey(RoutingPolicy),
+  /**
+   * The policy `accountRouting` was built from: the patch is refused (`routing-changed`) unless
+   * the stored policy still equals it, so concurrent writers cannot undo each other's changes.
+   * Servers that advertise `routingCompareAndSet` honor it.
+   */
+  accountRoutingExpected: Schema.optionalKey(RoutingPolicy),
   /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(

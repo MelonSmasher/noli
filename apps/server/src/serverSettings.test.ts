@@ -307,6 +307,37 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("replaces the routing policy only while it is still the one the write expected", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const before = (yield* serverSettings.getSettings).accountRouting;
+      const mine = { ...before, apiKeyFallback: !before.apiKeyFallback };
+      // Built on the policy as stored: applied.
+      const saved = yield* serverSettings.updateSettings({
+        accountRouting: mine,
+        accountRoutingExpected: before,
+      });
+      assert.deepEqual(saved.accountRouting, mine);
+      // Built on the policy as it was before that write: refused, and nothing else applies.
+      const error = yield* Effect.flip(
+        serverSettings.updateSettings({
+          accountRouting: { ...before, apiKeyFallback: before.apiKeyFallback },
+          accountRoutingExpected: before,
+          observability: { otlpTracesUrl: "http://localhost:4318/v1/traces" },
+        }),
+      );
+      assert.equal(error.operation, "routing-changed");
+      const after = yield* serverSettings.getSettings;
+      assert.deepEqual(after.accountRouting, mine);
+      assert.equal(
+        after.observability.otlpTracesUrl,
+        DEFAULT_SERVER_SETTINGS.observability.otlpTracesUrl,
+      );
+      // The precondition is never stored as a setting.
+      assert.isFalse("accountRoutingExpected" in after);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect(
     "shows clients saved OTLP URLs redacted and keeps them when the redacted form is saved back",
     () =>
