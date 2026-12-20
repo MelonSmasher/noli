@@ -257,9 +257,10 @@ const make = Effect.gen(function* () {
         );
         const found = yield* pick(messages);
         if (found.state !== "none" || messageId !== null) return found;
-        // An edited queued message keeps its place by `createdAt`, so newer ones can push it out.
+        // An edited queued message keeps its place by `createdAt`, so newer ones can push it out;
+        // its run may have started since.
         const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
-          runStatuses: ["queued"],
+          runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
         });
         if (runs.length === 0) return found;
         const queued = yield* threads.getMessagesById(

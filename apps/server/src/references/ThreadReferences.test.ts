@@ -554,8 +554,10 @@ describe("live thread references between machines", () => {
         message.record = threadRecord(added);
         message.editedAtMs = yield* Clock.currentTimeMillis;
 
-        expect(yield* statusOf(world, added, "dst")).toBe("pending");
+        // Asking binds the message, as the destination does once the grant arrives.
+        yield* statusOf(world, added, "dst");
         message.run = STARTED;
+        expect(yield* statusOf(world, added, "dst")).toBe("active");
         const result = yield* world.dst.read({
           threadId: DEST_THREAD,
           referenceId: added.referenceId,
@@ -653,6 +655,9 @@ describe("a reference's message", () => {
     expect(sentWhileOpen(message(150, 150), 100, 200)).toBe(true);
     expect(sentWhileOpen(message(100, 100), 100, 200)).toBe(true);
     expect(sentWhileOpen(message(200, 200), 100, 200)).toBe(false);
+    expect(sentWhileOpen(message(50, 100), 100, 200)).toBe(true);
+    expect(sentWhileOpen(message(50, 200), 100, 200)).toBe(false);
+    expect(sentWhileOpen(message(250, 250), 100, 200)).toBe(false);
     expect(sentWhileOpen(message(50, 150), 100, 200)).toBe(true);
     expect(sentWhileOpen(message(50, 50), 100, 200)).toBe(false);
     expect(sentWhileOpen(message(50, 250), 100, 200)).toBe(false);
