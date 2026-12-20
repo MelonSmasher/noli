@@ -57,7 +57,9 @@ const QUEUED: RunFacts = { status: "queued", startedAt: null };
 interface SentMessage {
   readonly threadId: ThreadId;
   readonly sentAtMs: number;
-  readonly record: ComposerContextRecord;
+  /** When the user last edited it while queued, which replaces its record. */
+  editedAtMs?: number;
+  record: ComposerContextRecord;
   run: RunFacts | undefined;
 }
 
@@ -96,7 +98,14 @@ const hostOf = (machine: Machine) =>
           const id = MessageId.make(`message-${index}`);
           const inWindow =
             messageId === null
-              ? message.sentAtMs >= sinceMs && message.sentAtMs < untilMs
+              ? sentWhileOpen(
+                  {
+                    createdAt: DateTime.makeUnsafe(message.sentAtMs),
+                    updatedAt: DateTime.makeUnsafe(message.editedAtMs ?? message.sentAtMs),
+                  },
+                  sinceMs,
+                  untilMs,
+                )
               : id === messageId;
           if (
             message.threadId !== threadId ||
@@ -534,6 +543,29 @@ describe("live thread references between machines", () => {
       ),
   );
 
+  it.effect("a queued message edited to carry a reference holds it, and reads once it runs", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const world = yield* setup;
+        const first = yield* grantFor(world);
+        const message = yield* send(world, threadRecord(first), QUEUED);
+        yield* TestClock.adjust(Duration.minutes(1));
+        const added = yield* grantFor(world);
+        message.record = threadRecord(added);
+        message.editedAtMs = yield* Clock.currentTimeMillis;
+
+        expect(yield* statusOf(world, added, "dst")).toBe("pending");
+        message.run = STARTED;
+        const result = yield* world.dst.read({
+          threadId: DEST_THREAD,
+          referenceId: added.referenceId,
+          limit: 1,
+        });
+        expect(result.items).toHaveLength(1);
+      }),
+    ),
+  );
+
   it.effect("a source issues no more than the pending cap", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -619,6 +651,8 @@ describe("a reference's message", () => {
       updatedAt: at(updatedMs),
     });
     expect(sentWhileOpen(message(150, 150), 100, 200)).toBe(true);
+    expect(sentWhileOpen(message(100, 100), 100, 200)).toBe(true);
+    expect(sentWhileOpen(message(200, 200), 100, 200)).toBe(false);
     expect(sentWhileOpen(message(50, 150), 100, 200)).toBe(true);
     expect(sentWhileOpen(message(50, 50), 100, 200)).toBe(false);
     expect(sentWhileOpen(message(50, 250), 100, 200)).toBe(false);

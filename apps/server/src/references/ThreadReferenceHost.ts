@@ -231,6 +231,23 @@ const make = Effect.gen(function* () {
     ),
     submission: Effect.fn("ThreadReferenceHost.submission")(
       function* ({ threadId, referenceId, source, sinceMs, untilMs, messageId }) {
+        const pick = Effect.fnUntraced(function* (
+          messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+        ) {
+          let best: ReferenceSubmission = { state: "none", messageId: null };
+          for (const message of messages) {
+            if (
+              (messageId === null && !sentWhileOpen(message, sinceMs, untilMs)) ||
+              !carriesReference(message, referenceId, source)
+            ) {
+              continue;
+            }
+            const found = yield* stateOf(threadId, message);
+            if (found.state === "active") return found;
+            if (found.state === "pending") best = found;
+          }
+          return best;
+        });
         const { messages } = yield* threads.getThreadRecords(
           threadId,
           ["messages"],
@@ -238,19 +255,18 @@ const make = Effect.gen(function* () {
             ? { messageRoles: ["user"], recentMessageLimit: RECENT_USER_MESSAGES }
             : { messageIds: [messageId] },
         );
-        let best: ReferenceSubmission = { state: "none", messageId: null };
-        for (const message of messages) {
-          if (
-            (messageId === null && !sentWhileOpen(message, sinceMs, untilMs)) ||
-            !carriesReference(message, referenceId, source)
-          ) {
-            continue;
-          }
-          const found = yield* stateOf(threadId, message);
-          if (found.state === "active") return found;
-          if (found.state === "pending") best = found;
-        }
-        return best;
+        const found = yield* pick(messages);
+        if (found.state !== "none" || messageId !== null) return found;
+        // An edited queued message keeps its place by `createdAt`, so newer ones can push it out.
+        const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+          runStatuses: ["queued"],
+        });
+        if (runs.length === 0) return found;
+        const queued = yield* threads.getMessagesById(
+          threadId,
+          runs.map((run) => run.userMessageId),
+        );
+        return yield* pick([...queued.values()]);
       },
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not check a thread reference's message", { cause }).pipe(
