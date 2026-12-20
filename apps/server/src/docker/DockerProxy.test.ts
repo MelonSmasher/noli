@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as NodeNet from "node:net";
 
@@ -254,7 +255,9 @@ const buildProxy = (
       ),
       Layer.provideMerge(DockerVolumeFiles.layer),
       Layer.provideMerge(DockerInventory.layer),
-      Layer.provideMerge(DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+      Layer.provideMerge(
+        DockerResources.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+      ),
       Layer.provide(Layer.succeed(DockerEngine.DockerEngine, options.engine ?? fakeEngine())),
       Layer.provide(threadStores(options.runtimeMode ?? "approval-required")),
       Layer.provide(
@@ -656,6 +659,66 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
           yield* accessTo(Context.get(context, DockerResources.DockerResources), yoursId),
         ).toEqual([knownThread]);
       }).pipe(Effect.scoped),
+  );
+
+  /** One of yours the thread was given, with the inventory listed first so it keeps it. */
+  const grantedYours = Effect.fnUntraced(function* () {
+    const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+      prefix: "noli-docker-proxy-",
+    });
+    const context = yield* buildProxy(runtimeDir, { engine: yours([]) });
+    const inventory = Context.get(context, DockerInventory.DockerInventory);
+    const resources = Context.get(context, DockerResources.DockerResources);
+    const sql = Context.get(context, SqlClient.SqlClient);
+    yield* inventory.acquire;
+    yield* inventory.ready;
+    const grant: DockerResources.DockerAccessRow = {
+      engineId: "engine-1",
+      threadId: knownThread,
+      kind: "container",
+      dockerId: yoursId,
+      createdAtMs: 0,
+      grantedAtMs: 0,
+      startChecked: false,
+      bindRoots: [],
+      replacementOf: null,
+    };
+    yield* resources.grantAccess([grant]);
+    const saved = sql<{ readonly thread_id: string; readonly start_checked: number }>`
+      SELECT thread_id, start_checked FROM docker_access
+    `.pipe(Effect.orDie);
+    return { proxy: Context.get(context, DockerProxy), resources, sql, grant, saved };
+  });
+
+  it.effect("a Revoke the database missed is recorded when it is tried again", () =>
+    Effect.gen(function* () {
+      const { proxy, resources, sql, saved } = yield* grantedYours();
+      const revoke = proxy.revokeAccess({ threadId: knownThread });
+
+      yield* sql`ALTER TABLE docker_access RENAME TO docker_access_away`;
+      expect((yield* Effect.exit(revoke))._tag).toBe("Failure");
+      yield* sql`ALTER TABLE docker_access_away RENAME TO docker_access`;
+      expect(yield* accessTo(resources, yoursId)).toEqual([]);
+      expect(yield* saved).toEqual([{ thread_id: knownThread, start_checked: 0 }]);
+
+      expect(yield* revoke).toEqual({ stops: [] });
+      expect(yield* saved).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a start-check update read before a Revoke or a new grant changes neither", () =>
+    Effect.gen(function* () {
+      const { proxy, resources, grant, saved } = yield* grantedYours();
+
+      yield* proxy.revokeAccess({ threadId: knownThread });
+      yield* resources.updateAccess(grant, { startChecked: true });
+      expect(yield* accessTo(resources, yoursId)).toEqual([]);
+      expect(yield* saved).toEqual([]);
+
+      yield* resources.grantAccess([{ ...grant, grantedAtMs: 1 }]);
+      yield* resources.updateAccess(grant, { startChecked: true });
+      expect(yield* saved).toEqual([{ thread_id: knownThread, start_checked: 0 }]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("reading one of yours asks nothing and gives no access; acting on it still asks", () =>

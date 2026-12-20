@@ -220,19 +220,20 @@ export class DockerResources extends Context.Service<
     >;
     /** The engine's access rows by resource key (`kind:id`), live like `rows`. */
     readonly access: (engineId: string) => Effect.Effect<DockerAccessRows>;
-    /** Writes access rows whole, in one transaction; unchanged ones are skipped. */
+    /** `grantAccessNow` that waits for its write: live in the mirror even if the write fails. */
     readonly grantAccess: (
       rows: ReadonlyArray<DockerAccessRow>,
     ) => Effect.Effect<void, PersistenceSqlError>;
+    /**
+     * Patches a grant's metadata, mirror first, only while `grant` (as the caller read it) is
+     * still the live row: one ended or granted again since is left as it is, never brought back.
+     */
     readonly updateAccess: (
-      engineId: string,
-      kind: DockerAccessKind,
-      dockerId: string,
-      threadId: ThreadId | null,
+      grant: DockerAccessRow,
       patch: DockerAccessPatch,
     ) => Effect.Effect<void, PersistenceSqlError>;
     /**
-     * `grantAccess` with the mirror first: the rows are live once this returns, and the effect it
+     * Grants with the mirror first: the rows are live once this returns, and the effect it
      * answers persists them. Takes no I/O, so it can run under a caller's lock.
      */
     readonly grantAccessNow: (
@@ -267,6 +268,12 @@ export class DockerResources extends Context.Service<
       threadId: ThreadId,
       rows: ReadonlyArray<DockerAccessRow>,
     ) => Effect.Effect<Effect.Effect<void, PersistenceSqlError>>;
+    /** The thread's ended rows whose delete hasn't reached the database yet. */
+    readonly unsavedAccessEnds: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlyArray<DockerAccessRow>>;
+    /** Writes every access change an earlier failed write left pending; nothing when none is. */
+    readonly flushAccess: Effect.Effect<void, PersistenceSqlError>;
     /** A thread's rows on every engine, read from the database. */
     readonly threadRows: (
       threadId: ThreadId,
@@ -444,6 +451,9 @@ const accessFromDb = (row: DbAccessRow): DockerAccessRow => ({
 const sameAccessRow = (left: DockerAccessRow, right: DockerAccessRow) =>
   JSON.stringify(left) === JSON.stringify(right);
 
+/** Access changes kept for a retry while the database fails; past this the oldest goes. */
+const DOCKER_PENDING_ACCESS_MAX = 1024;
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const changes = yield* PubSub.unbounded<DockerRowChange>();
@@ -482,6 +492,23 @@ const make = Effect.gen(function* () {
   const publish = (change: DockerRowChange) => PubSub.publish(changes, change);
 
   const accessMirrors = new Map<string, Map<string, Map<string, DockerAccessRow>>>();
+  /**
+   * Access rows the mirror changed and the database hasn't caught up with, one per row, so the
+   * latest intent wins. `intended` is what to write while the engine's mirror isn't loaded
+   * (undefined: delete); once it is, the mirror is. An entry goes only after a write that started
+   * from its own generation commits, so a change made while that write ran waits for its own.
+   */
+  interface PendingAccess {
+    readonly at: DockerAccessRow;
+    readonly intended: DockerAccessRow | undefined;
+    readonly generation: number;
+  }
+  const pendingAccess = new Map<string, PendingAccess>();
+  let pendingGeneration = 0;
+  let pendingDropped = 0;
+  const pendingKey = (row: DockerAccessRow) =>
+    `${row.engineId}\u0000${dockerAccessThreadKey(row.threadId)}\u0000${dockerRowKey(row.kind, row.dockerId)}`;
+
   const access = Effect.fn("DockerResources.access")(function* (engineId: string) {
     const loaded = accessMirrors.get(engineId);
     if (loaded !== undefined) return loaded as DockerAccessRows;
@@ -505,6 +532,16 @@ const make = Effect.gen(function* () {
           const byThread = mirror.get(key) ?? new Map<string, DockerAccessRow>();
           byThread.set(dockerAccessThreadKey(row.threadId), row);
           mirror.set(key, byThread);
+        }
+        // Changes made before this load whose write failed are still the latest word.
+        for (const { at, intended } of pendingAccess.values()) {
+          if (at.engineId !== engineId) continue;
+          const key = dockerRowKey(at.kind, at.dockerId);
+          const byThread = mirror.get(key) ?? new Map<string, DockerAccessRow>();
+          if (intended === undefined) byThread.delete(dockerAccessThreadKey(at.threadId));
+          else byThread.set(dockerAccessThreadKey(at.threadId), intended);
+          if (byThread.size === 0) mirror.delete(key);
+          else mirror.set(key, byThread);
         }
         accessMirrors.set(engineId, mirror);
         return mirror as DockerAccessRows;
@@ -531,29 +568,6 @@ const make = Effect.gen(function* () {
       replacement_of = excluded.replacement_of
   `;
 
-  const grantAccess = Effect.fn("DockerResources.grantAccess")(function* (
-    rows: ReadonlyArray<DockerAccessRow>,
-  ) {
-    const changed: Array<DockerAccessRow> = [];
-    for (const row of rows) {
-      const mirror = yield* accessMirror(row.engineId);
-      const existing = mirror
-        .get(dockerRowKey(row.kind, row.dockerId))
-        ?.get(dockerAccessThreadKey(row.threadId));
-      if (existing === undefined || !sameAccessRow(existing, row)) {
-        changed.push(row);
-      }
-    }
-    if (changed.length === 0) return;
-    yield* sql
-      .withTransaction(Effect.forEach(changed, writeAccess, { discard: true }))
-      .pipe(Effect.mapError(sqlError("grantDockerAccess")));
-    for (const row of changed) {
-      setInMirror(row);
-      yield* publish({ engineId: row.engineId, kind: row.kind, dockerId: row.dockerId });
-    }
-  });
-
   const setInMirror = (row: DockerAccessRow) => {
     const mirror = accessMirrors.get(row.engineId);
     if (mirror === undefined) return;
@@ -575,32 +589,47 @@ const make = Effect.gen(function* () {
     else mirror.set(key, byThread);
   };
 
-  /**
-   * Writes what the mirror holds now for each row (`intended` where its engine's mirror isn't
-   * loaded), so of two writes racing on one row the later leaves its latest state. If this fails,
-   * the mirror stays ahead of the database until the next load.
-   */
-  const persistAccess = (
-    spots: ReadonlyArray<{ readonly at: DockerAccessRow; readonly intended?: DockerAccessRow }>,
-    operation: string,
-  ) =>
-    sql
+  const markPending = (at: DockerAccessRow, intended: DockerAccessRow | undefined) => {
+    const key = pendingKey(at);
+    pendingAccess.delete(key);
+    pendingAccess.set(key, { at, intended, generation: (pendingGeneration += 1) });
+    // Only while the database keeps failing; the oldest change stays in the mirror alone.
+    for (const oldest of pendingAccess.keys()) {
+      if (pendingAccess.size <= DOCKER_PENDING_ACCESS_MAX) break;
+      pendingAccess.delete(oldest);
+      pendingDropped += 1;
+    }
+  };
+  const liveAccess = (at: DockerAccessRow) =>
+    accessMirrors
+      .get(at.engineId)
+      ?.get(dockerRowKey(at.kind, at.dockerId))
+      ?.get(dockerAccessThreadKey(at.threadId));
+
+  const flushAccess: Effect.Effect<void, PersistenceSqlError> = Effect.suspend(() => {
+    const taken = [...pendingAccess.values()];
+    const dropped = pendingDropped;
+    pendingDropped = 0;
+    const warnDropped =
+      dropped === 0
+        ? Effect.void
+        : Effect.logWarning("Dropped Docker access changes that could not be recorded.", {
+            dropped,
+          });
+    if (taken.length === 0) return warnDropped;
+    return sql
       .withTransaction(
         Effect.forEach(
-          spots,
+          taken,
           ({ at, intended }) =>
             Effect.suspend(() => {
-              const mirror = accessMirrors.get(at.engineId);
-              const threadKey = dockerAccessThreadKey(at.threadId);
-              const row =
-                mirror === undefined
-                  ? intended
-                  : mirror.get(dockerRowKey(at.kind, at.dockerId))?.get(threadKey);
+              const row = accessMirrors.has(at.engineId) ? liveAccess(at) : intended;
               return row !== undefined
                 ? writeAccess(row)
                 : sql`
                     DELETE FROM docker_access
-                    WHERE engine_id = ${at.engineId} AND thread_id = ${threadKey}
+                    WHERE engine_id = ${at.engineId}
+                      AND thread_id = ${dockerAccessThreadKey(at.threadId)}
                       AND kind = ${at.kind} AND docker_id = ${at.dockerId}
                   `;
             }),
@@ -608,62 +637,92 @@ const make = Effect.gen(function* () {
         ),
       )
       .pipe(
-        Effect.mapError(sqlError(operation)),
+        Effect.andThen(
+          Effect.sync(() => {
+            for (const { at, generation } of taken) {
+              const key = pendingKey(at);
+              if (pendingAccess.get(key)?.generation === generation) pendingAccess.delete(key);
+            }
+          }),
+        ),
+        Effect.mapError(sqlError("writeDockerAccess")),
         Effect.ensuring(
-          PubSub.publishAll(
-            changes,
-            spots.map(({ at }) => ({
-              engineId: at.engineId,
-              kind: at.kind,
-              dockerId: at.dockerId,
-            })),
+          Effect.andThen(
+            warnDropped,
+            PubSub.publishAll(
+              changes,
+              taken.map(({ at }) => ({
+                engineId: at.engineId,
+                kind: at.kind,
+                dockerId: at.dockerId,
+              })),
+            ),
           ),
         ),
       );
+  }).pipe(Effect.withSpan("DockerResources.flushAccess"));
+
+  const grantInMirror = (rows: ReadonlyArray<DockerAccessRow>) => {
+    for (const row of rows) {
+      const existing = liveAccess(row);
+      if (existing !== undefined && sameAccessRow(existing, row)) continue;
+      setInMirror(row);
+      markPending(row, row);
+    }
+  };
 
   const grantAccessNow = (rows: ReadonlyArray<DockerAccessRow>) =>
     Effect.sync(() => {
-      const changed = rows.filter((row) => {
-        const existing = accessMirrors
-          .get(row.engineId)
-          ?.get(dockerRowKey(row.kind, row.dockerId))
-          ?.get(dockerAccessThreadKey(row.threadId));
-        return existing === undefined || !sameAccessRow(existing, row);
-      });
-      for (const row of changed) setInMirror(row);
-      if (changed.length === 0) return Effect.void;
-      return persistAccess(
-        changed.map((row) => ({ at: row, intended: row })),
-        "grantDockerAccess",
-      );
+      grantInMirror(rows);
+      return flushAccess;
     });
+
+  const grantAccess = Effect.fn("DockerResources.grantAccess")(function* (
+    rows: ReadonlyArray<DockerAccessRow>,
+  ) {
+    for (const engineId of new Set(rows.map((row) => row.engineId))) yield* access(engineId);
+    yield* yield* grantAccessNow(rows);
+  });
 
   const endAccessNow = (threadId: ThreadId, rows: ReadonlyArray<DockerAccessRow>) =>
     Effect.sync(() => {
-      for (const row of rows) endInMirror(threadId, row);
-      if (rows.length === 0) return Effect.void;
-      return persistAccess(
-        rows.flatMap((row) => {
-          if (row.replacementOf === null) return [{ at: row }];
+      for (const row of rows) {
+        endInMirror(threadId, row);
+        markPending({ ...row, threadId }, undefined);
+        if (row.replacementOf !== null) {
           const checkOnly = { ...row, threadId: null };
-          return [{ at: row }, { at: checkOnly, intended: checkOnly }];
-        }),
-        "endDockerAccess",
-      );
+          markPending(checkOnly, checkOnly);
+        }
+      }
+      return flushAccess;
     });
 
+  const unsavedAccessEnds = (threadId: ThreadId) =>
+    Effect.sync(() =>
+      [...pendingAccess.values()].flatMap(({ at, intended }) =>
+        at.threadId === threadId &&
+        (accessMirrors.has(at.engineId) ? liveAccess(at) : intended) === undefined
+          ? [at]
+          : [],
+      ),
+    );
+
   const updateAccess = Effect.fn("DockerResources.updateAccess")(function* (
-    engineId: string,
-    kind: DockerAccessKind,
-    dockerId: string,
-    threadId: ThreadId | null,
+    grant: DockerAccessRow,
     patch: DockerAccessPatch,
   ) {
-    const existing = (yield* access(engineId))
-      .get(dockerRowKey(kind, dockerId))
-      ?.get(dockerAccessThreadKey(threadId));
-    if (existing === undefined) return;
-    yield* grantAccess([{ ...existing, ...patch }]);
+    // Checked and applied in one synchronous step, so no revoke or grant lands in between.
+    yield* Effect.sync(() => {
+      const live = liveAccess(grant);
+      if (
+        live !== undefined &&
+        live.grantedAtMs === grant.grantedAtMs &&
+        live.createdAtMs === grant.createdAtMs
+      ) {
+        grantInMirror([{ ...live, ...patch }]);
+      }
+    });
+    yield* flushAccess;
   });
 
   const removeAccess = Effect.fn("DockerResources.removeAccess")(function* (
@@ -819,41 +878,31 @@ const make = Effect.gen(function* () {
     const found = yield* sql<DbAccessRow>`
       SELECT * FROM docker_access WHERE thread_id = ${threadId}
     `.pipe(NodeSqliteClient.readOnly, Effect.mapError(sqlError("readThreadDockerAccess")));
-    const ended = found
-      .map(accessFromDb)
-      .filter(
-        (row) =>
-          keys === undefined ||
-          keys.some(
-            (key) =>
-              key.engineId === row.engineId &&
-              key.kind === row.kind &&
-              key.dockerId === row.dockerId,
-          ),
-      );
-    if (ended.length === 0) return ended;
-    yield* sql
-      .withTransaction(
-        Effect.forEach(
-          ended,
-          (row) =>
-            sql`
-              DELETE FROM docker_access
-              WHERE engine_id = ${row.engineId} AND thread_id = ${threadId}
-                AND kind = ${row.kind} AND docker_id = ${row.dockerId}
-            `.pipe(
-              Effect.andThen(
-                row.replacementOf === null ? Effect.void : writeAccess({ ...row, threadId: null }),
-              ),
-            ),
-          { discard: true },
-        ),
-      )
-      .pipe(Effect.mapError(sqlError("endDockerAccess")));
-    for (const row of ended) {
-      endInMirror(threadId, row);
-      yield* publish({ engineId: row.engineId, kind: row.kind, dockerId: row.dockerId });
+    // A loaded engine's mirror is the latest word, written or not; the database answers for the rest.
+    const byRow = new Map<string, DockerAccessRow>();
+    for (const row of found.map(accessFromDb)) {
+      if (!accessMirrors.has(row.engineId)) byRow.set(pendingKey(row), row);
     }
+    for (const { at, intended } of pendingAccess.values()) {
+      if (at.threadId !== threadId || accessMirrors.has(at.engineId)) continue;
+      if (intended === undefined) byRow.delete(pendingKey(at));
+      else byRow.set(pendingKey(at), intended);
+    }
+    for (const mirror of accessMirrors.values()) {
+      for (const byThread of mirror.values()) {
+        const row = byThread.get(threadId);
+        if (row !== undefined) byRow.set(pendingKey(row), row);
+      }
+    }
+    const ended = [...byRow.values()].filter(
+      (row) =>
+        keys === undefined ||
+        keys.some(
+          (key) =>
+            key.engineId === row.engineId && key.kind === row.kind && key.dockerId === row.dockerId,
+        ),
+    );
+    yield* yield* endAccessNow(threadId, ended);
     return ended;
   });
 
@@ -1152,6 +1201,8 @@ const make = Effect.gen(function* () {
     removeAccess,
     endAccess,
     endAccessNow,
+    unsavedAccessEnds,
+    flushAccess,
     threadRows,
     projectRows,
     projectIds,

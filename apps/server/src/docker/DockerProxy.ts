@@ -2257,9 +2257,18 @@ const make = Effect.gen(function* () {
             : resources.grantAccessNow([grant]),
         ),
       );
+      // It stays live and pending for the next write; a restart before then would forget its
+      // start check, so the thread hears of it.
       yield* persist.pipe(
         Effect.catch((cause) =>
-          Effect.logWarning("Could not record access to a rebuilt Docker service.", cause),
+          Effect.logWarning("Could not record access to a rebuilt Docker service.", cause).pipe(
+            Effect.andThen(
+              approvals.notice(
+                session.bound.threadId,
+                `Noli could not save access to rebuilt container ${name}. It is retried with the next Docker access change; if Noli restarts first, the container's bind mounts are no longer checked when Docker starts it.`,
+              ),
+            ),
+          ),
         ),
       );
       yield* release(conn);
@@ -3093,9 +3102,7 @@ const make = Effect.gen(function* () {
     const grant = accessRowOf(session, "container", containerId);
     if (grant?.replacementOf != null) {
       yield* resources
-        .updateAccess(session.engineId, "container", containerId, session.bound.threadId, {
-          startChecked: replacementStartChecked(json),
-        })
+        .updateAccess(grant, { startChecked: replacementStartChecked(json) })
         .pipe(Effect.ignore);
     }
   });
@@ -4112,9 +4119,7 @@ const make = Effect.gen(function* () {
             const startChecked = replacementStartChecked(json);
             return startChecked === grant.startChecked
               ? Effect.void
-              : resources.updateAccess(engineId, "container", grant.dockerId, grant.threadId, {
-                  startChecked,
-                });
+              : resources.updateAccess(grant, { startChecked });
           }),
         ),
       { concurrency: 4, discard: true },
@@ -4123,7 +4128,12 @@ const make = Effect.gen(function* () {
 
   yield* inventory.reconciled.pipe(
     Stream.runForEach((engineId) =>
-      recomputeStartChecks(engineId).pipe(
+      resources.flushAccess.pipe(
+        // Access changes an earlier failed write left pending get their retry here.
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not record earlier Docker access changes.", cause),
+        ),
+        Effect.andThen(recomputeStartChecks(engineId)),
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not recheck Docker start checks after a listing.", cause),
         ),
@@ -4434,16 +4444,22 @@ const make = Effect.gen(function* () {
     } satisfies DockerAccessList;
   }, Effect.scoped);
 
-  /** The thread's access rows a Revoke names: the resources given, or all of them. */
-  const revokedRows = (state: EngineState, input: DockerRevokeAccessInput) => {
+  /** Whether a Revoke names this resource: one of those given, or any. */
+  const revokeNames = (input: DockerRevokeAccessInput) => {
     const named =
       input.resources === undefined
         ? null
         : new Set(input.resources.map((key) => `${key.kind}:${key.id}`));
+    return (key: string) => named === null || named.has(key);
+  };
+
+  /** The thread's access rows a Revoke names: the resources given, or all of them. */
+  const revokedRows = (state: EngineState, input: DockerRevokeAccessInput) => {
+    const names = revokeNames(input);
     const found: Array<DockerResources.DockerAccessRow> = [];
     for (const [key, grants] of state.access) {
       const grant = grants.get(input.threadId);
-      if (grant !== undefined && (named === null || named.has(key))) found.push(grant);
+      if (grant !== undefined && names(key)) found.push(grant);
     }
     return found;
   };
@@ -4493,7 +4509,15 @@ const make = Effect.gen(function* () {
     // Read from the live mirror and ended there in one step, under the thread's lock: a grant
     // recorded before it is revoked with it, and a request after it finds no access and no slot.
     const end = Effect.gen(function* () {
-      const revoked = revokedRows(state, input);
+      // An earlier Revoke of these that the database missed counts again, so a retry records it.
+      const names = revokeNames(input);
+      const unsaved = (yield* resources.unsavedAccessEnds(input.threadId)).filter(
+        (row) =>
+          row.engineId === state.engineId &&
+          names(DockerResources.dockerRowKey(row.kind, row.dockerId)),
+      );
+      const live = revokedRows(state, input);
+      const revoked = [...live, ...unsaved];
       if (revoked.length === 0) return null;
       if (thread !== undefined) {
         const ended = new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
@@ -4511,13 +4535,14 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      return { revoked, persist: yield* resources.endAccessNow(input.threadId, revoked) };
+      return { revoked, persist: yield* resources.endAccessNow(input.threadId, live) };
     });
     const ended = yield* thread === undefined ? end : thread.bookkeeping.withPermit(end);
     if (ended === null) return { stops: [] } satisfies DockerRevokePreview;
     const { revoked } = ended;
-    // Ended in memory already, the safe side; one the database misses still answers an error.
-    yield* ended.persist.pipe(Effect.catch(unrecorded));
+    // Ended in memory already, so what used it stops either way; a missed write answers an error
+    // once that is done, and stays pending for a retry.
+    const persisted = yield* Effect.result(ended.persist);
     const stops = yield* accessUsers(state, input.threadId, revoked);
     const closing = new Set([
       ...revoked.filter((grant) => grant.kind === "container").map((grant) => grant.dockerId),
@@ -4540,6 +4565,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
+    if (persisted._tag === "Failure") return yield* unrecorded(persisted.failure);
     return { stops } satisfies DockerRevokePreview;
   }, Effect.scoped);
 
