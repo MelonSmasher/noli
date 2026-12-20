@@ -1256,14 +1256,29 @@ function DockerMachine({
       ? null
       : `${engineKey(state.engine)} ${state.diskCountedAt === null ? "" : DateTime.toEpochMillis(state.diskCountedAt)}`;
   const summaryReadAt = useRef(summaryKey);
-  const readSummary = useEffectEvent(() => summaryQuery.refresh());
+  const liveEngineKey = state === null ? null : engineKey(state.engine);
+  const summaryEngineKey = summaryQuery.data == null ? null : engineKey(summaryQuery.data.engine);
+  // The lanes' engine a read was last asked for, so a summary of another engine is read once.
+  const readForEngine = useRef<string | null>(null);
+  const readSummary = useEffectEvent(() => {
+    readForEngine.current = liveEngineKey;
+    summaryQuery.refresh();
+  });
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- the summary is a server query; a new engine or disk count from the lanes reads it again
   useEffect(() => {
     if (summaryKey === null) return;
     const previous = summaryReadAt.current;
     summaryReadAt.current = summaryKey;
     if (previous !== null && previous !== summaryKey) readSummary();
-  }, [summaryKey]);
+    // Answered before the engine was known: read once more for the lanes' engine.
+    else if (
+      summaryEngineKey !== null &&
+      summaryEngineKey !== liveEngineKey &&
+      readForEngine.current !== liveEngineKey
+    ) {
+      readSummary();
+    }
+  }, [summaryKey, summaryEngineKey, liveEngineKey]);
   const engine = state?.engine ?? summaryQuery.data?.engine ?? null;
   // A count belongs to the engine it was made on; another engine's numbers are not shown.
   const ofEngine = (read: DockerSummary | null) =>
