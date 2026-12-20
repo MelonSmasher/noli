@@ -107,7 +107,8 @@ function DelaySelect({
     <Select
       value={mixed ? null : current}
       onValueChange={(next) => {
-        if (next === null || next === current) return;
+        // While mixed, the first machine's value is a change for the others.
+        if (next === null || (!mixed && next === current)) return;
         onChange(next === "off" ? null : Number(next));
       }}
     >
