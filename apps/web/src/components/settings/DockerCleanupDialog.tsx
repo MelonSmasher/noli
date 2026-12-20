@@ -4,7 +4,6 @@ import {
   type AtomCommandResult,
 } from "@noli/client-runtime/state/runtime";
 import {
-  AuthSettingsWriteScope,
   DOCKER_CLEANUP_DEFAULT_KINDS,
   DOCKER_CLEANUP_PLAN_TTL_MS,
   type DockerCleanupItem,
@@ -29,14 +28,9 @@ import { cn } from "../../lib/utils";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { dockerEnvironment } from "../../state/docker";
-import {
-  closeDockerCleanup,
-  openDockerCleanup,
-  type DockerCleanupRequest,
-} from "../docker/dockerCleanupDialogStore";
+import { closeDockerCleanup, type DockerCleanupRequest } from "../docker/dockerCleanupDialogStore";
 import { useProject, useThreadShell } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
-import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -488,39 +482,6 @@ function noticeWhenFinished(input: {
   else unsubscribe = stop;
 }
 
-/** Prune… and Clean up… for one machine, or Clean up… alone for one lane. */
-export function DockerCleanupActions({
-  environmentId,
-  scope,
-  connected,
-  presets = ["prune", "cleanup"],
-  variant = "outline",
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly scope: DockerResourceScope;
-  readonly connected: boolean;
-  readonly presets?: ReadonlyArray<DockerCleanupPreset>;
-  readonly variant?: "outline" | "ghost";
-}) {
-  const canClean = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  if (!canClean) return null;
-  return (
-    <span className="flex shrink-0 items-center gap-1.5">
-      {presets.map((preset) => (
-        <Button
-          key={preset}
-          size="xs"
-          variant={variant}
-          disabled={!connected}
-          onClick={() => openDockerCleanup({ environmentId, scope, preset })}
-        >
-          {preset === "prune" ? <T>Prune…</T> : <T>Clean up…</T>}
-        </Button>
-      ))}
-    </span>
-  );
-}
-
 /**
  * Clean up for one machine, on its Quick prune or By owner tab: a preview first (disk use counted
  * again on open), a new plan for every change of tab or ticks, then the plan applied; removal runs
@@ -540,6 +501,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
   const [kinds, setKinds] = useState<ReadonlyArray<DockerCleanupKind>>(
     DOCKER_CLEANUP_DEFAULT_KINDS,
   );
+  // Each tab keeps its own selection: Quick prune ticks kinds, By owner ticks items.
   const [toggled, setToggled] = useState<ReadonlyArray<DockerResourceKey>>([]);
   const [plan, setPlan] = useState<DockerCleanupPlan | null>(null);
   // The shown plan's token answers an earlier selection once a newer preview failed.
@@ -560,7 +522,10 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
     setError(null);
     const result = await preview({
       environmentId,
-      input: { preset: next, scope, kinds: nextKinds, toggled: nextToggled },
+      input:
+        next === "prune"
+          ? { preset: next, scope, kinds: nextKinds, toggled: [] }
+          : { preset: next, scope, kinds: DOCKER_CLEANUP_DEFAULT_KINDS, toggled: nextToggled },
     });
     if (request !== latest.current) return;
     setLoading(false);
@@ -571,7 +536,11 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
 
   // Sizes come from the last disk count; count again so the estimate is current.
   const countDisk = useEffectEvent(() => refreshDiskUse({ environmentId, input: {} }));
-  const loadFirst = useEffectEvent(() => load(preset, DOCKER_CLEANUP_DEFAULT_KINDS, []));
+  // Once the user has changed tab or ticks, their own preview answers; the default one would
+  // land later and replace it.
+  const loadFirst = useEffectEvent(() => {
+    if (latest.current === 0) void load(preset, DOCKER_CLEANUP_DEFAULT_KINDS, []);
+  });
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- counts disk use and reads the first plan from the machine when the dialog opens
   useEffect(() => {
     void countDisk().then(loadFirst);
