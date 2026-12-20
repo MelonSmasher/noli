@@ -4494,7 +4494,10 @@ const make = Effect.gen(function* () {
     return found;
   };
 
-  /** The thread's own running containers that use any of these resources of yours. */
+  /**
+   * The thread's own live containers that use any of these resources of yours. A paused one keeps
+   * its mounts and gets them back on unpause, so it stops too; restarting reads as running.
+   */
   const accessUsers = Effect.fnUntraced(function* (
     state: EngineState,
     threadId: ThreadId,
@@ -4504,7 +4507,7 @@ const make = Effect.gen(function* () {
     const candidates = [...state.view.entries.values()].filter(
       (entry) =>
         entry.kind === "container" &&
-        entry.state === "running" &&
+        (entry.state === "running" || entry.state === "paused") &&
         entry.owner.kind === "thread" &&
         entry.owner.threadId === threadId,
     );
