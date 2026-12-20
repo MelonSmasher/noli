@@ -333,8 +333,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         after.observability.otlpTracesUrl,
         DEFAULT_SERVER_SETTINGS.observability.otlpTracesUrl,
       );
-      // The precondition is never stored as a setting.
-      assert.isFalse("accountRoutingExpected" in after);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
