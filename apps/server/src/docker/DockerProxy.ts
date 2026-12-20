@@ -2412,12 +2412,9 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
+    // Any image is readable: a new name on one out of scope is recorded as a tag-only row.
     const source = yield* lookup(session, "image", ref);
     if (source === null) return yield* noSuch(conn, request, `No such image: ${ref}`);
-    const row = ownerOf(session, "image", source);
-    if (!inScope(session, row?.owner)) {
-      return yield* refuse(conn, request, notOwned(`image ${ref}`, row?.owner ?? null));
-    }
     const name = normalizeImageReference(
       request.query.get("repo") ?? "",
       request.query.get("tag") || "latest",
@@ -2450,6 +2447,14 @@ const make = Effect.gen(function* () {
     );
     return "refusal" in removed ? yield* refuse(conn, request, removed.refusal) : removed.done;
   });
+
+  /** The tag `ref` names when it is one of the thread's tag-only names on an image out of scope. */
+  const ownTagOnly = (who: Standpoint, image: Resolved, ref: string) => {
+    if (inScope(who, ownerOf(who, "image", image)?.owner)) return null;
+    const name = tagName(ref) ?? ref;
+    const row = rowOf(who, "tag", DockerResources.dockerTagRowId(image.id, name));
+    return row !== undefined && inScope(who, row.owner) ? name : null;
+  };
 
   /**
    * Removes an image for a thread (`who`) or you (null). A thread's: in its scope, not kept; by
@@ -2487,11 +2492,31 @@ const make = Effect.gen(function* () {
       return { row, refusal: null } as const;
     };
     const byId = image.id.replace(/^sha256:/, "").startsWith(ref.replace(/^sha256:/, ""));
+    const { docker, engineId } = engine;
+    const query = new URLSearchParams({ noprune: "true", force: "false" });
+    const tagOnly = who === null || byId ? null : ownTagOnly(who, image, ref);
+    if (tagOnly !== null) {
+      // Its own name on an image out of scope: only untagged, never the image itself.
+      return yield* resources.withTurns(
+        engineId,
+        [`image:${image.id}`, `name:${tagOnly}`],
+        Effect.gen(function* () {
+          const now = yield* resolve({ docker }, "image", tagOnly);
+          if (now?.id !== image.id) {
+            return { refusal: `Noli: ${tagOnly} moved; try again.` } as const;
+          }
+          if (tagsOf(now).every((tag) => (tagName(tag) ?? tag) === tagOnly)) {
+            return {
+              refusal: `Noli: ${tagOnly} is the last name of an image this thread doesn't own, so removing it would remove the image; ask the user.`,
+            } as const;
+          }
+          return { done: yield* remove(null, query) } as const;
+        }),
+      );
+    }
     const first = checked(image, byId);
     if (first.refusal !== null) return { refusal: first.refusal } as const;
     const { row } = first;
-    const { docker, engineId } = engine;
-    const query = new URLSearchParams({ noprune: "true", force: "false" });
     const repoTags = tagsOf(image);
     const intermediates =
       (yield* resources.rows(engineId)).get(DockerResources.dockerRowKey("image", image.id))
@@ -4522,7 +4547,7 @@ const make = Effect.gen(function* () {
     const who = actor.kind === "agent" ? standpointOf(state, actor) : null;
     const label = `${target.kind} ${found.name || target.id}`;
     if (target.kind === "image") {
-      if (who !== null) {
+      if (who !== null && ownTagOnly(who, found, target.id) === null) {
         const row = ownerOf(who, "image", found);
         if (row === null || !inScope(who, row.owner)) {
           return yield* new DockerNotOwned({
