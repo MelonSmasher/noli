@@ -615,4 +615,9 @@ export interface RebrandTable {
   readonly EXTRA_RULES?: ReadonlyArray<ContentRule>;
   readonly BUILT_ROOTS: ReadonlyArray<string>;
   readonly BUILT_EXTENSIONS: RegExp;
+  /**
+   * Generated third-party licence manifests the built bundles inline. Their records' `sourceUrl`s
+   * name where code came from, a fork included: credit, which `--built` doesn't count.
+   */
+  readonly BUILT_LICENCE_RECORDS?: ReadonlyArray<string>;
 }
