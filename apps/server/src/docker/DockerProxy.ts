@@ -1722,21 +1722,29 @@ const make = Effect.gen(function* () {
         newRow(session, "volume", text(json.Name), { createdAtMs: timeMs(json.CreatedAt) }),
       );
     }
-    return { answer, existing };
+    return { answer, existing, nonce };
   });
 
-  /** Volumes a create made before Docker refused it: removed with their rows while unused. */
+  /**
+   * Volumes a create made before Docker refused it: removed with their rows while unused, and
+   * only while the volume of that name is still the one it made (its nonce), not a replacement.
+   */
   const removeMadeVolumes = Effect.fnUntraced(function* (
     session: Session,
-    names: ReadonlyArray<string>,
+    made: ReadonlyArray<{ readonly name: string; readonly nonce: string }>,
   ) {
-    for (const name of names) {
-      const answer = yield* session.docker.send(
-        "remove volume",
-        "DELETE",
-        INSPECT_PATHS.volume(name),
-      );
-      if (answer.status !== 204 && answer.status !== 404) continue;
+    for (const { name, nonce } of made) {
+      const now = yield* session.docker.send("inspect volume", "GET", INSPECT_PATHS.volume(name));
+      if (now.status !== 404) {
+        if (now.status !== 200) continue;
+        if (record(record(now.body).Labels)["codes.noli.nonce"] !== nonce) continue;
+        const answer = yield* session.docker.send(
+          "remove volume",
+          "DELETE",
+          INSPECT_PATHS.volume(name),
+        );
+        if (answer.status !== 204 && answer.status !== 404) continue;
+      }
       yield* resources
         .remove(session.engineId, [{ kind: "volume", dockerId: name }])
         .pipe(Effect.ignore);
@@ -1904,13 +1912,15 @@ const make = Effect.gen(function* () {
       verdict = again.verdict;
     }
     // A named volume Docker would make implicitly is made here, so it is recorded as the thread's.
-    const madeVolumes: Array<string> = [];
+    const madeVolumes: Array<{ readonly name: string; readonly nonce: string }> = [];
     for (const volume of checked.missing) {
       const made = yield* createVolumeWithNonce(
         session,
         DockerPolicy.dockerImplicitVolume(body, volume),
       );
-      if (made.answer.status === 201 && !made.existing) madeVolumes.push(volume);
+      if (made.answer.status === 201 && !made.existing) {
+        madeVolumes.push({ name: volume, nonce: made.nonce });
+      }
       if (made.existing) {
         yield* removeMadeVolumes(session, madeVolumes);
         return yield* refuse(

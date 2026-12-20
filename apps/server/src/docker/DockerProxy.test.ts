@@ -362,6 +362,106 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
   );
 
   it.effect(
+    "a create Docker refuses removes the volumes it made, never one made in their place since",
+    () =>
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const enginePath = `${runtimeDir}/engine.sock`;
+        // Each volume's labels, as Docker keeps them.
+        const volumes = new Map<string, Record<string, unknown>>();
+        const sent: Array<string> = [];
+        const engineSaw: Array<string> = [];
+        // The forwarded create: while it runs, someone replaces `swapped`; then Docker refuses.
+        const server = NodeNet.createServer((socket) => {
+          let buffered = "";
+          socket.on("data", (chunk: Buffer) => {
+            buffered += chunk.toString("latin1");
+            const end = buffered.indexOf("\r\n\r\n");
+            if (end < 0) return;
+            const length = Number(/content-length: (\d+)/i.exec(buffered.slice(0, end))?.[1] ?? 0);
+            if (buffered.length < end + 4 + length) return;
+            engineSaw.push(buffered.slice(0, buffered.indexOf(" HTTP/1.1")));
+            buffered = buffered.slice(end + 4 + length);
+            volumes.set("swapped", { "codes.noli.nonce": "theirs" });
+            const body = `{"message":"No such image: app:dev"}`;
+            socket.write(
+              `HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+            );
+          });
+        });
+        yield* Effect.acquireRelease(
+          Effect.promise(() => new Promise<void>((resolve) => server.listen(enginePath, resolve))),
+          () => Effect.sync(() => server.close()),
+        );
+        const engine = fakeEngine(
+          (_operation, method, path, body) =>
+            Effect.sync(() => {
+              sent.push(`${method} ${path}`);
+              if (method === "POST" && path === "/volumes/create") {
+                const { Name, Labels } = body as { Name: string; Labels: Record<string, unknown> };
+                volumes.set(Name, Labels);
+                return { status: 201, body: { Name, Labels, CreatedAt: "2026-12-20T00:00:00Z" } };
+              }
+              const volume = /^\/volumes\/([^/?]+)$/.exec(path)?.[1];
+              const labels = volume === undefined ? undefined : volumes.get(volume);
+              if (method === "GET" && labels !== undefined) {
+                return {
+                  status: 200,
+                  body: { Name: volume, Labels: labels, CreatedAt: "2026-12-20T00:00:00Z" },
+                };
+              }
+              if (method === "DELETE" && labels !== undefined) {
+                volumes.delete(volume!);
+                return { status: 204, body: null };
+              }
+              return { status: 404, body: { message: "not found" } };
+            }),
+          enginePath,
+        );
+        const context = yield* buildProxy(runtimeDir, { engine, runtimeMode: "full-access" });
+        const inventory = Context.get(context, DockerInventory.DockerInventory);
+        const resources = Context.get(context, DockerResources.DockerResources);
+        yield* inventory.acquire;
+        yield* inventory.ready;
+        const binding = yield* Context.get(context, DockerProxy).hold(knownThread, "session:a");
+
+        const create = JSON.stringify({
+          Image: "app:dev",
+          HostConfig: { Binds: ["kept:/kept", "swapped:/swapped"] },
+        });
+        const answer = yield* Effect.promise(
+          () =>
+            new Promise<string>((resolve) => {
+              const client = NodeNet.connect(binding!.socketPath);
+              let received = "";
+              client.on("data", (chunk: Buffer) => {
+                received += chunk.toString("latin1");
+                const end = received.indexOf("\r\n\r\n");
+                const length = Number(/content-length: (\d+)/i.exec(received)?.[1] ?? -1);
+                if (end < 0 || length < 0 || received.length < end + 4 + length) return;
+                client.destroy();
+                resolve(received);
+              });
+              client.write(
+                `POST /v1.47/containers/create?name=app HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: ${create.length}\r\n\r\n${create}`,
+              );
+            }),
+        );
+
+        expect(answer).toMatch(/^HTTP\/1\.1 404 /);
+        expect(engineSaw).toEqual(["POST /v1.47/containers/create?name=app"]);
+        expect(sent).toContain("DELETE /volumes/kept");
+        // Replaced while the create ran: the volume and the record of it are someone else's now.
+        expect(sent).not.toContain("DELETE /volumes/swapped");
+        expect([...volumes.keys()]).toEqual(["swapped"]);
+        const rows = yield* resources.rows("engine-1");
+        expect(rows.has("volume:kept")).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "a cleanup leaves a container that started since its preview, and a failed inspect keeps the row",
     () =>
       Effect.gen(function* () {
