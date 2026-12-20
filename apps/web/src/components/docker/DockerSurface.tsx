@@ -885,7 +885,8 @@ function YoursSection({ lane }: { readonly lane: DockerLane }) {
       ...lane.counts,
       containers: Math.max(0, lane.counts.containers - shown("container")),
       volumes: Math.max(0, lane.counts.volumes - shown("volume")),
-      images: Math.max(0, lane.counts.images - shown("image")),
+      // Images can't be given to a thread and Yours never lists them: counting them is noise.
+      images: 0,
       networks: Math.max(0, lane.counts.networks - shown("network")),
     },
     gt,
