@@ -1248,12 +1248,11 @@ function DockerMachine({
   }, [summaryKey]);
   const engine = state?.engine ?? summaryQuery.data?.engine ?? null;
   // A count belongs to the engine it was made on; another engine's numbers are not shown.
-  const counted =
-    refreshed !== null && engine !== null && engineKey(refreshed.engine) === engineKey(engine)
-      ? refreshed
-      : null;
-  const summary =
-    counted !== null && !newerDiskUse(summaryQuery.data, counted) ? counted : summaryQuery.data;
+  const ofEngine = (read: DockerSummary | null) =>
+    read !== null && engine !== null && engineKey(read.engine) === engineKey(engine) ? read : null;
+  const counted = ofEngine(refreshed);
+  const read = ofEngine(summaryQuery.data);
+  const summary = counted !== null && !newerDiskUse(read, counted) ? counted : read;
   const connected = engine?.status === "connected";
   const liveLanes = new Set(
     (state?.lanes ?? [])
@@ -1289,7 +1288,7 @@ function DockerMachine({
   return (
     <DockerSurfaceContext value={surface}>
       <DockerStatsContext value={stats}>
-        <EngineReadout engine={engine} summary={summary} />
+        <EngineReadout engine={engine} summary={summaryQuery.data} />
         {summary?.diskUse ? <DiskReadout diskUse={summary.diskUse} /> : null}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-3 pb-2">
           <h2 className="me-auto text-sm font-semibold text-foreground">
