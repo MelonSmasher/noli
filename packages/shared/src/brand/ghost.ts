@@ -1,7 +1,7 @@
 /**
- * Noli's sub-agent ghost on a 24×24 grid: its 16×16 drawing (1.3 stroke) scaled ×1.5, so a stroke
- * of 2 keeps its weight. The body is stroked; the eyes are filled. Web and the mobile app draw
- * this one geometry.
+ * Noli's sub-agent ghost on a 24×24 grid: its 16×16 drawing scaled ×1.5. Web and the mobile app
+ * stroke the body at 2 with round caps and joins (lucide's style) and fill the eyes.
+ * @public
  */
 export const GHOST_SIZE = 24;
 export const GHOST_BODY_PATH =
