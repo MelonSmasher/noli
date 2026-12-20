@@ -83,9 +83,12 @@ export function AdoptButton({
   };
 
   const load = async (shown: DockerAdoptInput) => {
+    const opened = session.current;
     setItems(null);
     setError(null);
     const result = await preview({ environmentId, input: shown });
+    // A preview from a dialog closed since would overwrite the newer one.
+    if (session.current !== opened) return;
     if (result._tag === "Success") setItems(result.value.items);
     else setError(failureText(result, gt`Could not read what Adopt would move.`));
   };
@@ -231,10 +234,12 @@ export function RevokeButton({
   };
 
   const load = async () => {
+    const opened = session.current;
     setStops(null);
     setError(null);
     setUnread(false);
     const result = await preview({ environmentId, input });
+    if (session.current !== opened) return;
     setUnread(result._tag !== "Success");
     setStops(result._tag === "Success" ? result.value.stops : []);
   };
