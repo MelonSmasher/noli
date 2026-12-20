@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as NodeNet from "node:net";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -128,8 +129,11 @@ describe("dockerLogText", () => {
 type EngineSend = DockerEngine.DockerConnection["send"];
 
 /** An engine with nothing listed, which never emits an event; `send` answers what a test asks. */
-const fakeEngine = (send: EngineSend = () => Effect.die("unused")) => {
-  const endpoint = { socketPath: "/var/run/docker.sock", source: "known" as const };
+const fakeEngine = (
+  send: EngineSend = () => Effect.die("unused"),
+  socketPath = "/var/run/docker.sock",
+) => {
+  const endpoint = { socketPath, source: "known" as const };
   return DockerEngine.DockerEngine.of({
     discover: () => Effect.succeed({ candidates: [endpoint], selected: endpoint }),
     connect: () =>
@@ -273,6 +277,63 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
       });
       expect(proxy.boundSocket(knownThread)).toBeNull();
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a finite event stream ends, and a client that leaves a quiet one frees the engine's connection",
+    () =>
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const enginePath = `${runtimeDir}/engine.sock`;
+        let engineLetGo: () => void = () => undefined;
+        const engineClosed = new Promise<void>((resolve) => {
+          engineLetGo = resolve;
+        });
+        // `/events` with `until` sends its end at once; without, only its headers.
+        const server = NodeNet.createServer((socket) => {
+          socket.once("data", (data) => {
+            socket.write(
+              "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n",
+            );
+            if (data.toString("latin1").includes("until=")) socket.write("0\r\n\r\n");
+            else socket.once("close", () => engineLetGo());
+          });
+        });
+        yield* Effect.acquireRelease(
+          Effect.promise(() => new Promise<void>((resolve) => server.listen(enginePath, resolve))),
+          () => Effect.sync(() => server.close()),
+        );
+        const context = yield* buildProxy(runtimeDir, {
+          engine: fakeEngine(undefined, enginePath),
+        });
+        const binding = yield* Context.get(context, DockerProxy).hold(knownThread, "session:a");
+        const socketPath = binding!.socketPath;
+        /** Sends `target` and reads until `done` holds; the client then leaves. */
+        const call = (target: string, done: (received: string) => boolean) =>
+          Effect.promise(
+            () =>
+              new Promise<string>((resolve) => {
+                const client = NodeNet.connect(socketPath);
+                let received = "";
+                client.on("data", (chunk: Buffer) => {
+                  received += chunk.toString("latin1");
+                  if (!done(received)) return;
+                  client.destroy();
+                  resolve(received);
+                });
+                client.write(`GET ${target} HTTP/1.1\r\nHost: docker\r\n\r\n`);
+              }),
+          );
+
+        const finite = yield* call("/v1.47/events?until=0", (received) =>
+          received.endsWith("\r\n0\r\n\r\n"),
+        );
+        expect(finite).toMatch(/^HTTP\/1\.1 200 OK\r\n/);
+        yield* call("/v1.47/events", (received) => received.includes("\r\n\r\n"));
+        yield* Effect.promise(() => engineClosed);
+      }).pipe(Effect.scoped),
   );
 
   it.effect(

@@ -522,14 +522,33 @@ export class ProxyConnection {
     })();
     // Docker may answer before the body is sent; a failure then must not go unheard.
     sending.catch(() => undefined);
-    const [, result] = await Promise.all([sending, this.answer(head, engine, mode)]);
-    return result;
+    // A client that leaves mid-answer (a quiet `logs -f`) would otherwise hold the engine's
+    // connection until the engine next writes; the server is half-open, so leaving shows as `end`.
+    // A captured answer is still read whole: the proxy records what Docker made either way.
+    const gone = () => engine.socket.destroy();
+    const unwatch = () => {
+      this.clientSocket.off("end", gone);
+      this.clientSocket.off("close", gone);
+    };
+    if (mode.kind !== "capture") {
+      if (this.clientSocket.readableEnded || this.clientSocket.destroyed) gone();
+      this.clientSocket.on("end", gone);
+      this.clientSocket.on("close", gone);
+    }
+    try {
+      const [, result] = await Promise.all([sending, this.answer(head, engine, mode, unwatch)]);
+      return result;
+    } finally {
+      unwatch();
+    }
   }
 
   private async answer(
     request: RequestHead,
     engine: { readonly socket: NodeNet.Socket; readonly reader: SocketReader },
     mode: ResponseMode,
+    /** Stops treating the client's `end` as leaving: a raw pipe's client half-closes for stdin. */
+    piping: () => void,
   ): Promise<ForwardResult> {
     let head: ResponseHead;
     for (;;) {
@@ -547,12 +566,14 @@ export class ProxyConnection {
       mode.kind === "hijack" &&
       (head.status === 101 || (head.status === 200 && framing.kind === "close"))
     ) {
+      piping();
       await writeTo(this.clientSocket, serializeResponseHead(head));
       await this.pipeRaw(engine);
       return { status: head.status, body: null, linesOpen: false, finished: true };
     }
 
     if (mode.kind === "upgrade" && head.status === 101) {
+      piping();
       await writeTo(this.clientSocket, serializeResponseHead(head));
       // The daemon sends its HTTP/2 SETTINGS in the same read as its 101.
       const fromClient = this.client.release();
@@ -704,14 +725,21 @@ export class ProxyConnection {
         open -= 1;
         if (open === 0) resolve();
       };
-      client.once("close", () => {
+      // A side already destroyed (reset while the head was read) emits no further `close`.
+      const onClose = (socket: NodeNet.Socket, done: () => void) => {
+        if (socket.destroyed) queueMicrotask(done);
+        else socket.once("close", done);
+      };
+      onClose(client, () => {
         upstream.destroy();
         closed();
       });
-      upstream.once("close", () => {
+      onClose(upstream, () => {
         if (!client.writableEnded) client.end();
         closed();
       });
+      // An engine that already ended (a fast `exec … true`) ends the client through `pipe`,
+      // which ends its destination at once for a source whose `end` was already emitted.
       client.pipe(upstream);
       upstream.pipe(client);
     });

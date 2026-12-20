@@ -3168,10 +3168,15 @@ const make = Effect.gen(function* () {
           });
     }
     if (is("GET", /^\/events$/)) {
-      return yield* pass(conn, request, {
-        kind: "lines",
-        filter: (line) => (line.trim() !== "" && eventInScope(session, line) ? line : null),
+      const result = yield* forward(conn, request, {
+        mode: {
+          kind: "lines",
+          filter: (line) => (line.trim() !== "" && eventInScope(session, line) ? line : null),
+        },
       });
+      // `--until` ends the stream: its end was held for lines the proxy adds, and it adds none.
+      if (result.linesOpen) yield* Effect.promise(() => conn.endLines([]));
+      return outcomeOf(result);
     }
     if (is("POST", /^\/containers\/create$/)) return yield* containerCreate(session, conn, request);
     if (is("POST", /^\/volumes\/create$/)) return yield* volumeCreate(session, conn, request);
