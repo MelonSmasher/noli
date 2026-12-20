@@ -571,6 +571,11 @@ interface BoundThread {
    * removed with no replacement yet, which the next create of that name on that engine replaces.
    */
   readonly slots: Map<string, ReplacementSlot>;
+  /**
+   * Revokes so far, and when each grant (`slotKey(engineId, "<kind>:<id>")`) was last revoked: a
+   * remove or rename that was already in flight opens no slot for a container revoked since.
+   */
+  readonly revoked: { count: number; readonly at: Map<string, number> };
   /** Open log, attach and exec streams, by the container each reads. */
   readonly streams: Map<ProxyConnection, string>;
 }
@@ -1934,6 +1939,11 @@ const make = Effect.gen(function* () {
     return false;
   };
 
+  /** Access to the container was revoked after the thread's `count`-th revoke. */
+  const revokedSince = (session: Session, containerId: string, count: number) =>
+    (session.bound.revoked.at.get(slotKey(session.engineId, `container:${containerId}`)) ?? 0) >
+    count;
+
   /**
    * The thread renamed or removed a container of yours it has access to: the next create of that
    * name rebuilds it, unless it already has a replacement or this is compose's final rename.
@@ -2893,6 +2903,8 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
+    // Before the grant is read: a revoke from here on keeps it from opening a slot.
+    const revokes = session.bound.revoked.count;
     const own = yield* ownContainer(session, conn, request, ref, "removing");
     if ("missing" in own) return yield* noSuchContainer(conn, request, ref);
     if ("refused" in own) return own.refused;
@@ -2911,7 +2923,9 @@ const make = Effect.gen(function* () {
       query,
     });
     if (result.status !== 204) return outcomeOf(result);
-    if (own.standing.kind === "access") openSlot(session, own.found, own.standing.grant, null);
+    if (own.standing.kind === "access" && !revokedSince(session, own.found.id, revokes)) {
+      openSlot(session, own.found, own.standing.grant, null);
+    }
     if (!wantsVolumes) return outcomeOf(result);
     // Only its anonymous volumes the thread owns and nobody kept; one still in use stays.
     for (const mount of Array.isArray(own.found.json.Mounts)
@@ -2942,13 +2956,19 @@ const make = Effect.gen(function* () {
     request: Request,
     ref: string,
   ) {
+    // Before the grant is read: a revoke from here on keeps it from opening a slot.
+    const revokes = session.bound.revoked.count;
     const own = yield* ownContainer(session, conn, request, ref, "renaming");
     if ("missing" in own) return yield* noSuchContainer(conn, request, ref);
     if ("refused" in own) return own.refused;
     const result = yield* forward(conn, request, {
       path: pathTo(request, "containers", own.found.id),
     });
-    if (result.status === 204 && own.standing.kind === "access") {
+    if (
+      result.status === 204 &&
+      own.standing.kind === "access" &&
+      !revokedSince(session, own.found.id, revokes)
+    ) {
       openSlot(session, own.found, own.standing.grant, request.query.get("name") ?? "");
     }
     return outcomeOf(result);
@@ -3753,6 +3773,7 @@ const make = Effect.gen(function* () {
       fibers: new Set(),
       execs: new Map(),
       slots: new Map(),
+      revoked: { count: 0, at: new Map() },
       streams: new Map(),
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
   });
@@ -4371,6 +4392,24 @@ const make = Effect.gen(function* () {
     const state = yield* engineState();
     const revoked = revokedRows(state, input);
     if (revoked.length === 0) return { stops: [] } satisfies DockerRevokePreview;
+    const thread = bound.get(input.threadId);
+    if (thread !== undefined) {
+      // Before anything waits: a create answered meanwhile or a remove in flight finds no slot.
+      const ended = new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
+      thread.revoked.count += 1;
+      for (const use of ended)
+        thread.revoked.at.set(slotKey(state.engineId, use), thread.revoked.count);
+      // Only the rebuilds this revoke reaches: of a revoked container, or one using what it revoked.
+      for (const [key, slot] of thread.slots) {
+        if (
+          slot.engineId === state.engineId &&
+          (ended.has(`container:${slot.originalId}`) ||
+            [...slot.uses].some((use) => ended.has(use)))
+        ) {
+          thread.slots.delete(key);
+        }
+      }
+    }
     // Ended first, so nothing the thread sends from here on finds the access.
     yield* resources
       .endAccess(
@@ -4387,19 +4426,7 @@ const make = Effect.gen(function* () {
       ...revoked.filter((grant) => grant.kind === "container").map((grant) => grant.dockerId),
       ...stops.map((stop) => stop.id),
     ]);
-    const thread = bound.get(input.threadId);
     if (thread !== undefined) {
-      // Only the rebuilds this revoke reaches: of a revoked container, or one using what it revoked.
-      const ended = new Set(revoked.map((grant) => `${grant.kind}:${grant.dockerId}`));
-      for (const [key, slot] of thread.slots) {
-        if (
-          slot.engineId === state.engineId &&
-          (ended.has(`container:${slot.originalId}`) ||
-            [...slot.uses].some((use) => ended.has(use)))
-        ) {
-          thread.slots.delete(key);
-        }
-      }
       for (const [conn, containerId] of thread.streams) {
         if (closing.has(containerId)) conn.destroy();
       }
