@@ -168,6 +168,27 @@ it.effect("accepts a first message on Auto before the judge answers, then runs i
       },
     });
     assert.lengthOf((yield* projections.getThreadRecords(threadId, ["runs"])).runs, 2);
+
+    // A follow-up still sent on Auto after the choice (from a client that hadn't heard it yet)
+    // runs on the choice, not on Auto's default, and is judged no more.
+    const lateId = MessageId.make("message:auto-model:late");
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("send:auto-model:late"),
+      threadId,
+      messageId: lateId,
+      text: "And a docstring.",
+      attachments: [],
+      modelSelection: AUTO_MODEL_SELECTION,
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const late = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+      (run) => run.userMessageId === lateId,
+    );
+    assert.deepEqual(late?.modelSelection, chosen);
+    assert.strictEqual(judged, 1);
   }).pipe(Effect.provide(layerTest)),
 );
 
