@@ -85,6 +85,8 @@ export function newestOfferable(
   versions: Iterable<string>,
   latest: string,
 ): string | null {
+  // A non-semver bound would compare as text and let every version through.
+  if (!STABLE.test(latest)) return null;
   return (
     [...versions]
       .filter((version) => STABLE.test(version) && compareSemverVersions(version, latest) <= 0)

@@ -455,8 +455,9 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    // The Tools section never offers a withdrawn release; one installed before it was withdrawn
-    // is refused here, before launch and again at the handshake.
+    // A release upstream's manifest withdraws is never offered, and one installed before then is
+    // refused here, before launch and again at the handshake. The fork's tool table only withholds
+    // offers.
     const runtimeIncompatibility = Effect.fn("AntigravityDriver.runtimeIncompatibility")(function* (
       version: string | null | undefined,
     ) {

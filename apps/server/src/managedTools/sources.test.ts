@@ -254,11 +254,11 @@ function codexArchive(version: string, target: string, withRg = true) {
   ]);
 }
 
-function publishCodex(p: Publisher, latest: string, version: string, override?: Buffer) {
+function publishCodex(p: Publisher, version: string, override?: Buffer) {
   p.serve(
     "/github-api/repos/openai/codex/releases/latest",
     json({
-      tag_name: `rust-v${latest}`,
+      tag_name: `rust-v${version}`,
       draft: false,
       prerelease: false,
     }),
@@ -445,9 +445,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
   it.live("each source resolves a plan for both shipped systems and refuses other hosts", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      // Every release is past the version caps the fork used to hold each tool at.
       publishClaude(p, ["2.1.346", "2.1.353"]);
-      publishCodex(p, "0.179.0", "0.179.0");
+      publishCodex(p, "0.179.0");
       publishGh(p, "2.108.0");
       publishGlab(p, ["1.138.0", "1.140.0"]);
       publishAntigravity(p, "1.6.1");
@@ -518,7 +517,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
     }),
   );
 
-  it.live("a withdrawn version is skipped for the newest one still supported", () =>
+  it.live("a withdrawn version is skipped for the newest one still offerable", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
       publishClaude(p, ["2.1.344", "2.1.345", "2.1.346"]);
@@ -557,7 +556,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
   it.live("installs resolved plans: a rootless Codex package and the macOS gh zip", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      publishCodex(p, "0.177.3", "0.177.3");
+      publishCodex(p, "0.177.3");
       publishGh(p, "2.107.0");
       const baseDir = yield* Effect.promise(() =>
         NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-sources-")),
@@ -634,7 +633,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
   it.live("a payload that does not match its published digest installs nothing", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      publishCodex(p, "0.177.3", "0.177.3", codexArchive("0.177.3", "tampered"));
+      publishCodex(p, "0.177.3", codexArchive("0.177.3", "tampered"));
       const baseDir = yield* Effect.promise(() =>
         NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-sources-")),
       );
