@@ -60,7 +60,7 @@ Push any commit to `release-dry-run`, for example `git push origin HEAD:release-
 
 ## QA builds
 
-To get something to test by hand, move `qa` to any commit, for example `git push -f origin origin/staging:qa`. Nothing merges into `qa`; it only points at the commit to build. [`.github/workflows/qa.yml`](../../.github/workflows/qa.yml) builds the Linux x64 AppImage, the Linux x64 headless archive and the signed macOS arm64 dmg in parallel and publishes them as a prerelease tagged `qa-X.Y.Z-nightly.YYYYMMDD.N`, keeping the newest ten. Once the workflow is on `main`, **Run workflow** in Actions builds any branch without moving `qa`.
+To get something to test by hand, move `qa` to any commit, for example `git push -f origin origin/staging:qa`. Nothing merges into `qa`; it only points at the commit to build. [`.github/workflows/qa.yml`](../../.github/workflows/qa.yml) builds the Linux x64 AppImage, the Linux x64 headless archive and the signed macOS arm64 dmg and updater archive in parallel and publishes them as a prerelease tagged `qa-X.Y.Z-nightly.YYYYMMDD.N`, keeping the newest ten. Once the workflow is on `main`, **Run workflow** in Actions builds any branch without moving `qa`.
 
 A QA build skips the test suites, the update qualification, the macOS headless archive and the Linux packages, so it takes minutes rather than the full release. The nightly version brands it "Noli (Nightly)" and sorts it below `X.Y.Z`. It still shares the stable app's data directory, so a migration it runs is one-way.
 
@@ -74,7 +74,7 @@ Every installed build pins the public key (`PRODUCTION_PUBLIC_KEY` in [`packages
 2. Release once more with the old key, with the new public key pinned in that build.
 3. Replace both `release-signing` secrets. Releases after that are signed with the new key.
 
-The nightly key rotates the same way, with `NIGHTLY_PUBLIC_KEY`, a QA build signed with the old key and the `nightly-signing` secrets. Losing it only costs installing one QA build by hand.
+The nightly key rotates the same way, with `NIGHTLY_PUBLIC_KEY`, a QA build signed with the old key and the `nightly-signing` secrets. That one build pins the new key but is signed with the old one, so its `sign` job must pass the old public key to both `update-manifest.ts` commands with `--public-key`. Losing the nightly key only costs installing one QA build by hand.
 
 If the old key is lost or compromised, step 2 is impossible: pin the new key, release, and every install must be upgraded by hand once. Say so in that release's notes.
 

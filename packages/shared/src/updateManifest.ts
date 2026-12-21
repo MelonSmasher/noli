@@ -668,7 +668,12 @@ export function parseGithubReleases(json: string | Uint8Array): ReadonlyArray<Gi
     throw error;
   }
   if (!Array.isArray(value)) return fail("release_json", "expected a sequence of releases");
-  return value.map(parseGithubRelease);
+  // An entry is already parsed; a string in the list must not be read as JSON a second time.
+  return value.map((entry) =>
+    typeof entry === "string"
+      ? fail("release_json", "expected a release")
+      : parseGithubRelease(entry),
+  );
 }
 
 /**

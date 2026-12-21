@@ -10,6 +10,7 @@ import {
   MANIFEST_SCHEMA,
   MAX_MANIFEST_BYTES,
   MAX_PAYLOAD_BYTES,
+  NIGHTLY_PUBLIC_KEY,
   PRODUCTION_PUBLIC_KEY,
   UPDATE_REPOSITORY,
   UpdateManifestError,
@@ -259,6 +260,7 @@ describe("nightly channel", () => {
       TAG,
     ]);
     expectCode(() => parseGithubReleases(JSON.stringify(entry)), "release_json");
+    expectCode(() => parseGithubReleases(JSON.stringify([JSON.stringify(entry)])), "release_json");
   });
 });
 
@@ -565,5 +567,10 @@ describe("package checks", () => {
   it("pins the production key Noli's desktop app ships", () => {
     checkPublicKey(PRODUCTION_PUBLIC_KEY);
     expect(unwrap(PRODUCTION_PUBLIC_KEY)).toContain("minisign public key: 44A2B2BC677555B2");
+  });
+
+  it("pins the nightly key QA builds are signed with", () => {
+    checkPublicKey(NIGHTLY_PUBLIC_KEY);
+    expect(unwrap(NIGHTLY_PUBLIC_KEY)).toContain("minisign public key: 3A0C0877F8F04881");
   });
 });
