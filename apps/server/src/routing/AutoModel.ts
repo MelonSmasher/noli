@@ -376,9 +376,10 @@ export class AutoModel extends Context.Service<
       task: AutoModelTask,
     ) => Effect.Effect<OrchestrationV2AutoModelChoice | undefined>;
     /**
-     * Intake's cheap step: Auto on a thread that already ran uses the default. A first message
-     * keeps Auto, so dispatch accepts it at once and `prepareChoice` chooses after the receipt.
-     * One dispatch cannot hold (a notification, say) runs on the default, with no judge.
+     * Intake's cheap step: Auto on a thread that already ran uses the thread's model (the default
+     * while the thread is still on Auto). A first message keeps Auto, so dispatch accepts it at
+     * once and `prepareChoice` chooses after the receipt. One dispatch cannot hold (a
+     * notification, say) runs on the default, with no judge.
      */
     readonly prepareMessage: (
       command: MessageDispatch,
