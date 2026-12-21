@@ -19492,7 +19492,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const message =
       command.type === "thread.metadata.update" ? metadataUpdateContinuation(command) : command;
     if (message?.type === "message.dispatch") {
-      // Auto on a thread that already ran falls back here; a first message is held for its choice.
+      // Auto on a thread that already ran takes the thread's model here (the default while the
+      // thread is still on Auto); a first message is held for its choice.
       const intakeDispatch =
         command.type === "message.dispatch"
           ? autoModel

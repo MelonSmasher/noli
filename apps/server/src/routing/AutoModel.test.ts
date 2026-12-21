@@ -475,6 +475,32 @@ describe("AutoModel.prepareChoice", () => {
     }),
   );
 
+  it.effect("runs a late message on Auto on the model a started thread holds", () =>
+    Effect.gen(function* () {
+      // Auto chose for the first run; a client that hadn't heard that yet still sends on Auto.
+      const chosen = { instanceId: anyAccountInstanceId(claude), model: "claude-small-1" };
+      const asked: Array<string> = [];
+      const input = {
+        snapshot,
+        asked,
+        verdict: "never",
+        runs: [{ id: "run-1" }],
+        threadSelection: () => chosen,
+      } as const;
+      const late = message(AUTO_MODEL_SELECTION);
+      expect(yield* prepare(input, AUTO_MODEL_SELECTION)).toEqual({
+        ...late,
+        modelSelection: chosen,
+      });
+      const received = yield* Effect.gen(function* () {
+        const autoModel = yield* AutoModel;
+        return yield* autoModel.prepareMessage(late);
+      }).pipe(Effect.provide(layerAutoModel(input)));
+      expect(received).toEqual({ ...late, modelSelection: chosen });
+      expect(asked).toEqual([]);
+    }),
+  );
+
   it.effect("runs the message on the user's pick when the pick stops the judge", () =>
     Effect.gen(function* () {
       const picked = { instanceId: anyAccountInstanceId(claude), model: "claude-small-1" };
