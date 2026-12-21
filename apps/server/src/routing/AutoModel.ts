@@ -510,15 +510,30 @@ const make = Effect.gen(function* () {
       ? command
       : { ...command, modelSelection: choice.selection, autoModel: choice };
 
+  /**
+   * A message on Auto to a thread whose first run has started. Auto chooses no more there, so it
+   * runs on the thread's own model when the thread holds one (Auto's choice, or a later pick): a
+   * client that hadn't heard the choice yet would otherwise land on the default. A thread still on
+   * Auto runs it on the default, saying why.
+   */
+  const onStartedThread = Effect.fnUntraced(function* (
+    command: MessageDispatch,
+    thread: { readonly projectId: ProjectId; readonly modelSelection: ModelSelection },
+  ) {
+    if (!isAutoModelSelection(thread.modelSelection)) {
+      const { autoModel: _notAuto, ...onThreadModel } = command;
+      return { ...onThreadModel, modelSelection: thread.modelSelection } satisfies MessageDispatch;
+    }
+    return withChoice(command, yield* fallBack(thread.projectId, "already_started"));
+  });
+
   const prepareMessage = Effect.fn("AutoModel.prepareMessage")(function* (
     command: MessageDispatch,
     options?: { readonly holdable: boolean },
   ) {
     const records = yield* autoThreadRecords(command);
     if (records === undefined) return command;
-    if (records.runs.length > 0) {
-      return withChoice(command, yield* fallBack(records.thread.projectId, "already_started"));
-    }
+    if (records.runs.length > 0) return yield* onStartedThread(command, records.thread);
     if (options?.holdable !== false) return command;
     const fallback = yield* fallBack(records.thread.projectId, "judge_no_opinion");
     return fallback === undefined ? command : { ...command, modelSelection: fallback.selection };
@@ -528,9 +543,7 @@ const make = Effect.gen(function* () {
     const records = yield* autoThreadRecords(command);
     if (records === undefined) return command;
     const { thread, runs } = records;
-    if (runs.length > 0) {
-      return withChoice(command, yield* fallBack(thread.projectId, "already_started"));
-    }
+    if (runs.length > 0) return yield* onStartedThread(command, thread);
     const choice = yield* choose({
       text: command.text,
       imageCount: imageCount(command.attachments),

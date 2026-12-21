@@ -8268,21 +8268,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  /**
-   * The model Auto chose for a thread whose first run has started and that has no Auto choice
-   * pending, or undefined.
-   */
-  const startedAutoModelChoice = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const thread = yield* findThread(threadId).pipe(Effect.orElseSucceed(() => null));
-    if (thread === null || isAutoModelSelection(thread.modelSelection)) return undefined;
-    const runs = yield* projectionStore.getRunCount(threadId).pipe(Effect.orElseSucceed(() => 0));
-    if (runs === 0) return undefined;
-    const pending = yield* effectOutbox
-      .listUnsettledAutoModelEffectIds(threadId)
-      .pipe(Effect.orElseSucceed(() => [""]));
-    return pending.length > 0 ? undefined : thread.modelSelection;
-  });
-
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
     received: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -8300,20 +8285,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       currentSelection !== undefined &&
       !isAutoModelSelection(currentSelection) &&
       !modelSelectionsEqual(currentSelection, heldSelection);
-    const pickedOrAuto = pickedMeanwhile ? withoutAutoModelChoice(received) : received;
-    // A message sent on Auto to a started thread that already holds Auto's choice (from a client
-    // that hadn't heard the choice yet, say) runs on that choice, not on the default model Auto
-    // would otherwise mean. Auto's own continuations already carry the choice.
-    const startedChoice =
-      pickedOrAuto.modelSelection !== undefined &&
-      isAutoModelSelection(pickedOrAuto.modelSelection) &&
-      autoModelEffectIdOfContinuation(received.commandId) === undefined
-        ? yield* startedAutoModelChoice(received.threadId)
-        : undefined;
-    const picked =
-      startedChoice === undefined
-        ? pickedOrAuto
-        : { ...pickedOrAuto, modelSelection: startedChoice };
+    const picked = pickedMeanwhile ? withoutAutoModelChoice(received) : received;
     // Auto's held launch: a preparing run while the launch still prepares the workspace (its
     // preparation then releases the run), otherwise a run that starts in the prepared workspace.
     const heldLaunch =
