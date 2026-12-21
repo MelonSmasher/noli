@@ -13,12 +13,14 @@ import {
   FLEET_MEMBERS_DOMAIN,
   FLEET_MEMBERS_MAX,
   FLEET_MEMBERS_KEY,
+  type EnvironmentMachineKind,
   type FleetDomain,
   type FleetMembersEntry,
   type FleetMembersStatement,
   type FleetOperation,
   canonicalJson,
   fleetMembersStatementOf,
+  isEnvironmentMachineKind,
 } from "@noli/contracts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -55,6 +57,8 @@ export const fleetRelayClosure = (input: {
   readonly pinned: ReadonlySet<string>;
   readonly statements: ReadonlyMap<string, ReadonlyArray<Vouched>>;
   readonly capabilities: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The icon each author's own statement named. */
+  readonly machines: ReadonlyMap<string, EnvironmentMachineKind>;
 }): ReadonlyMap<string, FleetJournal.FleetRelayedMember> => {
   const found = new Map<
     string,
@@ -99,6 +103,7 @@ export const fleetRelayClosure = (input: {
   }
   const result = new Map<string, FleetJournal.FleetRelayedMember>();
   for (const [author, entry] of found) {
+    const machine = input.machines.get(author);
     result.set(author, {
       author,
       publicKey: entry.publicKey,
@@ -106,6 +111,7 @@ export const fleetRelayClosure = (input: {
       via: entry.via,
       name: entry.name,
       capabilities: input.capabilities.get(author),
+      ...(machine === undefined ? {} : { machine }),
     });
   }
   return result;
@@ -130,6 +136,8 @@ export class FleetMembers extends Context.Service<
       readonly authority: FleetJournal.FleetAuthority;
       readonly paired: ReadonlyMap<string, FleetJournal.FleetMember>;
       readonly names: ReadonlyMap<string, string>;
+      /** The icon this machine shows for itself, signed once every holder can read it. */
+      readonly machine: EnvironmentMachineKind;
     }) => Effect.Effect<"signed" | "unchanged" | "deferred", FleetJournal.JournalError>;
   }
 >()("noli/fleet/FleetMembers") {}
@@ -187,9 +195,12 @@ const make = Effect.gen(function* () {
     const granted = grantedBy(grants);
     const statements = new Map<string, ReadonlyArray<Vouched>>();
     const capabilities = new Map<string, ReadonlySet<string>>();
+    const machines = new Map<string, EnvironmentMachineKind>();
     for (const row of rows) {
       const statement = parseStored(row.statement_json);
       capabilities.set(row.author, new Set(statement.capabilities));
+      // A newer machine may name a kind this version does not know; it shows the default.
+      if (isEnvironmentMachineKind(statement.machine)) machines.set(row.author, statement.machine);
       statements.set(
         row.author,
         statement.members.flatMap((entry) => {
@@ -215,6 +226,7 @@ const make = Effect.gen(function* () {
       pinned: new Set([...pinned, identity.author]),
       statements,
       capabilities,
+      machines,
     });
   });
 
@@ -254,6 +266,7 @@ const make = Effect.gen(function* () {
     paired: ReadonlyMap<string, FleetJournal.FleetMember>,
     names: ReadonlyMap<string, string>,
     granted: (transport: string, domain: FleetDomain) => boolean,
+    machine: EnvironmentMachineKind | undefined,
   ): FleetMembersStatement => {
     // A machine reached both ways is one entry: its key, with what either transport grants.
     const byKey = new Map<string, FleetMembersEntry>();
@@ -276,6 +289,7 @@ const make = Effect.gen(function* () {
     return {
       members: members.slice(0, FLEET_MEMBERS_MAX),
       capabilities: [...FLEET_GATED_CAPABILITIES].sort(),
+      ...(machine === undefined ? {} : { machine }),
     };
   };
 
@@ -283,6 +297,7 @@ const make = Effect.gen(function* () {
     authority,
     paired,
     names,
+    machine,
   }) {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
@@ -290,7 +305,6 @@ const make = Effect.gen(function* () {
           return "unchanged" as const;
         }
         if (yield* journal.signingPaused(authority)) return "deferred" as const;
-        const statement = statementOf(paired, names, grantedBy(yield* journal.grants));
         // The latest this machine signed, applied or not, so a restart never signs it twice.
         const [last] = yield* NodeSqliteClient.readOnly(
           sql<{ readonly payload_json: string }>`
@@ -300,6 +314,16 @@ const make = Effect.gen(function* () {
               ORDER BY seq DESC LIMIT 1
             `,
         );
+        // An older holder refuses a statement with a field it does not know, so the icon waits
+        // until every holder advertised it. Once signed it stays: operations replicate in order,
+        // so dropping it would not reach an older holder, and peers re-advertise after a restart.
+        const signedBefore =
+          last !== undefined && Object.hasOwn(parseStored(last.payload_json), "machine");
+        const signed =
+          signedBefore || (yield* policy.supports("members.machine", FLEET_MEMBERS_DOMAIN))
+            ? machine
+            : undefined;
+        const statement = statementOf(paired, names, grantedBy(yield* journal.grants), signed);
         if (last?.payload_json === canonicalJson(statement)) return "unchanged" as const;
         yield* journal.append({
           authority,

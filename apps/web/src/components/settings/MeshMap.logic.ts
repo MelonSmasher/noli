@@ -1,4 +1,5 @@
 import {
+  type EnvironmentMachineKind,
   FLEET_ACTIVE_DOMAINS,
   type FleetDomain,
   type FleetView,
@@ -15,6 +16,8 @@ export interface MeshMapNode {
   readonly id: string;
   readonly name: string;
   readonly kind: "self" | "paired" | "relayed";
+  /** A relayed machine's icon, as its own statement named it. */
+  readonly machine?: EnvironmentMachineKind;
   readonly x: number;
   readonly y: number;
 }
@@ -178,6 +181,7 @@ export function buildMeshMap(
         id,
         name: relayed.name,
         kind: "relayed",
+        ...(relayed.machine === undefined ? {} : { machine: relayed.machine }),
         x: Math.round(distance * Math.cos(angle)),
         y: Math.round(distance * Math.sin(angle)),
       });

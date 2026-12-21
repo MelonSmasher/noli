@@ -3,6 +3,7 @@ import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 
 import {
+  type EnvironmentMachineKind,
   type MeshCommand,
   MeshError,
   MESH_PROTOCOL_RANGE,
@@ -95,12 +96,15 @@ const toStatus = (status: MeshControl.HelperStatus): MeshStatus => ({
 const decodeSessionGrant = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionGrant));
 const decodeSessionRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionRefusal));
 const decodeUpdateStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshUpdateStatus));
-// What this build speaks, sent to every paired server it opens a session on.
-const SESSION_REQUEST_BODY = Schema.encodeSync(Schema.fromJsonString(MeshSessionRequest))({
-  protocol: MESH_PROTOCOL_RANGE,
-  clientVersion: packageJson.version,
-  clientKind: "desktop",
-});
+const encodeSessionRequest = Schema.encodeSync(Schema.fromJsonString(MeshSessionRequest));
+// What this build speaks, and the icon this machine shows, sent to every paired server it opens a session on.
+const sessionRequestBody = (machine: EnvironmentMachineKind | undefined) =>
+  encodeSessionRequest({
+    protocol: MESH_PROTOCOL_RANGE,
+    clientVersion: packageJson.version,
+    clientKind: "desktop",
+    ...(machine === undefined ? {} : { machine }),
+  });
 
 /**
  * One request to a paired server over a dialled stream. The stream itself is the credential:
@@ -172,9 +176,13 @@ export class Mesh extends Context.Service<
     readonly run: (command: MeshCommand) => Effect.Effect<MeshStatus, MeshError>;
     /**
      * A loopback route to a paired server and the session that server keeps for this device, or
-     * which side must update when the two share no protocol version.
+     * which side must update when the two share no protocol version. `machine` is the icon this
+     * machine shows for itself, so the server shows the same.
      */
-    readonly openRoute: (instanceId: string) => Effect.Effect<MeshRoute, MeshError>;
+    readonly openRoute: (
+      instanceId: string,
+      machine?: EnvironmentMachineKind,
+    ) => Effect.Effect<MeshRoute, MeshError>;
     /** Whether a paired server can update itself, and how its update is going. */
     readonly updateStatus: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
     /** Tells a paired server to update itself; answers once its update has started. */
@@ -390,7 +398,7 @@ const make = Effect.gen(function* () {
     );
 
   const openRoute: Mesh["Service"]["openRoute"] = Effect.fn("Mesh.openRoute")(
-    function* (instanceId) {
+    function* (instanceId, machine) {
       const port = yield* forward
         .portFor(instanceId)
         .pipe(
@@ -398,7 +406,12 @@ const make = Effect.gen(function* () {
             (error) => new MeshError({ reason: "unavailable", detail: error.message }),
           ),
         );
-      const response = yield* exchange(instanceId, "POST", MESH_SESSION_PATH, SESSION_REQUEST_BODY);
+      const response = yield* exchange(
+        instanceId,
+        "POST",
+        MESH_SESSION_PATH,
+        sessionRequestBody(machine),
+      );
       const route = {
         instanceId,
         httpBaseUrl: `http://127.0.0.1:${port}`,

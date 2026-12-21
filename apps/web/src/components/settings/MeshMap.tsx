@@ -1,13 +1,22 @@
-import type { FleetView, MeshStatus } from "@noli/contracts";
+import {
+  type FleetView,
+  type MeshPresence,
+  type MeshStatus,
+  resolveEnvironmentMachineKind,
+} from "@noli/contracts";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { MeshDeviceIcon, type MeshDeviceKind, meshDeviceKind } from "~/mesh/MeshPresenceText";
+import { useMeshServerEnvironments } from "~/mesh/presence";
+import { usePrimaryEnvironment } from "~/state/environments";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   MESH_MAP_LAYERS,
   type MeshMapEdgeState,
   type MeshMapLayer,
+  type MeshMapNode,
   buildMeshMap,
 } from "./MeshMap.logic";
 
@@ -25,6 +34,8 @@ const EDGE_CLASS: Record<MeshMapEdgeState, string> = {
 
 const DASHED: ReadonlySet<MeshMapEdgeState> = new Set(["unknown", "relayed", "off_here"]);
 
+const ICON_SIZE = 16;
+
 /**
  * The mesh as the machine whose settings show sees it, one layer at a time: who can use whom, or
  * how one category of sharing flows. Static: it draws once per change and runs nothing between.
@@ -32,14 +43,25 @@ const DASHED: ReadonlySet<MeshMapEdgeState> = new Set(["unknown", "relayed", "of
 export function MeshMap({
   status,
   view,
+  presence,
 }: {
   readonly status: MeshStatus;
   readonly view: FleetView | null;
+  readonly presence: MeshPresence | null;
 }) {
   const gt = useGT();
   const markerId = useId();
   const [layer, setLayer] = useState<MeshMapLayer>("control");
   const map = buildMeshMap(status, view, layer);
+  const selfKind = resolveEnvironmentMachineKind(usePrimaryEnvironment()?.serverConfig ?? null);
+  const serverEnvironments = useMeshServerEnvironments();
+  const kindOf = (node: MeshMapNode): MeshDeviceKind => {
+    if (node.kind === "self") return selfKind;
+    // Reached through another machine: the icon its fleet statement named, if it named one yet.
+    if (node.kind === "relayed") return node.machine ?? resolveEnvironmentMachineKind(null);
+    const controller = presence?.controllers.find((entry) => entry.controllerId === node.id);
+    return meshDeviceKind(status, serverEnvironments.get(node.id), node.id, controller);
+  };
   const layerLabels: Record<MeshMapLayer, string> = {
     control: gt({ context: "mesh map layer: who can use which machine" })`Control`,
     "fleet.policy": gt({ context: "mesh map layer" })`Settings`,
@@ -118,9 +140,9 @@ export function MeshMap({
           const from = map.nodes.find((node) => node.id === edge.from);
           const to = map.nodes.find((node) => node.id === edge.to);
           if (from === undefined || to === undefined) return null;
-          // Stop short of the node squares so arrowheads stay visible.
+          // Stop short of the node icons so arrowheads stay visible.
           const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
-          const inset = 9 / length;
+          const inset = (ICON_SIZE / 2 + 5) / length;
           const x1 = from.x + (to.x - from.x) * inset;
           const y1 = from.y + (to.y - from.y) * inset;
           const x2 = to.x - (to.x - from.x) * inset;
@@ -148,11 +170,13 @@ export function MeshMap({
         })}
         {map.nodes.map((node) => (
           <g key={node.id}>
-            <rect
-              x={node.x - 5}
-              y={node.y - 5}
-              width={10}
-              height={10}
+            <MeshDeviceIcon
+              kind={kindOf(node)}
+              aria-hidden
+              x={node.x - ICON_SIZE / 2}
+              y={node.y - ICON_SIZE / 2}
+              width={ICON_SIZE}
+              height={ICON_SIZE}
               className={cn(
                 node.kind === "self"
                   ? "text-(--instrument-lit)"
@@ -160,12 +184,15 @@ export function MeshMap({
                     ? "text-(--instrument-dim)"
                     : "text-foreground",
               )}
-              fill="currentColor"
             />
             {/* Outside the ring, away from its links; the halo keeps a crossing link off the text. */}
             <text
               x={node.x}
-              y={node.kind === "self" || node.y < selfY ? node.y - 12 : node.y + 20}
+              y={
+                node.kind === "self" || node.y < selfY
+                  ? node.y - ICON_SIZE / 2 - 7
+                  : node.y + ICON_SIZE / 2 + 15
+              }
               textAnchor="middle"
               strokeWidth={4}
               strokeLinejoin="round"

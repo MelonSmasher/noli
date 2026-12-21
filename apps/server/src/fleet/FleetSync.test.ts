@@ -3,6 +3,7 @@ import {
   AccountId,
   accountInstanceId,
   DEFAULT_SERVER_SETTINGS,
+  type EnvironmentMachineKind,
   FLEET_ACTIVE_DOMAINS,
   FLEET_DEFAULT_GROUP,
   FLEET_GATED_CAPABILITIES,
@@ -31,6 +32,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerMachine from "../environment/ServerEnvironmentMachine.ts";
 import * as FleetUsage from "../usageLedger/FleetUsage.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
@@ -246,6 +248,10 @@ interface FakeLink {
   target: FleetSync.FleetSync["Service"] | undefined;
   readonly posted: Array<FleetReplicaRequest>;
   intercept: ((frame: FleetReplicaRequest) => FleetReplicaResponse | undefined) | undefined;
+  /** Rewrites the server's answer after it handled the frame, unlike `intercept`. */
+  answered:
+    | ((frame: FleetReplicaRequest, answer: FleetReplicaResponse) => FleetReplicaResponse)
+    | undefined;
   readonly reached: PubSub.PubSub<string>;
 }
 
@@ -263,7 +269,9 @@ const fakeTransport = (link: FakeLink) =>
           if (intercepted !== undefined) return Effect.succeed(intercepted);
           return link.target === undefined
             ? Effect.fail(new FleetTransport.FleetTransportError({ reason: "unreachable" }))
-            : link.target.serve(FleetSync.controllerTransport(link.controllerId), frame);
+            : link.target
+                .serve(FleetSync.controllerTransport(link.controllerId), frame)
+                .pipe(Effect.map((answer) => link.answered?.(frame, answer) ?? answer));
         }),
     }),
   );
@@ -276,17 +284,28 @@ const makeLink = (peers: FleetTransport.FleetTransportPeers, controllerId = CONT
       target: undefined,
       posted: [],
       intercept: undefined,
+      answered: undefined,
       reached: yield* PubSub.unbounded<string>(),
     };
     return link;
   });
 
-const start = (seed: Uint8Array, link: FakeLink) =>
+const start = (seed: Uint8Array, link: FakeLink, icon: EnvironmentMachineKind = "server") =>
   Effect.gen(function* () {
     const context = yield* Layer.build(
       FleetSync.layerWorker.pipe(
         Layer.provideMerge(layerFleet(seed)),
         Layer.provide(fakeTransport(link)),
+        Layer.provide(
+          Layer.succeed(
+            ServerMachine.ServerMachine,
+            ServerMachine.ServerMachine.of({
+              detected: Effect.succeed(icon),
+              icon: Effect.succeed(icon),
+              iconChanges: Stream.empty,
+            }),
+          ),
+        ),
       ),
     );
     return yield* Effect.gen(function* () {
@@ -316,7 +335,7 @@ const shows = (machine: Machine, field: string, desired: FleetDesiredValue) =>
   );
 
 /** A dials B: B lists A as a fleet-sync controller, A lists B as a server. */
-const pair = (linked: boolean) =>
+const pair = (linked: boolean, iconOfA?: EnvironmentMachineKind) =>
   Effect.gen(function* () {
     const toA = yield* makeLink({
       servers: [],
@@ -328,7 +347,7 @@ const pair = (linked: boolean) =>
       controllers: [],
     });
     fromA.target = b.sync;
-    const a = yield* start(seedOf(1), fromA);
+    const a = yield* start(seedOf(1), fromA, iconOfA);
     const link = Effect.gen(function* () {
       yield* SubscriptionRef.set(toA.peers, {
         servers: [],
@@ -603,6 +622,32 @@ it.effect("an old peer blocks gated paths", () =>
   ),
 );
 
+it.effect("signs a machine's icon only once every machine holding statements can read it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, fromA, link } = yield* pair(false, "laptop");
+      // B answers as the version before icons, which would refuse a statement that names one. It
+      // still hears A's probe, so it offers statements and A sends its own.
+      fromA.answered = (_frame, answer) =>
+        "policy_capabilities" in answer
+          ? { ...answer, gated: answer.gated.filter((gated) => gated !== "members.machine") }
+          : answer;
+      yield* link;
+      yield* syncedWithB(a);
+      // What A signed, read from its own journal: sending holds back what B cannot read anyway.
+      const { operations } = yield* a.journal.page({
+        authority: yield* a.policy.authority,
+        peer: FleetSync.serverTransport(INSTANCE_B),
+        known: { "fleet.members": {} },
+        accepted: { "fleet.members": [a.identity.author] },
+      });
+      const signed = operations.filter((op) => op.domain === "fleet.members");
+      assert.isNotEmpty(signed);
+      assert.isTrue(signed.every((op) => !Object.hasOwn(Object(op.payload), "machine")));
+    }),
+  ),
+);
+
 it.effect("an all-capable fleet allows gated paths on both machines", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -639,7 +684,7 @@ it.effect("a setting edited on one machine reaches a machine it shares only thro
         controllers: [],
       });
       fromA.target = b.sync;
-      const a = yield* start(seedOf(1), fromA);
+      const a = yield* start(seedOf(1), fromA, "laptop");
       const fromC = yield* makeLink(
         { servers: [{ instanceId: INSTANCE_B, name: "B" }], controllers: [] },
         CONTROLLER_C,
@@ -663,6 +708,16 @@ it.effect("a setting edited on one machine reaches a machine it shares only thro
       assert.isTrue(
         (yield* a.sync.status).relayed?.some((peer) => peer.author === c.identity.author),
       );
+      // A's icon reaches C in A's own statement, once every machine holding it can read it.
+      const iconOfA = Effect.map(
+        c.sync.status,
+        (status) => status.relayed?.find((peer) => peer.author === a.identity.author)?.machine,
+      );
+      yield* until(
+        c,
+        Effect.map(iconOfA, (icon) => icon === "laptop"),
+      );
+      assert.strictEqual(yield* iconOfA, "laptop");
 
       // Statements are signed when membership changes, never per exchange.
       const statements = Effect.map(

@@ -8847,6 +8847,7 @@
       "v": "v"
     }
   ],
+  "27f1e4f7e172cf7c": "Téléphone",
   "2a6c76ef5b5f0870": "En ligne.",
   "5eecf0fd19830f66": "Hors ligne. Noli Mesh est désactivé sur cette machine.",
   "684da25203e21925": "Hors ligne. Elle ne répond pas sur le tailnet.",
@@ -16385,6 +16386,7 @@
   "23f769dd2971059d": "Réessayer maintenant",
   "0d67a123a8dd869d": "Copier les diagnostics",
   "6d8afa770f773281": "Ajouter une route directe",
+  "9f06f839d33cb550": ["Plus d’actions pour ", ["name"]],
   "c0141018210d6de2": "Échec de la révocation de l’accès du client.",
   "a353886ba6693ab7": "Clients autorisés",
   "22bc67cd349cb76e": "Échec de la mise à jour du backend WSL.",
@@ -20229,7 +20231,6 @@
   "6cb5f2443c1202cc": "Aucun générateur de texte pour l’instant",
   "797a847b60405422": "Ajoutez une API de modèle pour rédiger les titres des fils, les messages de commit et d’autres textes courts sans démarrer d’agent de code.",
   "6cd8b646b9e46f4f": "Désactivé · ",
-  "9f06f839d33cb550": ["Plus d’actions pour ", ["name"]],
   "0faf99576edf98ea": "Ajouter un générateur de texte",
   "cb48e98d00817f82": "Rédige les titres des fils, les messages de commit et d’autres textes courts sans démarrer d’agent de code. Votre clé d’API est stockée dans cet environnement.",
   "cb36fd455e309749": "Service",

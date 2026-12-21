@@ -8689,6 +8689,7 @@
       "v": "v"
     }
   ],
+  "27f1e4f7e172cf7c": "Phone",
   "2a6c76ef5b5f0870": "Online.",
   "5eecf0fd19830f66": "Offline. Noli Mesh is off on this machine.",
   "684da25203e21925": "Offline. It is not answering on the tailnet.",
@@ -16141,6 +16142,7 @@
   "23f769dd2971059d": "Retry now",
   "0d67a123a8dd869d": "Copy diagnostics",
   "6d8afa770f773281": "Add direct route",
+  "9f06f839d33cb550": ["More actions for ", ["name"]],
   "c0141018210d6de2": "Failed to revoke client access.",
   "a353886ba6693ab7": "Authorized clients",
   "22bc67cd349cb76e": "Failed to update WSL backend.",
@@ -19948,7 +19950,6 @@
   "6cb5f2443c1202cc": "No text generators yet",
   "797a847b60405422": "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.",
   "6cd8b646b9e46f4f": "Off · ",
-  "9f06f839d33cb550": ["More actions for ", ["name"]],
   "0faf99576edf98ea": "Add a text generator",
   "cb48e98d00817f82": "Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.",
   "cb36fd455e309749": "Service",

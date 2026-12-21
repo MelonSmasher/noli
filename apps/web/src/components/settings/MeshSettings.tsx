@@ -17,6 +17,7 @@ import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
 import {
+  MeshControllerDeviceIcon,
   MeshControllerPresenceText,
   MeshServerMachineIcon,
   MeshServerPresenceText,
@@ -390,7 +391,7 @@ export function MeshSettings() {
           description={gt`What this machine sees: who can use whom, and how each kind of sharing flows.`}
         >
           <div className="pb-2">
-            <MeshMap status={status} view={fleetView} />
+            <MeshMap status={status} view={fleetView} presence={presence} />
           </div>
         </SettingsRow>
       )}
@@ -440,39 +441,49 @@ export function MeshSettings() {
           (controller) =>
             !status.servers.some((server) => server.instanceId === controller.controllerId),
         )
-        .map((controller) => (
-          <SettingsRow
-            key={controller.controllerId}
-            title={controller.name}
-            description={
-              controller.role === "control_fleet_sync"
-                ? gt`Full control. It can use this machine and sync with it.`
-                : controller.role === "control"
-                  ? gt`Full control. It can use this machine.`
-                  : gt`Chat only. No terminals, files, previews or SSH on this machine.`
-            }
-            status={
-              <>
-                <MeshControllerPresenceText
-                  device={meshControllerPresence(status, presence, controller.controllerId)}
-                />
-                {controller.role === "control_fleet_sync" ? (
-                  <FleetPeerSync transport={`controller.${controller.controllerId}`} />
-                ) : null}
-              </>
-            }
-            control={
-              <div className="flex flex-wrap items-start justify-end gap-2">
-                <MeshControllerAccess status={status} controller={controller} disabled={disabled} />
-                {action(
-                  gt`Revoke`,
-                  { _tag: "revokeController", controllerId: controller.controllerId },
-                  true,
-                )}
-              </div>
-            }
-          />
-        ))}
+        .map((controller) => {
+          const device = meshControllerPresence(status, presence, controller.controllerId);
+          return (
+            <SettingsRow
+              key={controller.controllerId}
+              title={
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <MeshControllerDeviceIcon device={device} />
+                  {controller.name}
+                </span>
+              }
+              description={
+                controller.role === "control_fleet_sync"
+                  ? gt`Full control. It can use this machine and sync with it.`
+                  : controller.role === "control"
+                    ? gt`Full control. It can use this machine.`
+                    : gt`Chat only. No terminals, files, previews or SSH on this machine.`
+              }
+              status={
+                <>
+                  <MeshControllerPresenceText device={device} />
+                  {controller.role === "control_fleet_sync" ? (
+                    <FleetPeerSync transport={`controller.${controller.controllerId}`} />
+                  ) : null}
+                </>
+              }
+              control={
+                <div className="flex flex-wrap items-start justify-end gap-2">
+                  <MeshControllerAccess
+                    status={status}
+                    controller={controller}
+                    disabled={disabled}
+                  />
+                  {action(
+                    gt`Revoke`,
+                    { _tag: "revokeController", controllerId: controller.controllerId },
+                    true,
+                  )}
+                </div>
+              }
+            />
+          );
+        })}
       <FleetConflictRows />
       <MeshPeerRows status={status} action={action} row={SettingsRow} />
     </SettingsSection>

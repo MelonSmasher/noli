@@ -8,6 +8,8 @@ import {
   decodeFleetEnvelope,
   decodeFleetOperation,
   decodeFleetPolicyValue,
+  fleetMembersStatementOf,
+  fleetOperationCapabilities,
   fleetPageWithinLimits,
   fleetSignableBytes,
 } from "./fleet.ts";
@@ -118,5 +120,19 @@ describe("fleet codecs", () => {
     const big = { ...op, payload: "x".repeat(400 * 1024) };
     expect(fleetPageWithinLimits([big, big])).toBe(true);
     expect(fleetPageWithinLimits([big, big, big])).toBe(false);
+  });
+});
+
+describe("fleet member statements", () => {
+  const statement = (payload: FleetOperation["payload"]) =>
+    ({ domain: "fleet.members", key: "statement", payload }) as const;
+
+  it("gates a statement that names an icon, and reads a kind this version lacks", () => {
+    const plain = { members: [], capabilities: ["members"] };
+    expect(fleetOperationCapabilities(statement(plain))).toEqual(["members"]);
+    const named = { ...plain, machine: "a-kind-from-a-newer-version" };
+    expect(fleetOperationCapabilities(statement(named))).toEqual(["members", "members.machine"]);
+    // A newer machine's statement still relays it; only its icon falls back.
+    expect(fleetMembersStatementOf(statement(named))?.machine).toBe("a-kind-from-a-newer-version");
   });
 });

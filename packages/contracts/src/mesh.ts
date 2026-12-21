@@ -1,7 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { EditorId, LaunchEditorInput } from "./editor.ts";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
+import { ForwardCompatibleOptional } from "./baseSchemas.ts";
+import { EnvironmentMachineKind, ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
 import { MeshClientKind } from "./meshPresence.ts";
 
 /** A Noli application the Mesh helper found on the tailnet. */
@@ -159,12 +160,14 @@ export const selectMeshProtocolVersion = (
 
 /**
  * What a controller sends on `POST /api/mesh/session`. An older controller sends no body, or
- * one without `clientKind`.
+ * one without `clientKind` or `machine`. `machine` is the icon the controller shows for itself,
+ * so the server shows the same; a kind this build lacks reads as absent.
  */
 export const MeshSessionRequest = Schema.Struct({
   protocol: MeshProtocolRange,
   clientVersion: Schema.String,
   clientKind: Schema.optionalKey(MeshClientKind),
+  machine: ForwardCompatibleOptional(EnvironmentMachineKind),
 });
 export type MeshSessionRequest = typeof MeshSessionRequest.Type;
 

@@ -8767,6 +8767,7 @@
       "v": "v"
     }
   ],
+  "27f1e4f7e172cf7c": "Telefon",
   "2a6c76ef5b5f0870": "Online.",
   "5eecf0fd19830f66": "Offline. Noli Mesh är av på den här datorn.",
   "684da25203e21925": "Offline. Den svarar inte i ditt tailnet.",
@@ -16238,6 +16239,7 @@
   "23f769dd2971059d": "Försök igen nu",
   "0d67a123a8dd869d": "Kopiera diagnostik",
   "6d8afa770f773281": "Lägg till direkt rutt",
+  "9f06f839d33cb550": ["Fler åtgärder för ", ["name"]],
   "c0141018210d6de2": "Det gick inte att återkalla klientåtkomsten.",
   "a353886ba6693ab7": "Auktoriserade klienter",
   "22bc67cd349cb76e": "Det gick inte att uppdatera WSL-backenden.",
@@ -20058,7 +20060,6 @@
   "6cb5f2443c1202cc": "Inga textgeneratorer än",
   "797a847b60405422": "Lägg till ett modell-API för att skriva trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent.",
   "6cd8b646b9e46f4f": "Av · ",
-  "9f06f839d33cb550": ["Fler åtgärder för ", ["name"]],
   "0faf99576edf98ea": "Lägg till en textgenerator",
   "cb48e98d00817f82": "Skriver trådtitlar, commit-meddelanden och annan kort text utan att starta en kodagent. Din API-nyckel lagras i den här miljön.",
   "cb36fd455e309749": "Tjänst",
