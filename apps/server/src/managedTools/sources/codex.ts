@@ -6,7 +6,6 @@
 import * as Effect from "effect/Effect";
 
 import { makeOffer } from "../offer.ts";
-import { cappedVersion } from "../toolCompatibility.ts";
 import {
   latestGithubVersion,
   type ManagedToolSource,
@@ -37,9 +36,8 @@ export const codexSource: ManagedToolSource = {
     if (host === null) {
       return yield* new ManagedToolSourceError({ tool: TOOL, reason: "unsupported_platform" });
     }
-    const latest = yield* latestGithubVersion(TOOL, context, REPOSITORY, TAG_PREFIX);
-    const version = cappedVersion(context.compatibility, TOOL, latest);
-    if (version === null) return null;
+    const version = yield* latestGithubVersion(TOOL, context, REPOSITORY, TAG_PREFIX);
+    if (!context.compatibility.offerable(TOOL, version)) return null;
     const target = TARGETS[host];
     const asset = `codex-package-${target}.tar.gz`;
     const base = `${context.endpoints.githubWeb}/${REPOSITORY}/releases/download/${TAG_PREFIX}${version}`;

@@ -36,6 +36,7 @@ const decodePackument = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
+      "dist-tags": Schema.Struct({ latest: Schema.String }),
       versions: Schema.Record(Schema.String, Schema.Unknown),
     }),
   ),
@@ -81,7 +82,12 @@ export const claudeCodeSource: ManagedToolSource = {
       decode: decodePackument,
     });
     if (packument.name !== WRAPPER) return yield* identity();
-    const version = newestOfferable(context.compatibility, TOOL, Object.keys(packument.versions));
+    const version = newestOfferable(
+      context.compatibility,
+      TOOL,
+      Object.keys(packument.versions),
+      packument["dist-tags"].latest,
+    );
     if (version === null) return null;
     const wrapper = yield* decodeWrapperVersion(packument.versions[version]).pipe(
       Effect.mapError(

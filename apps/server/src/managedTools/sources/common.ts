@@ -1,6 +1,6 @@
 /**
  * What every managed-tool source shares: the host it resolves for, the publisher endpoints (a
- * test points them all at one loopback origin), the ceiling, and the result S3 offers.
+ * test points them all at one loopback origin), the compatibility rules, and the result S3 offers.
  */
 import type { UpdateFeed } from "@noli/shared/updateFeed";
 import * as Effect from "effect/Effect";

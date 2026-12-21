@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { makeOffer } from "../offer.ts";
-import { cappedVersion } from "../toolCompatibility.ts";
+import { newestOfferable } from "../toolCompatibility.ts";
 import {
   escapeRegExp,
   fetchJson,
@@ -51,14 +51,14 @@ export const glabSource: ManagedToolSource = {
       limit: RELEASES_LIMIT,
       decode: decodeReleases,
     });
-    const latest = releases
+    const versions = releases
       .filter((release) => !release.upcoming_release && /^v\d+\.\d+\.\d+$/u.test(release.tag_name))
-      .map((release) => release.tag_name.slice(1))
-      .toSorted((left, right) => compareSemverVersions(right, left))[0];
+      .map((release) => release.tag_name.slice(1));
+    const latest = versions.toSorted((left, right) => compareSemverVersions(right, left))[0];
     if (latest === undefined) {
       return yield* new ManagedToolSourceError({ tool: TOOL, reason: "identity" });
     }
-    const version = cappedVersion(context.compatibility, TOOL, latest);
+    const version = newestOfferable(context.compatibility, TOOL, versions, latest);
     if (version === null) return null;
     const asset = `glab_${version}_${SUFFIXES[host]}.tar.gz`;
     const base = `${api}/packages/generic/glab/${version}`;
