@@ -18,10 +18,15 @@ import {
   MAX_MANIFEST_BYTES,
   MAX_RELEASE_JSON_BYTES,
   type NewerRelease,
+  NIGHTLY_PUBLIC_KEY,
   parseGithubRelease,
+  parseGithubReleases,
   parseManifest,
+  pickNightlyRelease,
   PRODUCTION_PUBLIC_KEY,
   selectPayload,
+  type UpdateChannel,
+  updateChannelOf,
   UpdateManifestError,
   type UpdateTarget,
   type VerifiedOffer,
@@ -132,6 +137,8 @@ const effectivePort = (url: URL) =>
 
 export interface UpdateFeed {
   readonly bases: FeedBases;
+  /** Decided with `publicKey`, so a nightly install trusts only the nightly key, and the reverse. */
+  readonly channel: UpdateChannel;
   readonly publicKey: string;
   readonly userAgent: string;
   /** Set only for an isolated qualification feed. */
@@ -162,13 +169,23 @@ export function qualificationFeed(
   currentVersion: string,
   bases: FeedBases,
   publicKey: string,
+  channel: UpdateChannel = "stable",
 ): UpdateFeed {
   const port = loopbackPort(bases.api);
   if (port === null || port !== loopbackPort(bases.web)) throw feedError("qualification_origin");
-  return { bases, publicKey, userAgent: `Noli/${currentVersion}`, qualificationPort: port };
+  return {
+    bases,
+    channel,
+    publicKey,
+    userAgent: `Noli/${currentVersion}`,
+    qualificationPort: port,
+  };
 }
 
-/** The production feed, or the qualification feed when explicitly enabled. */
+/**
+ * The production feed for the running build's channel, or the qualification feed when explicitly
+ * enabled. A QA build (`X.Y.Z-nightly.YYYYMMDD.N`) updates only from signed QA builds.
+ */
 export function configuredFeed(
   currentVersion: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -182,9 +199,11 @@ export function configuredFeed(
     }
     return qualificationFeed(currentVersion, { api, web }, key);
   }
+  const channel = updateChannelOf(currentVersion);
   return {
     bases: DEFAULT_FEED_BASES,
-    publicKey: PRODUCTION_PUBLIC_KEY,
+    channel,
+    publicKey: channel === "nightly" ? NIGHTLY_PUBLIC_KEY : PRODUCTION_PUBLIC_KEY,
     userAgent: `Noli/${currentVersion}`,
     qualificationPort: null,
   };
@@ -326,16 +345,20 @@ export async function discoverRelease(
   target: UpdateTarget | null,
 ): Promise<DiscoveredRelease | null> {
   const urls = feedUrls(feed.bases);
-  const github = parseGithubRelease(
-    await feedRead(feed, urls.latestRelease, MAX_RELEASE_JSON_BYTES),
-  );
-  const release = evaluateRelease(github, currentVersion, feed.bases);
+  const github =
+    feed.channel === "stable"
+      ? parseGithubRelease(await feedRead(feed, urls.latestRelease, MAX_RELEASE_JSON_BYTES))
+      : pickNightlyRelease(
+          parseGithubReleases(await feedRead(feed, urls.releases, MAX_RELEASE_JSON_BYTES)),
+        );
+  if (github === null) return null;
+  const release = evaluateRelease(github, currentVersion, feed.bases, feed.channel);
   if (release === null) return null;
   let payload: VerifiedOffer | null = null;
   if (release.manifestUrl !== null && target !== null) {
     const manifest = parseManifest(await feedRead(feed, release.manifestUrl, MAX_MANIFEST_BYTES));
     try {
-      payload = selectPayload(manifest, github, release, target, feed.bases);
+      payload = selectPayload(manifest, github, release, target, feed.bases, feed.channel);
     } catch (error) {
       if (!(isUpdateManifestError(error) && error.code === "missing_target")) throw error;
     }

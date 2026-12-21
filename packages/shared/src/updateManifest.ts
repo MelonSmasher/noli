@@ -18,6 +18,13 @@ export const MAX_PAYLOAD_BYTES = 1024 * 1024 * 1024;
 /** Production minisign public key in Tauri's base64 wrapping. */
 export const PRODUCTION_PUBLIC_KEY =
   "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ0QTJCMkJDNjc3NTU1QjIKUldTeVZYVm52TEtpUk84YXlhQUpYZ2dkYXQ3WlJKUmtlTVR1MnhZTG9JNld2bmtodldwSGd1REwK";
+/** The key QA builds are signed with (key id 3A0C0877F8F04881); only nightly installs trust it. */
+export const NIGHTLY_PUBLIC_KEY =
+  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNBMEMwODc3RjhGMDQ4ODEKUldTQlNQRDRkd2dNT3YxcEtEbjhTZERLL2ZibS96N0t2YUZJVWM3ZnN6QXZLVFRmZmFmUVFqYTUK";
+
+/** Stable installs update from `v` releases; nightly (QA) installs only from `qa-` prereleases. */
+export type UpdateChannel = "stable" | "nightly";
+const TAG_PREFIX: Record<UpdateChannel, string> = { stable: "v", nightly: "qa-" };
 
 export const UPDATE_TARGETS = [
   "linux-x86_64-appimage",
@@ -99,6 +106,8 @@ export const DEFAULT_FEED_BASES: FeedBases = {
 
 export interface FeedUrls {
   readonly latestRelease: string;
+  /** The newest releases, prereleases included, newest created first. */
+  readonly releases: string;
   readonly releasePage: (tag: string) => string;
   readonly asset: (tag: string, name: string) => string;
 }
@@ -108,6 +117,7 @@ export function feedUrls(bases: FeedBases = DEFAULT_FEED_BASES): FeedUrls {
   const web = bases.web.replace(/\/+$/, "");
   return {
     latestRelease: `${api}/repos/${UPDATE_REPOSITORY}/releases/latest`,
+    releases: `${api}/repos/${UPDATE_REPOSITORY}/releases?per_page=100`,
     releasePage: (tag) => `${web}/${UPDATE_REPOSITORY}/releases/tag/${tag}`,
     asset: (tag, name) => `${web}/${UPDATE_REPOSITORY}/releases/download/${tag}/${name}`,
   };
@@ -117,11 +127,15 @@ const ERROR_MESSAGES = {
   // Discovery.
   draft: "The latest Noli release is a draft; wait until it is published.",
   prerelease: "The latest Noli release is a prerelease, not a stable update.",
+  not_prerelease: "A Noli nightly build must be published as a prerelease.",
   invalid_tag: "The Noli release tag must be v followed by a stable version such as v1.2.3.",
+  nightly_tag:
+    "The Noli nightly tag must be qa- followed by a nightly version such as qa-1.2.3-nightly.20261221.1.",
   release_url: "The Noli release page is not at the expected repository and tag URL.",
   manifest_too_large: "The Noli updater manifest exceeds the download limit.",
   manifest_json: "The Noli updater manifest is invalid",
-  manifest_binding: "The Noli updater manifest does not match the stable release tag and version.",
+  manifest_binding:
+    "The Noli updater manifest does not match the release's tag, version and channel.",
   publication_date: "The Noli updater manifest publication date is not RFC3339.",
   missing_target: "This release has no exact updater payload for this install target.",
   asset_name: "The Noli updater payload filename does not match its release version and target.",
@@ -255,11 +269,43 @@ function isStableVersion(value: string): boolean {
   return version !== null && version.pre.length === 0 && version.build.length === 0;
 }
 
-/** The stable version a release tag names: `v` and a version with no pre-release or build. */
-export function tagVersion(tag: string): string {
-  const version = tag.startsWith("v") ? tag.slice(1) : null;
-  if (version === null || !isStableVersion(version)) return fail("invalid_tag");
+/** A QA build's version, `X.Y.Z-nightly.YYYYMMDD.N`, as qa.yml stamps it. */
+export function isNightlyVersion(value: string): boolean {
+  const version = parseSemver(value);
+  return (
+    version !== null &&
+    version.build.length === 0 &&
+    version.pre.length === 3 &&
+    version.pre[0] === "nightly" &&
+    /^\d{8}$/.test(version.pre[1]!) &&
+    /^\d+$/.test(version.pre[2]!)
+  );
+}
+
+/** The channel a running build updates on: nightly for a QA build, stable for anything else. */
+export function updateChannelOf(version: string): UpdateChannel {
+  return isNightlyVersion(version) ? "nightly" : "stable";
+}
+
+const channelVersion = (version: string, channel: UpdateChannel) =>
+  channel === "stable" ? isStableVersion(version) : isNightlyVersion(version);
+
+/**
+ * The version a release tag names: `v` and a stable version, or for the nightly channel `qa-` and
+ * a nightly version.
+ */
+export function tagVersion(tag: string, channel: UpdateChannel = "stable"): string {
+  const prefix = TAG_PREFIX[channel];
+  const version = tag.startsWith(prefix) ? tag.slice(prefix.length) : null;
+  if (version === null || !channelVersion(version, channel)) {
+    return fail(channel === "stable" ? "invalid_tag" : "nightly_tag");
+  }
   return version;
+}
+
+/** The channel a release tag belongs to, by its prefix. */
+export function tagChannel(tag: string): UpdateChannel {
+  return tag.startsWith(TAG_PREFIX.nightly) ? "nightly" : "stable";
 }
 
 // RFC3339, as the `time` crate parses it.
@@ -609,6 +655,41 @@ export function parseGithubRelease(json: unknown): GithubRelease {
   }
 }
 
+/** GitHub's release list, read under one byte limit; each entry is read as `parseGithubRelease` reads one. */
+export function parseGithubReleases(json: string | Uint8Array): ReadonlyArray<GithubRelease> {
+  if (byteLength(json) > MAX_RELEASE_JSON_BYTES) return fail("release_too_large");
+  let value: unknown;
+  try {
+    value = parseStrictJson(decodeJsonText(json));
+  } catch (error) {
+    if (isJsonReadError(error) || error instanceof TypeError) {
+      return fail("release_json", error.message);
+    }
+    throw error;
+  }
+  if (!Array.isArray(value)) return fail("release_json", "expected a sequence of releases");
+  return value.map(parseGithubRelease);
+}
+
+/**
+ * The QA build a nightly install may be offered: the highest-versioned published prerelease
+ * tagged `qa-<nightly version>` that carries a manifest. A build published without one (a
+ * manual run off the `qa` branch, which is not signed) never hides a signed one.
+ */
+export function pickNightlyRelease(releases: ReadonlyArray<GithubRelease>): GithubRelease | null {
+  let best: { readonly release: GithubRelease; readonly version: Semver } | null = null;
+  for (const release of releases) {
+    if (release.draft || !release.prerelease) continue;
+    if (!release.tagName.startsWith(TAG_PREFIX.nightly)) continue;
+    const name = release.tagName.slice(TAG_PREFIX.nightly.length);
+    if (!isNightlyVersion(name)) continue;
+    if (!release.assets.some((asset) => asset.name === MANIFEST_ASSET)) continue;
+    const version = requireSemver(name);
+    if (best === null || precedence(version, best.version) > 0) best = { release, version };
+  }
+  return best?.release ?? null;
+}
+
 function releaseAsset(release: GithubRelease, name: string): GithubAsset | null {
   const matching = release.assets.filter((asset) => asset.name === name);
   if (matching.length > 1) return fail("duplicate_asset");
@@ -634,11 +715,13 @@ export function evaluateRelease(
   release: GithubRelease,
   currentVersion: string,
   bases: FeedBases = DEFAULT_FEED_BASES,
+  channel: UpdateChannel = "stable",
 ): NewerRelease | null {
   const current = requireSemver(currentVersion);
   if (release.draft) fail("draft");
-  if (release.prerelease) fail("prerelease");
-  const version = tagVersion(release.tagName);
+  if (channel === "stable" && release.prerelease) fail("prerelease");
+  if (channel === "nightly" && !release.prerelease) fail("not_prerelease");
+  const version = tagVersion(release.tagName, channel);
   const urls = feedUrls(bases);
   const releaseUrl = urls.releasePage(release.tagName);
   if (release.htmlUrl !== releaseUrl) fail("release_url");
@@ -675,7 +758,7 @@ export interface UpdateManifestBinding {
   readonly channel: string;
 }
 
-/** Tauri's static update manifest plus the binding to Noli's stable release channel. */
+/** Tauri's static update manifest plus the binding to Noli's release channel. */
 export interface UpdateManifest {
   readonly version: string;
   readonly notes: string;
@@ -737,13 +820,18 @@ export function parseManifest(text: string | Uint8Array): UpdateManifest {
   }
 }
 
-/** The manifest's binding to the release: repository, tag, stable channel, version and date. */
-export function checkManifestBinding(manifest: UpdateManifest, tag: string, version: string): void {
+/** The manifest's binding to the release: repository, tag, channel, version and date. */
+export function checkManifestBinding(
+  manifest: UpdateManifest,
+  tag: string,
+  version: string,
+  channel: UpdateChannel = "stable",
+): void {
   if (
     manifest.noli.repository !== UPDATE_REPOSITORY ||
     manifest.noli.tag !== tag ||
-    manifest.noli.channel !== "stable" ||
-    !isStableVersion(manifest.version) ||
+    manifest.noli.channel !== channel ||
+    !channelVersion(manifest.version, channel) ||
     manifest.version !== version
   ) {
     fail("manifest_binding");
@@ -789,11 +877,15 @@ export function selectPayload(
   candidate: NewerRelease,
   target: UpdateTarget,
   bases: FeedBases = DEFAULT_FEED_BASES,
+  channel: UpdateChannel = "stable",
 ): VerifiedOffer {
-  if (candidate.tag !== release.tagName || tagVersion(candidate.tag) !== candidate.version) {
+  if (
+    candidate.tag !== release.tagName ||
+    tagVersion(candidate.tag, channel) !== candidate.version
+  ) {
     fail("manifest_binding");
   }
-  checkManifestBinding(manifest, candidate.tag, candidate.version);
+  checkManifestBinding(manifest, candidate.tag, candidate.version, channel);
   const platform = Object.hasOwn(manifest.platforms, target)
     ? manifest.platforms[target]!
     : fail("missing_target");
@@ -1015,14 +1107,21 @@ export function createPayloadVerifier(
   };
 }
 
+const keyLine = (value: string) => {
+  const text = unwrapText(value);
+  return text === null ? undefined : rustLines(text)[1]?.trim();
+};
+
 /** Whether a wrapped key is the production key, compared by its key line. */
 export function isProductionPublicKey(wrapped: string): boolean {
-  const keyLine = (value: string) => {
-    const text = unwrapText(value);
-    return text === null ? undefined : rustLines(text)[1]?.trim();
-  };
   const candidate = keyLine(wrapped);
   return candidate !== undefined && candidate === keyLine(PRODUCTION_PUBLIC_KEY);
+}
+
+/** Whether a wrapped key is the nightly key, compared by its key line. */
+export function isNightlyPublicKey(wrapped: string): boolean {
+  const candidate = keyLine(wrapped);
+  return candidate !== undefined && candidate === keyLine(NIGHTLY_PUBLIC_KEY);
 }
 
 /** Validates a wrapped minisign public key, throwing `public_key` when it is not one. */
