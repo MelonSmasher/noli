@@ -422,8 +422,8 @@ describe("tool compatibility", () => {
     expect(compatibility.offerable("gh", "2.108.0")).toBe(true);
     expect(compatibility.offerable("glab", "1.140.0")).toBe(true);
     expect(compatibility.offerable("opencode", "2.6.6")).toBe(true);
-    // Upstream rates no 2.x Antigravity (`unknown`) and this Claude Code only `graceful`; as in
-    // T3, neither is withheld.
+    // Upstream rates no 2.x Antigravity (`unknown`) and this Claude Code only `graceful`; as
+    // upstream's own updater does, neither is withheld.
     expect(compatibility.offerable("antigravity", "2.0.0")).toBe(true);
     expect(compatibility.offerable("claude-code", "2.1.200")).toBe(true);
     // Upstream rates these broken or unsupported.

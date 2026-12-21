@@ -1,5 +1,5 @@
 /**
- * Which versions a managed tool is offered at (owner, 2026-12-21; port plan §5.4). As in T3, a
+ * Which versions a managed tool is offered at (owner, 2026-12-21; port plan §5.4). As upstream does, a
  * release is offered unless the fork's table or, for the provider CLIs, upstream's bundled model
  * manifest rates it `broken` or `unsupported`. Nothing caps a tool at a qualified version. The
  * profile CLIs, whose sources name no latest release, pin theirs as a closed supported range.
