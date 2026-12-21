@@ -5,7 +5,6 @@
 import * as Effect from "effect/Effect";
 
 import { makeOffer } from "../offer.ts";
-import { cappedVersion } from "../toolCompatibility.ts";
 import {
   escapeRegExp,
   latestGithubVersion,
@@ -37,9 +36,8 @@ export const ghSource: ManagedToolSource = {
     if (host === null) {
       return yield* new ManagedToolSourceError({ tool: TOOL, reason: "unsupported_platform" });
     }
-    const latest = yield* latestGithubVersion(TOOL, context, REPOSITORY, "v");
-    const version = cappedVersion(context.compatibility, TOOL, latest);
-    if (version === null) return null;
+    const version = yield* latestGithubVersion(TOOL, context, REPOSITORY, "v");
+    if (!context.compatibility.offerable(TOOL, version)) return null;
     const { suffix, format } = ASSETS[host];
     const top = `gh_${version}_${suffix}`;
     const asset = `${top}.${format}`;

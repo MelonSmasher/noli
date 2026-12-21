@@ -1,8 +1,8 @@
 /**
- * The version ceiling (port plan §5.4, workstream VC): a managed tool is offered only at a version
- * the fork's own table rates `supported`, and, for the provider CLIs, that upstream's bundled
- * model manifest also rates `supported` (its floors and withdrawals). Every range in the fork's
- * table is closed above at the newest version the fork has qualified.
+ * Which versions a managed tool is offered at (owner, 2026-12-21; port plan §5.4). As in T3, a
+ * release is offered unless the fork's table or, for the provider CLIs, upstream's bundled model
+ * manifest rates it `broken` or `unsupported`. Nothing caps a tool at a qualified version. The
+ * profile CLIs, whose sources name no latest release, pin theirs as a closed supported range.
  */
 import type { ManagedToolKey } from "@noli/contracts";
 import { compareSemverVersions } from "@noli/shared/semver";
@@ -30,36 +30,41 @@ export const TOOL_COMPATIBILITY: ReadonlyArray<ProviderCompatibilityPolicy> =
   Schema.decodeUnknownSync(Schema.Array(Policy))(toolCompatibilityJson);
 
 export interface ManagedToolCompatibility {
-  /** The newest qualified version: the highest `<=` bound of a supported range. */
-  readonly ceiling: (tool: ManagedToolKey) => string | null;
+  /** A pinned tool's version: the highest `<=` bound of a supported range. */
+  readonly pinnedVersion: (tool: ManagedToolKey) => string | null;
   readonly offerable: (tool: ManagedToolKey, version: string) => boolean;
 }
+
+const STABLE = /^\d+\.\d+\.\d+$/u;
+const withheld = (status: string | undefined) => status === "broken" || status === "unsupported";
 
 export function makeToolCompatibility(
   table: ReadonlyArray<ProviderCompatibilityPolicy>,
   upstream: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
 ): ManagedToolCompatibility {
   return {
-    ceiling: (tool) => {
-      let ceiling: string | null = null;
+    pinnedVersion: (tool) => {
+      let pinned: string | null = null;
       for (const policy of table) {
         if (policy.driver !== tool) continue;
         for (const entry of policy.ranges) {
           if (entry.status !== "supported") continue;
           for (const match of entry.range.matchAll(/<=v?(\d+\.\d+\.\d+)/gu)) {
             const bound = match[1]!;
-            if (ceiling === null || compareSemverVersions(bound, ceiling) > 0) ceiling = bound;
+            if (pinned === null || compareSemverVersions(bound, pinned) > 0) pinned = bound;
           }
         }
       }
-      return ceiling;
+      return pinned;
     },
     offerable: (tool, version) => {
-      if (resolveProviderCompatibility(table, tool, version)?.status !== "supported") return false;
+      // A prerelease or build string rates `unknown`, which would otherwise pass.
+      if (!STABLE.test(version)) return false;
+      if (withheld(resolveProviderCompatibility(table, tool, version)?.status)) return false;
       const driver = UPSTREAM_DRIVER[tool];
       return (
         driver === undefined ||
-        resolveProviderCompatibility(upstream, driver, version)?.status === "supported"
+        !withheld(resolveProviderCompatibility(upstream, driver, version)?.status)
       );
     },
   };
@@ -70,31 +75,20 @@ export const BUNDLED_TOOL_COMPATIBILITY = makeToolCompatibility(
   BUNDLED_MODEL_MANIFEST.compatibility,
 );
 
-/** The newest of `versions` that is offerable; for sources that list every release (npm). */
+/**
+ * The newest offerable version, never above `latest`: the release the publisher marks current
+ * (npm's `latest` dist-tag, the newest GitLab release), so another channel's build is not offered.
+ */
 export function newestOfferable(
   compatibility: ManagedToolCompatibility,
   tool: ManagedToolKey,
   versions: Iterable<string>,
+  latest: string,
 ): string | null {
   return (
     [...versions]
-      .filter((version) => /^\d+\.\d+\.\d+$/u.test(version))
+      .filter((version) => STABLE.test(version) && compareSemverVersions(version, latest) <= 0)
       .toSorted((left, right) => compareSemverVersions(right, left))
       .find((version) => compatibility.offerable(tool, version)) ?? null
   );
-}
-
-/**
- * For sources that name only their latest release but can fetch any tag (GitHub, GitLab): the
- * latest when it is at or under the ceiling, else the ceiling's own release.
- */
-export function cappedVersion(
-  compatibility: ManagedToolCompatibility,
-  tool: ManagedToolKey,
-  latest: string,
-): string | null {
-  const ceiling = compatibility.ceiling(tool);
-  if (ceiling === null) return null;
-  const candidate = compareSemverVersions(latest, ceiling) > 0 ? ceiling : latest;
-  return compatibility.offerable(tool, candidate) ? candidate : null;
 }

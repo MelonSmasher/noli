@@ -85,7 +85,7 @@ What follows from this:
 | VO  | Voice input: local speech-to-text as in Noli; cloud engines optional                                    | S    | B                                                       | 11.2           |
 | UA  | Upstream: take every stable release within two days, audit every merge, make each release cheaper       | M    | B                                                       | 14, UPSTREAM   |
 | HL  | Headless and remote machines: server package, service, terminal enrolment, remote update                | L    | U                                                       | 8.4            |
-| VC  | Ceiling on client versions for managed tools                                                            | S    | MT                                                      | 5.4            |
+| VC  | Managed-tool versions: newest release unless withdrawn, as in T3                                        | S    | MT                                                      | 5.4            |
 | CS  | Credentials inside agent processes: threat model and environment scrubbing                              | M    | AC                                                      | 6.8            |
 | JD  | Judge calls: fast small completions                                                                     | M    | AC                                                      | 6.7            |
 | DL  | Delegation across providers; review and council                                                         | M    | FB                                                      | 6.9            |
@@ -107,7 +107,7 @@ What follows from this:
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M0                | B (including the Noli identity change), UA, HS (removal only), and spikes S1, S2, S4, S6, S9, S14 and S15 (section 15)                                                                                                      | The prototype under Noli's identity, on upstream's latest stable release, with the unsupported drivers gone, CI green, every merge audited and the risky assumptions tested                                                       |
 | M1                | P, U, HL                                                                                                                                                                                                                    | A signed, self-updating desktop app on Linux x86-64 and Apple-silicon macOS that pairs over Mesh. Headless servers install as a service and update on request                                                                     |
-| M2                | MR, MT, VC, FJ (policy domain only)                                                                                                                                                                                         | Paired machines share settings; tools install themselves, never past a version the fork supports                                                                                                                                  |
+| M2                | MR, MT, VC, FJ (policy domain only)                                                                                                                                                                                         | Paired machines share settings; tools install themselves, never at a version marked broken or unsupported                                                                                                                         |
 | M3                | AC, AR, CS, HS (managed homes and settings)                                                                                                                                                                                 | Sign in once, in Noli; every paired machine can use the account; harness settings live in Noli; switch accounts by hand                                                                                                           |
 | M4                | JD first, then FB, AE, AM, PW, DL                                                                                                                                                                                           | Turns move to another account or model by themselves; review and council run across providers                                                                                                                                     |
 | M5                | FG                                                                                                                                                                                                                          | `gh` and `glab` work on every paired machine with no local login                                                                                                                                                                  |
@@ -204,14 +204,13 @@ T3's maintenance code (`apps/server/src/provider/providerMaintenanceRunner.ts:58
 
 Noli's Gateway notes say managed client upgrades must be coordinated across the fleet, because a credential written by a newer client may not load in an older one. Show version skew in Settings and offer "Update all machines".
 
-**A ceiling on client versions (workstream VC).** The managed service offers a client version only if the fork supports it.
+**Client versions (workstream VC).** The owner removed the ceiling on 2026-12-21: these clients release more than once a day, and one person cannot qualify each release. The managed service follows T3.
 
-- T3's adapters follow each vendor client closely, and the fork takes only upstream's stable releases. Without a ceiling, a vendor's newest client can outrun the adapter the fork ships.
-- T3 carries compatibility data per client version in its bundled model manifest (`apps/server/src/provider/ModelManifest.ts:51,87-93`, `packages/contracts/src/server.ts:208-222`). The fork reads only the bundled copy. Its ranges have open upper bounds (Codex `>=0.156.0`, Claude `>=2.1.280`), so on their own they cap nothing.
-- The ceiling is therefore a fork-owned table, `apps/server/src/managedTools/tool-compatibility.json`, in the same `ProviderCompatibilityPolicy` form, with a closed upper bound for every tool: the newest client version the fork has qualified. It starts at the versions the spikes pinned (Claude Code 2.1.346, Codex 0.177.3, Antigravity 1.5.29, `gh` 2.107.0, `glab` 1.138.0). Upstream's data still supplies floors and withdrawn versions.
-- The offer is the newest client version under the ceiling that both mark compatible, and nothing newer. npm lists every version; a GitHub release can be fetched by its tag, so when `releases/latest` is above the ceiling the offer is the ceiling's own tag. A source that names only its latest version (Google's Antigravity manifest) cannot name the ceiling's build, so the fork pins it: version, payload path per platform and SHA-512 (`CEILING_PIN` in `apps/server/src/managedTools/sources/antigravity.ts`, moved with the ceiling). While the manifest is above the ceiling, the offer is the pinned build, checked like a manifest build; a pin for any version other than the ceiling is ignored with a warning, and there is no offer.
-- The ceiling moves when an upstream stable release is merged and its clients are qualified (section 14).
-- Noli does this for OMP with one hard ceiling (`noli:crates/noli-server/src/managed_omp.rs:28-32`).
+- A release is offered unless the fork's table (`apps/server/src/managedTools/tool-compatibility.json`) or, for the provider CLIs, upstream's bundled model manifest (`apps/server/src/provider/ModelManifest.ts`) rates it `broken` or `unsupported`. Releases those tables rate `graceful`, `unknown` or not at all are offered, as T3 offers them. Only plain `X.Y.Z` versions are offered.
+- The fork's table holds floors and withdrawals, not ceilings: OpenCode's `<2.0.18` floor, and a `broken` range for any release found to break the fork's adapter. Withdrawing a release is the one manual step, done when a release breaks.
+- An npm source offers the newest offerable version at or below the package's `latest` dist-tag, so another channel's build (Claude Code's `next`) is never offered. glab lists its recent releases and falls back the same way. Codex and gh read GitHub's `releases/latest`, and Antigravity Google's manifest; when that release is withheld they offer nothing.
+- The profile CLIs (origin, cafe, gt) have no feed that names a latest release, so the table pins each to one version.
+- Accepted: a release that breaks the adapter is offered until it is marked `broken`; a click is more often answered with a newer offer; "Update all machines" can reinstall a release a machine rolled back from.
 
 ### 5.5 Fleet journal (workstream FJ)
 
@@ -956,7 +955,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
 - **Keep additions apart.** New directories: `apps/server/src/{mesh,fleet,accounts,routing,managedTools,references,skills,usageLedger}`, `apps/web/src/{mesh,radio,firstRun,references,skills,usageLedger}`. Each upstream file gets one call into fork code. The resolver of section 6.1 is one line in `Orchestrator.ts`.
 - **Own storage.** A separate SQLite file for fork tables (section 5.5).
 - **Contracts.** Prefer optional fields to new variants in shared schemas.
-- **At each stable release:** import the tag, run the script, merge, run the audit below, raise the client ceilings (section 5.4), release. Keep `git rerere` on.
+- **At each stable release:** import the tag, run the script, merge, run the audit below, release. Keep `git rerere` on.
 - **Audit every merge (workstream UA).** Upstream adds telemetry events, relay dependencies and remote fetches continuously. A merge is not finished until three things pass in CI:
   1. The removal and rename gates (`.noli-prototype/checks/gate.mjs`).
   2. The identity check of section 5.7.
@@ -1040,7 +1039,7 @@ A review of this plan against both codebases, made after the decisions above.
 | --- | ----------------------------------------------------------- | ---------- | ------- |
 | 1   | Small model calls are slow through a vendor client          | JD         | 6.7     |
 | 2   | Headless and remote machines have no install or update path | HL         | 8.4     |
-| 3   | No ceiling on client versions                               | VC         | 5.4     |
+| 3   | No ceiling on client versions (ceiling removed 2026-12-21)  | VC         | 5.4     |
 | 4   | Credentials sit inside processes the agent controls         | CS         | 6.8     |
 | 5   | More is lost with the gateway than section 13 says          | DL         | 6.9     |
 | 6   | Upstream is not re-audited at each merge                    | UA         | 14      |

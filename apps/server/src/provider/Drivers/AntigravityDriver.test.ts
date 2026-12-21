@@ -736,7 +736,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   );
 
   // 1.4.5 and 1.5.0 are withdrawn: 1.5.0 offers Claude and GPT only to allowlisted editors such as
-  // Zed, so the manifest rates both broken. 1.5.30 is above the fork's ceiling.
+  // Zed, so the manifest rates both broken.
   for (const [releaseVersion, message] of [
     [
       "1.4.5",
@@ -745,10 +745,6 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     [
       "1.5.0",
       "Antigravity 1.5.0 does not work with this Noli release. Update it in Settings → About → Tools to >=1.5.22 <2, then retry.",
-    ],
-    [
-      "1.5.30",
-      "Antigravity 1.5.30 is not supported by this Noli release. Install 1.5.29 in Settings → About → Tools, then retry.",
     ],
   ] as const) {
     it.effect.skipIf(windowsHost)(`never launches an installed release at ${releaseVersion}`, () =>

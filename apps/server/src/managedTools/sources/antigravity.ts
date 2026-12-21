@@ -1,10 +1,8 @@
 /**
  * Antigravity from Google's updater manifest and `.tar.gz` payload, ported from Noli's
  * `provider_cli_updates/antigravity.rs` with the fork's payload path rule. The manifest names
- * only its latest version, so when that is above the ceiling the offer is the fork's pinned
- * ceiling build (`CEILING_PIN`), whose versioned payload Google's bucket keeps serving.
+ * only its latest version, which is the offer unless it is withheld.
  */
-import { compareSemverVersions } from "@noli/shared/semver";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -37,32 +35,6 @@ const decodeManifest = Schema.decodeEffect(
   ),
 );
 
-/**
- * The ceiling's own build, offered while the manifest is ahead. It MUST move with Antigravity's
- * ceiling in `../tool-compatibility.json`; a pin for any other version is ignored. Paths are
- * under the payloads endpoint; the SHA-512s are the ones the spikes verified.
- */
-export const CEILING_PIN: {
-  readonly version: string;
-  readonly payloads: Record<ManagedToolTarget, { readonly path: string; readonly sha512: string }>;
-} = {
-  version: "1.5.29",
-  payloads: {
-    "linux-x64": {
-      path: "1.5.29-4984632496750592/linux-x64/cli_linux_x64.tar.gz",
-      sha512:
-        "c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26",
-    },
-    "darwin-arm64": {
-      path: "1.5.29-4984632496750592/darwin-arm/cli_mac_arm64.tar.gz",
-      sha512:
-        "262f2eaadd97abf27d27a313240c83a05179ea1904c85ab9454d8c0da13ec4ff5dc40d7d1e0ce7ea158805c8c1c5c6ac57b57361199d11f4ece618b23da590b5",
-    },
-  },
-};
-
-let warnedStalePin = false;
-
 const sha512Digest = (hex: string) =>
   /^[0-9a-f]{128}$/u.test(hex) ? digestFromHex("sha512", hex) : null;
 
@@ -92,37 +64,12 @@ export const antigravitySource: ManagedToolSource = {
     if (host === null) {
       return yield* new ManagedToolSourceError({ tool: TOOL, reason: "unsupported_platform" });
     }
-    const manifest = yield* fetchJson(TOOL, context, {
+    const build = yield* fetchJson(TOOL, context, {
       url: `${context.endpoints.antigravityManifests}/${PLATFORMS[host].manifest}.json`,
       redirects: "none",
       limit: MANIFEST_LIMIT,
       decode: decodeManifest,
     });
-    const ceiling = context.compatibility.ceiling(TOOL);
-    let build = manifest;
-    if (
-      /^\d+\.\d+\.\d+$/u.test(manifest.version) &&
-      ceiling !== null &&
-      compareSemverVersions(manifest.version, ceiling) > 0
-    ) {
-      if (CEILING_PIN.version !== ceiling) {
-        if (!warnedStalePin) {
-          warnedStalePin = true;
-          yield* Effect.logWarning("Ignoring an Antigravity pin that is not the ceiling", {
-            pin: CEILING_PIN.version,
-            ceiling,
-          });
-        }
-        return null;
-      }
-      const pinned = CEILING_PIN.payloads[host];
-      build = {
-        version: CEILING_PIN.version,
-        url: `${context.endpoints.antigravityPayloads}${pinned.path}`,
-        sha512: pinned.sha512,
-      };
-    }
-    // A pinned build passes the same identity checks as the manifest's own.
     const digest = sha512Digest(build.sha512);
     if (
       !/^\d+\.\d+\.\d+$/u.test(build.version) ||

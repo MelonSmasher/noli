@@ -145,7 +145,7 @@ function source(tool: ProfileCliTool, label: string): ManagedToolSource {
     check: Effect.fn("ManagedToolSource.profileCheck")(function* (
       context: ManagedToolSourceContext,
     ) {
-      const version = context.compatibility.ceiling(tool);
+      const version = context.compatibility.pinnedVersion(tool);
       if (!version || !context.compatibility.offerable(tool, version)) return null;
       const artifact: Artifact = yield* resolve(tool, context, version);
       const offer = makeOffer(tool, version, [
