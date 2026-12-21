@@ -119,6 +119,7 @@ export interface ThreadFeedActivity {
     | "globe"
     | "search"
     | "stop"
+    | "ghost"
     | "hammer"
     | "lock"
     | "message"
@@ -578,9 +579,10 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
   if (item.type === "notification") {
     const source = item.source;
     switch (source.kind) {
+      // A sub-agent's or delegated task's notice is the ghost, Noli's mark for sub-agent work.
       case "subagent":
       case "delegated_task":
-        return "hammer";
+        return "ghost";
       case "command":
         return "command";
       case "monitor":
