@@ -41,6 +41,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as ServerMachine from "../environment/ServerEnvironmentMachine.ts";
 import * as FleetUsage from "../usageLedger/FleetUsage.ts";
 import * as FleetUsageReadings from "./FleetUsageReadings.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
@@ -179,6 +180,7 @@ const relayedStatus = (authority: FleetJournal.FleetAuthority): Array<FleetRelay
       name: relayed.name,
       via: relayed.via,
       domains: FLEET_ACTIVE_DOMAINS.filter((domain) => FleetJournal.relayedIn(relayed, domain)),
+      ...(relayed.machine === undefined ? {} : { machine: relayed.machine }),
     }))
     .filter((relayed) => relayed.domains.length > 0)
     .sort((a, b) => a.author.localeCompare(b.author));
@@ -194,6 +196,7 @@ const make = Effect.gen(function* () {
   const peers = yield* FleetPeers.FleetPeers;
   const identity = yield* FleetIdentity.FleetIdentity;
   const transport = yield* FleetTransport.FleetTransport;
+  const machine = yield* ServerMachine.ServerMachine;
   const scope = yield* Effect.scope;
 
   const states = new Map<string, PeerState>();
@@ -264,9 +267,13 @@ const make = Effect.gen(function* () {
 
   // This machine's statement follows its members, grants and their names. One that cannot be
   // signed yet, or failed, is tried again after the next exchange; membership stands meanwhile.
+  // One publish at a time, and the flag clears before it reads anything, so a reason to sign that
+  // arrives mid-publish is never lost.
   let statementDue = false;
+  const statementLock = yield* Semaphore.make(1);
   const publishStatement = Effect.gen(function* () {
     if (!statementDue) return;
+    statementDue = false;
     const outcome = yield* members.publish({
       authority: yield* policy.authority,
       // Every pinned machine Mesh lists, whatever its passing problem: a blip must not sign twice.
@@ -277,15 +284,19 @@ const make = Effect.gen(function* () {
           .map((state) => state.transport),
       ),
       names: new Map([...states.values()].map((state) => [state.transport, state.name])),
+      machine: yield* machine.icon,
     });
-    statementDue = outcome === "deferred";
+    if (outcome === "deferred") statementDue = true;
     // Peers long-polling here and servers this machine dials learn of it, as of any other change.
     if (outcome === "signed") {
       yield* SubscriptionRef.update(revision, (value) => value + 1);
       yield* wake;
     }
   }).pipe(
+    // Also on interruption: a peer's request that times out ends the fiber running it.
+    Effect.onError(() => Effect.sync(() => (statementDue = true))),
     Effect.catchCause((cause) => Effect.logWarning("fleet-members.publish-failed", { cause })),
+    statementLock.withPermits(1),
   );
 
   // Members are pinned peers Mesh still lists that have not refused this machine. Relayed machines
@@ -382,7 +393,10 @@ const make = Effect.gen(function* () {
 
   const recordCapabilities = (state: PeerState, gated: ReadonlyArray<string>) => {
     state.gated = new Set(gated);
-    return policy.advertise(state.transport, gated);
+    // A field the statement held back may be signed now that this peer can read it.
+    return policy
+      .advertise(state.transport, gated)
+      .pipe(Effect.andThen(Effect.sync(() => (statementDue = true))));
   };
 
   const setProblem = Effect.fnUntraced(function* (state: PeerState, problem: FleetPeerProblem) {
@@ -713,6 +727,13 @@ const make = Effect.gen(function* () {
     Effect.forkIn(scope),
   );
   yield* transport.reached.pipe(Stream.runForEach(onReached), Effect.forkIn(scope));
+  // A new icon is signed into this machine's statement, so machines that reach it show it.
+  yield* machine.iconChanges.pipe(
+    Stream.runForEach(() =>
+      Effect.sync(() => (statementDue = true)).pipe(Effect.andThen(publishStatement)),
+    ),
+    Effect.forkIn(scope),
+  );
   // A usage reading, demand or claim changed: peers long-polling here and servers hear of it.
   yield* readings.changes.pipe(
     Stream.runForEach(() =>
@@ -879,4 +900,5 @@ export const layerWorker = Layer.effect(FleetSync, make);
 export const layer = layerWorker.pipe(
   Layer.provide(FleetPeers.layer),
   Layer.provide(FleetTransport.layerMesh),
+  Layer.provide(ServerMachine.layer),
 );

@@ -8853,6 +8853,7 @@
       "v": "v"
     }
   ],
+  "27f1e4f7e172cf7c": "Celular",
   "2a6c76ef5b5f0870": "Online.",
   "5eecf0fd19830f66": "Offline. O Noli Mesh está desligado nesta máquina.",
   "684da25203e21925": "Offline. Ela não está respondendo na tailnet.",
@@ -16347,6 +16348,7 @@
   "23f769dd2971059d": "Tentar agora",
   "0d67a123a8dd869d": "Copiar diagnóstico",
   "6d8afa770f773281": "Adicionar rota direta",
+  "9f06f839d33cb550": ["Mais ações para ", ["name"]],
   "c0141018210d6de2": "Falha ao revogar o acesso do cliente.",
   "a353886ba6693ab7": "Clientes autorizados",
   "22bc67cd349cb76e": "Falha ao atualizar o backend do WSL.",
@@ -20164,7 +20166,6 @@
   "6cb5f2443c1202cc": "Nenhum gerador de texto ainda",
   "797a847b60405422": "Adicione uma API de modelo para escrever títulos de threads, mensagens de commit e outros textos curtos sem iniciar um agente de código.",
   "6cd8b646b9e46f4f": "Desativado · ",
-  "9f06f839d33cb550": ["Mais ações para ", ["name"]],
   "0faf99576edf98ea": "Adicionar um gerador de texto",
   "cb48e98d00817f82": "Escreve títulos de threads, mensagens de commit e outros textos curtos sem iniciar um agente de código. Sua chave de API é armazenada neste ambiente.",
   "cb36fd455e309749": "Serviço",

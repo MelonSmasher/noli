@@ -1,6 +1,8 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  FLEET_ACTIVE_DOMAINS,
   FLEET_MAX_PAGE_OPS,
+  FLEET_MEMBERS_DOMAIN,
   FLEET_POLICY_DOMAIN,
   type FleetDesiredValue,
   type FleetPortableClientSetting,
@@ -329,14 +331,26 @@ const make = Effect.gen(function* () {
     const stored = new Map(
       (yield* journal.grants).map((grant) => [`${grant.peer}\u0000${grant.domain}`, grant.granted]),
     );
+    const grants = (transport: string, held: FleetDomain) =>
+      stored.get(`${transport}\u0000${held}`) ??
+      FleetJournal.DEFAULT_GRANTED_DOMAINS.includes(held);
     for (const transport of authority.members.keys()) {
+      // `fleet.members` has no switch of its own: it goes wherever any domain is shared.
       const granted =
-        stored.get(`${transport}\u0000${domain}`) ??
-        FleetJournal.DEFAULT_GRANTED_DOMAINS.includes(domain);
+        domain === FLEET_MEMBERS_DOMAIN
+          ? FLEET_ACTIVE_DOMAINS.some((held) => grants(transport, held))
+          : grants(transport, domain);
       if (granted && advertised.get(transport)?.has(capability) !== true) return false;
     }
     for (const relayed of authority.relayed?.values() ?? []) {
-      if (!FleetJournal.relayedIn(relayed, domain) || relayed.capabilities === undefined) continue;
+      if (!FleetJournal.relayedIn(relayed, domain)) continue;
+      // A relayed machine already holds statements before its own arrives, so until then it may
+      // be one that cannot read the field. One from before relaying never sends one, and keeps
+      // such a field off statements while it is relayed.
+      if (relayed.capabilities === undefined) {
+        if (domain === FLEET_MEMBERS_DOMAIN) return false;
+        continue;
+      }
       if (!relayed.capabilities.has(capability)) return false;
     }
     return true;

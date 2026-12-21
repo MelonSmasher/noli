@@ -24,7 +24,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
-import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
+import * as ServerMachine from "./ServerEnvironmentMachine.ts";
 
 export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<ServerEnvironmentIdPersistenceError>()(
   "ServerEnvironmentIdPersistenceError",
@@ -192,7 +192,7 @@ export const make = Effect.gen(function* () {
   const hostMetadataFiber = yield* Effect.all(
     {
       label: resolveServerEnvironmentLabel({ cwdBaseName }),
-      machine: detectServerEnvironmentMachineKind(),
+      machine: (yield* ServerMachine.ServerMachine).detected,
     },
     { concurrency: "unbounded" },
   ).pipe(Effect.forkScoped);
@@ -343,5 +343,6 @@ export const layerIdentity = Layer.effect(ServerEnvironmentIdentity, makeIdentit
 
 export const layer = Layer.effect(ServerEnvironment, make).pipe(
   Layer.provideMerge(layerIdentity),
+  Layer.provideMerge(ServerMachine.layer),
   Layer.provide(ProcessRunner.layer),
 );

@@ -177,19 +177,42 @@ describe("MeshPresence", () => {
     ),
   );
 
-  it.effect("keeps the kind a controller named when later connections name none", () =>
+  it.effect("keeps the kind and icon a controller named when later connections name none", () =>
     withRecord(({ open }) =>
       Effect.gen(function* () {
-        const presence = yield* open;
-        yield* visit(presence, PHONE, PIXEL);
-        // A fleet or HTTP socket counts as presence and describes nothing.
-        yield* visit(presence, PHONE);
-        // An older client names its version but no kind.
-        yield* visit(presence, PHONE, { kind: undefined, app: "Noli 1" });
-        expect(controllerIn(yield* presence.snapshot(status()), PHONE)).toMatchObject({
-          role: "client_only",
-          kind: "mobile",
-          app: "Noli 1",
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const presence = yield* open;
+            yield* visit(presence, PHONE, PIXEL);
+            yield* visit(presence, DESKTOP, { kind: "desktop", machine: "laptop", app: "Noli 2" });
+            // A fleet or HTTP socket counts as presence and describes nothing.
+            yield* visit(presence, PHONE);
+            yield* visit(presence, DESKTOP);
+            // An older client names its version but no kind or icon.
+            yield* visit(presence, PHONE, { kind: undefined, app: "Noli 1" });
+            yield* visit(presence, DESKTOP, { kind: undefined, app: "Noli 1" });
+            const current = yield* presence.snapshot(status());
+            expect(controllerIn(current, PHONE)).toMatchObject({
+              role: "client_only",
+              kind: "mobile",
+              app: "Noli 1",
+            });
+            expect(controllerIn(current, PHONE)).not.toHaveProperty("machine");
+            expect(controllerIn(current, DESKTOP)).toMatchObject({
+              kind: "desktop",
+              machine: "laptop",
+            });
+            // A changed icon replaces the one named before.
+            yield* visit(presence, DESKTOP, {
+              kind: "desktop",
+              machine: "mac-mini",
+              app: "Noli 2",
+            });
+          }),
+        );
+        const restarted = yield* open;
+        expect(controllerIn(yield* restarted.snapshot(status()), DESKTOP)).toMatchObject({
+          machine: "mac-mini",
         });
       }),
     ),

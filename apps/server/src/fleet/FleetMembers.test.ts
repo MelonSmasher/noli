@@ -47,6 +47,7 @@ const closure = (input: {
     pinned: new Set([SELF, ...(input.pinned ?? [])].map((member) => member.author)),
     statements: new Map(input.statements.map(([author, list]) => [author.author, list])),
     capabilities: new Map(),
+    machines: new Map(),
   });
 
 const domainsOf = (
@@ -119,6 +120,7 @@ it("never lets a chain give back a domain this machine withholds from a paired m
     pinned: new Set([SELF.author]),
     statements: new Map([[D.author, [vouch(A)]]]),
     capabilities: new Map(),
+    machines: new Map(),
   });
   assert.strictEqual(relayed.size, 0);
 });

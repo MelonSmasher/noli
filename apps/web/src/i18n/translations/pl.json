@@ -9766,6 +9766,7 @@
       "v": "v"
     }
   ],
+  "27f1e4f7e172cf7c": "Telefon",
   "2a6c76ef5b5f0870": "Online.",
   "5eecf0fd19830f66": "Offline. Noli Mesh jest wyłączony na tym komputerze.",
   "684da25203e21925": "Offline. Nie odpowiada w tailnecie.",
@@ -17714,6 +17715,7 @@
   "23f769dd2971059d": "Ponów teraz",
   "0d67a123a8dd869d": "Skopiuj diagnostykę",
   "6d8afa770f773281": "Dodaj trasę bezpośrednią",
+  "9f06f839d33cb550": ["Więcej akcji dla ", ["name"]],
   "c0141018210d6de2": "Nie udało się unieważnić dostępu klienta.",
   "a353886ba6693ab7": "Autoryzowani klienci",
   "22bc67cd349cb76e": "Nie udało się zaktualizować backendu WSL.",
@@ -21649,7 +21651,6 @@
   "6cb5f2443c1202cc": "Nie ma jeszcze generatorów tekstu",
   "797a847b60405422": "Dodaj API modelu, aby pisać tytuły wątków, komunikaty commitów i inne krótkie teksty bez uruchamiania agenta kodującego.",
   "6cd8b646b9e46f4f": "Wył. · ",
-  "9f06f839d33cb550": ["Więcej akcji dla ", ["name"]],
   "0faf99576edf98ea": "Dodaj generator tekstu",
   "cb48e98d00817f82": "Pisze tytuły wątków, komunikaty commitów i inne krótkie teksty bez uruchamiania agenta kodującego. Twój klucz API jest przechowywany w tym środowisku.",
   "cb36fd455e309749": "Usługa",

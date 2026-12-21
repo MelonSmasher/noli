@@ -8800,6 +8800,7 @@
       "v": "v"
     }
   ],
+  "27f1e4f7e172cf7c": "Teléfono",
   "2a6c76ef5b5f0870": "En línea.",
   "5eecf0fd19830f66": "Sin conexión. Noli Mesh está desactivado en esta máquina.",
   "684da25203e21925": "Sin conexión. No responde en la tailnet.",
@@ -16306,6 +16307,7 @@
   "23f769dd2971059d": "Reintentar ahora",
   "0d67a123a8dd869d": "Copiar diagnóstico",
   "6d8afa770f773281": "Añadir ruta directa",
+  "9f06f839d33cb550": ["Más acciones para ", ["name"]],
   "c0141018210d6de2": "No se pudo revocar el acceso del cliente.",
   "a353886ba6693ab7": "Clientes autorizados",
   "22bc67cd349cb76e": "No se pudo actualizar el backend de WSL.",
@@ -20131,7 +20133,6 @@
   "6cb5f2443c1202cc": "Aún no hay generadores de texto",
   "797a847b60405422": "Añade una API de modelos para escribir títulos de hilos, mensajes de commit y otros textos breves sin iniciar un agente de código.",
   "6cd8b646b9e46f4f": "Desactivado · ",
-  "9f06f839d33cb550": ["Más acciones para ", ["name"]],
   "0faf99576edf98ea": "Añadir un generador de texto",
   "cb48e98d00817f82": "Escribe títulos de hilos, mensajes de commit y otros textos breves sin iniciar un agente de código. Tu clave de API se guarda en este entorno.",
   "cb36fd455e309749": "Servicio",

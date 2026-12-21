@@ -25,6 +25,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import packageJson from "../../package.json" with { type: "json" };
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerMachine from "../environment/ServerEnvironmentMachine.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
@@ -132,6 +133,7 @@ export const layerSessionRoute = HttpRouter.add(
       // Presentation only: the kind never changes what the session may do.
       yield* (yield* MeshPresence.MeshPresence).observe(peer.value.controllerId, {
         kind: asked.value.clientKind,
+        machine: asked.value.machine,
         app: `Noli ${asked.value.clientVersion}`,
       });
       const selected = selectMeshProtocolVersion(protocolVersions, asked.value.protocol);
@@ -300,10 +302,16 @@ const layerRouteRoute = HttpRouter.add(
     const request = yield* HttpServerRequest.HttpServerRequest;
     const input = yield* request.json.pipe(Effect.flatMap(decodeOpenRoute), Effect.option);
     if (Option.isNone(input)) return badRequest;
-    return yield* (yield* Mesh.Mesh).openRoute(input.value.instanceId).pipe(
-      Effect.map((route) => HttpServerResponse.jsonUnsafe(route, { headers: NO_STORE })),
-      Effect.catch((error) => Effect.succeed(meshFailure(error))),
-    );
+    return yield* (yield* Mesh.Mesh)
+      .openRoute(
+        input.value.instanceId,
+        // The icon this machine shows for itself, so the server it uses shows the same.
+        Option.getOrUndefined(yield* Effect.option((yield* ServerMachine.ServerMachine).icon)),
+      )
+      .pipe(
+        Effect.map((route) => HttpServerResponse.jsonUnsafe(route, { headers: NO_STORE })),
+        Effect.catch((error) => Effect.succeed(meshFailure(error))),
+      );
   }),
 );
 
