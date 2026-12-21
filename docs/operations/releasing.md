@@ -24,6 +24,15 @@ An environment **`release-signing`** (**Settings → Environments**) with yourse
 
 The updater key lives nowhere else in GitHub. Keep the offline backup.
 
+An environment **`nightly-signing`** with no reviewer, deployments limited to the branch `qa`, and two environment secrets for the nightly key, which signs QA builds (see [QA builds](#qa-builds)):
+
+| Secret                                 | Holds                                                                             |
+| -------------------------------------- | --------------------------------------------------------------------------------- |
+| `NIGHTLY_SIGNING_PRIVATE_KEY`          | The nightly key in the same format as the release key (key id `3A0C0877F8F04881`) |
+| `NIGHTLY_SIGNING_PRIVATE_KEY_PASSWORD` | Its password                                                                      |
+
+`node scripts/sign-update-payload.ts generate` makes a key in this format. Only nightly installs trust the nightly key, and only stable installs trust the release key, so neither can sign an update for the other.
+
 ## Cutting a release
 
 1. On the commit to release, set the same `X.Y.Z` in `apps/server/package.json` and `apps/desktop/package.json`, and land it.
@@ -51,9 +60,11 @@ Push any commit to `release-dry-run`, for example `git push origin HEAD:release-
 
 ## QA builds
 
-To get something to test by hand, move `qa` to any commit, for example `git push -f origin origin/staging:qa`. Nothing merges into `qa`; it only points at the commit to build. [`.github/workflows/qa.yml`](../../.github/workflows/qa.yml) builds the Linux x64 AppImage, the Linux x64 headless archive and the signed macOS arm64 dmg in parallel and publishes them as a prerelease tagged `qa-X.Y.Z-nightly.YYYYMMDD.N`, keeping the newest ten. Once the workflow is on `main`, **Run workflow** in Actions builds any branch without moving `qa`.
+To get something to test by hand, move `qa` to any commit, for example `git push -f origin origin/staging:qa`. Nothing merges into `qa`; it only points at the commit to build. [`.github/workflows/qa.yml`](../../.github/workflows/qa.yml) builds the Linux x64 AppImage, the Linux x64 headless archive and the signed macOS arm64 dmg and updater archive in parallel and publishes them as a prerelease tagged `qa-X.Y.Z-nightly.YYYYMMDD.N`, keeping the newest ten. Once the workflow is on `main`, **Run workflow** in Actions builds any branch without moving `qa`.
 
-A QA build skips the test suites, the update qualification, the macOS headless archive, the Linux packages and the updater signature, so it takes minutes rather than the full release. The nightly version brands it "Noli (Nightly)" and sorts it below `X.Y.Z`. It never reaches anyone's updater: the desktop and headless updaters read only `/releases/latest`, which excludes prereleases, and the CLI resolvers read only `v` tags. It still shares the stable app's data directory, so a migration it runs is one-way.
+A QA build skips the test suites, the update qualification, the macOS headless archive and the Linux packages, so it takes minutes rather than the full release. The nightly version brands it "Noli (Nightly)" and sorts it below `X.Y.Z`. It still shares the stable app's data directory, so a migration it runs is one-way.
+
+A build of `qa` is also an update for nightly installs. Its `sign` job, in the `nightly-signing` environment, signs the AppImage, the macOS updater archive and the Linux headless archive with the nightly key and publishes `noli-updater.json` with them. A running QA build reads the release list and is offered the highest-versioned signed `qa-` prerelease; stable releases are not offered to it. Stable installs read only `/releases/latest`, which excludes prereleases, and trust only the release key, and the CLI resolvers read only `v` tags, so a QA build reaches none of them. A manual run from another branch is published without updater files and is never offered. A QA build installed before this updater existed runs the old one, which only looks for stable releases: install the first signed QA build by hand.
 
 ## Rotating the updater key
 
@@ -62,6 +73,8 @@ Every installed build pins the public key (`PRODUCTION_PUBLIC_KEY` in [`packages
 1. Generate a new password-protected key in Tauri's format, for example with `tauri signer generate`, and back it up offline.
 2. Release once more with the old key, with the new public key pinned in that build.
 3. Replace both `release-signing` secrets. Releases after that are signed with the new key.
+
+The nightly key rotates the same way, with `NIGHTLY_PUBLIC_KEY`, a QA build signed with the old key and the `nightly-signing` secrets. That one build pins the new key but is signed with the old one, so its `sign` job must pass the old public key to both `update-manifest.ts` commands with `--public-key`. Losing the nightly key only costs installing one QA build by hand.
 
 If the old key is lost or compromised, step 2 is impossible: pin the new key, release, and every install must be upgraded by hand once. Say so in that release's notes.
 

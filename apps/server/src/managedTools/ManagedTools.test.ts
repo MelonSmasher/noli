@@ -55,6 +55,7 @@ const release = (version: string): ManagedToolRelease => {
       source: "github",
       feed: {
         bases: DEFAULT_FEED_BASES,
+        channel: "stable",
         publicKey: PRODUCTION_PUBLIC_KEY,
         userAgent: "Noli/test",
         qualificationPort: null,

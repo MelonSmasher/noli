@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "@effect/vitest";
 import {
   DEFAULT_FEED_BASES,
   MANIFEST_ASSET,
+  NIGHTLY_PUBLIC_KEY,
   PRODUCTION_PUBLIC_KEY,
   type UpdateTarget,
   evaluateRelease,
@@ -195,6 +196,35 @@ describe("update-manifest CLI", () => {
     expect(NodeFS.existsSync(NodePath.join(directory, MANIFEST_ASSET))).toBe(false);
   });
 
+  it("builds a QA build's manifest on the nightly channel from its qa- tag", async () => {
+    const directory = tempDirectory();
+    const keys = generateKeys();
+    const version = "2.0.0-nightly.20261221.4";
+    const targets: UpdateTarget[] = [LINUX, MAC, "linux-x86_64-server"];
+    for (const target of targets) fixture(directory, keys, target, version);
+    const out = NodePath.join(directory, MANIFEST_ASSET);
+    const scope = ["--assets", directory, "--tag", `qa-${version}`, "--targets", targets.join(",")];
+    const published = ["--published-at", "2026-12-21T00:00:00Z", "--out", out];
+    await run([
+      "build",
+      ...scope,
+      "--version",
+      version,
+      ...published,
+      "--public-key",
+      keys.wrapped,
+    ]);
+    const manifest = parseManifest(NodeFS.readFileSync(out, "utf8"));
+    expect(manifest.noli.channel).toBe("nightly");
+    expect(Object.keys(manifest.platforms)).toEqual(targets.toSorted());
+    await run(["verify", ...scope, "--manifest", out, "--public-key", keys.wrapped]);
+    // Without --public-key a qa- tag verifies against the nightly key, which did not sign these.
+    await expect(run(["verify", ...scope, "--manifest", out])).rejects.toThrow("did not verify");
+    await expect(run(["build", ...scope, "--version", "2.0.0", ...published])).rejects.toThrow(
+      "--tag must be exactly qa- followed by --version",
+    );
+  });
+
   it("qualification needs both options and an isolated signer", async () => {
     const directory = tempDirectory();
     const out = NodePath.join(directory, MANIFEST_ASSET);
@@ -217,6 +247,9 @@ describe("update-manifest CLI", () => {
     await expect(run([...base, ...scope])).rejects.toThrow("throwaway");
     await expect(run([...base, ...scope, "--public-key", PRODUCTION_PUBLIC_KEY])).rejects.toThrow(
       "production",
+    );
+    await expect(run([...base, ...scope, "--public-key", NIGHTLY_PUBLIC_KEY])).rejects.toThrow(
+      "nightly",
     );
     const keys = generateKeys();
     for (const foreign of ["http://localhost:19000/web", "http://127.0.0.1:19000/web?x=1"]) {

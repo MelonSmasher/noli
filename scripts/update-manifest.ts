@@ -24,13 +24,17 @@ import {
   checkSignatureEncoding,
   createPayloadVerifier,
   feedUrls,
+  isNightlyPublicKey,
   isProductionPublicKey,
   isUpdateTarget,
+  NIGHTLY_PUBLIC_KEY,
   parseManifest,
   parseRfc3339Ms,
   serializeManifest,
+  tagChannel,
   tagVersion,
   targetAssetName,
+  type UpdateChannel,
   targetAssetVersion,
 } from "@noli/shared/updateManifest";
 
@@ -85,21 +89,29 @@ export async function run(args: ReadonlyArray<string>): Promise<string | null> {
   }
   const option = (flag: string) => opts.get(flag)!;
 
+  // The tag decides the channel: `v` tags are stable releases, `qa-` tags nightly QA builds.
   const tag = option("--tag");
-  const version = tagVersion(tag);
+  const channel = tagChannel(tag);
+  const version = tagVersion(tag, channel);
   const { bases, targets } = buildScope(opts);
   const assets = option("--assets");
-  const key = opts.get("--public-key");
-  if (key !== undefined) checkPublicKey(key);
+  const given = opts.get("--public-key");
+  if (given !== undefined) checkPublicKey(given);
+  // Without --public-key, nightly payloads verify against the pinned nightly key, never production.
+  const key = given ?? (channel === "nightly" ? NIGHTLY_PUBLIC_KEY : undefined);
   if (command === "build") {
     if (version !== option("--version")) {
-      throw new Error("--tag must be exactly v followed by --version");
+      throw new Error(
+        channel === "stable"
+          ? "--tag must be exactly v followed by --version"
+          : "--tag must be exactly qa- followed by --version",
+      );
     }
     const date = option("--published-at");
     if (parseRfc3339Ms(date) === null) {
       throw new Error("--published-at must be an RFC3339 timestamp");
     }
-    const manifest = await build(bases, tag, version, date, assets, key, targets);
+    const manifest = await build(bases, tag, version, channel, date, assets, key, targets);
     const path = option("--out");
     const json = serializeManifest(manifest);
     if (Buffer.byteLength(json) > MAX_MANIFEST_BYTES) {
@@ -114,7 +126,7 @@ export async function run(args: ReadonlyArray<string>): Promise<string | null> {
     let manifest: UpdateManifest;
     try {
       manifest = parseManifest(bytes);
-      checkManifestBinding(manifest, tag, version);
+      checkManifestBinding(manifest, tag, version, channel);
     } catch (error) {
       throw fileError(path, error);
     }
@@ -148,6 +160,9 @@ function buildScope(opts: ReadonlyMap<string, string>): {
   if (isProductionPublicKey(key)) {
     throw new Error("Qualification may not use the production public key");
   }
+  if (isNightlyPublicKey(key)) {
+    throw new Error("Qualification may not use the nightly public key");
+  }
   let url: URL;
   try {
     url = new URL(web);
@@ -176,6 +191,7 @@ async function build(
   bases: FeedBases,
   tag: string,
   version: string,
+  channel: UpdateChannel,
   date: string,
   directory: string,
   key: string | undefined,
@@ -222,7 +238,7 @@ async function build(
     notes: urls.releasePage(tag),
     pub_date: date,
     platforms,
-    noli: { schema: MANIFEST_SCHEMA, repository: UPDATE_REPOSITORY, tag, channel: "stable" },
+    noli: { schema: MANIFEST_SCHEMA, repository: UPDATE_REPOSITORY, tag, channel },
   };
 }
 
