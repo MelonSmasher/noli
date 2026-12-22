@@ -803,6 +803,16 @@ it("holds back the first operation a peer lacks a capability for, and the rest o
   );
   assert.isFalse(old.more);
   assert.strictEqual(FleetSync.pageFor(envelope, new Set(FLEET_GATED_CAPABILITIES)), envelope);
+  const withWindows: FleetEnvelope = {
+    ...envelope,
+    operations: [
+      operation(1, "fleet.accounts", "account.y", {
+        ...account,
+        account: { endpoint: { contextWindows: {} } },
+      }),
+    ],
+  };
+  assert.lengthOf(FleetSync.pageFor(withWindows, new Set(["accounts.endpoint"])).operations, 0);
   const targetsOnly = FleetSync.pageFor(envelope, new Set(["targets"]));
   assert.strictEqual(targetsOnly.operations.length, 4);
   // A peer from before `fleet.usage` receives none of it, whatever else it reads.

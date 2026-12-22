@@ -10532,8 +10532,6 @@
     ", estimado a precios de API"
   ],
   "cf036791298e4cf9": ["Coste de este hilo: ", ["amount"], ", estimado a precios de API"],
-  "40a9ec71b5530300": "El coste de este hilo es desconocido: sus turnos no se pudieron contar.",
-  "d17acb6d981d93c9": "El coste de este hilo es desconocido: no se informó su uso o el precio de su modelo.",
   "cd1795cf6c76d4f3": ["Pago por token (API): ", ["amount"]],
   "c45fff0bba4a1444": ["Valor del uso de la suscripción: ", ["amount"]],
   "7163cd78520f1eb2": ["Cuenta desconocida: ", ["amount"]],
@@ -10569,13 +10567,11 @@
       }
     ]
   ],
-  "aa49bb7712aa76f1": ["Cuenta los turnos desde el ", ["date"], "; los anteriores no se incluyen"],
   "a687d3db666d477c": [
     "Cuenta los turnos desde el ",
     ["date"],
     "; los turnos anteriores, si los hay, no se incluyen, así que el coste real puede ser mayor"
   ],
-  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barra de estado del hilo",
   "d4181280214434fb": [["amount"], "/s"],
   "65f313168c5434b5": "Carga del equipo de este hilo",

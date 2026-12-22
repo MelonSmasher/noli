@@ -267,6 +267,16 @@ interface ActiveTurn {
   steps: number;
   readonly models: Set<string>;
   lastStep: Tokens | undefined;
+  /** The model response being timed for its output rate, between OpenCode's own event stamps. */
+  response:
+    | {
+        readonly messageId: string;
+        readonly model: string;
+        firstOutputAt: number | undefined;
+        streamedAt: number | undefined;
+        streamedReasoning: boolean;
+      }
+    | undefined;
   before: string | null | undefined;
   compaction: { readonly nativeId: string; readonly startedAt: DateTime.Utc } | undefined;
   compactions: number;
@@ -899,6 +909,69 @@ const turnTokenUsage = (turn: ActiveTurn, status: OrchestrationV2ProviderTurn["s
         reasoningTokens: turn.usage.reasoning,
         hasSubagents: turn.usedSubagents,
       };
+};
+
+/**
+ * Times one response from its first output to `step.streamed`: tools run before `step.ended`, and
+ * `step.started` carries the dispatch time. OpenCode stamps both ends, so late handling and
+ * replayed wakes do not change the result.
+ */
+const observeResponse = (turn: ActiveTurn, event: OpenCode2Client.OpenCode2StreamEvent) => {
+  if (event.type === "session.step.started") {
+    turn.response = {
+      messageId: event.data.assistantMessageID,
+      model: `${event.data.model.providerID}/${event.data.model.id}`,
+      firstOutputAt: undefined,
+      streamedAt: undefined,
+      streamedReasoning: false,
+    };
+    return undefined;
+  }
+  const response = turn.response;
+  if (
+    response === undefined ||
+    !("data" in event) ||
+    !("assistantMessageID" in event.data) ||
+    event.data.assistantMessageID !== response.messageId
+  ) {
+    return undefined;
+  }
+  switch (event.type) {
+    case "session.reasoning.started":
+      response.streamedReasoning = true;
+      response.firstOutputAt ??= event.created;
+      return undefined;
+    case "session.text.started":
+    case "session.tool.input.started":
+      response.firstOutputAt ??= event.created;
+      return undefined;
+    case "session.step.streamed":
+      response.streamedAt = event.created;
+      return undefined;
+    case "session.tool.called":
+      // A tool the provider ran inside the response is not generation time.
+      if (event.data.executed) turn.response = undefined;
+      return undefined;
+    case "session.retry.scheduled":
+    case "session.step.failed":
+      turn.response = undefined;
+      return undefined;
+    case "session.step.ended": {
+      turn.response = undefined;
+      if (response.firstOutputAt === undefined || response.streamedAt === undefined) {
+        return undefined;
+      }
+      const { output, reasoning } = event.data.tokens;
+      return {
+        model: response.model,
+        // Reasoning that never streamed ran before the first output, outside the measured time.
+        outputTokens: output + (response.streamedReasoning ? reasoning : 0),
+        durationMs: response.streamedAt - response.firstOutputAt,
+      };
+    }
+    default:
+      return undefined;
+  }
 };
 
 const stepTokenUsage = (step: Tokens, maxTokens: number | undefined, updatedAt: DateTime.Utc) => ({
@@ -1900,6 +1973,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       steps: 0,
       models: new Set(),
       lastStep: undefined,
+      response: undefined,
       before: undefined,
       compaction: undefined,
       compactions: 0,
@@ -3091,6 +3165,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         yield* emitRetry(state, turn, "completed");
         turn.retry = undefined;
       }
+      const sample = observeResponse(turn, event);
+      if (
+        sample !== undefined &&
+        turn.input.runId !== null &&
+        turn.providerTurn.runAttemptId !== null
+      ) {
+        yield* emit({
+          type: "generation_sample.observed",
+          driver,
+          threadId: turn.input.threadId,
+          runId: turn.input.runId,
+          attemptId: turn.providerTurn.runAttemptId,
+          ...sample,
+        });
+      }
       switch (event.type) {
         case "session.text.started":
         case "session.reasoning.started":
@@ -4042,6 +4131,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         const turn = state.active;
         if (turn === undefined) continue;
         turn.missedEvents = true;
+        turn.response = undefined;
         const ended = yield* backfill(sessionId, state);
         if (ended?.outcome === "missing") {
           delete active[Session.ID.make(sessionId)];

@@ -10608,8 +10608,6 @@
     ", estimé aux tarifs de l'API"
   ],
   "cf036791298e4cf9": ["Coût de ce fil : ", ["amount"], ", estimé aux tarifs de l'API"],
-  "40a9ec71b5530300": "Le coût de ce fil est inconnu : ses tours n'ont pas pu être comptés.",
-  "d17acb6d981d93c9": "Le coût de ce fil est inconnu : son usage ou le prix de son modèle n'a pas été communiqué.",
   "cd1795cf6c76d4f3": ["Payé au jeton (API) : ", ["amount"]],
   "c45fff0bba4a1444": ["Valeur de l'usage de l'abonnement : ", ["amount"]],
   "7163cd78520f1eb2": ["Compte inconnu : ", ["amount"]],
@@ -10645,17 +10643,11 @@
       }
     ]
   ],
-  "aa49bb7712aa76f1": [
-    "Compte les tours depuis le ",
-    ["date"],
-    " ; les tours antérieurs ne sont pas inclus"
-  ],
   "a687d3db666d477c": [
     "Compte les tours depuis le ",
     ["date"],
     " ; les éventuels tours antérieurs ne sont pas inclus, le coût réel peut donc être plus élevé"
   ],
-  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barre d’état du fil",
   "d4181280214434fb": [["amount"], "/s"],
   "65f313168c5434b5": "Charge de la machine de ce fil",

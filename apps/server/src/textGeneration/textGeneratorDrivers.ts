@@ -22,6 +22,11 @@ export class TextGeneratorRequestError extends Schema.TaggedError<TextGeneratorR
   { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}
 
+/** A listed model with what its listing states beyond the wire's id and name. */
+interface ListedTextGeneratorModel extends TextGeneratorModel {
+  readonly contextWindow?: number;
+}
+
 export interface TextGeneratorDriver {
   readonly kind: TextGeneratorKind;
   readonly generate: (
@@ -32,7 +37,7 @@ export interface TextGeneratorDriver {
   readonly listModels: (
     connection: TextGeneratorConnection,
   ) => Effect.Effect<
-    ReadonlyArray<TextGeneratorModel>,
+    ReadonlyArray<ListedTextGeneratorModel>,
     TextGeneratorRequestError,
     HttpClient.HttpClient
   >;
@@ -127,7 +132,7 @@ const withTimeout =
       }),
     );
 
-const sortModels = (models: Iterable<TextGeneratorModel>) =>
+const sortModels = <Model extends TextGeneratorModel>(models: Iterable<Model>) =>
   [...models].sort((left, right) => left.id.localeCompare(right.id));
 
 const readModel = (entry: { readonly id: string; readonly name?: string | undefined }) => {
@@ -143,9 +148,29 @@ const ChatCompletion = Schema.Struct({
     }),
   ),
 });
+// Servers disagree on the window's field; each stays unknown so an odd one never fails the list.
 const OpenAIModelList = Schema.Struct({
-  data: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optional(Schema.String) })),
+  data: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.optional(Schema.String),
+      max_model_len: Schema.optional(Schema.Unknown),
+      meta: Schema.optional(Schema.Unknown),
+      context_length: Schema.optional(Schema.Unknown),
+      context_window: Schema.optional(Schema.Unknown),
+    }),
+  ),
 });
+
+/** The window the server runs the model with, over the one the model was published with. */
+const readContextWindow = (entry: (typeof OpenAIModelList.Type)["data"][number]) => {
+  const { meta } = entry;
+  const running =
+    typeof meta === "object" && meta !== null && "n_ctx" in meta ? meta.n_ctx : undefined;
+  return [entry.max_model_len, running, entry.context_length, entry.context_window].find(
+    (value): value is number => Number.isSafeInteger(value) && Number(value) > 0,
+  );
+};
 
 const openAICompatible: TextGeneratorDriver = {
   kind: "openaiCompatible",
@@ -176,7 +201,16 @@ const openAICompatible: TextGeneratorDriver = {
     let request = HttpClientRequest.get(endpoint(connection, "/models"));
     if (connection.apiKey) request = HttpClientRequest.bearerToken(request, connection.apiKey);
     return sendJson(label, request, OpenAIModelList).pipe(
-      Effect.map((list) => sortModels(list.data.flatMap((entry) => readModel(entry) ?? []))),
+      Effect.map((list) =>
+        sortModels(
+          list.data.flatMap((entry): ReadonlyArray<ListedTextGeneratorModel> => {
+            const model = readModel(entry);
+            if (model === undefined) return [];
+            const contextWindow = readContextWindow(entry);
+            return [contextWindow === undefined ? model : { ...model, contextWindow }];
+          }),
+        ),
+      ),
       withTimeout(label, LIST_MODELS_TIMEOUT),
     );
   },

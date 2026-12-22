@@ -10504,8 +10504,6 @@
     ", uppskattad till API-priser"
   ],
   "cf036791298e4cf9": ["Trådens kostnad: ", ["amount"], ", uppskattad till API-priser"],
-  "40a9ec71b5530300": "Trådens kostnad är okänd: dess turer kunde inte räknas.",
-  "d17acb6d981d93c9": "Trådens kostnad är okänd: dess användning eller modellens pris rapporterades inte.",
   "cd1795cf6c76d4f3": ["Betalt per token (API): ", ["amount"]],
   "c45fff0bba4a1444": ["Värdet av prenumerationsanvändning: ", ["amount"]],
   "7163cd78520f1eb2": ["Okänt konto: ", ["amount"]],
@@ -10538,13 +10536,11 @@
       }
     ]
   ],
-  "aa49bb7712aa76f1": ["Räknar turer sedan ", ["date"], "; tidigare turer ingår inte"],
   "a687d3db666d477c": [
     "Räknar turer sedan ",
     ["date"],
     "; eventuella tidigare turer ingår inte, så den verkliga kostnaden kan vara högre"
   ],
-  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Trådens statusfält",
   "d4181280214434fb": [["amount"], "/s"],
   "65f313168c5434b5": "Belastning på den här trådens dator",

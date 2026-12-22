@@ -771,6 +771,7 @@ export const FLEET_GATED_CAPABILITIES = [
   "targets",
   "client",
   "accounts.endpoint",
+  "accounts.endpoint.windows",
   "usage",
   "members",
   "usage.readings",
@@ -798,13 +799,24 @@ export const fleetOperationCapabilities = (
   }
   if (op.domain !== FLEET_ACCOUNTS_DOMAIN) return [];
   // Journal operations were validated on the way in: an accounts payload is an upsert or a withdrawal.
-  const payload = op.payload as { readonly op?: unknown; readonly account?: unknown };
-  return payload.op === "upsert" &&
-    typeof payload.account === "object" &&
-    payload.account !== null &&
-    Object.hasOwn(payload.account, "endpoint")
-    ? ["accounts.endpoint"]
-    : [];
+  const payload = op.payload as {
+    readonly op?: unknown;
+    readonly account?: { readonly endpoint?: unknown } | null;
+  };
+  if (
+    payload.op !== "upsert" ||
+    typeof payload.account !== "object" ||
+    payload.account === null ||
+    !Object.hasOwn(payload.account, "endpoint")
+  ) {
+    return [];
+  }
+  const { endpoint } = payload.account;
+  return typeof endpoint === "object" &&
+    endpoint !== null &&
+    Object.hasOwn(endpoint, "contextWindows")
+    ? ["accounts.endpoint", "accounts.endpoint.windows"]
+    : ["accounts.endpoint"];
 };
 
 /** How an account's usage reader last fared: it read, was refused, or cannot read at all. */
