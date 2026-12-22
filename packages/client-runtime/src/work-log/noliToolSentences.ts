@@ -1994,4 +1994,38 @@ const NOLI_TOOL_SENTENCES: ReadonlyMap<string, NoliToolSentence> = new Map<
         )}`,
     },
   ],
+  [
+    "Write\nWriting\nWrote\nNoli feedback",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Writing Noli feedback",
+            completed: "Wrote Noli feedback",
+            failed: "Failed to write Noli feedback",
+            declined: "Declined to write Noli feedback",
+            stopped: "Stopped writing Noli feedback",
+            other: "Writing Noli feedback",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Search\nSearching\nSearched\nNoli tools",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching Noli tools",
+            completed: "Searched Noli tools",
+            failed: "Failed to search Noli tools",
+            declined: "Declined to search Noli tools",
+            stopped: "Stopped searching Noli tools",
+            other: "Searching Noli tools",
+          },
+        )}`,
+    },
+  ],
 ]);

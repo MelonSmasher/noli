@@ -1,5 +1,6 @@
 import { collectComposerModelMentions } from "@noli/client-runtime/composer-model-mentions";
-import type { EnvironmentId, ScopedThreadRef, ServerProviderSkill } from "@noli/contracts";
+import type { ProviderMentionSkill } from "@noli/client-runtime/providerSkills";
+import type { EnvironmentId, ScopedThreadRef } from "@noli/contracts";
 import { formatProviderSkillDisplayName } from "@noli/shared/inlineSkills";
 import { T, useGT } from "gt-react";
 import { Children, cloneElement, isValidElement, type ReactNode } from "react";
@@ -14,7 +15,7 @@ import { ModelMentionChip } from "./ModelMentionChip";
 
 function SkillInlineText(props: {
   text: string;
-  skills: ReadonlyArray<ServerProviderSkill>;
+  skills: ReadonlyArray<ProviderMentionSkill>;
   threadRef: ScopedThreadRef | undefined;
   environmentId: EnvironmentId | null;
 }) {
@@ -71,7 +72,7 @@ function SkillInlineText(props: {
 
 export function renderSkillInlineMarkdownChildren(
   children: ReactNode,
-  skills: ReadonlyArray<ServerProviderSkill>,
+  skills: ReadonlyArray<ProviderMentionSkill>,
   threadRef: ScopedThreadRef | undefined,
   environmentId: EnvironmentId | null,
 ): ReactNode {
@@ -106,17 +107,18 @@ export function renderSkillInlineMarkdownChildren(
 }
 
 export function skillPopoverDescription(
-  skill: Pick<ServerProviderSkill, "description" | "shortDescription">,
+  skill: Pick<ProviderMentionSkill, "description" | "shortDescription">,
 ) {
   return skill.description?.trim() || skill.shortDescription?.trim() || null;
 }
 
 export function skillInstructionsOpener(
   threadRef: ScopedThreadRef | null | undefined,
-  skill: Pick<ServerProviderSkill, "path"> | undefined,
+  skill: Pick<ProviderMentionSkill, "path"> | undefined,
 ) {
-  if (!threadRef || !skill?.path) return undefined;
-  return () => useRightPanelStore.getState().openFile(threadRef, skill.path);
+  const path = skill?.path;
+  if (!threadRef || !path) return undefined;
+  return () => useRightPanelStore.getState().openFile(threadRef, path);
 }
 
 export function SkillChipPopover(props: {

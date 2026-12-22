@@ -12,57 +12,52 @@
     " est disponible. Elle peut contenir un correctif."
   ],
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
-  "20ebbe09b3eec798": [
-    "Téléchargement de ",
-    ["version"],
-    ". Noli redémarrera une fois le téléchargement terminé."
-  ],
-  "de907a66b4071bfe": [
-    "Téléchargement de ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). Noli redémarrera une fois le téléchargement terminé."
-  ],
-  "bf2b26aeee1552f1": [
-    "La version ",
-    ["version"],
-    " a démarré correctement sur cet ordinateur. Téléchargez-la et installez-la pour y revenir."
-  ],
-  "518893f91e445430": ["Télécharger ", ["version"]],
-  "60372d4553a730fd": "Obtenez une autre version depuis la page des versions.",
+  "6c20f0e321c37953": ["Téléchargement de ", ["version"], "."],
+  "c94fd55a1205c79a": ["Téléchargement de ", ["version"], " (", ["percent"], " %)."],
+  "542df728e6d87def": "Consultez la page des versions pour trouver une mise à jour.",
   "c53bda742e62e95f": "Ouvrir les versions",
   "ca065b623cf9a11d": "La politique gérée de votre organisation a empêché Noli de démarrer. Envoyez les détails ci-dessous à votre administrateur informatique.",
-  "15d2cd3718f98a83": "Noli n’a pas pu démarrer",
-  "2a1bb6d6e945a5e9": "Copier les détails",
-  "36376190a4b2e0fa": "Quitter",
-  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Journaux : ", ["logDir"]],
   "c67bc755527c0a63": [
     "Version ",
     ["version"],
     ". Noli réessaie en arrière-plan. Journaux : ",
     ["logDir"]
   ],
+  "15d2cd3718f98a83": "Noli n’a pas pu démarrer",
+  "2a1bb6d6e945a5e9": "Copier les détails",
+  "36376190a4b2e0fa": "Quitter",
+  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "dd3854ad496a693a": "Cette version de Noli ne prend pas en charge l’historique des migrations de la base de données. Utilisez la version qui a écrit en dernier dans la base ou installez une mise à jour compatible.",
   "4f12f349194f1c68": "Le backend WSL est toujours indisponible",
   "9ef9136fccf9d5ea": "Noli utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
   "ff0eaa82b1fdf443": "Retour au backend Windows pour que Noli puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
   "fda8ae0fbfc49c72": "Un autre serveur Noli, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `noli update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `noli service uninstall` puis, si besoin, réinstallez avec `noli service install` depuis une CLI à jour. Utilisez `npx noli@latest` si `noli` est absent ou obsolète, et passez `--base-dir` avec le home Noli du service à chaque commande. Rouvrez ensuite Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "Un autre serveur Noli, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `noli update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `noli service uninstall` puis, si besoin, réinstallez avec `noli service install` depuis une CLI à jour. Utilisez `npx noli@latest` si `noli` est absent ou obsolète, et passez `",
+    ["flag"],
+    "` à chaque commande. Rouvrez ensuite Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "3530b77cb4d18e38": [
     "Le service en arrière-plan de Noli utilise ce home Noli (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Arrêtez-le avec `noli service uninstall` en passant `--base-dir` avec ce home Noli, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "Le service en arrière-plan de Noli utilise ce home Noli (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Arrêtez-le avec `noli service uninstall` en passant `--base-dir` avec ce home Noli, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
   "796e5a5dcc616282": [
     "Un autre serveur Noli (par exemple `noli serve`, ou un serveur démarré via SSH) utilise ce home Noli (PID ",
@@ -126,22 +121,25 @@
   "8cfcc2b2943aae3e": "Choisir une clé d’accès",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
-  "401d077e95c45668": "Vous êtes à jour !",
-  "199cc217a5e1db54": ["Noli ", ["version"], " est actuellement la version la plus récente."],
-  "bc180ba81f137d59": "Mise à jour disponible",
-  "d7ea8831ca83b4e8": "Une nouvelle version de Noli est disponible.",
-  "48129a6df6d000aa": ["Noli ", ["version"], " est disponible."],
-  "631bd526d40ad373": ["Vous utilisez Noli ", ["version"], "."],
-  "716c7a6c7bba40ad": "Télécharger",
-  "e821adbeb7085e2f": "Plus tard",
-  "6b1b0f96f8c91702": "Téléchargement de la mise à jour",
-  "e63f527b14f1b31e": "Une nouvelle version de Noli est déjà en cours de téléchargement.",
-  "bd636453fb53750d": ["Noli ", ["version"], " est déjà en cours de téléchargement."],
   "e53efea34895f488": "Mise à jour prête",
   "e75e36cb5ec2a3c7": "Une nouvelle version de Noli est prête à être installée.",
   "7c87426b8e8ed397": ["Noli ", ["version"], " est prêt à être installé."],
   "8f9e452abc9917b6": "Noli va redémarrer pour l’installer. Les tâches en cours seront interrompues.",
   "2a756fa33474e953": "Redémarrer",
+  "e821adbeb7085e2f": "Plus tard",
+  "401d077e95c45668": "Vous êtes à jour !",
+  "199cc217a5e1db54": ["Noli ", ["version"], " est actuellement la version la plus récente."],
+  "c38ec1ad5100c82e": "Mise à jour manuelle requise",
+  "48129a6df6d000aa": ["Noli ", ["version"], " est disponible."],
+  "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
+  "9836bb67559ddebc": "Voir les téléchargements",
+  "bc180ba81f137d59": "Mise à jour disponible",
+  "d7ea8831ca83b4e8": "Une nouvelle version de Noli est disponible.",
+  "631bd526d40ad373": ["Vous utilisez Noli ", ["version"], "."],
+  "716c7a6c7bba40ad": "Télécharger",
+  "6b1b0f96f8c91702": "Téléchargement de la mise à jour",
+  "e63f527b14f1b31e": "Une nouvelle version de Noli est déjà en cours de téléchargement.",
+  "bd636453fb53750d": ["Noli ", ["version"], " est déjà en cours de téléchargement."],
   "ff98238d55935e08": "Échec de la recherche de mises à jour",
   "fd5639b545281ae6": "Impossible de rechercher des mises à jour.",
   "e370358afa225f8f": [

@@ -1,5 +1,5 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { useMessages, msg } from "gt-react";
+
 import { ConnectionBlockedError, ConnectionTransientError } from "@noli/client-runtime/connection";
 import { EnvironmentRpcUnavailableError } from "@noli/client-runtime/rpc";
 import { scopeThreadRef } from "@noli/client-runtime/environment";
@@ -49,7 +49,7 @@ import {
 import {
   collectInlineContextIds,
   formatInlineContextReference,
-} from "../../lib/composerContextReferences";
+} from "@noli/client-runtime/composer-editor/inline-context-references";
 import { elementContextToPreviewAnnotation } from "../../lib/elementContext";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { pendingDraftWork } from "./pendingDraftWork";
@@ -74,7 +74,7 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { countPreparingComposerImages } from "./preparingComposerImages";
+import { countPreparingComposerImages, invalidatePendingSubmit } from "./preparingComposerImages";
 import type { QueuedAttachmentContextBinding } from "./composerContextUndo";
 import { matchRestorableQueuedAttachment } from "./queuedMessageEdit";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -119,6 +119,7 @@ export function useComposerContextImport(input: {
   readonly removedQueuedAttachments?: ReadonlyArray<QueuedAttachmentContextBinding> | undefined;
   readonly onRestoreQueuedAttachment?: ((attachment: ChatAttachment) => void) | undefined;
 }) {
+  const m = useStableCallback(useMessages());
   const {
     environmentId,
     linkedEnvironments,
@@ -206,14 +207,8 @@ export function useComposerContextImport(input: {
     localId: string,
     sourceEnvironmentId: EnvironmentId,
     questionPreparation: ReturnType<typeof holdQuestionAttachmentPreparation> | null,
+    fail: (reason: string) => void,
   ) => {
-    const fail = (reason: string) => {
-      toastManager.add({
-        type: "error",
-        title: m(msg`Couldn't bring ${{ name: record.name }} into this message`),
-        description: m(msg`${{ reason }} Remove the chip or attach the file again.`),
-      });
-    };
     const copiedFile = copiedComposerAttachmentFile(sourceEnvironmentId, record.attachmentId);
     let file = copiedFile;
     if (!file) {
@@ -372,13 +367,21 @@ export function useComposerContextImport(input: {
     const questionPreparation = questionAttachmentTarget
       ? holdQuestionAttachmentPreparation(questionAttachmentTarget)
       : null;
-    await runAttachmentImport(record, localId, sourceEnvironmentId, questionPreparation).finally(
-      () => {
+    const fail = (reason: string) => {
+      invalidatePendingSubmit(attachmentTargetKey);
+      toastManager.add({
+        type: "error",
+        title: m(msg`Couldn't bring ${{ name: record.name }} into this message`),
+        description: m(msg`${{ reason }} Remove the chip or attach the file again.`),
+      });
+    };
+    await runAttachmentImport(record, localId, sourceEnvironmentId, questionPreparation, fail)
+      .catch(() => fail(m(msg("Downloading it from the source failed."))))
+      .finally(() => {
         questionPreparation?.release();
         releaseRequests?.();
         pendingDraftWork.end(importTargetKey);
-      },
-    );
+      });
   };
   const importContextRecords = (
     records: ReadonlyArray<ComposerContextRecord>,

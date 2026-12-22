@@ -12,57 +12,52 @@
     " está disponible. Puede incluir una corrección."
   ],
   "72dea87608e4858d": ["Actualizar a ", ["version"]],
-  "20ebbe09b3eec798": [
-    "Descargando ",
-    ["version"],
-    ". Noli se reiniciará cuando termine la descarga."
-  ],
-  "de907a66b4071bfe": [
-    "Descargando ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). Noli se reiniciará cuando termine la descarga."
-  ],
-  "bf2b26aeee1552f1": [
-    "La versión ",
-    ["version"],
-    " se inició correctamente en este ordenador. Descárgala e instálala para volver a ella."
-  ],
-  "518893f91e445430": ["Descargar ", ["version"]],
-  "60372d4553a730fd": "Consigue otra versión en la página de versiones.",
+  "6c20f0e321c37953": ["Descargando ", ["version"], "."],
+  "c94fd55a1205c79a": ["Descargando ", ["version"], " (", ["percent"], " %)."],
+  "542df728e6d87def": "Busca actualizaciones en la página de versiones.",
   "c53bda742e62e95f": "Abrir versiones",
   "ca065b623cf9a11d": "La política gestionada de tu organización impidió que Noli se iniciara. Envía los detalles de abajo a tu administrador de TI.",
-  "15d2cd3718f98a83": "Noli no pudo iniciarse",
-  "2a1bb6d6e945a5e9": "Copiar detalles",
-  "36376190a4b2e0fa": "Salir",
-  "8ac85f6f6b935f15": "El servidor no escribió ninguna salida.",
+  "4b99117c06a10209": ["Versión ", ["version"], ". Registros: ", ["logDir"]],
   "c67bc755527c0a63": [
     "Versión ",
     ["version"],
     ". Noli lo vuelve a intentar en segundo plano. Registros: ",
     ["logDir"]
   ],
+  "15d2cd3718f98a83": "Noli no pudo iniciarse",
+  "2a1bb6d6e945a5e9": "Copiar detalles",
+  "36376190a4b2e0fa": "Salir",
+  "8ac85f6f6b935f15": "El servidor no escribió ninguna salida.",
+  "dd3854ad496a693a": "Esta versión de Noli no admite el historial de migraciones de la base de datos. Usa la compilación que escribió por última vez en la base de datos o instala una actualización compatible.",
   "4f12f349194f1c68": "El backend de WSL sigue sin estar disponible",
   "9ef9136fccf9d5ea": "Noli usará el backend de Windows en este inicio y volverá a intentar WSL la próxima vez que se abra la app.",
   "1d2cdba7f33a334f": "No se pudo iniciar el backend de WSL",
   "ff0eaa82b1fdf443": "Se usa el backend de Windows para que Noli pueda abrirse. Vuelve a activar el backend de WSL en Ajustes > Compartir y acceso cuando la distro de WSL esté arreglada.",
   "fda8ae0fbfc49c72": "Otro servidor de Noli, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `noli update`. Si el lanzador antiguo no puede actualizarse, ejecuta `noli service uninstall` y, si quieres, reinstálalo con `noli service install` desde una CLI actual. Usa `npx noli@latest` si falta `noli` o está desactualizado, y pasa `--base-dir` con el directorio de Noli del servicio a cada comando. Después vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución.",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "Otro servidor de Noli, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o prueba `noli update`. Si el lanzador antiguo no puede actualizarse, ejecuta `noli service uninstall` y, si quieres, reinstálalo con `noli service install` desde una CLI actual. Usa `npx noli@latest` si falta `noli` o está desactualizado, y pasa `",
+    ["flag"],
+    "` a cada comando. Después vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
+  ],
+  "3530b77cb4d18e38": [
     "El servicio en segundo plano de Noli está usando este directorio de Noli (PID ",
     ["pid"],
     ", puerto ",
     ["port"],
     ", versión ",
     ["version"],
-    "). Detenlo con `noli service uninstall`, pasando `--base-dir` con este directorio de Noli, y vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
+    "). Detenlo con `",
+    ["command"],
+    "` y vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "El servicio en segundo plano de Noli está usando este directorio de Noli (PID ",
     ["pid"],
     ", puerto ",
     ["port"],
-    "). Detenlo con `noli service uninstall`, pasando `--base-dir` con este directorio de Noli, y vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
+    "). Detenlo con `",
+    ["command"],
+    "` y vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
   ],
   "796e5a5dcc616282": [
     "Otro servidor de Noli (por ejemplo, `noli serve` o uno iniciado por SSH) está usando este directorio de Noli (PID ",
@@ -123,22 +118,25 @@
   "8cfcc2b2943aae3e": "Elige una llave de acceso",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Estable",
-  "401d077e95c45668": "¡Estás al día!",
-  "199cc217a5e1db54": ["Noli ", ["version"], " es la versión más reciente disponible."],
-  "bc180ba81f137d59": "Actualización disponible",
-  "d7ea8831ca83b4e8": "Hay una nueva versión de Noli disponible.",
-  "48129a6df6d000aa": ["Noli ", ["version"], " está disponible."],
-  "631bd526d40ad373": ["Estás usando Noli ", ["version"], "."],
-  "716c7a6c7bba40ad": "Descargar",
-  "e821adbeb7085e2f": "Más tarde",
-  "6b1b0f96f8c91702": "Descargando actualización",
-  "e63f527b14f1b31e": "Ya se está descargando una nueva versión de Noli.",
-  "bd636453fb53750d": ["Ya se está descargando Noli ", ["version"], "."],
   "e53efea34895f488": "Actualización lista",
   "e75e36cb5ec2a3c7": "Una nueva versión de Noli está lista para instalarse.",
   "7c87426b8e8ed397": ["Noli ", ["version"], " está listo para instalarse."],
   "8f9e452abc9917b6": "Noli se reiniciará para instalarla. Las tareas en ejecución se interrumpirán.",
   "2a756fa33474e953": "Reiniciar",
+  "e821adbeb7085e2f": "Más tarde",
+  "401d077e95c45668": "¡Estás al día!",
+  "199cc217a5e1db54": ["Noli ", ["version"], " es la versión más reciente disponible."],
+  "c38ec1ad5100c82e": "Se requiere una actualización manual",
+  "48129a6df6d000aa": ["Noli ", ["version"], " está disponible."],
+  "50423d47fe8e463f": "Esta copia no puede instalar actualizaciones. Ejecuta la AppImage directamente o instala el paquete .deb en Ubuntu o Debian.",
+  "9836bb67559ddebc": "Abrir descargas",
+  "bc180ba81f137d59": "Actualización disponible",
+  "d7ea8831ca83b4e8": "Hay una nueva versión de Noli disponible.",
+  "631bd526d40ad373": ["Estás usando Noli ", ["version"], "."],
+  "716c7a6c7bba40ad": "Descargar",
+  "6b1b0f96f8c91702": "Descargando actualización",
+  "e63f527b14f1b31e": "Ya se está descargando una nueva versión de Noli.",
+  "bd636453fb53750d": ["Ya se está descargando Noli ", ["version"], "."],
   "ff98238d55935e08": "Error al buscar actualizaciones",
   "fd5639b545281ae6": "No se pudo buscar actualizaciones.",
   "e370358afa225f8f": [

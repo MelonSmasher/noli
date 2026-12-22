@@ -39,6 +39,8 @@ export const DesktopConfig = Config.all({
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
   noliHome: trimmedString("NOLI_HOME"),
   devServerUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option),
+  /** Development only: its own profile, so side-by-side dev windows don't share one or its lock. */
+  userDataDirectoryOverride: trimmedString("NOLI_DESKTOP_USER_DATA_DIR"),
   appUserModelIdOverride: trimmedString("NOLI_DESKTOP_APP_USER_MODEL_ID"),
   devRemoteNoliServerEntryPath: trimmedString("NOLI_DEV_REMOTE_NOLI_SERVER_ENTRY_PATH"),
   configuredBackendPort: Config.Port("NOLI_PORT").pipe(Config.option),

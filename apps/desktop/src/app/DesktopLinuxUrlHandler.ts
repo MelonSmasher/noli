@@ -124,6 +124,7 @@ export function renderAppImageUrlHandler(input: {
   readonly appImagePath: string;
   readonly executablePath: string;
   readonly pid: number;
+  readonly noliHome: Option.Option<string>;
 }): string {
   return [
     "#!/bin/sh",
@@ -131,6 +132,9 @@ export function renderAppImageUrlHandler(input: {
     `app=${shellWord(input.appImagePath)}`,
     `exe=${shellWord(input.executablePath)}`,
     `pid=${input.pid}`,
+    ...(Option.isSome(input.noliHome)
+      ? [`[ -n "$NOLI_HOME" ] || export NOLI_HOME=${shellWord(input.noliHome.value)}`]
+      : []),
     'if [ -O "/proc/$pid" ] && [ "$(readlink "/proc/$pid/exe")" = "$exe" ]; then',
     '  mount="/proc/$pid/root${exe%/*}"',
     '  APPDIR="$mount" APPIMAGE="$app" "$mount/AppRun" "$@"',
@@ -223,6 +227,7 @@ export const make = Effect.gen(function* () {
         appImagePath,
         executablePath: process.execPath,
         pid: process.pid,
+        noliHome: Option.map(environment.configuredNoliHome, environment.path.resolve),
       });
       const currentScript = yield* fileSystem
         .readFileString(appImageHandlerPath)

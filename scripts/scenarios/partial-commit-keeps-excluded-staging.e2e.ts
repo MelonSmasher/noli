@@ -24,7 +24,7 @@ test(
     await write(laterFile, "still editing\n");
     await write(`${project}/include.txt`, "ready\n");
 
-    await noli.open(thread);
+    await noli.open(thread, { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit", { exact: true }).tap();
     await screen.getByRole("button", "Edit", { exact: true }).tap();
