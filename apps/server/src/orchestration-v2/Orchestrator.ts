@@ -20492,7 +20492,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
         () =>
           Effect.sync(() => {
-            queueDecider = undefined;
+            if (queueDecider === decide) queueDecider = undefined;
           }),
       ),
     ),

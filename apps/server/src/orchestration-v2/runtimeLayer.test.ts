@@ -7400,18 +7400,22 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
-  it.effect("an approved move that stayed refused can be approved again", () =>
+  it.effect.each([
+    { name: "stayed refused", refusals: 5 },
+    { name: "could not be checked", refusals: 0 },
+  ])("an approved move that $name can be approved again", ({ name, refusals }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
       yield* askFirst;
-      const threadId = yield* anyAccountThread("approve-twice");
+      const threadId = yield* anyAccountThread(`approve-twice ${name}`);
       const run = yield* send(threadId, "1");
       let tries = 0;
       yield* holdSession(
         run,
         Effect.sync(() => {
           tries += 1;
-          return tries <= 5;
+          return tries <= refusals;
         }),
       );
       const approve = (name: string) =>
@@ -7427,9 +7431,19 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* firstOffer;
 
       const secondOffer = yield* awaitRollover(threadId, "offered");
+      const readRecords = projections.getThreadRecords;
+      const reads = vi
+        .spyOn(projections, "getThreadRecords")
+        .mockImplementation((id, fields, filter) =>
+          refusals === 0 && fields.includes("checkpoints")
+            ? Effect.die("The disk is full.")
+            : readRecords(id, fields, filter),
+        );
+      yield* Effect.addFinalizer(() => Effect.sync(() => reads.mockRestore()));
       yield* approve("first");
       yield* secondOffer;
-      assert.equal(tries, 5);
+      reads.mockRestore();
+      assert.equal(tries, refusals);
 
       yield* approve("second");
       assert.equal((yield* move).providerInstanceId, accountInstanceId(homeAccount));
@@ -7547,9 +7561,10 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
   );
 
   it.effect.each([
-    { name: "goes on beside a command that may never end", kind: "command" as const },
+    { name: "goes on beside a command", kind: "command" as const },
+    { name: "goes on beside a monitor", kind: "monitor" as const, awaited: true },
     { name: "waits for a background subagent", kind: "subagent" as const },
-  ])("the queue behind a limited turn $name", ({ kind }) =>
+  ])("the queue behind a limited turn $name", ({ kind, awaited }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -7573,13 +7588,13 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
             ],
           });
         });
-      yield* runs([{ taskId: "work", kind }]);
+      yield* runs([{ taskId: "work", kind, ...(awaited ? { awaited } : {}) }]);
       const behind = yield* queueBehind(threadId);
       const next = yield* started(behind);
       const move = yield* awaitMove(run);
       yield* accountOut(workAccount);
       yield* failOnLimit(run);
-      if (kind === "command") {
+      if (kind !== "subagent") {
         yield* Fiber.join(next);
         return;
       }
