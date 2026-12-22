@@ -12,7 +12,6 @@ import {
   PREWALK_PLANNER_DRIVERS,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
-  QUALIFIED_DRIVERS,
   resolveRoutingRole,
   type RoutingPolicy,
   type RoutingRole,
@@ -49,7 +48,7 @@ const AUTO_EFFORT_CAPS = {
   max: msg({ context: "reasoning level" })`Max`,
 } as const satisfies Record<AutoEffortCap, unknown>;
 
-const AUTO_EFFORT_DRIVERS = QUALIFIED_DRIVERS.map((driver) => ProviderDriverKind.make(driver));
+const AUTO_EFFORT_DRIVERS = [...ANY_ACCOUNT_DRIVERS, ProviderDriverKind.make("opencode")];
 
 const isAutoEffortCap = (value: unknown): value is AutoEffortCap =>
   AutoEffortCap.literals.some((cap) => cap === value);
