@@ -242,7 +242,7 @@ it.effect.each([
 it.effect.each([
   {
     name: "glab's answer, without its update notice",
-    answer: "lab.example.test\n\nA new version",
+    answer: "lab.example.test\r\n\r\nA new version",
     host: "lab.example.test",
   },
   { name: "gitlab.com when glab names none", answer: "", host: "gitlab.com" },

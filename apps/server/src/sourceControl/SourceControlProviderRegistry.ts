@@ -103,8 +103,9 @@ export class SourceControlProviderRegistry extends Context.Service<
 const suggestHost =
   (host: string | null) => (items: ReadonlyArray<SourceControlProviderDiscoveryItem>) => {
     if (host === null) return items;
+    const suggested = host.toLowerCase();
     const matches = (item: SourceControlProviderDiscoveryItem) =>
-      Number(Option.exists(item.auth.host, (named) => named.toLowerCase() === host));
+      Number(Option.exists(item.auth.host, (named) => named.toLowerCase() === suggested));
     return items.toSorted((a, b) => matches(b) - matches(a));
   };
 
@@ -464,11 +465,19 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
   /** The hosts a checkout fetches from and pushes to, with null for one that cannot be read. */
   const checkoutRemoteHosts = Effect.fn("SourceControlProviderRegistry.checkoutRemoteHosts")(
     function* (cwd: string) {
-      const handle = yield* vcsRegistry.resolve({ cwd });
-      const { remotes } = yield* handle.driver.listRemotes(cwd);
-      const urls = remotes.flatMap(({ url, pushUrl }) => [url, ...Option.toArray(pushUrl)]);
+      // Read directly: a driver's remote keeps only one of several push addresses.
+      const { stdout } = yield* process.run({
+        operation: "source-control.discovery.publish-remotes",
+        command: "git",
+        args: ["remote", "-v"],
+        cwd,
+        timeoutMs: 5000,
+        maxOutputBytes: 64_000,
+      });
+      const lines = stdout.split(/\r?\n/).filter((line) => line.trim());
       return new Set(
-        urls.map((url) => {
+        lines.map((line) => {
+          const url = line.split(/\s+/)[1] ?? "";
           const known = sourceControlDefinitions.recognizeRemote(url);
           return parseGitRemoteHost(known?.baseUrl ?? url)?.host ?? null;
         }),
@@ -690,8 +699,9 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
               { concurrency: "unbounded" },
             ),
           ),
-          Effect.map((groups) => groups.flat()),
-          Effect.map(suggestHost(remoteHosts?.size === 1 ? [...remoteHosts][0]! : null)),
+          Effect.map((groups) =>
+            groups.flatMap(suggestHost(remoteHosts?.size === 1 ? [...remoteHosts][0]! : null)),
+          ),
           // A CLI installed or signed in since the last check may claim a remote no forge claimed.
           Effect.tap((items) => {
             if (profile || checkout) return Effect.void;

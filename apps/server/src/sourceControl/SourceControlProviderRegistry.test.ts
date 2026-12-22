@@ -87,7 +87,6 @@ function makeRegistry(input: {
   readonly remotes: ReadonlyArray<{
     readonly name: string;
     readonly url: string;
-    readonly pushUrl?: string;
   }>;
   readonly discovery?: ReadonlyArray<SourceControlProviderDiscoverySpec>;
   readonly run?: SourceControlHost.SourceControlHost["Service"]["process"]["run"];
@@ -108,7 +107,7 @@ function makeRegistry(input: {
           const stdout = input.remotes
             .map(
               (remote) =>
-                `${remote.name}\t${remote.url} (fetch)\n${remote.name}\t${remote.pushUrl ?? remote.url} (push)\n`,
+                `${remote.name}\t${remote.url} (fetch)\n${remote.name}\t${remote.url} (push)\n`,
             )
             .join("");
           return Effect.succeed(TestSourceControlHost.processOutput(stdout));
@@ -386,7 +385,7 @@ it.effect(
 
 it.effect("suggests the GitLab server the checkout belongs to, and still offers the others", () =>
   Effect.gen(function* () {
-    const hosts = ["gitlab.com", "work.example.test", "lab.example.test"];
+    const hosts = ["home.example.test", "gitlab.com", "work.example.test", "lab.example.test"];
     const auth = (host: string) => ({
       status: "authenticated" as const,
       account: Option.some("me@" + host),
@@ -394,14 +393,16 @@ it.effect("suggests the GitLab server the checkout belongs to, and still offers 
       detail: Option.none<string>(),
     });
     const offered = Effect.fnUntraced(function* (
-      remotes: ReadonlyArray<string | { readonly url: string; readonly pushUrl: string }>,
+      remotes: ReadonlyArray<string>,
       defaultHost: string | null,
     ) {
       const registry = yield* makeRegistry({
-        remotes: remotes.map((remote, index) => ({
-          name: "remote-" + index,
-          ...(typeof remote === "string" ? { url: remote } : remote),
-        })),
+        remotes: [],
+        run: ({ command, args }) => {
+          assert.deepEqual([command, ...args], ["git", "remote", "-v"]);
+          const lines = remotes.map((url) => `origin\t${url} (push)\n`);
+          return Effect.succeed(TestSourceControlHost.processOutput(lines.join("")));
+        },
         discovery: [
           {
             ...managedCli("gitlab", () => Effect.succeed(null)),
@@ -430,6 +431,7 @@ it.effect("suggests the GitLab server the checkout belongs to, and still offers 
     const work = "git@work.example.test:team/app.git";
     assert.deepEqual(yield* offered([work], "lab.example.test"), [
       "work.example.test",
+      "home.example.test",
       "gitlab.com",
       "lab.example.test",
     ]);
@@ -441,7 +443,8 @@ it.effect("suggests the GitLab server the checkout belongs to, and still offers 
     const lab = "lab.example.test";
     assert.deepEqual(yield* offered([work, other], lab), hosts);
     assert.deepEqual(yield* offered(["git@elsewhere.example.test:a/b.git"], lab), hosts);
-    assert.deepEqual(yield* offered([{ url: work, pushUrl: other }], lab), hosts);
+    // One remote may push to several servers.
+    assert.deepEqual(yield* offered([work, other, work], lab), hosts);
     assert.equal((yield* offered(["git@altssh.gitlab.com:a/b.git"], lab))[0], "gitlab.com");
   }),
 );
