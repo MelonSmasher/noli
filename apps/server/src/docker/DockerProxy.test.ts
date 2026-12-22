@@ -572,7 +572,7 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
                     : { message: "engine trouble" },
               };
             }
-            return { status: method === "DELETE" ? 204 : 404, body: null };
+            return { status: method === "GET" ? 404 : 204, body: null };
           }),
         );
         const context = yield* buildProxy(runtimeDir, { engine });

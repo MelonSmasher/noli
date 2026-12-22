@@ -5,11 +5,13 @@ import {
   EnvironmentId,
   ProjectId,
   ThreadId,
+  type ServerSettings as ServerSettingsValue,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
@@ -199,6 +201,21 @@ const buildResources = Layer.build(
   DockerResources.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
 ).pipe(Effect.map((context) => Context.get(context, DockerResources.DockerResources)));
 
+/** `layerTest` keeps updates but announces none; the watcher follows the announcements. */
+const layerSettings = Layer.effect(
+  ServerSettings.ServerSettingsService,
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const changes = yield* PubSub.unbounded<ServerSettingsValue>();
+    return ServerSettings.ServerSettingsService.of({
+      ...settings,
+      updateSettings: (patch) =>
+        settings.updateSettings(patch).pipe(Effect.tap((next) => PubSub.publish(changes, next))),
+      subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
+    });
+  }),
+).pipe(Layer.provide(ServerSettings.ServerSettingsService.layerTest()));
+
 const buildInventoryWithSettings = (
   engine: DockerEngine.DockerEngine["Service"],
   resources?: DockerResources.DockerResources["Service"],
@@ -212,7 +229,7 @@ const buildInventoryWithSettings = (
       ),
       Layer.provide(Layer.succeed(DockerEngine.DockerEngine, engine)),
       Layer.provide(Layer.succeed(ServerEnvironment.ServerEnvironment, environment)),
-      Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+      Layer.provideMerge(layerSettings),
     ),
   ).pipe(
     Effect.map((context) => ({
@@ -240,7 +257,7 @@ describe("DockerInventory", () => {
 
       const watched = yield* buildInventory(engine);
       yield* watched.acquire;
-      yield* watched.ready;
+      const { state: first } = yield* watched.ready;
 
       daemon.createNetwork("net-app", "app_default");
       daemon.createVolume("app_data", { "com.docker.compose.project": "app" });
@@ -283,10 +300,11 @@ describe("DockerInventory", () => {
         networks: ["net-app", "net-bridge"],
         mounts: ["app_data"],
       });
-      expect(incremental.removedSince(0)).toEqual(
+      // What was on screen and went; `c-tmp` came and went within one batch, so nobody saw it.
+      expect(incremental.removedSince(first.revision)).toEqual(
         expect.arrayContaining([
-          { kind: "container", id: "c-tmp" },
           { kind: "volume", id: "kept" },
+          { kind: "image", id: "sha256:old" },
         ]),
       );
     }).pipe(Effect.scoped),

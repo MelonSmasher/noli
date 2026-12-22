@@ -252,7 +252,7 @@ it("maps current Codex model capability fields", () => {
       label: "Reasoning",
       type: "select",
       options: [
-        { id: "auto", label: "Auto", description: "Picks a level for each new task" },
+        { id: "auto", label: "Auto effort", description: "Picks a level for each new task" },
         { id: "super-high", label: "Super High", isDefault: true },
       ],
       currentValue: "super-high",

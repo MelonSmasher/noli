@@ -419,7 +419,8 @@ function ProjectDetail({
     if (checkProjectAccess(members, gt`Failed to remove project`)) return;
     // Only the volumes the preview listed, on the engine it read: never one made or reached later.
     const removeDockerVolumes = new Map<SidebarProjectGroupMember, DockerProjectVolumesRemoval>();
-    for (const [member, { volumes }] of dockerPrompts) {
+    for (const dockerPrompt of dockerPrompts) {
+      const [member, { volumes }] = dockerPrompt;
       if (
         volumes === null ||
         !readEnvironmentScope(member.environmentId, AuthTerminalOperateScope)
