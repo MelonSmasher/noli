@@ -2063,29 +2063,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   /**
    * Earlier builds wrote the account "any account" chose back to the thread as its pick. A thread
    * whose pick is still that account, and whose first run was routed, asks for "any account" again.
-   * An unread steer names the account its run was on, so it asks for what that run was sent with.
    */
   const unpinRoutedThreadPick = Effect.fn("Orchestrator.unpinRoutedThreadPick")(function* (
     command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
     selection: ModelSelection,
     thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection">,
-    steeredRun: Pick<OrchestrationV2Run, "providerInstanceId" | "accountRoute"> | undefined,
   ) {
-    if (accountIdOfInstance(selection.instanceId) === undefined) return selection;
-    const threadInstanceId = thread.modelSelection.instanceId;
-    // A resumed or moved run was not routed, so the thread's own pick stands in for its route.
-    const steeredPick =
-      steeredRun?.providerInstanceId === selection.instanceId
-        ? (steeredRun.accountRoute?.requestedInstanceId ?? threadInstanceId)
-        : undefined;
-    const steeredWithAny =
-      steeredPick !== undefined && anyAccountDriverOf(steeredPick) !== undefined;
-    if (!steeredWithAny && selection.instanceId !== threadInstanceId) return selection;
-    const requested = steeredWithAny
-      ? steeredPick
-      : (yield* projectionStore
-          .getRun(thread.id, idAllocator.derive.run({ threadId: thread.id, ordinal: 1 }))
-          .pipe(mapDispatchError(command)))?.accountRoute?.requestedInstanceId;
+    if (
+      accountIdOfInstance(selection.instanceId) === undefined ||
+      selection.instanceId !== thread.modelSelection.instanceId
+    ) {
+      return selection;
+    }
+    const firstRun = yield* projectionStore
+      .getRun(thread.id, idAllocator.derive.run({ threadId: thread.id, ordinal: 1 }))
+      .pipe(mapDispatchError(command));
+    const requested = firstRun?.accountRoute?.requestedInstanceId;
     const driver = requested === undefined ? undefined : anyAccountDriverOf(requested);
     if (requested === undefined || driver === undefined) return selection;
     const adapter = yield* providerAdapters
@@ -3206,11 +3199,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.thread.modelSelection,
         threadSelection,
       );
-      // The picker may already have moved ahead of the native conversation.
+      const activeSession = projection.providerSessions.find(
+        (session) => session.id === activeProviderThread?.providerSessionId,
+      );
+      // The picker may already have moved ahead of the native conversation, and "any account" stays
+      // the pick while the router moves the run. A busy session stays up, so the run starts beside it.
       const switchFromActiveProvider =
-        followsCurrent &&
         activeProviderThread !== undefined &&
-        activeProviderThread.providerInstanceId !== queuedRun.providerInstanceId;
+        activeProviderThread.providerInstanceId !== queuedRun.providerInstanceId &&
+        (followsCurrent ||
+          (!freshContext &&
+            !selectionChanged &&
+            (activeSession === undefined ||
+              !(yield* sessionHasBackgroundWork(activeSession, projection.providerThreads)))));
       // Another provider is handed what ran since it last saw the thread, so a provider switch
       // reads the whole history before planning the handoff.
       if (
@@ -4186,14 +4187,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         ),
       );
-      placed.push({ item, run, message, steer, afterRunOrdinal });
+      placed.push({ item, run, message, afterRunOrdinal });
     }
     // Each requeue starts the queue once it commits, so earlier places go first.
     placed.sort(
       (left, right) =>
         left.afterRunOrdinal - right.afterRunOrdinal || left.item.ordinal - right.item.ordinal,
     );
-    for (const { run, message, steer, afterRunOrdinal } of placed) {
+    for (const { run, message, afterRunOrdinal } of placed) {
       yield* dispatchWithReceiptEffect({
         type: "message.dispatch",
         commandId: CommandId.make(`command:unread-steer:${run.id}:${message.id}`),
@@ -4201,9 +4202,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: message.id,
         steerFollowUpOfRunId: run.id,
         steerFollowUpAfterRunOrdinal: afterRunOrdinal,
-        ...(message.followsThreadSelection === true
-          ? {}
-          : { modelSelection: steer?.modelSelection ?? run.modelSelection }),
+        // Names no model: the thread took the steer's pick when it was sent, and a later one wins.
         text: message.text,
         ...(message.context ? { context: message.context } : {}),
         attachments: message.attachments,
@@ -8859,14 +8858,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const ownSelection =
       projection.runs.length === 0
         ? requestedSelection
-        : yield* unpinRoutedThreadPick(
-            command,
-            requestedSelection,
-            projection.thread,
-            command.steerFollowUpOfRunId === undefined
-              ? undefined
-              : projection.runs.find((run) => run.id === command.steerFollowUpOfRunId),
-          );
+        : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
     const runPrewalk =
       command.prewalk ??
       (command.planFirst === true && preRouted === undefined

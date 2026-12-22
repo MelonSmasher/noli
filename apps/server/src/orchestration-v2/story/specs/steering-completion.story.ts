@@ -42,6 +42,11 @@ describe("Spec: Steering & Completion Races", () => {
 
         // Still on turn 1 while running, with the declined steer queued behind it.
         Story.runs(t1, ["running", "queued"]),
+        // It names no model of its own, so it runs on whatever the thread is set to by then.
+        Story.projection(t1, (p) => {
+          const steer = p.messages.find((message) => message.text === "second");
+          assert.isTrue(steer?.followsThreadSelection);
+        }),
 
         // Once turn 1 finishes, the queued steer starts automatically.
         Story.emit(Provider.turnCompleted(t1)),

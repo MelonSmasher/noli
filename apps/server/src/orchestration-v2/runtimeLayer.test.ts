@@ -6586,20 +6586,37 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
-  it.effect("a steer a resumed turn never read goes back to any account", () =>
+  // A turn can run on another account than its thread's pick: routed, resumed, or moved off a limit.
+  it.effect.each([
+    { name: "any account", instanceId: anyClaude.instanceId, resumes: true },
+    { name: "the run's own account", instanceId: accountInstanceId(workAccount), resumes: false },
+    {
+      name: "an account the run is not on",
+      instanceId: accountInstanceId(homeAccount),
+      resumes: true,
+    },
+  ])("a steer no turn read is sent again on the thread's pick: $name", ({ name, ...test }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const threadId = yield* anyAccountThread("unread-steer");
-      const resumed = yield* resume(yield* send(threadId, "1"));
+      const threadId = yield* anyAccountThread(`unread-steer:${name}`);
+      // The first run names its account, so the thread is not one an earlier build pinned.
+      const first = yield* send(threadId, "0", {
+        ...anyClaude,
+        instanceId: accountInstanceId(workAccount),
+      });
+      yield* complete(first);
+      const routed = yield* send(threadId, "1");
+      const steered = test.resumes ? yield* resume(routed) : routed;
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
       const messageId = MessageId.make(`${threadId}:steer`);
       const now = yield* DateTime.now;
       const steer = {
         createdBy: "user" as const,
         creationSource: "web" as const,
         threadId,
-        runId: resumed.id,
-        nodeId: resumed.rootNodeId,
+        runId: steered.id,
+        nodeId: steered.rootNodeId,
         text: "Also update the docs.",
         attachments: [],
         updatedAt: now,
@@ -6610,7 +6627,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
             id: EventId.make(`${messageId}:message`),
             type: "message.updated",
             threadId,
-            runId: resumed.id,
+            runId: steered.id,
             occurredAt: now,
             payload: { ...steer, id: messageId, role: "user", streaming: false, createdAt: now },
           },
@@ -6618,7 +6635,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
             id: EventId.make(`${messageId}:item`),
             type: "turn-item.updated",
             threadId,
-            runId: resumed.id,
+            runId: steered.id,
             occurredAt: now,
             payload: {
               ...steer,
@@ -6626,7 +6643,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
               type: "user_message",
               messageId,
               inputIntent: "steer",
-              providerThreadId: resumed.providerThreadId,
+              providerThreadId: steered.providerThreadId,
               providerTurnId: null,
               nativeItemRef: null,
               parentItemId: null,
@@ -6637,9 +6654,16 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
               completedAt: null,
             },
           },
+          {
+            id: EventId.make(`${messageId}:pick`),
+            type: "thread.model-selection-updated",
+            threadId,
+            occurredAt: now,
+            payload: { ...thread, modelSelection: { ...anyClaude, instanceId: test.instanceId } },
+          },
         ],
       });
-      yield* complete(resumed);
+      yield* complete(steered);
       yield* orchestrator.dispatch({
         type: "queue.resume",
         commandId: CommandId.make(`${threadId}:flush`),
@@ -6647,9 +6671,52 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       });
 
       const projection = yield* orchestrator.getThreadProjection(threadId);
-      const followUp = projection.runs.find((run) => run.userMessageId === messageId);
-      assert.equal(followUp?.accountRoute?.requestedInstanceId, anyClaude.instanceId);
-      assert.equal(projection.thread.modelSelection.instanceId, anyClaude.instanceId);
+      const followUp = projection.runs.find((run) => run.userMessageId === messageId)!;
+      assert.equal(AccountResolver.pickedSelectionOf(followUp).instanceId, test.instanceId);
+      assert.equal(projection.thread.modelSelection.instanceId, test.instanceId);
+    }),
+  );
+
+  it.effect("a queued message that starts on another account resumes the conversation there", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("queued-switch");
+      const first = yield* send(threadId, "1");
+      const now = yield* DateTime.now;
+      const firstThread = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+        (row) => row.id === first.providerThreadId,
+      )!;
+      const nativeThreadRef = {
+        driver: claudeDriver,
+        nativeId: "native-conversation",
+        strength: "strong" as const,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:native`),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: first.providerInstanceId,
+            occurredAt: now,
+            payload: { ...firstThread, nativeThreadRef },
+          },
+        ],
+      });
+      assert.equal((yield* send(threadId, "2")).status, "queued");
+
+      setClaudeAccounts(false);
+      yield* complete(first);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const second = projection.runs[1]!;
+      assert.notEqual(second.status, "queued");
+      assert.equal(second.providerInstanceId, accountInstanceId(homeAccount));
+      assert.deepEqual(
+        projection.providerThreads.find((row) => row.id === second.providerThreadId)
+          ?.nativeThreadRef,
+        nativeThreadRef,
+      );
     }),
   );
 
