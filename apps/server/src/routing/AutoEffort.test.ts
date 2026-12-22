@@ -43,6 +43,7 @@ import {
   type AutoEffortInput,
   layer as layerAutoEffort,
   newUserTask,
+  carriedAutoEffort,
   previousAutoLevel,
   resolveAutoEffort,
 } from "./AutoEffort.ts";
@@ -583,12 +584,22 @@ describe("newUserTask", () => {
     const elsewhereRun = run({
       ordinal: 2,
       modelSelection: { ...otherModel, options: [{ id: "reasoningEffort", value: "low" }] },
-      autoEffort: { optionId: "reasoningEffort", level: "low", reason: "not_a_new_task" },
+      autoEffort: { optionId: "reasoningEffort", level: "low", reason: "judged" },
     });
-    expect(
-      previousAutoLevel([previous, { ...elsewhereRun, fallback } as OrchestrationV2Run], later),
-    ).toBe("high");
+    const moved = { ...elsewhereRun, fallback } as OrchestrationV2Run;
+    expect(previousAutoLevel([previous, moved], later)).toBe("high");
     expect(previousAutoLevel([previous, elsewhereRun], later)).toBeUndefined();
+    // A wake after the move repeats the moved run's selection, there or on the thread's own model.
+    const wake = { ...elsewhereRun, autoEffort: carriedAutoEffort(elsewhereRun) };
+    expect(wake.autoEffort).toEqual({
+      optionId: "reasoningEffort",
+      level: "low",
+      reason: "not_a_new_task",
+      kept: true,
+    });
+    expect(previousAutoLevel([previous, wake as OrchestrationV2Run], later)).toBe("high");
+    const sameModelWake = { ...previous, ordinal: 2, autoEffort: carriedAutoEffort(previous) };
+    expect(previousAutoLevel([previous, sameModelWake as OrchestrationV2Run], later)).toBe("high");
     // A default that stood in was not Auto's choice.
     const stoodIn = {
       ...previous,

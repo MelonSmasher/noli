@@ -2081,7 +2081,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (message) => message.id === run.userMessageId && isBufferedProviderNotification(message),
         ),
       );
-      if (onlyWakesSince) return moved.modelSelection;
+      if (onlyWakesSince) return { selection: moved.modelSelection, ranAs: moved };
     }
     const pickedDriver =
       anyAccountDriverOf(picked.instanceId) ??
@@ -2089,9 +2089,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.map((adapter) => adapter.driver),
         Effect.orElseSucceed(() => undefined),
       ));
-    return pickedDriver === own.driver
-      ? { ...picked, instanceId: own.providerInstanceId }
-      : ran.at(-1)?.modelSelection;
+    if (pickedDriver === own.driver) {
+      return { selection: { ...picked, instanceId: own.providerInstanceId } };
+    }
+    const latest = ran.at(-1);
+    return latest === undefined ? undefined : { selection: latest.modelSelection, ranAs: latest };
   });
 
   const mapDelegatedCompletionError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -8834,12 +8836,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const requestedSelection = command.modelSelection ?? projection.thread.modelSelection;
     // A thread created by this command is not stored yet, and has no first run to read.
-    const wakeSelection = isBufferedProviderNotification(command)
+    const wake = isBufferedProviderNotification(command)
       ? yield* wakeOwnSelection(projection).pipe(mapDispatchError(command))
       : undefined;
+    const wakeAutoEffort =
+      wake?.ranAs === undefined ? undefined : AutoEffort.carriedAutoEffort(wake.ranAs);
     const ownSelection =
-      wakeSelection !== undefined
-        ? wakeSelection
+      wake !== undefined
+        ? wake.selection
         : projection.runs.length === 0
           ? requestedSelection
           : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
@@ -9617,6 +9621,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
+        ...(wakeAutoEffort === undefined ? {} : { autoEffort: wakeAutoEffort }),
         ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
@@ -9831,6 +9836,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   .pipe(Effect.orElseSucceed(() => Option.none())),
               )?.workspaceRoot,
           });
+    const carriedAutoEffort = fallbackAutoEffort?.record ?? wakeAutoEffort;
     const threadSelection = leavesThreadPick(command, command)
       ? projection.thread.modelSelection
       : command.fallback === undefined
@@ -10098,7 +10104,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
-        ...(fallbackAutoEffort === undefined ? {} : { autoEffort: fallbackAutoEffort.record }),
+        ...(carriedAutoEffort === undefined ? {} : { autoEffort: carriedAutoEffort }),
         ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
         ...(dispatchMode.type === "defer_start" && dispatchMode.workspaceStrategy !== undefined
           ? { workspacePreparation: dispatchMode.workspaceStrategy }
@@ -10960,7 +10966,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
       ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
-      ...(fallbackAutoEffort === undefined ? {} : { autoEffort: fallbackAutoEffort.record }),
+      ...(carriedAutoEffort === undefined ? {} : { autoEffort: carriedAutoEffort }),
       ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),

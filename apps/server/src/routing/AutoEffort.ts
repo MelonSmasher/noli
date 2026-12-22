@@ -435,9 +435,23 @@ export const newUserTask = (
   };
 };
 
+/** For a run that repeats an earlier one's concrete selection: the record of its `auto` level. */
+export const carriedAutoEffort = (
+  run: Pick<OrchestrationV2Run, "autoEffort">,
+): OrchestrationV2RunAutoEffort | undefined =>
+  run.autoEffort === undefined
+    ? undefined
+    : {
+        optionId: run.autoEffort.optionId,
+        ...(run.autoEffort.level === undefined ? {} : { level: run.autoEffort.level }),
+        reason: "not_a_new_task",
+        ...(autoChoseLevel(run.autoEffort) ? { kept: true } : {}),
+      };
+
 /**
  * The level Auto effort chose on the thread's latest earlier run of the same model. A run
- * stopped before its level settled, and a usage fallback to another model, say nothing about it.
+ * stopped before its level settled, and a usage fallback to another model or a wake there, say
+ * nothing about it.
  */
 export const previousAutoLevel = (
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -461,7 +475,8 @@ export const previousAutoLevel = (
     if (sameModel && !unsettled) {
       return autoEffort !== undefined && autoChoseLevel(autoEffort) ? autoEffort.level : undefined;
     }
-    if (candidate.freshContext === true || (!unsettled && candidate.fallback === undefined)) {
+    const automatic = candidate.fallback !== undefined || autoEffort?.reason === "not_a_new_task";
+    if (candidate.freshContext === true || (!unsettled && !automatic)) {
       return undefined;
     }
   }
