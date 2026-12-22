@@ -18,7 +18,8 @@ import { vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
-import { migrationManifest, runMigrations } from "./Migrations.ts";
+import { migrationManifest } from "./Migrations.ts";
+import { runMigrations } from "./NoliMigrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 
 const workerData = vi.hoisted((): Array<unknown> => []);

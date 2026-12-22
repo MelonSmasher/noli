@@ -148,5 +148,15 @@
     "file": "apps/server/src/server.ts",
     "symbol": "acpRegistryCatalogLayer",
     "purpose": "Provide the guarded ACP registry catalog from provider/qualifiedDrivers.ts instead of AcpRegistrySupport.layerFromHost: registry search, install and uninstall are refused while acpRegistry is not qualified"
+  },
+  {
+    "file": "apps/server/src/persistence/Sqlite.ts",
+    "symbol": "NoliMigrations.hasPendingMigrations, NoliMigrations.runMigrations",
+    "purpose": "Back up once, move rows earlier builds left in upstream's ledger as 136 to 142 into noli_migrations, then run upstream's migrations and Noli's. Any upstream check that reads the ledger before this (v0.1.17: checkMigrations, checkDatabaseFile) must ignore those rows"
+  },
+  {
+    "file": "apps/server/scripts/migrate-dev-db.ts",
+    "symbol": "NoliMigrations.runMigrations",
+    "purpose": "Run Noli's migrations on the dev snapshot too"
   }
 ]
