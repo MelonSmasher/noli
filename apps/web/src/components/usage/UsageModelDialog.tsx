@@ -85,6 +85,7 @@ export function UsageModelDialog({
             <ProviderInstanceIcon
               driverKind={presentation.driverKind}
               displayName={presentation.label}
+              model={model.model}
               iconClassName="size-5"
             />
             <DialogTitle>{model.model}</DialogTitle>

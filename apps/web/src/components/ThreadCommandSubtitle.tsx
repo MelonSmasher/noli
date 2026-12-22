@@ -40,6 +40,7 @@ export function ThreadCommandSubtitle(props: {
   worktreePath: string | null;
   isCurrent: boolean;
   driverKind?: ProviderDriverKind | null;
+  model?: string | undefined;
   providerDisplayName?: string | null;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
@@ -99,6 +100,7 @@ export function ThreadCommandSubtitle(props: {
           <ProviderInstanceIcon
             driverKind={props.driverKind}
             displayName={props.providerDisplayName ?? props.driverKind}
+            model={props.model}
             acpRegistryAgentId={props.acpRegistryAgentId}
             acpRegistryIconUrl={props.acpRegistryIconUrl}
             iconClassName="size-3 shrink-0 opacity-70"

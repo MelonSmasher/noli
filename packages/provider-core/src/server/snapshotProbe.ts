@@ -208,8 +208,11 @@ export function providerModelsFromSettings(
   customModels: ReadonlyArray<CustomModelSetting>,
   customModelCapabilities: ModelCapabilities | null,
 ): ReadonlyArray<ServerProviderModel> {
-  const builtInModels = withModelLabels(reportedModels);
   const entries = readCustomModelEntries(customModels);
+  const builtInModels = withModelLabels(
+    reportedModels,
+    entries.map((entry) => entry.name),
+  );
   if (entries.length === 0) return builtInModels;
 
   const nameOverrides = new Map(

@@ -21,6 +21,7 @@ import {
 
 import { cn } from "~/lib/utils";
 import { providerClients } from "../settings/providerDriverMeta";
+import { modelMakerIcon } from "./modelMakerIcon";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
 import {
   AcpRegistryAgentIcon,
@@ -55,17 +56,22 @@ const BUNDLED_LOGO_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>
 };
 
 /** The logo's own color, or null for logos that swap between black and white per theme. */
-export function providerLogoColor(driverKind: ProviderDriverKind): string | null {
+export function providerLogoColor(driverKind: ProviderDriverKind, model?: string): string | null {
+  const makerFill = modelMakerIcon(model)?.fill;
+  if (makerFill) return makerFill.light;
   const fill = providerClients.get(driverKind)?.icon?.fill;
   if (fill) return fill.light === fill.dark ? fill.light : null;
   return BUNDLED_LOGO_COLOR_BY_PROVIDER[driverKind] ?? null;
 }
 
-export function providerTextColor(driverKind: ProviderDriverKind): {
+export function providerTextColor(
+  driverKind: ProviderDriverKind,
+  model?: string,
+): {
   readonly className?: string;
   readonly style?: CSSProperties;
 } {
-  const icon = providerClients.get(driverKind)?.icon;
+  const icon = modelMakerIcon(model) ?? providerClients.get(driverKind)?.icon;
   if (icon) {
     return {
       className: "text-(--icon-light) dark:text-(--icon-dark)",
@@ -91,6 +97,11 @@ function resolveProviderInstanceAcpRegistryIconUrl(input: {
 export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   driverKind: ProviderDriverKind;
   displayName: string;
+  /**
+   * The id of the model this icon stands for. Its maker's logo replaces the provider's, where the
+   * maker has one here. Leave it out where the icon stands for the provider itself.
+   */
+  model?: string | undefined;
   accentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
@@ -110,7 +121,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   indicatorBackground?: string;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
-  const packageIcon = providerClients.get(props.driverKind)?.icon;
+  const makerIcon = modelMakerIcon(props.model);
+  const packageIcon = makerIcon ?? providerClients.get(props.driverKind)?.icon;
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
   const accentColor = normalizeProviderAccentColor(props.accentColor);
   const accentStyle = accentColor
@@ -121,9 +133,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
     : undefined;
   const badgeContent = props.badgeContent ?? "initials";
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
-  const isAcpRegistry = props.driverKind === "acpRegistry";
+  const isAcpRegistry = !makerIcon && props.driverKind === "acpRegistry";
   // A custom OpenAI-compatible endpoint has no brand: show its name, marked with the protocol.
-  const isCustomEndpoint = props.driverKind === "openaiCompatible";
+  const isCustomEndpoint = !makerIcon && props.driverKind === "openaiCompatible";
   const [firstGlyph, ...restGlyphs] = isCustomEndpoint
     ? providerInstanceGlyphs(providerInstanceInitials(props.displayName))
     : [];

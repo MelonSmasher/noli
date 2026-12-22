@@ -1,3 +1,4 @@
+import { formatModelSlugName } from "@noli/shared/model";
 import { T, Var, msg, select, useGT, useMessages, type Msg } from "gt-react";
 import { textDirection } from "~/textDirection";
 import { runStopReasonLabel } from "@noli/client-runtime/contract-labels";
@@ -81,7 +82,7 @@ import {
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 import { formatShortTimestamp } from "../../timestampFormat";
-import { getTriggerDisplayModelName } from "./providerIconUtils";
+import { getTriggerDisplayModelName, subagentModelId } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -259,6 +260,7 @@ function isoOrNull(value: DateTime.Utc | null | undefined): string | null {
 
 function SubagentAvatar({
   driver,
+  model,
   displayName,
   iconUrl,
   accentColor,
@@ -268,6 +270,7 @@ function SubagentAvatar({
   plain,
 }: {
   driver?: ProviderDriverKind | undefined;
+  model?: string | undefined;
   displayName?: string | undefined;
   iconUrl?: string | undefined;
   accentColor?: string | undefined;
@@ -292,6 +295,7 @@ function SubagentAvatar({
         <ProviderInstanceIcon
           driverKind={driver}
           displayName={displayName ?? driver}
+          model={model}
           accentColor={accentColor}
           acpRegistryIconUrl={iconUrl}
           showBadge={showBadge}
@@ -330,6 +334,7 @@ export function EnvironmentSubagentAvatar({
   environmentId: EnvironmentId;
   providerInstanceId: ProviderInstanceId;
   driver?: ProviderDriverKind | undefined;
+  model?: string | undefined;
   /** A task in a linked environment runs a provider instance there; its driver here is only a label. */
   remote?: OrchestrationV2RemoteTaskChild | undefined;
   status?: OrchestrationV2TurnItem["status"] | undefined;
@@ -648,6 +653,7 @@ function SubagentTimelineLink(props: {
         environmentId={props.parentRef.environmentId}
         providerInstanceId={props.providerInstanceId}
         driver={props.driver}
+        model={subagentModelId(agent)}
         remote={remote}
         plain
       />
@@ -822,7 +828,9 @@ export function useModelSwitchNote(
   const describe = (selection: ModelSelection, effort: string | undefined) => {
     const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
     const model = provider?.models.find((candidate) => candidate.slug === selection.model);
-    const modelName = model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
+    const modelName = model
+      ? getTriggerDisplayModelName(model, provider?.driver)
+      : formatModelSlugName(selection.model);
     return [change.modelChanged ? modelName : null, effort].filter(Boolean).join(" ");
   };
   const { from, to } = modelSwitch;
@@ -843,7 +851,9 @@ export function useFallbackTargetLabel(
   const { to, step } = target;
   const provider = providers.find((candidate) => candidate.instanceId === to.instanceId);
   const model = provider?.models.find((candidate) => candidate.slug === to.model);
-  const modelName = model ? getTriggerDisplayModelName(model, provider?.driver) : to.model;
+  const modelName = model
+    ? getTriggerDisplayModelName(model, provider?.driver)
+    : formatModelSlugName(to.model);
   const instanceName = provider?.displayName ?? to.instanceId;
   return step === "account"
     ? instanceName
@@ -895,7 +905,9 @@ export function AccountSwitchRow(props: {
 function selectionModelName(selection: ModelSelection, providers: ReadonlyArray<ServerProvider>) {
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
   const model = provider?.models.find((candidate) => candidate.slug === selection.model);
-  return model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
+  return model
+    ? getTriggerDisplayModelName(model, provider?.driver)
+    : formatModelSlugName(selection.model);
 }
 
 /**
@@ -1006,10 +1018,11 @@ function HandoffEndpoint(props: {
     providerModel !== undefined
       ? getTriggerDisplayModelName(providerModel, entry?.driverKind)
       : model !== undefined && model.length > 0
-        ? model
+        ? formatModelSlugName(model)
         : (entry?.displayName ?? props.instanceId);
   const labelColor = providerTextColor(
     entry?.driverKind ?? ProviderDriverKind.make(props.instanceId),
+    model,
   );
   return (
     <SharedTooltipTrigger
@@ -1021,6 +1034,7 @@ function HandoffEndpoint(props: {
           <ProviderInstanceIcon
             driverKind={entry?.driverKind ?? ProviderDriverKind.make(props.instanceId)}
             displayName={entry?.displayName ?? props.instanceId}
+            model={model}
             accentColor={entry?.accentColor}
             acpRegistryAgentId={entry?.acpRegistryAgentId}
             acpRegistryIconUrl={entry?.acpRegistryIconUrl}

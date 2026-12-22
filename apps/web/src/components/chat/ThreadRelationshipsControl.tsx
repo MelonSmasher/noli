@@ -123,6 +123,7 @@ import {
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
 } from "./threadDetailsPanelStyles";
+import { subagentModelId } from "./providerIconUtils";
 
 const THREAD_LINEAGE_INITIAL_COUNT = 6;
 const THREAD_LINEAGE_PAGE_COUNT = 12;
@@ -372,6 +373,7 @@ function RemoteSubagentRow(props: {
           <ThreadRelationshipIcon
             // The task's own driver here is only a "remote" label.
             driver={props.provider?.driver}
+            model={subagentModelId(props.agent)}
             provider={props.provider}
             anyInstanceBadge={props.anyInstanceBadge}
             fallbackIcon={GhostIcon}
@@ -1022,10 +1024,12 @@ export function ThreadRelationshipsPanel(props: {
     ) : (
       <LineageTooltipContent title={threadTitle} hint={hint} />
     );
+    const relationshipModel = subagentModelId(display ?? agent);
     const relationshipContent = (
       <>
         <ThreadRelationshipIcon
           driver={isSubagent && !isParent ? providerDriver : undefined}
+          model={relationshipModel}
           provider={provider}
           providerEntries={providerEntries}
           fallbackIcon={RelationshipIcon}

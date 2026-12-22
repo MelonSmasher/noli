@@ -55,6 +55,7 @@ export function threadRelationshipStatusLabel(
 
 export function ThreadRelationshipIcon({
   driver,
+  model,
   provider,
   providerEntries = [],
   anyInstanceBadge = hasInstanceBadge(providerEntries),
@@ -62,6 +63,7 @@ export function ThreadRelationshipIcon({
   fallbackIcon: FallbackIcon = GhostIcon,
 }: {
   driver?: ProviderDriverKind | undefined;
+  model?: string | undefined;
   provider?: ServerProvider | undefined;
   providerEntries?: ReadonlyArray<ProviderInstanceEntry>;
   /** For rows that can't take `providerEntries` but sit in the same list as rows that do. */
@@ -80,6 +82,7 @@ export function ThreadRelationshipIcon({
         <ProviderInstanceIcon
           driverKind={driver}
           displayName={entry?.displayName ?? provider?.displayName ?? driver}
+          model={model}
           accentColor={entry?.accentColor}
           acpRegistryAgentId={entry?.acpRegistryAgentId}
           acpRegistryIconUrl={entry?.acpRegistryIconUrl ?? provider?.iconUrl}

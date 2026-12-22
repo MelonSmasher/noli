@@ -7,7 +7,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@noli/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { modelSelectionsEqual, pickModelSelection } from "@noli/shared/model";
+import { formatModelSlugName, modelSelectionsEqual, pickModelSelection } from "@noli/shared/model";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, ChevronUpIcon, RotateCcwIcon } from "lucide-react";
 import { Activity, createContext, type ReactNode, useLayoutEffect, useRef } from "react";
@@ -106,7 +106,11 @@ export function ComposerPlanningModel({
     model: shown.model,
     options: modelOptionsByInstance.get(shown.instanceId) ?? [],
   });
-  const label = selection ? (model ? getDisplayModelName(model) : shown.model) : threadLabel;
+  const label = selection
+    ? model
+      ? getDisplayModelName(model)
+      : formatModelSlugName(shown.model)
+    : threadLabel;
   const detail = selection && entry ? [entry.displayName, label].join(" · ") : label;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);

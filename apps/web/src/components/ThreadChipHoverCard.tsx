@@ -1,3 +1,4 @@
+import { formatModelSlugName } from "@noli/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@noli/contracts";
 import { resolveProviderInstanceDisplayName } from "@noli/client-runtime/state/provider-instance-display";
@@ -9,7 +10,7 @@ import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePull
 import { useQuietThreadShell, type useProject } from "~/state/entities";
 import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "~/state/server";
 import { textDirection } from "~/textDirection";
-import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
+import { getTriggerDisplayModelName, modelOnInstance } from "./chat/providerIconUtils";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadHoverCard } from "./ThreadHoverCard";
@@ -49,7 +50,7 @@ export function ThreadChipHoverCard(props: {
     : undefined;
   const modelLabel = model
     ? getTriggerDisplayModelName(model, provider?.driver)
-    : shell?.modelSelection.model.trim();
+    : shell && formatModelSlugName(shell.modelSelection.model.trim());
   return (
     <ThreadHoverCard
       title={props.title}
@@ -91,6 +92,7 @@ export function ThreadChipHoverCard(props: {
           <ProviderInstanceIcon
             driverKind={provider.driver}
             displayName={resolveProviderInstanceDisplayName(provider)}
+            model={shell ? modelOnInstance(shell.modelSelection, instanceId) : undefined}
             acpRegistryIconUrl={provider.iconUrl}
             iconClassName="size-3 shrink-0 opacity-60"
           />

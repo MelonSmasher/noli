@@ -8,7 +8,7 @@ import {
   type OrchestrationProjectShell,
   type ServerProvider,
 } from "@noli/contracts";
-import { formatModelSlugName, resolveSelectableModel } from "@noli/shared/model";
+import { formatModelSlugName, modelMaker, resolveSelectableModel } from "@noli/shared/model";
 import { fileDisplayName } from "@noli/shared/path";
 import { graphemeCutIndex, trimCutPrefix } from "@noli/shared/String";
 import { resolveModelShortName } from "../providerClients.ts";
@@ -155,7 +155,10 @@ export function resolveSubagentMetadata(
     ? reportedLabel
         .replace(
           new RegExp(
-            `^${qualifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*[.:/-]\\s*|\\s+)`,
+            // "Mistral 5 Nano" under Mistral is the model's whole name, unlike "Mistral: 5 Nano".
+            `^${qualifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${
+              modelMaker(slug) === null ? "(?:\\s*[.:/-]\\s*|\\s+)" : "\\s*[:/]\\s*"
+            }`,
             "iu",
           ),
           "",

@@ -4454,6 +4454,7 @@ export default function ChatView(props: ChatViewProps) {
                             {showProviderSubagentBar ? (
                               <ProviderSubagentBar
                                 provider={selectedProviderEntry ?? null}
+                                model={activeThread?.modelSelection.model}
                                 showInstanceBadge={
                                   selectedProviderEntry !== undefined &&
                                   pickerShowsInstanceBadge(
