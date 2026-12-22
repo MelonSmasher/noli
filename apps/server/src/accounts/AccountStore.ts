@@ -255,6 +255,18 @@ const fleetFieldsOf = (account: AccountRecord): FleetAccountFields => ({
   ...(account.endpoint === undefined ? {} : { endpoint: account.endpoint }),
 });
 
+/** This machine's context windows, while the shared endpoint leaves them out for an older member. */
+const keptContextWindows = (
+  local: AccountEndpoint | undefined,
+  shared: AccountEndpoint | undefined,
+): Pick<AccountRecord, "endpoint"> =>
+  shared !== undefined &&
+  shared.contextWindows === undefined &&
+  local?.contextWindows !== undefined &&
+  local.baseUrl === shared.baseUrl
+    ? { endpoint: { ...shared, contextWindows: local.contextWindows } }
+    : {};
+
 /**
  * The accounts this machine shows: accounts.json, under what the fleet journal resolved. Shared
  * fields come from the journal; state and credential generation stay this machine's, and an
@@ -281,7 +293,12 @@ export const overlayFleetAccounts = (
     } else if (entry.withdrawnBy === author) {
       result.push({ ...account, scope: "this_machine" });
     } else {
-      result.push({ ...account, ...entry.fields, scope: "fleet" });
+      result.push({
+        ...account,
+        ...entry.fields,
+        ...keptContextWindows(account.endpoint, entry.fields?.endpoint),
+        scope: "fleet",
+      });
     }
   }
   for (const entry of shared.values()) {
@@ -386,7 +403,7 @@ const make = Effect.gen(function* () {
     return account ?? (yield* new AccountNotFoundError({ accountId: id }));
   });
 
-  /** The endpoint's model ids from its `/models`, asked only when the user adds or refreshes. */
+  /** The endpoint's models and their context windows from its `/models`, asked only when the user adds or refreshes. */
   const listEndpointModels = Effect.fnUntraced(function* (baseUrl: string, apiKey: string) {
     const models = yield* TEXT_GENERATOR_DRIVERS.openaiCompatible
       .listModels({ baseUrl, apiKey, label: new URL(baseUrl).host })
@@ -394,10 +411,17 @@ const make = Effect.gen(function* () {
         Effect.provideService(HttpClient.HttpClient, http),
         Effect.mapError((cause) => new AccountEndpointError({ detail: cause.detail, cause })),
       );
-    return models
-      .map((model) => model.id)
-      .filter((model) => model.length <= 256)
+    const kept = models
+      .filter((model) => model.id.length <= 256)
       .slice(0, ACCOUNT_ENDPOINT_MAX_MODELS);
+    return {
+      models: kept.map((model) => model.id),
+      contextWindows: Object.fromEntries(
+        kept.flatMap(({ id, contextWindow }) =>
+          contextWindow === undefined ? [] : [[id, contextWindow] as const],
+        ),
+      ),
+    };
   });
 
   /** Why an endpoint account cannot be shared with the fleet now, if it cannot. */
@@ -431,7 +455,7 @@ const make = Effect.gen(function* () {
         ? {
             api: "openaiCompatible",
             baseUrl: input.baseUrl,
-            models: yield* listEndpointModels(input.baseUrl, Redacted.value(input.apiKey)),
+            ...(yield* listEndpointModels(input.baseUrl, Redacted.value(input.apiKey))),
           }
         : undefined;
     const account = yield* writer.withPermits(1)(
@@ -498,18 +522,29 @@ const make = Effect.gen(function* () {
     refreshModels,
     ...patch
   }) {
-    const models = refreshModels === true ? yield* refreshedModels(id) : undefined;
+    const listed = refreshModels === true ? yield* refreshedModels(id) : undefined;
     return yield* writer.withPermits(1)(
       Effect.gen(function* () {
         const previous = yield* find(id);
         const next: AccountRecord = {
           ...previous,
           ...patch,
-          ...(models !== undefined && previous.endpoint !== undefined
-            ? { endpoint: { ...previous.endpoint, models } }
+          ...(listed !== undefined && previous.endpoint !== undefined
+            ? { endpoint: { ...previous.endpoint, ...listed } }
             : {}),
         };
-        if (canonicalJson(next) === canonicalJson(previous)) return previous;
+        if (canonicalJson(next) === canonicalJson(previous)) {
+          // The journal may still lack context windows it left out for a member since updated.
+          if (
+            listed !== undefined &&
+            next.scope === "fleet" &&
+            next.endpoint !== undefined &&
+            (yield* persisted(endpointShareRefusal(next.endpoint))) === undefined
+          ) {
+            yield* persisted(share(previous, next));
+          }
+          return previous;
+        }
         if (next.scope === "fleet" && next.endpoint !== undefined) {
           const refusal = yield* persisted(endpointShareRefusal(next.endpoint));
           if (refusal !== undefined) {

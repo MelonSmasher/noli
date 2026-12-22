@@ -154,6 +154,16 @@ export const AccountEndpoint = Schema.Struct({
   models: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(256))).check(
     Schema.isMaxLength(ACCOUNT_ENDPOINT_MAX_MODELS),
   ),
+  /**
+   * Context window by model id, for the models whose listing states one. `{}` means none did;
+   * absent means never read, or left out for a fleet member too old for it.
+   */
+  contextWindows: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
+    ).check(Schema.isMaxProperties(ACCOUNT_ENDPOINT_MAX_MODELS)),
+  ),
 });
 export type AccountEndpoint = typeof AccountEndpoint.Type;
 
