@@ -78,16 +78,18 @@ const IDENTITY_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/oauth/mcp/token",
 ]);
 
-/** Fleet replication answers only a controller this server granted `control_fleet_sync`. */
-const fleetSyncGranted = (controllerId: string) =>
-  Effect.flatMap(MeshControl.MeshControl, (control) => control.status).pipe(
-    Effect.map((status) =>
-      status.controllers.some(
-        (grant) => grant.controller_id === controllerId && grant.role === "control_fleet_sync",
-      ),
-    ),
-    Effect.orElseSucceed(() => false),
-  );
+/**
+ * The path as the router will match it: decoded, slashes collapsed, no trailing one. Comparing the
+ * path as sent would let another spelling of a refused path through. Null when it cannot be decoded.
+ */
+const routedPath = (url: string): string | null => {
+  try {
+    const path = decodeURIComponent(url.split(/[?#;]/, 1)[0] ?? "").replace(/\/{2,}/g, "/");
+    return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  } catch {
+    return null;
+  }
+};
 
 export const layerIngressGate = HttpRouter.middleware(
   (httpEffect) =>
@@ -95,12 +97,13 @@ export const layerIngressGate = HttpRouter.middleware(
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
         const peer = ingress.peerOf(request);
         if (Option.isNone(peer)) return httpEffect;
-        const path = request.url.split("?", 1)[0] ?? "";
+        const path = routedPath(request.url);
+        if (path === null) return Effect.succeed(notFound);
         if (peer.value.forwarded === true && IDENTITY_ONLY_PATHS.has(path)) {
           return Effect.succeed(notFound);
         }
         if (path === FLEET_REPLICA_PATH) {
-          return Effect.flatMap(fleetSyncGranted(peer.value.controllerId), (granted) =>
+          return Effect.flatMap(MeshControl.fleetSyncGranted(peer.value.controllerId), (granted) =>
             granted ? httpEffect : Effect.succeed(notFound),
           );
         }
