@@ -87,6 +87,7 @@ function makeRegistry(input: {
   readonly remotes: ReadonlyArray<{
     readonly name: string;
     readonly url: string;
+    readonly pushUrl?: string;
   }>;
   readonly discovery?: ReadonlyArray<SourceControlProviderDiscoverySpec>;
   readonly run?: SourceControlHost.SourceControlHost["Service"]["process"]["run"];
@@ -107,7 +108,7 @@ function makeRegistry(input: {
           const stdout = input.remotes
             .map(
               (remote) =>
-                `${remote.name}\t${remote.url} (fetch)\n${remote.name}\t${remote.url} (push)\n`,
+                `${remote.name}\t${remote.url} (fetch)\n${remote.name}\t${remote.pushUrl ?? remote.url} (push)\n`,
             )
             .join("");
           return Effect.succeed(TestSourceControlHost.processOutput(stdout));
@@ -393,11 +394,14 @@ it.effect("suggests the GitLab server the checkout belongs to, and still offers 
       detail: Option.none<string>(),
     });
     const offered = Effect.fnUntraced(function* (
-      remotes: ReadonlyArray<string>,
+      remotes: ReadonlyArray<string | { readonly url: string; readonly pushUrl: string }>,
       defaultHost: string | null,
     ) {
       const registry = yield* makeRegistry({
-        remotes: remotes.map((url, index) => ({ name: "remote-" + index, url })),
+        remotes: remotes.map((remote, index) => ({
+          name: "remote-" + index,
+          ...(typeof remote === "string" ? { url: remote } : remote),
+        })),
         discovery: [
           {
             ...managedCli("gitlab", () => Effect.succeed(null)),
@@ -426,16 +430,19 @@ it.effect("suggests the GitLab server the checkout belongs to, and still offers 
     const work = "git@work.example.test:team/app.git";
     assert.deepEqual(yield* offered([work], "lab.example.test"), [
       "work.example.test",
-      "lab.example.test",
       "gitlab.com",
+      "lab.example.test",
     ]);
     // Without remotes, glab's own default; without either, the order is left alone.
     assert.equal((yield* offered([], "lab.example.test"))[0], "lab.example.test");
     assert.deepEqual(yield* offered([], null), hosts);
-    // Remotes that disagree, or a server nobody is signed in to, suggest nothing.
+    // Remotes that disagree, or a server nobody is signed in to, suggest nothing, not the default.
     const other = "https://gitlab.com/team/app.git";
-    assert.deepEqual(yield* offered([work, other], null), hosts);
-    assert.deepEqual(yield* offered(["git@elsewhere.example.test:a/b.git"], null), hosts);
+    const lab = "lab.example.test";
+    assert.deepEqual(yield* offered([work, other], lab), hosts);
+    assert.deepEqual(yield* offered(["git@elsewhere.example.test:a/b.git"], lab), hosts);
+    assert.deepEqual(yield* offered([{ url: work, pushUrl: other }], lab), hosts);
+    assert.equal((yield* offered(["git@altssh.gitlab.com:a/b.git"], lab))[0], "gitlab.com");
   }),
 );
 

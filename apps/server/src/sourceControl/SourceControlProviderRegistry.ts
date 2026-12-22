@@ -101,10 +101,10 @@ export class SourceControlProviderRegistry extends Context.Service<
 
 /** Puts a host's destinations first: the dialog suggests the first ready one, the user confirms. */
 const suggestHost =
-  (items: ReadonlyArray<SourceControlProviderDiscoveryItem>) => (host: string | null) => {
+  (host: string | null) => (items: ReadonlyArray<SourceControlProviderDiscoveryItem>) => {
     if (host === null) return items;
     const matches = (item: SourceControlProviderDiscoveryItem) =>
-      Number(Option.contains(item.auth.host, host));
+      Number(Option.exists(item.auth.host, (named) => named.toLowerCase() === host));
     return items.toSorted((a, b) => matches(b) - matches(a));
   };
 
@@ -461,15 +461,20 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
             ),
         ).pipe(Effect.map(({ provider }) => (provider ? { ...context, provider } : context)));
 
-  /** The one host all of a checkout's remotes name, or null when there is no such host. */
-  const checkoutRemoteHost = Effect.fn("SourceControlProviderRegistry.checkoutRemoteHost")(
+  /** The hosts a checkout fetches from and pushes to, with null for one that cannot be read. */
+  const checkoutRemoteHosts = Effect.fn("SourceControlProviderRegistry.checkoutRemoteHosts")(
     function* (cwd: string) {
       const handle = yield* vcsRegistry.resolve({ cwd });
       const { remotes } = yield* handle.driver.listRemotes(cwd);
-      const hosts = new Set(remotes.map(({ url }) => parseGitRemoteHost(url)?.host ?? null));
-      return hosts.size === 1 ? [...hosts][0]! : null;
+      const urls = remotes.flatMap(({ url, pushUrl }) => [url, ...Option.toArray(pushUrl)]);
+      return new Set(
+        urls.map((url) => {
+          const known = sourceControlDefinitions.recognizeRemote(url);
+          return parseGitRemoteHost(known?.baseUrl ?? url)?.host ?? null;
+        }),
+      );
     },
-    Effect.orElseSucceed(() => null),
+    Effect.orElseSucceed(() => new Set([null])),
   );
 
   const detectProviderContext = Effect.fn("SourceControlProviderRegistry.detectProviderContext")(
@@ -536,8 +541,15 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
     }),
     publishSelection,
     discover: Effect.flatMap(
-      Effect.all([SourceControlHost.checkoutProfile, publishCheckout]),
-      ([profile, checkout]) =>
+      Effect.gen(function* () {
+        const checkout = yield* publishCheckout;
+        return [
+          yield* SourceControlHost.checkoutProfile,
+          checkout,
+          typeof checkout === "string" ? yield* checkoutRemoteHosts(checkout) : null,
+        ] as const;
+      }),
+      ([profile, checkout, remoteHosts]) =>
         input.discoverySpecs().pipe(
           Effect.flatMap((discoverySpecs) =>
             Effect.forEach(
@@ -665,10 +677,11 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
                   const ready = additional.flat();
                   if (ready.length) {
                     const rows = primary.publishRevision ? [primary, ...ready] : ready;
-                    if (rows.length === 1 || !spec.defaultPublishHost) return rows;
+                    if (rows.length === 1 || !spec.defaultPublishHost || remoteHosts?.size !== 0)
+                      return rows;
                     return yield* forPublish(spec.kind, cwd, spec.defaultPublishHost(cwd)).pipe(
                       Effect.provideService(repositoryOwner, owner),
-                      Effect.map(suggestHost(rows)),
+                      Effect.map((host) => suggestHost(host)(rows)),
                     );
                   }
                 }
@@ -678,10 +691,7 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
             ),
           ),
           Effect.map((groups) => groups.flat()),
-          Effect.zipWith(
-            typeof checkout === "string" ? checkoutRemoteHost(checkout) : Effect.succeed(null),
-            (items, host) => suggestHost(items)(host),
-          ),
+          Effect.map(suggestHost(remoteHosts?.size === 1 ? [...remoteHosts][0]! : null)),
           // A CLI installed or signed in since the last check may claim a remote no forge claimed.
           Effect.tap((items) => {
             if (profile || checkout) return Effect.void;

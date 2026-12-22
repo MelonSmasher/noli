@@ -214,22 +214,23 @@ export const makeDiscovery = Effect.gen(function* () {
         .boundHosts("glab", cwd)
         .pipe(Effect.map((hosts) => [GitLabCli.defaultHost(environment), ...hosts])),
     defaultPublishHost: (cwd) => {
+      const named = GitLabCli.defaultHost(environment);
+      if (environment.GITLAB_HOST?.trim()) return Effect.succeed(named);
       const args = ["config", "get", "host"];
+      // An account's own glab config names no default, so only the machine's login is asked.
       return process
         .run({
           cwd,
           command: "glab",
           operation: "source-control.discovery.publish-host",
           args,
+          machineLoginHost: named,
           env: discovery.probeEnv(args, environment),
           timeoutMs: 5000,
           maxOutputBytes: 8000,
         })
         .pipe(
-          // One line, which repeats GITLAB_HOST as it was written, scheme and all.
-          Effect.map(({ stdout }) =>
-            GitLabCli.hostOf(stdout.trim().split("\n", 1)[0]! || "gitlab.com"),
-          ),
+          Effect.map(({ stdout }) => stdout.trim().split("\n", 1)[0]!.toLowerCase() || named),
           Effect.map((host) => (HOST_LINE_PATTERN.test(host) ? host : null)),
           Effect.orElseSucceed(() => null),
         );

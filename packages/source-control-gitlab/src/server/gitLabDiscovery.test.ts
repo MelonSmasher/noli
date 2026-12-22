@@ -6,6 +6,7 @@ import {
   probeSourceControlProvider,
   refineUnknownRemoteProvider,
 } from "@noli/source-control-core/server/discovery";
+import { VcsProcessExitError } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { SpawnExecutableResolution } from "@noli/shared/shell";
 import {
@@ -239,21 +240,43 @@ it.effect.each([
 );
 
 it.effect.each([
-  { answer: "gitlab.com\n", host: "gitlab.com" },
-  // With GITLAB_HOST set, glab repeats it as written, and may add an update notice.
-  { answer: "https://Lab.example.test:8443/\n\nA new version", host: "lab.example.test:8443" },
-  { answer: "", host: "gitlab.com" },
-  { answer: "not a host\n", host: null },
-] as const)("reads glab's default publish server from $answer", ({ answer, host }) =>
+  {
+    name: "glab's answer, without its update notice",
+    answer: "lab.example.test\n\nA new version",
+    host: "lab.example.test",
+  },
+  { name: "gitlab.com when glab names none", answer: "", host: "gitlab.com" },
+  { name: "nothing when the answer is no host", answer: "not a host\n", host: null },
+  {
+    name: "GITLAB_HOST without asking glab",
+    gitlabHost: "https://Lab.example.test:8443/",
+    host: "lab.example.test:8443",
+  },
+  { name: "nothing when an account replaces the machine's login", host: null },
+])("suggests $name", ({ answer, gitlabHost, host }) =>
   Effect.gen(function* () {
     const discovery = yield* GitLabSourceControlProvider.makeDiscovery.pipe(
       Effect.provide(
         testSourceControlHost({
           process: {
-            run: ({ args }) =>
-              args.join(" ") === "config get host"
-                ? Effect.succeed(processOutput(answer))
-                : Effect.die("unexpected glab command"),
+            run: (input) => {
+              if (gitlabHost) return Effect.die("GITLAB_HOST already answers");
+              assert.strictEqual(input.args.join(" "), "config get host");
+              // Under an account's own config glab would always say gitlab.com.
+              assert.strictEqual(input.machineLoginHost, "gitlab.com");
+              return answer === undefined
+                ? Effect.fail(
+                    new VcsProcessExitError({
+                      command: "glab",
+                      operation: input.operation,
+                      cwd: input.cwd,
+                      exitCode: 1,
+                      failureKind: "authentication",
+                      detail: "The machine login is no longer selected.",
+                    }),
+                  )
+                : Effect.succeed(processOutput(answer));
+            },
           },
         }),
       ),
@@ -261,7 +284,7 @@ it.effect.each([
     if (discovery.type !== "managed-cli") return assert.fail("expected a managed CLI");
     assert.strictEqual(yield* discovery.defaultPublishHost!("/repo"), host);
   }).pipe(
-    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provideService(HostProcess.Environment, gitlabHost ? { GITLAB_HOST: gitlabHost } : {}),
     Effect.provideService(SpawnExecutableResolution, onPath),
   ),
 );
