@@ -147,6 +147,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
@@ -480,6 +481,18 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /**
+   * While the scope lives, a queue behind a failed run is not started when that run ends: `decide`
+   * hears of it instead, and calls `startQueueAfterFailedRun` once the run will not move.
+   */
+  readonly decideQueueAfterFailedRun: (
+    decide: (threadId: ThreadId) => Effect.Effect<void>,
+  ) => Effect.Effect<void, never, Scope.Scope>;
+  /** Does nothing once another run came after `runId`, or while a move of it is still planned. */
+  readonly startQueueAfterFailedRun: (
+    threadId: ThreadId,
+    runId?: RunId,
+  ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -3991,6 +4004,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         wakeLeftUnheld === true ? startNextQueuedRunOnce(args[0]) : Effect.void,
       ),
     );
+
+  let queueDecider: ((threadId: ThreadId) => Effect.Effect<void>) | undefined;
+
+  const latestRunOfQueue = (threadId: ThreadId) =>
+    projectionStore
+      .getThreadRecords(threadId, ["runs"], {
+        recentCommandRuns: { keepRunIds: [], omitOlderCompletedRuns: true },
+      })
+      .pipe(Effect.map(({ thread, runs }) => ({ thread, latest: latestExecutedRun(runs) })));
+
+  /** Starts the queue once a run ended, unless that run failed and may still move. */
+  const startQueueBehindEndedRun = Effect.fn("Orchestrator.startQueueBehindEndedRun")(function* (
+    ...args: Parameters<typeof startNextQueuedRun>
+  ) {
+    const [threadId] = args;
+    if (queueDecider !== undefined && (yield* projectionStore.canStartQueuedRun(threadId))) {
+      const { latest } = yield* latestRunOfQueue(threadId);
+      if (latest?.status === "failed") return yield* queueDecider(threadId);
+    }
+    yield* startNextQueuedRun(...args);
+  });
+
+  const startQueueAfterFailedRun = Effect.fn("Orchestrator.startQueueAfterFailedRun")(function* (
+    threadId: ThreadId,
+    runId?: RunId,
+  ) {
+    const { thread, latest } = yield* latestRunOfQueue(threadId);
+    if (latest?.status !== "failed" || (runId !== undefined && latest.id !== runId)) return;
+    const move = thread.rollover?.runId === latest.id ? thread.rollover : undefined;
+    // A wait whose time has come was tried again by now.
+    const triedAgain =
+      move?.status === "waiting" &&
+      (move.availableAt === undefined ||
+        Date.parse(move.availableAt) <= DateTime.toEpochMillis(yield* DateTime.now));
+    if (move !== undefined && !triedAgain) return;
+    yield* requeueUnreadSteers(threadId);
+    yield* startNextQueuedRun(threadId, { latestRunEnded: true });
+  });
 
   const readContinuationStartRetry = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -19275,12 +19326,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
     }
 
+    const carriesOn =
+      command.type === "message.dispatch" &&
+      (command.fallback !== undefined ||
+        command.manualContinuationOfRunId !== undefined ||
+        command.usageLimitContinuationOfRunId !== undefined);
+    // Starting the queue cancels the wakes a limited run left in it. Once that run is carried on,
+    // nothing would, and one held on the limited account would hold every message behind it.
+    if (
+      carriesOn &&
+      (yield* mapDispatchError(command)(projectionStore.canStartQueuedRun(command.threadId)))
+    ) {
+      yield* mapDispatchError(command)(
+        readCommandProjection(command.threadId, { keepRunIds: [] }).pipe(
+          Effect.flatMap(cancelWakesOfLimitedRun),
+        ),
+      );
+    }
     // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
-    // A restart continuation resumes the ended run, so it must not be overtaken by the queue.
+    // What carries the ended run on must not be overtaken by the queue.
     // A steer follow-up takes its place first and starts the queue after it commits. A send that
     // beats the run-end reaction places the ended run's unread steers before it starts anything.
     if (
       command.type === "message.dispatch" &&
+      !carriesOn &&
       command.restartContinuationOfRunId === undefined &&
       command.steerFollowUpOfRunId === undefined &&
       (command.dispatchMode.type === "start_immediately" ||
@@ -19531,11 +19600,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* mapDispatchError(command)(offerDelegatedCompletionDeliveries(command.parentThreadId));
     }
 
+    if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
+      yield* mapDispatchError(command)(
+        startQueueBehindEndedRun(command.threadId, { latestRunEnded: true }),
+      );
+    }
     if (
-      (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) ||
-      (command.type === "thread.handoff.update" &&
-        command.expected === "pending" &&
-        (command.handoff === null || command.handoff.state === "failed"))
+      command.type === "thread.handoff.update" &&
+      command.expected === "pending" &&
+      (command.handoff === null || command.handoff.state === "failed")
     ) {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, { latestRunEnded: true }),
@@ -19878,7 +19951,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"]);
                     if (latestStartedRun(runs)?.id !== run.id) return;
                   }
-                  yield* startNextQueuedRun(threadId, {
+                  yield* startQueueBehindEndedRun(threadId, {
                     endedRunId: run.id,
                     ...(run.status === "failed" ? { failedRunId: run.id } : {}),
                   });
@@ -20412,6 +20485,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     ),
     resumeQueuedRuns,
+    decideQueueAfterFailedRun: Effect.fn("OrchestratorV2.decideQueueAfterFailedRun")((decide) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          queueDecider = decide;
+        }),
+        () =>
+          Effect.sync(() => {
+            queueDecider = undefined;
+          }),
+      ),
+    ),
+    startQueueAfterFailedRun: Effect.fn("OrchestratorV2.startQueueAfterFailedRun")(
+      (threadId, runId) =>
+        threadDispatch.withLock(threadId, startQueueAfterFailedRun(threadId, runId)).pipe(
+          mapDispatchError({
+            commandId: CommandId.make(`command:system:queue-after-failed-run:${threadId}`),
+            type: "message.dispatch",
+          }),
+        ),
+    ),
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

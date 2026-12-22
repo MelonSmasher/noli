@@ -67,6 +67,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@noli/contracts";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -6606,6 +6607,79 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
+  // A message sent into the run that no provider turn read before the run ended.
+  const leaveSteerUnread = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const { threadId } = run;
+      const messageId = MessageId.make(`${threadId}:steer`);
+      const now = yield* DateTime.now;
+      const steer = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        text: "Also update the docs.",
+        attachments: [],
+        updatedAt: now,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${messageId}:message`),
+            type: "message.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...steer, id: messageId, role: "user", streaming: false, createdAt: now },
+          },
+          {
+            id: EventId.make(`${messageId}:item`),
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              ...steer,
+              id: TurnItemId.make(`${messageId}:item`),
+              type: "user_message",
+              messageId,
+              inputIntent: "steer",
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 50,
+              status: "pending",
+              title: null,
+              startedAt: null,
+              completedAt: null,
+            },
+          },
+        ],
+      });
+      return messageId;
+    });
+
+  // Resolves with the message's run once the queue starts it. Yield it first, and join it after.
+  const started = (messageId: MessageId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      return yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filterMap((event) =>
+          event.type === "run.updated" &&
+          event.payload.userMessageId === messageId &&
+          (event.payload.status === "preparing" || event.payload.status === "starting")
+            ? Result.succeed(event.payload)
+            : Result.failVoid,
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+    });
+
   // A turn can run on another account than its thread's pick: routed, resumed, or moved off a limit.
   // A message queued ahead of the steer changes the thread's pick before the steer starts.
   it.effect.each([
@@ -6642,74 +6716,18 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       const steered = test.resumes ? yield* resume(routed) : routed;
       const ahead = yield* send(threadId, "ahead", { ...anyClaude, instanceId: test.ahead });
       const { thread } = yield* orchestrator.getThreadProjection(threadId);
-      const messageId = MessageId.make(`${threadId}:steer`);
-      const now = yield* DateTime.now;
-      const steer = {
-        createdBy: "user" as const,
-        creationSource: "web" as const,
-        threadId,
-        runId: steered.id,
-        nodeId: steered.rootNodeId,
-        text: "Also update the docs.",
-        attachments: [],
-        updatedAt: now,
-      };
+      const messageId = yield* leaveSteerUnread(steered);
       yield* eventSink.write({
         events: [
-          {
-            id: EventId.make(`${messageId}:message`),
-            type: "message.updated",
-            threadId,
-            runId: steered.id,
-            occurredAt: now,
-            payload: { ...steer, id: messageId, role: "user", streaming: false, createdAt: now },
-          },
-          {
-            id: EventId.make(`${messageId}:item`),
-            type: "turn-item.updated",
-            threadId,
-            runId: steered.id,
-            occurredAt: now,
-            payload: {
-              ...steer,
-              id: TurnItemId.make(`${messageId}:item`),
-              type: "user_message",
-              messageId,
-              inputIntent: "steer",
-              providerThreadId: steered.providerThreadId,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 50,
-              status: "pending",
-              title: null,
-              startedAt: null,
-              completedAt: null,
-            },
-          },
           {
             id: EventId.make(`${messageId}:pick`),
             type: "thread.model-selection-updated",
             threadId,
-            occurredAt: now,
+            occurredAt: yield* DateTime.now,
             payload: { ...thread, modelSelection: { ...anyClaude, instanceId: test.instanceId } },
           },
         ],
       });
-      // Resolves with the message's run once the queue starts it.
-      const started = (id: MessageId) =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filterMap((event) =>
-            event.type === "run.updated" &&
-            event.payload.userMessageId === id &&
-            event.payload.status !== "queued"
-              ? Result.succeed(event.payload)
-              : Result.failVoid,
-          ),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow),
-          Effect.forkScoped({ startImmediately: true }),
-        );
       const aheadStarted = yield* started(ahead.userMessageId);
       const steerStarted = yield* started(messageId);
       yield* complete(steered);
@@ -6998,6 +7016,74 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* Effect.addFinalizer(() => Effect.sync(() => liveSessions.mockRestore()));
     });
 
+  const queueBehind = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make(`${threadId}:behind`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(messageId),
+        threadId,
+        messageId,
+        text: "Then run the tests.",
+        attachments: [],
+        modelSelection: anyClaude,
+        dispatchMode: { type: "queue_after_active" },
+      });
+      return messageId;
+    });
+  // The router reads this before the limited run ends: its error is written first.
+  const accountOut = (accountId: AccountId, resetIn: Duration.Input = "3 days") =>
+    Effect.gen(function* () {
+      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
+      const now = yield* DateTime.now;
+      yield* cooldowns.noteFailure({
+        accountId,
+        model: anyClaude.model,
+        failure: {
+          ...usageLimit(now),
+          resetAt: DateTime.formatIso(DateTime.addDuration(now, resetIn)),
+        },
+        now: DateTime.toEpochMillis(now),
+      });
+      yield* Effect.addFinalizer(() => cooldowns.noteSuccess(accountId, anyClaude.model));
+    });
+  const statusOf = (threadId: ThreadId, messageId: MessageId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      return runs.find((run) => run.userMessageId === messageId)?.status;
+    });
+  // Resolves once the thread records what becomes of its limited turn.
+  const awaitRollover = (threadId: ThreadId, status: "offered" | "waiting") =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const recorded = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "thread.metadata-updated" &&
+            event.threadId === threadId &&
+            event.payload.rollover?.status === status,
+        ),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      return Effect.raceFirst(
+        Fiber.join(recorded),
+        TestClock.adjust("1 second").pipe(Effect.forever),
+      );
+    });
+
+  const askFirst = Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ onUsageLimit: "ask" });
+    yield* Effect.addFinalizer(() =>
+      settings.updateSettings({ onUsageLimit: "move" }).pipe(Effect.ignore),
+    );
+  });
+
   it.effect("a resume that hits a usage limit moves, and re-sends what it said", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -7022,11 +7108,15 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       const message = yield* send(threadId, "1");
       const woken = yield* wakeThread(threadId, "wake");
       assert.equal(woken.status, "queued");
+      const behind = yield* started(yield* queueBehind(threadId));
 
+      yield* accountOut(workAccount);
       const moved = yield* hitLimit(message);
       const { runs, messages } = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(runs.find((run) => run.id === woken.id)?.status, "cancelled");
       assert.equal(messages.find((row) => row.id === moved.userMessageId)?.text, "Turn 1.");
+      yield* complete(moved);
+      yield* Fiber.join(behind);
     }),
   );
 
@@ -7035,7 +7125,6 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const threadId = yield* anyAccountThread("limited-wake");
-      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
       const first = yield* send(threadId, "1");
       const now = yield* DateTime.now;
       const subagent = (status: "running" | "failed") =>
@@ -7087,13 +7176,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
 
       yield* subagent("running");
       yield* complete(first);
-      yield* cooldowns.noteFailure({
-        accountId: workAccount,
-        model: anyClaude.model,
-        failure: usageLimit(now),
-        now: DateTime.toEpochMillis(now),
-      });
-      yield* Effect.addFinalizer(() => cooldowns.noteSuccess(workAccount, anyClaude.model));
+      yield* accountOut(workAccount);
       // Only this session holds what the wake replays, so it runs here although the account is out.
       const woken = yield* wakeThread(threadId, "wake");
       assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
@@ -7161,7 +7244,6 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
   ])("a wake runs on its session's account $name", ({ name, picked }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
       const threadId = yield* anyAccountThread(`own-account ${name}`);
       yield* complete(yield* send(threadId, "1"));
       yield* orchestrator.dispatch({
@@ -7170,14 +7252,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
         threadId,
         modelSelection: picked,
       });
-      const now = yield* DateTime.now;
-      yield* cooldowns.noteFailure({
-        accountId: workAccount,
-        model: anyClaude.model,
-        failure: usageLimit(now),
-        now: DateTime.toEpochMillis(now),
-      });
-      yield* Effect.addFinalizer(() => cooldowns.noteSuccess(workAccount, anyClaude.model));
+      yield* accountOut(workAccount);
 
       const woken = yield* wakeThread(threadId, "wake");
       assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
@@ -7219,12 +7294,11 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
-  // The turn answered a sub-thread's question and went on working, so that answer ends nothing.
-  it.effect("a turn that answered a question and then hit a usage limit still moves", () =>
+  // A turn a sub-thread's question started, once that question is answered.
+  const askedTurn = (threadId: ThreadId, { worked }: { readonly worked: boolean }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const threadId = yield* anyAccountThread("answered-then-limited");
       const first = yield* send(threadId, "1");
       yield* complete(first);
       const taskId = NodeId.make(`${threadId}:task`);
@@ -7259,28 +7333,32 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       };
       yield* eventSink.write({
         events: [
-          {
-            id: EventId.make(`${threadId}:answer`),
-            type: "turn-item.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: {
-              ...shared,
-              id: TurnItemId.make(`${threadId}:answer`),
-              type: "dynamic_tool",
-              nodeId: run.rootNodeId,
-              providerThreadId: run.providerThreadId,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 10,
-              title: null,
-              toolName: "noli_pending_request",
-              input: {},
-              output: {},
-            },
-          },
+          ...(worked
+            ? [
+                {
+                  id: EventId.make(`${threadId}:answer`),
+                  type: "turn-item.updated" as const,
+                  threadId,
+                  runId: run.id,
+                  occurredAt: now,
+                  payload: {
+                    ...shared,
+                    id: TurnItemId.make(`${threadId}:answer`),
+                    type: "dynamic_tool" as const,
+                    nodeId: run.rootNodeId,
+                    providerThreadId: run.providerThreadId,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: 10,
+                    title: null,
+                    toolName: "noli_pending_request",
+                    input: {},
+                    output: {},
+                  },
+                },
+              ]
+            : []),
           {
             id: EventId.make(`${threadId}:task`),
             type: "subagent.updated",
@@ -7308,6 +7386,14 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
           },
         ],
       });
+      return run;
+    });
+
+  // The turn answered the question itself and went on working, so that answer ends nothing.
+  it.effect("a turn that answered a question and then hit a usage limit still moves", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("answered-then-limited");
+      const run = yield* askedTurn(threadId, { worked: true });
       const moved = yield* hitLimit(run);
       assert.equal(moved.fallback?.mode, "continue");
       assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
@@ -7317,11 +7403,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
   it.effect("an approved move that stayed refused can be approved again", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const settings = yield* ServerSettings.ServerSettingsService;
-      yield* settings.updateSettings({ onUsageLimit: "ask" });
-      yield* Effect.addFinalizer(() =>
-        settings.updateSettings({ onUsageLimit: "move" }).pipe(Effect.ignore),
-      );
+      yield* askFirst;
       const threadId = yield* anyAccountThread("approve-twice");
       const run = yield* send(threadId, "1");
       let tries = 0;
@@ -7332,18 +7414,6 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
           return tries <= 5;
         }),
       );
-      const offerStands = Effect.raceFirst(
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "thread.metadata-updated" &&
-              event.threadId === threadId &&
-              event.payload.rollover?.status === "offered",
-          ),
-          Stream.runHead,
-        ),
-        TestClock.adjust("1 second").pipe(Effect.forever),
-      );
       const approve = (name: string) =>
         orchestrator.dispatch({
           type: "thread.rollover.accept",
@@ -7352,13 +7422,13 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
           runId: run.id,
         });
       const move = yield* awaitMove(run);
-      const firstOffer = yield* offerStands.pipe(Effect.forkScoped({ startImmediately: true }));
+      const firstOffer = yield* awaitRollover(threadId, "offered");
       yield* failOnLimit(run);
-      yield* Fiber.join(firstOffer);
+      yield* firstOffer;
 
-      const secondOffer = yield* offerStands.pipe(Effect.forkScoped({ startImmediately: true }));
+      const secondOffer = yield* awaitRollover(threadId, "offered");
       yield* approve("first");
-      yield* Fiber.join(secondOffer);
+      yield* secondOffer;
       assert.equal(tries, 5);
 
       yield* approve("second");
@@ -7403,6 +7473,157 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
       const { thread } = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(thread.snoozedUntil == null, byLimit);
+    }),
+  );
+
+  it.effect.each([
+    { name: "queued behind it", unread: false },
+    { name: "sent into it that no turn read", unread: true },
+  ])("a turn that hits a usage limit moves before a message $name", ({ unread }) =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread(`moves-first-${unread}`);
+      const run = yield* send(threadId, "1");
+      const behind = unread ? yield* leaveSteerUnread(run) : yield* queueBehind(threadId);
+      const next = yield* started(behind);
+      yield* accountOut(workAccount);
+
+      const moved = yield* hitLimit(run);
+      assert.equal(yield* statusOf(threadId, behind), "queued");
+      yield* complete(moved);
+      assert.equal((yield* Fiber.join(next)).providerInstanceId, accountInstanceId(homeAccount));
+    }),
+  );
+
+  it.effect.each([{ name: "the offer is accepted" }, { name: "the person presses Resume" }])(
+    "a queued message waits for the answer to an offer, and goes behind the turn when $name",
+    ({ name }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* askFirst;
+        const threadId = yield* anyAccountThread(`queue-waits ${name}`);
+        const run = yield* send(threadId, "1");
+        const behind = yield* queueBehind(threadId);
+        const next = yield* started(behind);
+        yield* accountOut(workAccount);
+        const offer = yield* awaitRollover(threadId, "offered");
+        const move = yield* awaitMove(run);
+        yield* failOnLimit(run);
+        yield* offer;
+        // What the worker does after each of its decisions.
+        yield* orchestrator.startQueueAfterFailedRun(threadId, run.id);
+        assert.equal(yield* statusOf(threadId, behind), "queued");
+
+        let onwards: OrchestrationV2Run;
+        if (name === "the offer is accepted") {
+          yield* orchestrator.dispatch({
+            type: "thread.rollover.accept",
+            commandId: CommandId.make(`${threadId}:accept`),
+            threadId,
+            runId: run.id,
+          });
+          onwards = yield* move;
+        } else {
+          const messageId = MessageId.make(`${threadId}:resume`);
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(messageId),
+            threadId,
+            messageId,
+            text: "",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            manualContinuationOfRunId: run.id,
+          });
+          onwards = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+            (candidate) => candidate.manualContinuationOfRunId === run.id,
+          )!;
+        }
+        assert.equal(yield* statusOf(threadId, behind), "queued");
+        yield* complete(onwards);
+        yield* Fiber.join(next);
+      }),
+  );
+
+  it.effect.each([
+    { name: "goes on beside a command that may never end", kind: "command" as const },
+    { name: "waits for a background subagent", kind: "subagent" as const },
+  ])("the queue behind a limited turn $name", ({ kind }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread(`queue-beside-${kind}`);
+      const run = yield* send(threadId, "1");
+      const own = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+        (row) => row.id === run.providerThreadId,
+      )!;
+      const runs = (pendingBackgroundTasks: typeof own.pendingBackgroundTasks) =>
+        Effect.gen(function* () {
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${threadId}:work:${pendingBackgroundTasks?.length}`),
+                type: "provider-thread.updated",
+                threadId,
+                providerInstanceId: own.providerInstanceId,
+                occurredAt: yield* DateTime.now,
+                payload: { ...own, pendingBackgroundTasks },
+              },
+            ],
+          });
+        });
+      yield* runs([{ taskId: "work", kind }]);
+      const behind = yield* queueBehind(threadId);
+      const next = yield* started(behind);
+      const move = yield* awaitMove(run);
+      yield* accountOut(workAccount);
+      yield* failOnLimit(run);
+      if (kind === "command") {
+        yield* Fiber.join(next);
+        return;
+      }
+      yield* TestClock.adjust("1 hour");
+      yield* runs([]);
+      yield* move;
+      assert.equal(yield* statusOf(threadId, behind), "queued");
+    }),
+  );
+
+  it.effect("the queue goes on when a move that waited for an account stays refused", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("refused-after-wait");
+      const run = yield* send(threadId, "1");
+      const next = yield* started(yield* queueBehind(threadId));
+      // A session with a schedule counts as busy for as long as that schedule exists.
+      let tries = 0;
+      yield* holdSession(
+        run,
+        Effect.sync(() => {
+          tries += 1;
+          return true;
+        }),
+      );
+      yield* accountOut(workAccount);
+      yield* accountOut(homeAccount, "1 hour");
+      const wait = yield* awaitRollover(threadId, "waiting");
+      yield* failOnLimit(run);
+      yield* wait;
+      assert.equal(tries, 0);
+
+      yield* Effect.raceFirst(Fiber.join(next), TestClock.adjust("5 seconds").pipe(Effect.forever));
+      assert.equal(tries, 5);
+    }),
+  );
+
+  it.effect("the queue goes on when the turn's question was answered before it could move", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("answered-before-move");
+      const run = yield* askedTurn(threadId, { worked: false });
+      const next = yield* started(yield* queueBehind(threadId));
+      yield* accountOut(workAccount);
+      yield* failOnLimit(run);
+      yield* Fiber.join(next);
     }),
   );
 });

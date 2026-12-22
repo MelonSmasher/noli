@@ -6,6 +6,7 @@ import {
 } from "@noli/contracts";
 import { copySorted } from "@noli/shared/Array";
 import { isSlashCommand } from "@noli/shared/composerTrigger";
+import { usageLimitBlockedRun } from "@noli/shared/orchestrationV2ThreadError";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -47,6 +48,8 @@ export interface ThreadQueueWorkflowState {
   /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
   readonly canSendNow: boolean;
+  /** The first message starts once the turn that hit its usage limit moved on or was given up. */
+  readonly waitsForLimitedRun: boolean;
 }
 
 export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Run | null {
@@ -240,6 +243,11 @@ export function deriveThreadQueueWorkflowState(
         (capabilities === undefined || canSteer)) ||
       (hasSteerableProviderTurn && canSteer),
     promoteSkipsCompaction,
+    waitsForLimitedRun:
+      activeRun === null &&
+      queuedRuns.length > 0 &&
+      queuedRuns[0]!.run.queueHeld !== true &&
+      usageLimitBlockedRun(projection.runs, projection.turnItems, null) !== null,
   };
 }
 

@@ -47,7 +47,9 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as RoleThreads from "../roles/RoleThreads.ts";
+import * as KeyedLock from "@noli/shared/KeyedLock";
 import { modelSelectionsEqual } from "@noli/shared/model";
+import { backgroundWorkHoldsCompletion } from "@noli/shared/orchestrationV2PendingBackgroundWork";
 import { modelSlugOf } from "@noli/shared/usageLimits";
 import { routineSpan } from "@noli/shared/observability";
 
@@ -151,6 +153,7 @@ export const layer = Layer.effectDiscard(
       });
     });
 
+    /** The failed run whose queue may go on, or null while this worker may still move that run. */
     const evaluate = Effect.fn("FallbackWorker.evaluate")(function* (threadId: ThreadId) {
       const preferences = yield* settings.getSettings;
       const head = yield* projections.getThreadRecords(threadId, ["runs", "runtimeRequests"]);
@@ -161,11 +164,11 @@ export const layer = Layer.effectDiscard(
         askedFirst.delete(threadId);
         // The turn moved or the user went on; a decision about an older run no longer applies.
         if (standing !== null) yield* record(head.thread, null);
-        return;
+        return null;
       }
       if (head.runtimeRequests.some((request) => request.status === "pending")) {
         askedFirst.add(threadId);
-        return;
+        return failed.id;
       }
       askedFirst.delete(threadId);
       const previous = waiting.get(threadId);
@@ -193,12 +196,11 @@ export const layer = Layer.effectDiscard(
         waiting.delete(threadId);
         // Nothing may move this run now (Wait, a cap, a settled thread): no offer or wait stands.
         if (standing !== null) yield* record(head.thread, null);
-        return;
+        return failed.id;
       }
       // Moving would end the failed run's background agents or commands; their end wakes this.
       const onFailedAccount = (row: Pick<OrchestrationV2Run, "providerInstanceId">) =>
         row.providerInstanceId === failed.providerInstanceId;
-      if (detail.providerThreads.some(onFailedAccount)) return;
       const work = yield* projections.getThreadRecords(
         threadId,
         ["turnItems", "providerSessions"],
@@ -215,9 +217,18 @@ export const layer = Layer.effectDiscard(
         (item) =>
           item.type === "subagent" && item.origin === "provider_native" && onFailedAccount(item),
       );
-      if (sessionLives && runsSubagents) return;
+      if (sessionLives && runsSubagents) return null;
+      const background = detail.providerThreads.filter(onFailedAccount);
+      if (background.length > 0) {
+        // A command or monitor, such as a dev server, may never end; the queue does not wait for it.
+        return backgroundWorkHoldsCompletion(
+          background.flatMap((row) => row.pendingBackgroundTasks ?? []),
+        )
+          ? null
+          : failed.id;
+      }
       if (retryAtMs !== undefined && retryAtMs > DateTime.toEpochMillis(yield* DateTime.now))
-        return;
+        return null;
       const failure = latestRootProviderFailure(source.run, detail.turnItems);
       // An API key out of credit moves as a usage limit does, but shows no limit banner.
       const limitBanner = failure?.class === "usage_limit";
@@ -289,7 +300,7 @@ export const layer = Layer.effectDiscard(
                 availableAt: DateTime.formatIso(DateTime.makeUnsafe(soonest.availableAt)),
               },
         );
-        return;
+        return failed.id;
       }
       // The user agreed to the account on the button; anywhere else needs asking again.
       if (accepted && standing !== null && !modelSelectionsEqual(target.selection, standing.to)) {
@@ -300,7 +311,7 @@ export const layer = Layer.effectDiscard(
           to: target.selection,
           step: target.step,
         });
-        return;
+        return failed.id;
       }
       if (
         !accepted &&
@@ -314,7 +325,7 @@ export const layer = Layer.effectDiscard(
           to: target.selection,
           step: target.step,
         });
-        return;
+        return failed.id;
       }
       // An accepted move that cannot be sent goes back to an offer, so the banner never sticks.
       const revertAccepted =
@@ -324,7 +335,7 @@ export const layer = Layer.effectDiscard(
       if (attempts >= MAX_DISPATCH_ATTEMPTS) {
         waiting.delete(threadId);
         yield* revertAccepted;
-        return;
+        return failed.id;
       }
       const spent = attempts + 1;
       waiting.set(threadId, { runId: source.run.id, attempts: spent });
@@ -353,11 +364,29 @@ export const layer = Layer.effectDiscard(
           Effect.andThen(Effect.suspend(() => enqueue(threadId))),
           Effect.forkIn(scope),
         );
-        return;
+        return null;
       }
       waiting.delete(threadId);
       if (standing !== null) yield* record(head.thread, null);
+      // The orchestrator can accept a move without making a run, such as for a stopped turn.
+      return failed.id;
     });
+
+    const decide = (threadId: ThreadId) =>
+      evaluate(threadId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.fallback.failed", { threadId, cause }).pipe(
+            Effect.tap(() => Effect.sync(() => swept.delete(threadId))),
+            Effect.as(undefined),
+          ),
+        ),
+        Effect.flatMap((runId) =>
+          runId === null ? Effect.void : orchestrator.startQueueAfterFailedRun(threadId, runId),
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.fallback.queue-failed", { threadId, cause }),
+        ),
+      );
 
     const enqueue = (threadId: ThreadId) => {
       if (queued.has(threadId)) return Effect.void;
@@ -375,21 +404,15 @@ export const layer = Layer.effectDiscard(
         );
       }),
     );
-    // Dispatch publishes events, so the stream only enqueues and this fiber does the work.
+    // One thread's move can wait on that thread's lock; it must not hold up another thread's queue.
+    const evaluations = yield* KeyedLock.makeRunner<ThreadId>();
+    yield* orchestrator.decideQueueAfterFailedRun(enqueue);
+    // Dispatch publishes events, so the stream only enqueues and this fiber hands out the work.
     yield* forkParked(
       Effect.forever(
         Queue.take(wakeups).pipe(
           Effect.tap((threadId) => Effect.sync(() => queued.delete(threadId))),
-          Effect.flatMap((threadId) =>
-            evaluate(threadId).pipe(
-              Effect.catchCause((cause) =>
-                Effect.andThen(
-                  Effect.sync(() => swept.delete(threadId)),
-                  Effect.logWarning("orchestration-v2.fallback.failed", { threadId, cause }),
-                ),
-              ),
-            ),
-          ),
+          Effect.flatMap((threadId) => evaluations.run(threadId, decide(threadId))),
         ),
       ),
     );

@@ -260,6 +260,40 @@ describe("thread workflows", () => {
     },
   );
 
+  it.each([
+    { name: "waits for a turn on its usage limit", waits: true },
+    { name: "no longer waits once that turn moved", waits: false, moved: true },
+    { name: "waits for the person after Stop", waits: false, held: true },
+    { name: "does not wait for another failure", waits: false, failure: "provider_error" },
+  ])("the first queued message $name", ({ waits, moved, held, failure = "usage_limit" }) => {
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [
+        {
+          type: "error",
+          status: "failed",
+          runId: "limited",
+          nodeId: "root",
+          ordinal: 1,
+          failure: { class: failure },
+        },
+      ],
+      runs: [
+        { id: "limited", status: "failed", ordinal: 1, rootNodeId: "root" },
+        { id: "queued", status: "queued", userMessageId: "a", ordinal: 2, queueHeld: held },
+        ...(moved
+          ? [{ id: "moved", status: "completed", ordinal: 3, fallback: { ofRunId: "limited" } }]
+          : []),
+      ],
+      messages: [{ id: "a", text: "A" }],
+      providerThreads: [],
+      providerTurns: [],
+      providerSessions: [],
+    } as never);
+
+    expect(state.waitsForLimitedRun).toBe(waits);
+  });
+
   it.each(["running"])("does not offer send now while a turn is %s", (status) => {
     const state = deriveThreadQueueWorkflowState({
       thread: { id: "thread", activeProviderThreadId: null },

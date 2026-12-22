@@ -519,6 +519,11 @@ export function QueuedRunsControl({
                   </>
                 )}
               </QueuedMessage>
+              {item.serverIndex === 0 && workflow?.waitsForLimitedRun ? (
+                <p className="pe-1 text-xs text-muted-foreground">
+                  <T>Waits for the turn that hit its usage limit</T>
+                </p>
+              ) : null}
             </li>
           );
         })}
