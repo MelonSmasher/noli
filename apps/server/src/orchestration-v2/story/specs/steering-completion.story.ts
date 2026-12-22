@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RuntimeRequestId } from "@noli/contracts";
+import { ProviderInstanceId, RuntimeRequestId } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../Story.ts";
@@ -42,11 +42,6 @@ describe("Spec: Steering & Completion Races", () => {
 
         // Still on turn 1 while running, with the declined steer queued behind it.
         Story.runs(t1, ["running", "queued"]),
-        // It names no model of its own, so it runs on whatever the thread is set to by then.
-        Story.projection(t1, (p) => {
-          const steer = p.messages.find((message) => message.text === "second");
-          assert.isTrue(steer?.followsThreadSelection);
-        }),
 
         // Once turn 1 finishes, the queued steer starts automatically.
         Story.emit(Provider.turnCompleted(t1)),
@@ -55,6 +50,35 @@ describe("Spec: Steering & Completion Races", () => {
       );
     },
   );
+
+  it.effect("a declined steer keeps its model behind a message queued on another one", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const steered = { instanceId: codex, model: "gpt-5.5" };
+    const queuedAhead = { instanceId: codex, model: "gpt-5.4" };
+    const models = Story.make({ name: "steer-declined-model", defaultModel: steered });
+    const t1 = Thread.ref("steer-declined-behind");
+    return models(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.queue(t1, "ahead", { modelSelection: queuedAhead })),
+      Story.when(Thread.steer(t1, "second", { modelSelection: steered })),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "second" }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.runs(t1, ["running", "queued", "queued"]),
+
+      // "ahead" starts first and sets the thread to its model.
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "ahead"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "second"),
+      Story.projection(t1, (p) => {
+        assert.deepEqual(
+          p.runs.map((run) => run.modelSelection),
+          [steered, queuedAhead, steered],
+        );
+        assert.deepEqual(p.thread.modelSelection, steered);
+      }),
+    );
+  });
 
   it.effect(
     "queues a steering message when the provider supports neither native steering nor interrupt-restart",

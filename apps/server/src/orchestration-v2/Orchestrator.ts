@@ -3199,23 +3199,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.thread.modelSelection,
         threadSelection,
       );
-      const activeSession = projection.providerSessions.find(
-        (session) => session.id === activeProviderThread?.providerSessionId,
-      );
-      // The picker may already have moved ahead of the native conversation, and "any account" stays
-      // the pick while the router moves the run. A busy session stays up, so the run starts beside it.
-      const switchFromActiveProvider =
+      const leavesActiveProvider =
         activeProviderThread !== undefined &&
-        activeProviderThread.providerInstanceId !== queuedRun.providerInstanceId &&
-        (followsCurrent ||
-          (!freshContext &&
-            !selectionChanged &&
-            (activeSession === undefined ||
-              !(yield* sessionHasBackgroundWork(activeSession, projection.providerThreads)))));
+        activeProviderThread.providerInstanceId !== queuedRun.providerInstanceId;
+      // "Any account" stays the pick while the router moves the run. The plan may release any
+      // session on the old account, and a busy one would hold the queue, so the run then starts
+      // beside it instead.
+      let routerMoves =
+        leavesActiveProvider && !followsCurrent && !freshContext && !selectionChanged;
+      for (const session of routerMoves ? projection.providerSessions : []) {
+        if (
+          session.providerInstanceId === activeProviderThread?.providerInstanceId &&
+          (yield* sessionHasBackgroundWork(session, projection.providerThreads))
+        ) {
+          routerMoves = false;
+          break;
+        }
+      }
+      // The picker may already have moved ahead of the native conversation.
+      const switchFromActiveProvider = leavesActiveProvider && (followsCurrent || routerMoves);
       // Another provider is handed what ran since it last saw the thread, so a provider switch
       // reads the whole history before planning the handoff.
       if (
-        switchFromActiveProvider ||
+        leavesActiveProvider ||
         (selectionChanged &&
           projection.thread.modelSelection.instanceId !== queuedRun.providerInstanceId)
       ) {
@@ -4202,7 +4208,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: message.id,
         steerFollowUpOfRunId: run.id,
         steerFollowUpAfterRunOrdinal: afterRunOrdinal,
-        // Names no model: the thread took the steer's pick when it was sent, and a later one wins.
+        // The thread took the steer's pick when it was sent. Name it now: a message queued ahead
+        // changes the thread's pick before this one starts.
+        ...(message.followsThreadSelection === true ||
+        message.delegatedCompletion !== undefined ||
+        message.notification !== undefined
+          ? {}
+          : { modelSelection: projection.thread.modelSelection }),
         text: message.text,
         ...(message.context ? { context: message.context } : {}),
         attachments: message.attachments,

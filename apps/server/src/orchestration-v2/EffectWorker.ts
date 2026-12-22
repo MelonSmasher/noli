@@ -438,7 +438,11 @@ export const layerExecutor: Layer.Layer<
                         text: message.text,
                         ...(message.context ? { context: message.context } : {}),
                         attachments: message.attachments,
-                        // Names no model, so it runs on the thread's pick, which took the steer's.
+                        // The thread took the steer's pick when it was sent. Name it now: a message
+                        // queued ahead changes the thread's pick before this one starts.
+                        ...(error.steerDeclined && effect.request.modelSelection !== undefined
+                          ? { modelSelection: projection.thread.modelSelection }
+                          : {}),
                         dispatchMode: {
                           type: queued ? "queue_after_active" : "start_immediately",
                         },

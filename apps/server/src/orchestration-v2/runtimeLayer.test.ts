@@ -6587,15 +6587,27 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
   );
 
   // A turn can run on another account than its thread's pick: routed, resumed, or moved off a limit.
+  // A message queued ahead of the steer changes the thread's pick before the steer starts.
   it.effect.each([
-    { name: "any account", instanceId: anyClaude.instanceId, resumes: true },
-    { name: "the run's own account", instanceId: accountInstanceId(workAccount), resumes: false },
+    {
+      name: "any account",
+      instanceId: anyClaude.instanceId,
+      ahead: accountInstanceId(homeAccount),
+      resumes: true,
+    },
+    {
+      name: "the run's own account",
+      instanceId: accountInstanceId(workAccount),
+      ahead: anyClaude.instanceId,
+      resumes: false,
+    },
     {
       name: "an account the run is not on",
       instanceId: accountInstanceId(homeAccount),
+      ahead: anyClaude.instanceId,
       resumes: true,
     },
-  ])("a steer no turn read is sent again on the thread's pick: $name", ({ name, ...test }) =>
+  ])("a steer no turn read keeps the pick it was sent with: $name", ({ name, ...test }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -6608,6 +6620,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* complete(first);
       const routed = yield* send(threadId, "1");
       const steered = test.resumes ? yield* resume(routed) : routed;
+      const ahead = yield* send(threadId, "ahead", { ...anyClaude, instanceId: test.ahead });
       const { thread } = yield* orchestrator.getThreadProjection(threadId);
       const messageId = MessageId.make(`${threadId}:steer`);
       const now = yield* DateTime.now;
@@ -6663,17 +6676,31 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
           },
         ],
       });
+      // Resolves with the message's run once the queue starts it.
+      const started = (id: MessageId) =>
+        orchestrator.streamDomainEvents.pipe(
+          Stream.filterMap((event) =>
+            event.type === "run.updated" &&
+            event.payload.userMessageId === id &&
+            event.payload.status !== "queued"
+              ? Result.succeed(event.payload)
+              : Result.failVoid,
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+      const aheadStarted = yield* started(ahead.userMessageId);
+      const steerStarted = yield* started(messageId);
       yield* complete(steered);
-      yield* orchestrator.dispatch({
-        type: "queue.resume",
-        commandId: CommandId.make(`${threadId}:flush`),
-        threadId,
-      });
+      yield* complete(yield* Fiber.join(aheadStarted));
+      const followUp = yield* Fiber.join(steerStarted);
 
-      const projection = yield* orchestrator.getThreadProjection(threadId);
-      const followUp = projection.runs.find((run) => run.userMessageId === messageId)!;
       assert.equal(AccountResolver.pickedSelectionOf(followUp).instanceId, test.instanceId);
-      assert.equal(projection.thread.modelSelection.instanceId, test.instanceId);
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).thread.modelSelection.instanceId,
+        test.instanceId,
+      );
     }),
   );
 
