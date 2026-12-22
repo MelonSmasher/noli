@@ -447,3 +447,14 @@ export const setControllerRole = Effect.fn("MeshControl.setControllerRole")(func
   yield* control.request({ op: "set_role", controller_id: controllerId, role });
   return true;
 });
+
+/** Whether this server granted the controller `control_fleet_sync`; not while the helper is silent. */
+export const fleetSyncGranted = (controllerId: string) =>
+  Effect.flatMap(MeshControl, (control) => control.status).pipe(
+    Effect.map((status) =>
+      status.controllers.some(
+        (grant) => grant.controller_id === controllerId && grant.role === "control_fleet_sync",
+      ),
+    ),
+    Effect.orElseSucceed(() => false),
+  );

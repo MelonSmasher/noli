@@ -264,6 +264,8 @@ describe("a connection through a controller's loopback forward port", () => {
     HttpRouter.add("POST", FLEET_REPLICA_PATH, Effect.succeed(HttpServerResponse.empty())),
     HttpRouter.add("POST", "/oauth/mcp/decision", Effect.succeed(HttpServerResponse.empty())),
     HttpRouter.add("POST", "/oauth/mcp/token", Effect.succeed(HttpServerResponse.empty())),
+    HttpRouter.add("POST", "/api/auth/clients", Effect.succeed(HttpServerResponse.empty())),
+    HttpRouter.add("POST", "/api/hooks/*", Effect.succeed(HttpServerResponse.empty())),
   );
   const withGatedHandler = <A>(
     use: (handler: (request: Request) => Promise<Response>) => Promise<A>,
@@ -309,6 +311,31 @@ describe("a connection through a controller's loopback forward port", () => {
         expect((await handler(request(path, false, controllerId))).status, path).toBe(direct);
         expect((await handler(request(path, true, controllerId))).status, path).toBe(404);
       }
+    }),
+  );
+
+  // The router decodes a path, collapses its slashes and drops a trailing one before matching.
+  const spellings = (path: string) => [
+    path,
+    `${path}/`,
+    path.replace("/api/", "/api//"),
+    path.replace("/api/", "//api/"),
+    path.replace("/api/m", "/api/%6D").replace("/api/a", "/api/%61").replace("/api/h", "/api/%68"),
+    path.replace("/api/", "/%61pi/"),
+    `${path}?a=1`,
+  ];
+
+  it.live("refuses a path however it is spelled", () =>
+    withGatedHandler(async (handler) => {
+      for (const path of spellings(FLEET_REPLICA_PATH)) {
+        expect((await handler(request(path, false, GRANTED))).status, path).toBe(404);
+        expect((await handler(request(path, false, FLEET))).status, path).toBe(204);
+        expect((await handler(request(path, true, FLEET))).status, path).toBe(404);
+      }
+      for (const path of [...spellings("/api/auth/clients"), ...spellings("/api/hooks/any")]) {
+        expect((await handler(request(path, false, GRANTED))).status, path).toBe(404);
+      }
+      expect((await handler(request("/api/%E0%A4%A", false, GRANTED))).status).toBe(404);
     }),
   );
 });
