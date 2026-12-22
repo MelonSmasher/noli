@@ -147,6 +147,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
@@ -268,6 +269,8 @@ export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDi
     commandId: CommandId,
     commandType: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    /** The refusal passes once the session's background work ends, so the same move can succeed. */
+    busy: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
@@ -478,6 +481,18 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /**
+   * While the scope lives, a queue behind a failed run is not started when that run ends: `decide`
+   * hears of it instead, and calls `startQueueAfterFailedRun` once the run will not move.
+   */
+  readonly decideQueueAfterFailedRun: (
+    decide: (threadId: ThreadId) => Effect.Effect<void>,
+  ) => Effect.Effect<void, never, Scope.Scope>;
+  /** Does nothing once another run came after `runId`, or while a move of it is still planned. */
+  readonly startQueueAfterFailedRun: (
+    threadId: ThreadId,
+    runId?: RunId,
+  ) => Effect.Effect<void, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -1264,16 +1279,29 @@ function queuedRunModelSelection(
     : AccountResolver.pickedSelectionOf(run);
 }
 
+/** Nobody picked the account of a resume, an idle compaction or a wake, so the thread keeps its pick. */
+function leavesThreadPick(
+  run: Pick<OrchestrationV2Run, "restartContinuationOfRunId">,
+  message:
+    | (Pick<OrchestrationV2ConversationMessage, "idleCompaction"> &
+        Parameters<typeof isBufferedProviderNotification>[0])
+    | undefined,
+): boolean {
+  return (
+    run.restartContinuationOfRunId !== undefined ||
+    message?.idleCompaction !== undefined ||
+    (message !== undefined && isBufferedProviderNotification(message))
+  );
+}
+
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
 ): ModelSelection {
-  const tail = queuedRunsInDeliveryOrder(projection).findLast(
-    (run) =>
-      !followsCurrentConversation(
-        projection.messages.find((message) => message.id === run.userMessageId),
-      ),
-  );
+  const tail = queuedRunsInDeliveryOrder(projection).findLast((run) => {
+    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    return !followsCurrentConversation(message) && !leavesThreadPick(run, message);
+  });
   return tail === undefined
     ? projection.thread.modelSelection
     : AccountResolver.pickedSelectionOf(tail);
@@ -2081,6 +2109,55 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return adapter?.driver === driver ? { ...selection, instanceId: requested } : selection;
   });
 
+  /**
+   * A buffered wake replays what its own session holds, so it runs on that session's account. The
+   * model is the thread's, which may have changed since, unless a fallback chose the session's.
+   */
+  const wakeOwnSelection = Effect.fn("Orchestrator.wakeOwnSelection")(function* (
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "providerThreads">,
+  ) {
+    const picked = projection.thread.modelSelection;
+    const own = projection.providerThreads.find(
+      (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+    );
+    if (own === undefined) return undefined;
+    const ran = projection.runs.filter(
+      (run) =>
+        run.status !== "queued" &&
+        run.providerThreadId === own.id &&
+        run.providerInstanceId === own.providerInstanceId,
+    );
+    const moved = ran.findLast((run) =>
+      fallbackChain(run, projection.runs).some(
+        ({ fallback }) => fallback?.step === "model" || fallback?.step === "driver",
+      ),
+    );
+    if (moved !== undefined) {
+      const later = ran.filter((run) => run.ordinal > moved.ordinal);
+      const { messages } =
+        later.length === 0
+          ? { messages: [] }
+          : yield* projectionStore.getThreadRecords(projection.thread.id, ["messages"], {
+              messageIds: later.map((run) => run.userMessageId),
+            });
+      const onlyWakesSince = later.every((run) =>
+        messages.some(
+          (message) => message.id === run.userMessageId && isBufferedProviderNotification(message),
+        ),
+      );
+      if (onlyWakesSince) return moved.modelSelection;
+    }
+    const pickedDriver =
+      anyAccountDriverOf(picked.instanceId) ??
+      (yield* providerAdapters.get(picked.instanceId).pipe(
+        Effect.map((adapter) => adapter.driver),
+        Effect.orElseSucceed(() => undefined),
+      ));
+    return pickedDriver === own.driver
+      ? { ...picked, instanceId: own.providerInstanceId }
+      : ran.at(-1)?.modelSelection;
+  });
+
   const mapDelegatedCompletionError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.mapError(
@@ -2168,6 +2245,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     return false;
   });
+
+  const sessionHasUnrecordedNotices = (
+    detaching: OrchestrationV2ThreadProjection["providerSessions"][number],
+  ) =>
+    providerSessions.get(detaching.id).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.succeed(false),
+          onSome: (runtime) => runtime.hasUnrecordedNotices ?? Effect.succeed(false),
+        }),
+      ),
+      Effect.orElseSucceed(() => false),
+    );
 
   // Runs in every command transaction; avoid reading thousands of finished leaf nodes.
   const readCommandProjection = (
@@ -2884,6 +2974,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  /**
+   * A wake queued before the latest run hit its limit would replace that run without moving it. One
+   * requested later carries a real answer: the adapter offers no other while the limit holds.
+   */
+  const cancelWakesOfLimitedRun = Effect.fn("Orchestrator.cancelWakesOfLimitedRun")(function* (
+    projection: OrchestrationV2ThreadProjection,
+  ) {
+    const limited = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+    const endedAt = limited?.completedAt;
+    if (endedAt == null) return false;
+    const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+    for (const run of projection.runs) {
+      if (run.status !== "queued" || DateTime.isGreaterThan(run.requestedAt, endedAt)) continue;
+      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+      if (message === undefined || !isBufferedProviderNotification(message)) continue;
+      yield* emitQueuedRunCancellation({
+        command: {
+          type: "queued-run.cancel",
+          commandId: CommandId.make(`command:system:limited-wake:${run.id}`),
+          threadId: projection.thread.id,
+          runId: run.id,
+        },
+        events,
+        projection,
+        run,
+        now: yield* DateTime.now,
+      });
+    }
+    const cancellations = yield* Ref.get(events);
+    if (cancellations.length === 0) return false;
+    yield* writeSystemEvents(cancellations);
+    return true;
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -2915,6 +3039,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       if (yield* cancelStaleQuestionWakes(projection)) {
+        projection = yield* readCommandProjection(threadId, recentRuns);
+      }
+      if (yield* cancelWakesOfLimitedRun(projection)) {
         projection = yield* readCommandProjection(threadId, recentRuns);
       }
       let storedQueuedRun =
@@ -2970,6 +3097,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A run that just failed moves first; the queue waits for it rather than overtaking it.
           allowPinRollover:
             latestExecutedRun(projection.runs)?.status !== "failed" &&
+            !(queuedMessage !== undefined && isBufferedProviderNotification(queuedMessage)) &&
             (yield* pinRolloverAllowed(
               projection.thread,
               queuedRunModelSelection(projection, storedQueuedRun),
@@ -3193,36 +3321,56 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.thread.modelSelection,
         threadSelection,
       );
-      // The picker may already have moved ahead of the native conversation.
-      const switchFromActiveProvider =
-        followsCurrent &&
+      const leavesActiveProvider =
         activeProviderThread !== undefined &&
         activeProviderThread.providerInstanceId !== queuedRun.providerInstanceId;
+      // "Any account" stays the pick while the router moves the run. The plan may release any
+      // session on the old account, and a busy one would hold the queue, so the run then starts
+      // beside it instead.
+      let routerMoves =
+        leavesActiveProvider && !followsCurrent && !freshContext && !selectionChanged;
+      for (const session of routerMoves ? projection.providerSessions : []) {
+        if (
+          session.providerInstanceId === activeProviderThread?.providerInstanceId &&
+          (yield* sessionHasBackgroundWork(session, projection.providerThreads))
+        ) {
+          routerMoves = false;
+          break;
+        }
+      }
+      // The picker may already have moved ahead of the native conversation.
+      const switchFromActiveProvider = leavesActiveProvider && (followsCurrent || routerMoves);
       // Another provider is handed what ran since it last saw the thread, so a provider switch
       // reads the whole history before planning the handoff.
       if (
         switchFromActiveProvider ||
+        (leavesActiveProvider && !freshContext) ||
         (selectionChanged &&
           projection.thread.modelSelection.instanceId !== queuedRun.providerInstanceId)
       ) {
         projection = yield* readCommandProjection(threadId);
       }
+      // Selections, and an idle compaction, can leave the thread's pick behind the conversation.
+      const plannedFromInstanceId = freshContext
+        ? undefined
+        : activeProviderThread?.providerInstanceId;
       const switchPlan =
         selectionChanged || switchFromActiveProvider
           ? yield* providerSwitchService
               .plan({
-                projection: switchFromActiveProvider
-                  ? {
-                      ...projection,
-                      thread: {
-                        ...projection.thread,
-                        modelSelection: {
-                          ...projection.thread.modelSelection,
-                          instanceId: activeProviderThread.providerInstanceId,
+                projection:
+                  plannedFromInstanceId !== undefined
+                    ? {
+                        ...projection,
+                        thread: {
+                          ...projection.thread,
+                          modelSelection: {
+                            ...projection.thread.modelSelection,
+                            instanceId: plannedFromInstanceId,
+                          },
                         },
-                      },
-                    }
-                  : projection,
+                      }
+                    : projection,
                 targetModelSelection: queuedRun.modelSelection,
               })
               .pipe(
@@ -3671,9 +3819,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
+      const nextThreadSelection = leavesThreadPick(queuedRun, queuedMessage)
+        ? projection.thread.modelSelection
+        : threadSelection;
       yield* writeSystemEvents(
         [
-          ...(selectionChanged ||
+          ...(!modelSelectionsEqual(projection.thread.modelSelection, nextThreadSelection) ||
           queuedRun.providerInstanceId !== projection.thread.providerInstanceId
             ? [
                 {
@@ -3687,7 +3838,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   payload: {
                     ...projection.thread,
                     providerInstanceId: queuedRun.providerInstanceId,
-                    modelSelection: threadSelection,
+                    modelSelection: nextThreadSelection,
                     updatedAt: now,
                   },
                 },
@@ -3853,6 +4004,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         wakeLeftUnheld === true ? startNextQueuedRunOnce(args[0]) : Effect.void,
       ),
     );
+
+  let queueDecider: ((threadId: ThreadId) => Effect.Effect<void>) | undefined;
+
+  const latestRunOfQueue = (threadId: ThreadId) =>
+    projectionStore
+      .getThreadRecords(threadId, ["runs"], {
+        recentCommandRuns: { keepRunIds: [], omitOlderCompletedRuns: true },
+      })
+      .pipe(Effect.map(({ thread, runs }) => ({ thread, latest: latestExecutedRun(runs) })));
+
+  /** Starts the queue once a run ended, unless that run failed and may still move. */
+  const startQueueBehindEndedRun = Effect.fn("Orchestrator.startQueueBehindEndedRun")(function* (
+    ...args: Parameters<typeof startNextQueuedRun>
+  ) {
+    const [threadId] = args;
+    if (queueDecider !== undefined && (yield* projectionStore.canStartQueuedRun(threadId))) {
+      const { latest } = yield* latestRunOfQueue(threadId);
+      if (latest?.status === "failed") return yield* queueDecider(threadId);
+    }
+    yield* startNextQueuedRun(...args);
+  });
+
+  const startQueueAfterFailedRun = Effect.fn("Orchestrator.startQueueAfterFailedRun")(function* (
+    threadId: ThreadId,
+    runId?: RunId,
+  ) {
+    const { thread, latest } = yield* latestRunOfQueue(threadId);
+    if (latest?.status !== "failed" || (runId !== undefined && latest.id !== runId)) return;
+    const move = thread.rollover?.runId === latest.id ? thread.rollover : undefined;
+    // A wait whose time has come was tried again by now.
+    const triedAgain =
+      move?.status === "waiting" &&
+      (move.availableAt === undefined ||
+        Date.parse(move.availableAt) <= DateTime.toEpochMillis(yield* DateTime.now));
+    if (move !== undefined && !triedAgain) return;
+    yield* requeueUnreadSteers(threadId);
+    yield* startNextQueuedRun(threadId, { latestRunEnded: true });
+  });
 
   const readContinuationStartRetry = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -4185,9 +4374,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: message.id,
         steerFollowUpOfRunId: run.id,
         steerFollowUpAfterRunOrdinal: afterRunOrdinal,
-        ...(message.followsThreadSelection === true
+        ...(message.followsThreadSelection === true ||
+        message.delegatedCompletion !== undefined ||
+        message.notification !== undefined
           ? {}
-          : { modelSelection: steer?.modelSelection ?? run.modelSelection }),
+          : {
+              modelSelection: steer?.pickedModelSelection ?? projection.thread.modelSelection,
+            }),
         text: message.text,
         ...(message.context ? { context: message.context } : {}),
         attachments: message.attachments,
@@ -7742,7 +7935,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerThreadId: providerThread.id,
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
-            ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
+            ...(steerCarriesSelection
+              ? { modelSelection: input.modelSelection, pickedModelSelection: threadSelection }
+              : {}),
             steerFollowUpAfterRunOrdinal: Math.max(
               0,
               ...input.projection.runs.map((run) => run.ordinal),
@@ -8045,7 +8240,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: { ...currentRootNode, status: "interrupted", completedAt: now },
       });
     }
-    if (selectionChanged) {
+    // A steer can name the account its run is already on while the thread asks for any.
+    const picksForThread =
+      input.delegatedCompletion === undefined &&
+      input.notification === undefined &&
+      !modelSelectionsEqual(input.projection.thread.modelSelection, input.threadModelSelection);
+    if (selectionChanged || picksForThread) {
       yield* emitEvent({
         type: providerInstanceChanged
           ? "thread.provider-switched"
@@ -8471,8 +8671,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A Stop that reached the run before its failure landed keeps it stopped, as recovery does.
       const stopped =
         source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
+      const chain = source === undefined ? [] : fallbackChain(source, projection.runs);
+      const didWork =
+        fallback.mode === "continue" || chain.some((run) => run.fallback?.mode === "continue");
+      const [firstMessage] = didWork
+        ? []
+        : (yield* projectionStore
+            .getThreadRecords(command.threadId, ["messages"], {
+              messageIds: chain.slice(-1).map((run) => run.userMessageId),
+            })
+            .pipe(mapDispatchError(command))).messages;
       if (
         stopped ||
+        // The question it was to pass on may have been answered since, unless this turn did that.
+        (firstMessage !== undefined &&
+          (yield* isStaleQuestionWake(projection, firstMessage.id, firstMessage.notification))) ||
         command.createdBy !== "agent" ||
         command.creationSource !== "server" ||
         command.dispatchMode.type !== "start_immediately" ||
@@ -8643,13 +8856,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
-    // Background wakes, delegated completions and scheduled-task runs continue work the user
-    // already snoozed, so only a message someone actually sent ends the snooze.
+    // Background wakes, delegated completions, scheduled-task runs and moved turns continue work
+    // the user already snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
+      command.fallback !== undefined ||
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
-    if (projection.thread.snoozedUntil != null && !automaticWake) {
+    // The snooze a usage limit set was until this thread could go on, which it now does.
+    const limitRecovery = projection.thread.limitRecovery;
+    const endsLimitSnooze =
+      command.fallback !== undefined &&
+      limitRecovery?.snooze === true &&
+      limitRecovery.runId === command.fallback.ofRunId &&
+      projection.thread.snoozedUntil != null &&
+      DateTime.toEpochMillis(projection.thread.snoozedUntil) === Date.parse(limitRecovery.resetAt);
+    if (projection.thread.snoozedUntil != null && (!automaticWake || endsLimitSnooze)) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
@@ -8840,10 +9062,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (message) => message.id === command.messageId && message.runId === null,
     )?.createdAt;
     // A thread created by this command is not stored yet, and has no first run to read.
+    const wakeSelection = isBufferedProviderNotification(command)
+      ? yield* wakeOwnSelection(projection).pipe(mapDispatchError(command))
+      : undefined;
     const ownSelection =
-      projection.runs.length === 0
-        ? requestedSelection
-        : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
+      wakeSelection !== undefined
+        ? wakeSelection
+        : projection.runs.length === 0
+          ? requestedSelection
+          : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
     const runPrewalk =
       command.prewalk ??
       (command.planFirst === true && preRouted === undefined
@@ -8862,6 +9089,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A fallback names its target exactly; the guard above compares it.
           allowPinRollover:
             command.fallback === undefined &&
+            !isBufferedProviderNotification(command) &&
             (yield* pinRolloverAllowed(projection.thread, command.modelSelection)),
         },
       ));
@@ -9816,8 +10044,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const now = yield* DateTime.now;
     const pickedSelection = AccountResolver.pickedSelectionOf({ modelSelection, accountRoute });
-    const threadSelection =
-      command.fallback === undefined
+    const threadSelection = leavesThreadPick(command, command)
+      ? projection.thread.modelSelection
+      : command.fallback === undefined
         ? pickedSelection
         : threadSelectionAfterFallback({
             thread: projection.thread.modelSelection,
@@ -9927,7 +10156,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ]);
     const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
     for (const detaching of releasableSessions) {
-      if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
+      if (
+        (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) ||
+        // An automatic move can wait a moment; a person's message should not.
+        (command.fallback !== undefined && (yield* sessionHasUnrecordedNotices(detaching)))
+      ) {
         // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
         if (freshContext && command.scheduledTaskId !== undefined) continue;
         // A handoff starts its own session, so the busy one stays up, as for a queued handoff.
@@ -9940,6 +10173,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: freshContext
             ? "The current session is still running background agents or commands, and a fresh session would end them. Wait for them to finish, or press Stop, then send the message again."
             : "The previous provider is still running background agents or commands, and switching would end them. Wait for them to finish, or press Stop, then send the message again.",
+          busy: true,
         });
       }
       sessionsToDetach.push(detaching);
@@ -19092,12 +19326,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
     }
 
+    const carriesOn =
+      command.type === "message.dispatch" &&
+      (command.fallback !== undefined ||
+        command.manualContinuationOfRunId !== undefined ||
+        command.usageLimitContinuationOfRunId !== undefined);
+    // Starting the queue cancels the wakes a limited run left in it. Once that run is carried on,
+    // nothing would, and one held on the limited account would hold every message behind it.
+    if (
+      carriesOn &&
+      (yield* mapDispatchError(command)(projectionStore.canStartQueuedRun(command.threadId)))
+    ) {
+      yield* mapDispatchError(command)(
+        readCommandProjection(command.threadId, { keepRunIds: [] }).pipe(
+          Effect.flatMap(cancelWakesOfLimitedRun),
+        ),
+      );
+    }
     // The run-end release can lag behind a new send; start the queue first so the send waits behind it.
-    // A restart continuation resumes the ended run, so it must not be overtaken by the queue.
+    // What carries the ended run on must not be overtaken by the queue.
     // A steer follow-up takes its place first and starts the queue after it commits. A send that
     // beats the run-end reaction places the ended run's unread steers before it starts anything.
     if (
       command.type === "message.dispatch" &&
+      !carriesOn &&
       command.restartContinuationOfRunId === undefined &&
       command.steerFollowUpOfRunId === undefined &&
       (command.dispatchMode.type === "start_immediately" ||
@@ -19348,11 +19600,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* mapDispatchError(command)(offerDelegatedCompletionDeliveries(command.parentThreadId));
     }
 
+    if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
+      yield* mapDispatchError(command)(
+        startQueueBehindEndedRun(command.threadId, { latestRunEnded: true }),
+      );
+    }
     if (
-      (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) ||
-      (command.type === "thread.handoff.update" &&
-        command.expected === "pending" &&
-        (command.handoff === null || command.handoff.state === "failed"))
+      command.type === "thread.handoff.update" &&
+      command.expected === "pending" &&
+      (command.handoff === null || command.handoff.state === "failed")
     ) {
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, { latestRunEnded: true }),
@@ -19695,7 +19951,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"]);
                     if (latestStartedRun(runs)?.id !== run.id) return;
                   }
-                  yield* startNextQueuedRun(threadId, {
+                  yield* startQueueBehindEndedRun(threadId, {
                     endedRunId: run.id,
                     ...(run.status === "failed" ? { failedRunId: run.id } : {}),
                   });
@@ -20229,6 +20485,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     ),
     resumeQueuedRuns,
+    decideQueueAfterFailedRun: Effect.fn("OrchestratorV2.decideQueueAfterFailedRun")((decide) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          queueDecider = decide;
+        }),
+        () =>
+          Effect.sync(() => {
+            if (queueDecider === decide) queueDecider = undefined;
+          }),
+      ),
+    ),
+    startQueueAfterFailedRun: Effect.fn("OrchestratorV2.startQueueAfterFailedRun")(
+      (threadId, runId) =>
+        threadDispatch.withLock(threadId, startQueueAfterFailedRun(threadId, runId)).pipe(
+          mapDispatchError({
+            commandId: CommandId.make(`command:system:queue-after-failed-run:${threadId}`),
+            type: "message.dispatch",
+          }),
+        ),
+    ),
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

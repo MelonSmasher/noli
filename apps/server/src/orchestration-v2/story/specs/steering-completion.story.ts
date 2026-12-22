@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RuntimeRequestId } from "@noli/contracts";
+import { ProviderInstanceId, RuntimeRequestId } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../Story.ts";
@@ -50,6 +50,38 @@ describe("Spec: Steering & Completion Races", () => {
       );
     },
   );
+
+  it.effect("a declined steer keeps its model behind a message queued on another one", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const steered = { instanceId: codex, model: "gpt-5.5" };
+    const queuedAhead = { instanceId: codex, model: "gpt-5.4" };
+    const models = Story.make({ name: "steer-declined-model", defaultModel: steered });
+    const t1 = Thread.ref("steer-declined-behind");
+    return models(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.queue(t1, "ahead", { modelSelection: queuedAhead })),
+      Story.when(Thread.steer(t1, "second", { modelSelection: steered })),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "second" }),
+
+      // The thread's model changes while the steer is still on its way.
+      Story.when(Thread.setModel(t1, { instanceId: codex, model: "gpt-5.3-codex" })),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.runs(t1, ["running", "queued", "queued"]),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.call(Provider.applyModelSelection, { threadId: t1 }),
+      Story.succeed(Provider.applyModelSelection),
+      Story.turnStarts(t1, "ahead"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "second"),
+      Story.projection(t1, (p) => {
+        assert.deepEqual(
+          p.runs.map((run) => run.modelSelection),
+          [steered, queuedAhead, steered],
+        );
+        assert.deepEqual(p.thread.modelSelection, steered);
+      }),
+    );
+  });
 
   it.effect(
     "queues a steering message when the provider supports neither native steering nor interrupt-restart",

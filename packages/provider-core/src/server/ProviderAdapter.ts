@@ -845,6 +845,11 @@ export interface ProviderAdapterV2SessionRuntime {
     options?: { readonly includeSubagents?: boolean },
   ) => Effect.Effect<boolean>;
   /**
+   * True for a moment after background work ended, while closing the process could keep that out of
+   * the conversation another account resumes. Only an automatic move waits for it.
+   */
+  readonly hasUnrecordedNotices?: Effect.Effect<boolean>;
+  /**
    * Set only if all session background tasks and tool calls end with its process. Releasing the
    * session then clears its task roster and interrupts its open tool calls; otherwise threads
    * must keep Waiting.

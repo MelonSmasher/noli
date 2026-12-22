@@ -25,6 +25,7 @@ import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import * as FallbackPlan from "./FallbackPlan.ts";
 import * as PrewalkWorker from "./PrewalkWorker.ts";
 import * as AccountResolverTestkit from "../routing/AccountResolver.testkit.ts";
+import * as AccountCooldowns from "../routing/AccountCooldowns.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
@@ -66,6 +67,7 @@ import {
   ScheduledTaskId,
   ThreadId,
 } from "@noli/contracts";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -117,12 +119,14 @@ import * as RenewalResume from "./RenewalResume.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
+import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as DeviceHost from "../device/DeviceHost.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -131,6 +135,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
+import * as FallbackWorker from "./FallbackWorker.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
@@ -5746,7 +5751,7 @@ it.layer(layerTest)("account fallback", (it) => {
         (yield* orchestrator.getThreadProjection(threadId)).thread.rollover?.status,
         "accepted",
       );
-      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 0));
+      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, "0"));
 
       const moved = yield* orchestrator.getThreadProjection(threadId);
       const fallbackRun = moved.runs.find((run) => run.fallback?.ofRunId === failed.id);
@@ -5790,7 +5795,7 @@ it.layer(layerTest)("account fallback", (it) => {
       assert.isNull(shell?.lastErrorClass);
 
       // A second try for the same failed run is refused without another run.
-      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 1));
+      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, "1"));
       assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 3);
       assert.isNull(FallbackPlan.fallbackSource(moved, switchWhen));
     }),
@@ -6253,6 +6258,7 @@ const anyClaude = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
   model: "claude-opus-4-6",
 } satisfies ModelSelection;
+const otherClaudeModel = "claude-sonnet-4-6";
 const claudeAccountRecord = (id: AccountId, label: string, order: number): AccountRecord => ({
   id,
   kind: "claude",
@@ -6284,7 +6290,10 @@ const claudeAccountSnapshot = (id: AccountId) =>
     status: "ready",
     auth: { status: "authenticated" },
     checkedAt: "2026-12-12T12:00:00.000Z",
-    models: [{ slug: anyClaude.model, name: "Opus" }],
+    models: [
+      { slug: anyClaude.model, name: "Opus" },
+      { slug: otherClaudeModel, name: "Sonnet" },
+    ],
     slashCommands: [],
     skills: [],
   }) as unknown as ServerProvider;
@@ -6306,6 +6315,18 @@ const layerAnyAccountTest = Layer.mergeAll(
   ProjectionStore.layer,
   EffectOutbox.layer,
   ThreadCommandExecutor.layer,
+  // Layers memoize by reference, so the worker shares this orchestrator and its account router.
+  FallbackWorker.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        RuntimeLayer.layer,
+        AccountResolver.layer,
+        ProjectionStore.layer,
+        RoleThreads.layer,
+        Scheduler.layer,
+      ),
+    ),
+  ),
 ).pipe(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
@@ -6315,7 +6336,7 @@ const layerAnyAccountTest = Layer.mergeAll(
   Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(
     layerProviderInstanceRegistryOf(
       [
@@ -6492,6 +6513,314 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
+  // Resumes the run a restart or a sign-in renewal cut short, on the account it ran on.
+  const resume = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${run.id}:cancelled`),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, status: "cancelled", completedAt: now },
+          },
+        ],
+      });
+      yield* TestClock.adjust("1 second");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "server",
+        commandId: CommandId.make(`${run.id}:resume`),
+        threadId: run.threadId,
+        messageId: MessageId.make(`${run.id}:resume`),
+        text: "Continue where you left off.",
+        notification: {
+          source: { kind: "system" },
+          outcome: "updated",
+          summary: "The account's sign-in was renewed, so this turn resumed",
+        },
+        attachments: [],
+        modelSelection: run.modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        restartContinuationOfRunId: run.id,
+      });
+      return (yield* orchestrator.getThreadProjection(run.threadId)).runs.find(
+        (candidate) => candidate.restartContinuationOfRunId === run.id,
+      )!;
+    });
+
+  it.effect("a resume leaves the thread on any account, and a person's pick still changes it", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("resume-stays-any");
+      const resumed = yield* resume(yield* send(threadId, "1"));
+      assert.equal(resumed.providerInstanceId, accountInstanceId(workAccount));
+      let thread = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.equal(thread.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(thread.modelSelection.instanceId, anyClaude.instanceId);
+
+      yield* complete(resumed);
+      const picked = { ...anyClaude, instanceId: accountInstanceId(homeAccount) };
+      yield* send(threadId, "2", picked);
+      thread = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.equal(thread.modelSelection.instanceId, picked.instanceId);
+    }),
+  );
+
+  // The composer sends `/compact` and the message right after each other, naming one pick.
+  it.effect("a message sent behind an idle compaction is routed, not pinned to its account", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("compact-then-send");
+      yield* complete(yield* send(threadId, "1"));
+      // The thread was left on the account the router chose, as a resume did before.
+      const pinned = { ...anyClaude, instanceId: accountInstanceId(workAccount) };
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`${threadId}:pin`),
+        threadId,
+        modelSelection: pinned,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:compact`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:compact`),
+        text: "/compact",
+        idleCompaction: "onReturn",
+        attachments: [],
+        modelSelection: pinned,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const queued = yield* send(threadId, "2", pinned);
+      assert.equal(queued.status, "queued");
+      assert.equal(queued.accountRoute?.requestedInstanceId, anyClaude.instanceId);
+    }),
+  );
+
+  // A message sent into the run that no provider turn read before the run ended.
+  const leaveSteerUnread = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const { threadId } = run;
+      const messageId = MessageId.make(`${threadId}:steer`);
+      const now = yield* DateTime.now;
+      const steer = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        text: "Also update the docs.",
+        attachments: [],
+        updatedAt: now,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${messageId}:message`),
+            type: "message.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...steer, id: messageId, role: "user", streaming: false, createdAt: now },
+          },
+          {
+            id: EventId.make(`${messageId}:item`),
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              ...steer,
+              id: TurnItemId.make(`${messageId}:item`),
+              type: "user_message",
+              messageId,
+              inputIntent: "steer",
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 50,
+              status: "pending",
+              title: null,
+              startedAt: null,
+              completedAt: null,
+            },
+          },
+        ],
+      });
+      return messageId;
+    });
+
+  // Resolves with the message's run once the queue starts it. Yield it first, and join it after.
+  const started = (messageId: MessageId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      return yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filterMap((event) =>
+          event.type === "run.updated" &&
+          event.payload.userMessageId === messageId &&
+          (event.payload.status === "preparing" || event.payload.status === "starting")
+            ? Result.succeed(event.payload)
+            : Result.failVoid,
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+    });
+
+  // A turn can run on another account than its thread's pick: routed, resumed, or moved off a limit.
+  // A message queued ahead of the steer changes the thread's pick before the steer starts.
+  it.effect.each([
+    {
+      name: "any account",
+      instanceId: anyClaude.instanceId,
+      ahead: accountInstanceId(homeAccount),
+      resumes: true,
+    },
+    {
+      name: "the run's own account",
+      instanceId: accountInstanceId(workAccount),
+      ahead: anyClaude.instanceId,
+      resumes: false,
+    },
+    {
+      name: "an account the run is not on",
+      instanceId: accountInstanceId(homeAccount),
+      ahead: anyClaude.instanceId,
+      resumes: true,
+    },
+  ])("a steer no turn read keeps the pick it was sent with: $name", ({ name, ...test }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread(`unread-steer:${name}`);
+      // The first run names its account, so the thread is not one an earlier build pinned.
+      const first = yield* send(threadId, "0", {
+        ...anyClaude,
+        instanceId: accountInstanceId(workAccount),
+      });
+      yield* complete(first);
+      const routed = yield* send(threadId, "1");
+      const steered = test.resumes ? yield* resume(routed) : routed;
+      const ahead = yield* send(threadId, "ahead", { ...anyClaude, instanceId: test.ahead });
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      const messageId = yield* leaveSteerUnread(steered);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${messageId}:pick`),
+            type: "thread.model-selection-updated",
+            threadId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...thread, modelSelection: { ...anyClaude, instanceId: test.instanceId } },
+          },
+        ],
+      });
+      const aheadStarted = yield* started(ahead.userMessageId);
+      const steerStarted = yield* started(messageId);
+      yield* complete(steered);
+      yield* complete(yield* Fiber.join(aheadStarted));
+      const followUp = yield* Fiber.join(steerStarted);
+
+      assert.equal(AccountResolver.pickedSelectionOf(followUp).instanceId, test.instanceId);
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).thread.modelSelection.instanceId,
+        test.instanceId,
+      );
+    }),
+  );
+
+  it.effect.each([
+    { name: "resumes the conversation there", busy: false },
+    { name: "starts beside a session that still runs background work", busy: true },
+  ])("a queued message the router moves to another account $name", ({ busy }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const threadId = yield* anyAccountThread(`queued-switch:${busy}`);
+      const first = yield* send(threadId, "1");
+      const now = yield* DateTime.now;
+      const firstThread = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+        (row) => row.id === first.providerThreadId,
+      )!;
+      const nativeThreadRef = {
+        driver: claudeDriver,
+        nativeId: "native-conversation",
+        strength: "strong" as const,
+      };
+      // Not the conversation's own session: a scheduled fresh run can leave another one open.
+      const otherSessionId = ProviderSessionId.make(`${threadId}:other-session`);
+      const liveSessions = vi.spyOn(sessions, "get").mockImplementation((sessionId) =>
+        Effect.succeed(
+          sessionId === otherSessionId
+            ? Option.some({
+                hasPendingBackgroundWork: Effect.succeed(busy),
+              } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime)
+            : Option.none(),
+        ),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => liveSessions.mockRestore()));
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:native`),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: first.providerInstanceId,
+            occurredAt: now,
+            payload: { ...firstThread, nativeThreadRef },
+          },
+          {
+            id: EventId.make(`${threadId}:other-session`),
+            type: "provider-session.attached",
+            threadId,
+            providerInstanceId: first.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: otherSessionId,
+              driver: claudeDriver,
+              providerInstanceId: first.providerInstanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: anyClaude.model,
+              capabilities: ClaudeProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          },
+        ],
+      });
+      assert.equal((yield* send(threadId, "2")).status, "queued");
+
+      setClaudeAccounts(false);
+      yield* complete(first);
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const second = projection.runs[1]!;
+      assert.isFalse(second.queueHeld ?? false);
+      assert.notEqual(second.status, "queued");
+      assert.equal(second.providerInstanceId, accountInstanceId(homeAccount));
+      assert.deepEqual(
+        projection.providerThreads.find((row) => row.id === second.providerThreadId)
+          ?.nativeThreadRef ?? null,
+        busy ? null : nativeThreadRef,
+      );
+    }),
+  );
+
   it.effect("starts a new thread pinned to one account with its first message", () =>
     Effect.gen(function* () {
       setClaudeAccounts(true);
@@ -6522,6 +6851,826 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       assert.equal(projection.runs.length, 1);
       assert.equal(projection.runs[0]?.providerInstanceId, accountInstanceId(homeAccount));
       assert.equal(projection.thread.modelSelection.instanceId, pinned.instanceId);
+    }),
+  );
+
+  const usageLimit = (now: DateTime.Utc) => ({
+    class: "usage_limit" as const,
+    reason: "usage_limit" as const,
+    message: "You've hit your weekly limit",
+    code: "api_error_429",
+    retryable: true,
+    resetAt: DateTime.formatIso(DateTime.add(now, { days: 3 })),
+  });
+  const wake = {
+    source: { kind: "background_task" as const },
+    outcome: "failed" as const,
+    summary: 'Subagent "Notifier" failed',
+  };
+  const wakeThread = (threadId: ThreadId, name: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make(`${threadId}:${name}`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "provider",
+        commandId: CommandId.make(messageId),
+        threadId,
+        messageId,
+        text: wake.summary,
+        notification: wake,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.userMessageId === messageId,
+      )!;
+    });
+  const failOnLimit = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const item = {
+        id: TurnItemId.make(`${run.id}:limit`),
+        threadId: run.threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 90,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${run.id}:limit`),
+            type: "turn-item.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...item,
+              type: "error",
+              status: "failed",
+              title: "Usage limit reached",
+              failure: usageLimit(now),
+            },
+          },
+          {
+            id: EventId.make(`${run.id}:failed`),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, status: "failed", completedAt: now },
+          },
+        ],
+      });
+    });
+  // Resolves with the run a limited one moves to. Yield it before the move, and the result after.
+  const awaitMove = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const moved = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filterMap((event) =>
+          event.type === "run.created" && event.payload.fallback?.ofRunId === run.id
+            ? Result.succeed(event.payload)
+            : Result.failVoid,
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      return Effect.raceFirst(Fiber.join(moved), TestClock.adjust("1 second").pipe(Effect.forever));
+    });
+  // Fails the run on its account's limit and returns the run it moves to, passing time meanwhile.
+  const hitLimit = (run: OrchestrationV2Run, whileWaiting: Effect.Effect<unknown> = Effect.void) =>
+    Effect.gen(function* () {
+      const move = yield* awaitMove(run);
+      yield* failOnLimit(run);
+      yield* whileWaiting;
+      return yield* move;
+    });
+
+  // Gives the run a live Claude session that still has notices to record while `busy` says so.
+  const holdSession = (run: OrchestrationV2Run, busy: Effect.Effect<boolean>) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const { threadId } = run;
+      const sessionId = ProviderSessionId.make(`${threadId}:session`);
+      const now = yield* DateTime.now;
+      const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:session`),
+            type: "provider-session.attached",
+            threadId,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: sessionId,
+              driver: claudeDriver,
+              providerInstanceId: run.providerInstanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: anyClaude.model,
+              capabilities: ClaudeProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          },
+          {
+            id: EventId.make(`${threadId}:native`),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...providerThreads.find((row) => row.id === run.providerThreadId)!,
+              providerSessionId: sessionId,
+              nativeThreadRef: { driver: claudeDriver, nativeId: "native", strength: "strong" },
+            },
+          },
+        ],
+      });
+      const liveSessions = vi.spyOn(sessions, "get").mockImplementation((id) =>
+        Effect.succeed(
+          id === sessionId
+            ? Option.some({
+                hasUnrecordedNotices: busy,
+              } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime)
+            : Option.none(),
+        ),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => liveSessions.mockRestore()));
+    });
+
+  const queueBehind = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make(`${threadId}:behind`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(messageId),
+        threadId,
+        messageId,
+        text: "Then run the tests.",
+        attachments: [],
+        modelSelection: anyClaude,
+        dispatchMode: { type: "queue_after_active" },
+      });
+      return messageId;
+    });
+  // The router reads this before the limited run ends: its error is written first.
+  const accountOut = (accountId: AccountId, resetIn: Duration.Input = "3 days") =>
+    Effect.gen(function* () {
+      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
+      const now = yield* DateTime.now;
+      yield* cooldowns.noteFailure({
+        accountId,
+        model: anyClaude.model,
+        failure: {
+          ...usageLimit(now),
+          resetAt: DateTime.formatIso(DateTime.addDuration(now, resetIn)),
+        },
+        now: DateTime.toEpochMillis(now),
+      });
+      yield* Effect.addFinalizer(() => cooldowns.noteSuccess(accountId, anyClaude.model));
+    });
+  const statusOf = (threadId: ThreadId, messageId: MessageId) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      return runs.find((run) => run.userMessageId === messageId)?.status;
+    });
+  // Resolves once the thread records what becomes of its limited turn.
+  const awaitRollover = (threadId: ThreadId, status: "offered" | "waiting") =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const recorded = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "thread.metadata-updated" &&
+            event.threadId === threadId &&
+            event.payload.rollover?.status === status,
+        ),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      return Effect.raceFirst(
+        Fiber.join(recorded),
+        TestClock.adjust("1 second").pipe(Effect.forever),
+      );
+    });
+
+  // The worker's two reads, by what only they ask for.
+  const workerReads = {
+    runs: (fields: ReadonlyArray<string>) => fields.join() === "runs,runtimeRequests",
+    work: (fields: ReadonlyArray<string>) => fields.includes("checkpoints"),
+  };
+  const failReads = (matches: (fields: ReadonlyArray<string>) => boolean) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const readRecords = projections.getThreadRecords;
+      const reads = vi
+        .spyOn(projections, "getThreadRecords")
+        .mockImplementation((id, fields, filter) =>
+          matches(fields) ? Effect.die("The disk is full.") : readRecords(id, fields, filter),
+        );
+      yield* Effect.addFinalizer(() => Effect.sync(() => reads.mockRestore()));
+      return reads;
+    });
+  const askFirst = Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ onUsageLimit: "ask" });
+    yield* Effect.addFinalizer(() =>
+      settings.updateSettings({ onUsageLimit: "move" }).pipe(Effect.ignore),
+    );
+  });
+
+  it.effect("a resume that hits a usage limit moves, and re-sends what it said", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("limited-resume");
+      const resumed = yield* resume(yield* send(threadId, "1"));
+      const moved = yield* hitLimit(resumed);
+
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+      const { messages, thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        messages.find((message) => message.id === moved.userMessageId)?.text,
+        "Continue where you left off.",
+      );
+      assert.equal(thread.modelSelection.instanceId, anyClaude.instanceId);
+    }),
+  );
+
+  it.effect("a wake queued behind a message that hits a usage limit does not take its place", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("wake-behind-limited");
+      const message = yield* send(threadId, "1");
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.equal(woken.status, "queued");
+      const behind = yield* started(yield* queueBehind(threadId));
+
+      yield* accountOut(workAccount);
+      const moved = yield* hitLimit(message);
+      const { runs, messages } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(runs.find((run) => run.id === woken.id)?.status, "cancelled");
+      assert.equal(messages.find((row) => row.id === moved.userMessageId)?.text, "Turn 1.");
+      yield* complete(moved);
+      yield* Fiber.join(behind);
+    }),
+  );
+
+  it.effect("a wake that hits a usage limit moves once, after the last subagent ended", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("limited-wake");
+      const first = yield* send(threadId, "1");
+      const now = yield* DateTime.now;
+      const subagent = (status: "running" | "failed") =>
+        eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:subagent:${status}`),
+              type: "turn-item.updated",
+              threadId,
+              runId: first.id,
+              providerInstanceId: first.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`${threadId}:subagent`),
+                type: "subagent",
+                threadId,
+                runId: first.id,
+                nodeId: first.rootNodeId,
+                providerThreadId: first.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 10,
+                status,
+                title: "Notifier",
+                startedAt: now,
+                completedAt: status === "running" ? null : now,
+                updatedAt: now,
+                subagentId: NodeId.make(`${threadId}:subagent`),
+                origin: "provider_native",
+                driver: claudeDriver,
+                providerInstanceId: first.providerInstanceId,
+                childThreadId: null,
+                prompt: "Send the alerts.",
+                result: null,
+              },
+            },
+          ],
+        });
+      // Its last notice is still on its way for the first three tries.
+      const tries: Array<number> = [];
+      yield* holdSession(
+        first,
+        Effect.map(DateTime.now, (at) => {
+          tries.push(DateTime.toEpochMillis(at));
+          return tries.length <= 3;
+        }),
+      );
+
+      yield* subagent("running");
+      yield* complete(first);
+      yield* accountOut(workAccount);
+      // Only this session holds what the wake replays, so it runs here although the account is out.
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).thread.modelSelection.instanceId,
+        anyClaude.instanceId,
+      );
+
+      let endedAt = 0;
+      const moved = yield* hitLimit(
+        woken,
+        Effect.gen(function* () {
+          yield* TestClock.adjust("7 minutes");
+          endedAt = DateTime.toEpochMillis(yield* DateTime.now);
+          yield* subagent("failed");
+          // Its end brings more events than there are tries.
+          const { providerThreads: rows } = yield* orchestrator.getThreadProjection(threadId);
+          const row = rows.find((candidate) => candidate.id === first.providerThreadId)!;
+          for (let index = 0; index < 8; index += 1) {
+            yield* eventSink.write({
+              events: [
+                {
+                  id: EventId.make(`${threadId}:roster:${index}`),
+                  type: "provider-thread.updated",
+                  threadId,
+                  providerInstanceId: first.providerInstanceId,
+                  occurredAt: now,
+                  payload: { ...row, pendingBackgroundTasks: [] },
+                },
+              ],
+            });
+          }
+        }).pipe(Effect.orDie),
+      );
+
+      assert.lengthOf(tries, 4);
+      assert.isAtLeast(tries[0]!, endedAt);
+      for (const [index, waitMs] of [1000, 2000, 4000].entries()) {
+        assert.isAtLeast(tries[index + 1]! - tries[index]!, waitMs);
+      }
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+      yield* TestClock.adjust("1 minute");
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(
+        after.runs.filter((run) => run.fallback !== undefined),
+        1,
+      );
+      assert.equal(
+        after.messages.find((message) => message.id === moved.userMessageId)?.text,
+        `${wake.summary}\n\nContinue where you left off.`,
+      );
+      assert.equal(after.thread.modelSelection.instanceId, anyClaude.instanceId);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "with the thread's new model",
+      picked: { instanceId: anyClaude.instanceId, model: otherClaudeModel },
+    },
+    {
+      name: "when an earlier build pinned the thread to it",
+      picked: { ...anyClaude, instanceId: accountInstanceId(workAccount) },
+    },
+  ])("a wake runs on its session's account $name", ({ name, picked }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread(`own-account ${name}`);
+      yield* complete(yield* send(threadId, "1"));
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`${threadId}:pick`),
+        threadId,
+        modelSelection: picked,
+      });
+      yield* accountOut(workAccount);
+
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(woken.modelSelection.model, picked.model);
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(thread.modelSelection, picked);
+    }),
+  );
+
+  it.effect("work left running on another account does not hold a move back", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("other-account-busy");
+      const run = yield* send(threadId, "1");
+      const now = yield* DateTime.now;
+      const own = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+        (row) => row.id === run.providerThreadId,
+      )!;
+      const left = {
+        ...own,
+        id: ProviderThreadId.make(`${threadId}:left`),
+        providerInstanceId: accountInstanceId(homeAccount),
+        pendingBackgroundTasks: [{ taskId: "server", kind: "command" as const }],
+      };
+      // The account the thread is on comes last, as the latest update is the active one.
+      yield* eventSink.write({
+        events: [left, own].map((payload) => ({
+          id: EventId.make(`${threadId}:${payload.id}`),
+          type: "provider-thread.updated" as const,
+          threadId,
+          providerInstanceId: payload.providerInstanceId,
+          occurredAt: now,
+          payload,
+        })),
+      });
+      const moved = yield* hitLimit(run);
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+    }),
+  );
+
+  // A turn a sub-thread's question started, once that question is answered.
+  const askedTurn = (threadId: ThreadId, { worked }: { readonly worked: boolean }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const first = yield* send(threadId, "1");
+      yield* complete(first);
+      const taskId = NodeId.make(`${threadId}:task`);
+      const messageId = MessageId.make(`${threadId}:question`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "server",
+        commandId: CommandId.make(messageId),
+        threadId,
+        messageId,
+        text: "A sub-thread asks: which port?",
+        notification: {
+          source: { kind: "delegated_task", taskIds: [taskId] },
+          outcome: "updated",
+          summary: "A sub-thread asked a question",
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (candidate) => candidate.userMessageId === messageId,
+      )!;
+      const now = yield* DateTime.now;
+      const shared = {
+        threadId,
+        runId: run.id,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        status: "completed" as const,
+      };
+      yield* eventSink.write({
+        events: [
+          ...(worked
+            ? [
+                {
+                  id: EventId.make(`${threadId}:answer`),
+                  type: "turn-item.updated" as const,
+                  threadId,
+                  runId: run.id,
+                  occurredAt: now,
+                  payload: {
+                    ...shared,
+                    id: TurnItemId.make(`${threadId}:answer`),
+                    type: "dynamic_tool" as const,
+                    nodeId: run.rootNodeId,
+                    providerThreadId: run.providerThreadId,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: 10,
+                    title: null,
+                    toolName: "noli_pending_request",
+                    input: {},
+                    output: {},
+                  },
+                },
+              ]
+            : []),
+          {
+            id: EventId.make(`${threadId}:task`),
+            type: "subagent.updated",
+            threadId,
+            runId: first.id,
+            nodeId: taskId,
+            occurredAt: now,
+            payload: {
+              ...shared,
+              id: taskId,
+              runId: first.id,
+              parentNodeId: first.rootNodeId!,
+              origin: "app_owned",
+              createdBy: "agent",
+              driver: claudeDriver,
+              providerInstanceId: first.providerInstanceId,
+              providerThreadId: null,
+              childThreadId: null,
+              nativeTaskRef: null,
+              prompt: "Start the server.",
+              title: "Server",
+              model: null,
+              result: "done",
+            },
+          },
+        ],
+      });
+      return run;
+    });
+
+  // The turn answered the question itself and went on working, so that answer ends nothing.
+  it.effect("a turn that answered a question and then hit a usage limit still moves", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("answered-then-limited");
+      const run = yield* askedTurn(threadId, { worked: true });
+      const moved = yield* hitLimit(run);
+      assert.equal(moved.fallback?.mode, "continue");
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+    }),
+  );
+
+  it.effect.each([
+    { name: "stayed refused", refusals: 5, unread: null },
+    { name: "lost its thread's runs", refusals: 0, unread: workerReads.runs },
+    { name: "lost its turn's work", refusals: 0, unread: workerReads.work },
+  ])("an approved move that $name can be approved again", ({ name, refusals, unread }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* askFirst;
+      const threadId = yield* anyAccountThread(`approve-twice ${name}`);
+      const run = yield* send(threadId, "1");
+      let tries = 0;
+      yield* holdSession(
+        run,
+        Effect.sync(() => {
+          tries += 1;
+          return tries <= refusals;
+        }),
+      );
+      const approve = (name: string) =>
+        orchestrator.dispatch({
+          type: "thread.rollover.accept",
+          commandId: CommandId.make(`${threadId}:${name}`),
+          threadId,
+          runId: run.id,
+        });
+      const move = yield* awaitMove(run);
+      const firstOffer = yield* awaitRollover(threadId, "offered");
+      yield* failOnLimit(run);
+      yield* firstOffer;
+
+      const secondOffer = yield* awaitRollover(threadId, "offered");
+      const reads = unread === null ? null : yield* failReads(unread);
+      yield* approve("first");
+      yield* secondOffer;
+      reads?.mockRestore();
+      assert.equal(tries, refusals);
+
+      yield* approve("second");
+      assert.equal((yield* move).providerInstanceId, accountInstanceId(homeAccount));
+    }),
+  );
+
+  it.effect.each([
+    { name: "ends the snooze its limit set", byLimit: true },
+    { name: "keeps a person's snooze", byLimit: false },
+  ])("a move $name", ({ byLimit }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread(`snoozed-${byLimit}`);
+      const run = yield* send(threadId, "1");
+      // Refused once, and time stands still until the snooze is set, so the move comes after it.
+      let tries = 0;
+      yield* holdSession(
+        run,
+        Effect.sync(() => {
+          tries += 1;
+          return tries === 1;
+        }),
+      );
+      const resetAt = usageLimit(yield* DateTime.now).resetAt;
+      const commandId = CommandId.make(`${threadId}:snooze`);
+      const moved = yield* hitLimit(
+        run,
+        orchestrator
+          .dispatch(
+            byLimit
+              ? {
+                  type: "thread.metadata.update",
+                  commandId,
+                  threadId,
+                  limitRecovery: { runId: run.id, resetAt, snooze: true },
+                }
+              : { type: "thread.snooze", commandId, threadId, snoozedUntil: resetAt },
+          )
+          .pipe(Effect.orDie),
+      );
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(thread.snoozedUntil == null, byLimit);
+    }),
+  );
+
+  it.effect.each([
+    { name: "queued behind it", unread: false },
+    { name: "sent into it that no turn read", unread: true },
+  ])("a turn that hits a usage limit moves before a message $name", ({ unread }) =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread(`moves-first-${unread}`);
+      const run = yield* send(threadId, "1");
+      const behind = unread ? yield* leaveSteerUnread(run) : yield* queueBehind(threadId);
+      const next = yield* started(behind);
+      yield* accountOut(workAccount);
+
+      const moved = yield* hitLimit(run);
+      assert.equal(yield* statusOf(threadId, behind), "queued");
+      yield* complete(moved);
+      assert.equal((yield* Fiber.join(next)).providerInstanceId, accountInstanceId(homeAccount));
+    }),
+  );
+
+  it.effect.each([{ name: "the offer is accepted" }, { name: "the person presses Resume" }])(
+    "a queued message waits for the answer to an offer, and goes behind the turn when $name",
+    ({ name }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* askFirst;
+        const threadId = yield* anyAccountThread(`queue-waits ${name}`);
+        const run = yield* send(threadId, "1");
+        const behind = yield* queueBehind(threadId);
+        const next = yield* started(behind);
+        yield* accountOut(workAccount);
+        const offer = yield* awaitRollover(threadId, "offered");
+        const move = yield* awaitMove(run);
+        yield* failOnLimit(run);
+        yield* offer;
+        // What the worker does after each of its decisions.
+        yield* orchestrator.startQueueAfterFailedRun(threadId, run.id);
+        assert.equal(yield* statusOf(threadId, behind), "queued");
+
+        let onwards: OrchestrationV2Run;
+        if (name === "the offer is accepted") {
+          yield* orchestrator.dispatch({
+            type: "thread.rollover.accept",
+            commandId: CommandId.make(`${threadId}:accept`),
+            threadId,
+            runId: run.id,
+          });
+          onwards = yield* move;
+        } else {
+          const messageId = MessageId.make(`${threadId}:resume`);
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(messageId),
+            threadId,
+            messageId,
+            text: "",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            manualContinuationOfRunId: run.id,
+          });
+          onwards = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+            (candidate) => candidate.manualContinuationOfRunId === run.id,
+          )!;
+        }
+        assert.equal(yield* statusOf(threadId, behind), "queued");
+        yield* complete(onwards);
+        yield* Fiber.join(next);
+      }),
+  );
+
+  it.effect.each([
+    { name: "goes on beside a command", kind: "command" as const },
+    { name: "goes on beside a monitor", kind: "monitor" as const, awaited: true },
+    { name: "waits for a background subagent", kind: "subagent" as const },
+  ])("the queue behind a limited turn $name", ({ kind, awaited }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread(`queue-beside-${kind}`);
+      const run = yield* send(threadId, "1");
+      const own = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+        (row) => row.id === run.providerThreadId,
+      )!;
+      const runs = (pendingBackgroundTasks: typeof own.pendingBackgroundTasks) =>
+        Effect.gen(function* () {
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${threadId}:work:${pendingBackgroundTasks?.length}`),
+                type: "provider-thread.updated",
+                threadId,
+                providerInstanceId: own.providerInstanceId,
+                occurredAt: yield* DateTime.now,
+                payload: { ...own, pendingBackgroundTasks },
+              },
+            ],
+          });
+        });
+      yield* runs([{ taskId: "work", kind, ...(awaited ? { awaited } : {}) }]);
+      const behind = yield* queueBehind(threadId);
+      const next = yield* started(behind);
+      const move = yield* awaitMove(run);
+      yield* accountOut(workAccount);
+      yield* failOnLimit(run);
+      if (kind !== "subagent") {
+        yield* Fiber.join(next);
+        return;
+      }
+      yield* TestClock.adjust("1 hour");
+      yield* runs([]);
+      yield* move;
+      assert.equal(yield* statusOf(threadId, behind), "queued");
+    }),
+  );
+
+  it.effect("the queue goes on when a move that waited for an account stays refused", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("refused-after-wait");
+      const run = yield* send(threadId, "1");
+      const next = yield* started(yield* queueBehind(threadId));
+      // A session with a schedule counts as busy for as long as that schedule exists.
+      let tries = 0;
+      yield* holdSession(
+        run,
+        Effect.sync(() => {
+          tries += 1;
+          return true;
+        }),
+      );
+      yield* accountOut(workAccount);
+      yield* accountOut(homeAccount, "1 hour");
+      const wait = yield* awaitRollover(threadId, "waiting");
+      yield* failOnLimit(run);
+      yield* wait;
+      assert.equal(tries, 0);
+
+      yield* Effect.raceFirst(Fiber.join(next), TestClock.adjust("5 seconds").pipe(Effect.forever));
+      assert.equal(tries, 5);
+    }),
+  );
+
+  it.effect("the queue goes on when the turn's question was answered before it could move", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("answered-before-move");
+      const run = yield* askedTurn(threadId, { worked: false });
+      const next = yield* started(yield* queueBehind(threadId));
+      yield* accountOut(workAccount);
+      yield* failOnLimit(run);
+      yield* Fiber.join(next);
+    }),
+  );
+
+  it.effect("a move that waited for an account is tried again when its thread cannot be read", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("unread-after-wait");
+      const run = yield* send(threadId, "1");
+      yield* accountOut(workAccount);
+      yield* accountOut(homeAccount, "1 hour");
+      const wait = yield* awaitRollover(threadId, "waiting");
+      const move = yield* awaitMove(run);
+      yield* failOnLimit(run);
+      yield* wait;
+      // The account frees up in a minute, so the read that fails is the one made for that.
+      yield* TestClock.adjust("59 minutes");
+      let failed = false;
+      yield* failReads((fields) => {
+        const fails = !failed && workerReads.runs(fields);
+        failed ||= fails;
+        return fails;
+      });
+      assert.equal((yield* move).providerInstanceId, accountInstanceId(homeAccount));
+      assert.isTrue(failed);
     }),
   );
 });
