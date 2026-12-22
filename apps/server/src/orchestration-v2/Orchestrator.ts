@@ -268,6 +268,8 @@ export class OrchestratorDispatchError extends Schema.TaggedError<OrchestratorDi
     commandId: CommandId,
     commandType: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    /** The refusal passes once the session's background work ends, so the same move can succeed. */
+    busy: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {
@@ -1264,12 +1266,19 @@ function queuedRunModelSelection(
     : AccountResolver.pickedSelectionOf(run);
 }
 
-/** Nobody picked the account of a resumed turn or an idle compaction, so the thread keeps its pick. */
+/** Nobody picked the account of a resume, an idle compaction or a wake, so the thread keeps its pick. */
 function leavesThreadPick(
   run: Pick<OrchestrationV2Run, "restartContinuationOfRunId">,
-  message: Pick<OrchestrationV2ConversationMessage, "idleCompaction"> | undefined,
+  message:
+    | (Pick<OrchestrationV2ConversationMessage, "idleCompaction"> &
+        Parameters<typeof isBufferedProviderNotification>[0])
+    | undefined,
 ): boolean {
-  return run.restartContinuationOfRunId !== undefined || message?.idleCompaction !== undefined;
+  return (
+    run.restartContinuationOfRunId !== undefined ||
+    message?.idleCompaction !== undefined ||
+    (message !== undefined && isBufferedProviderNotification(message))
+  );
 }
 
 /** The selection the thread will be on once every queued run has started. */
@@ -1299,6 +1308,32 @@ function instanceDisabledForProject(
   return (
     machineInstance !== undefined &&
     !resolveProviderInstanceEnabledFor(providerInstanceId, machineInstance)
+  );
+}
+
+/**
+ * A buffered wake replays what its own session holds, so it runs on that session's account and
+ * model, whatever the thread is set to by now.
+ */
+function wakeOwnSelection(
+  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "providerThreads">,
+): ModelSelection | undefined {
+  const own = projection.providerThreads.find(
+    (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+  );
+  if (own === undefined || own.providerInstanceId === projection.thread.modelSelection.instanceId) {
+    return undefined;
+  }
+  return (
+    projection.runs.findLast(
+      (run) =>
+        run.status !== "queued" &&
+        run.providerThreadId === own.id &&
+        run.providerInstanceId === own.providerInstanceId,
+    )?.modelSelection ?? {
+      ...projection.thread.modelSelection,
+      instanceId: own.providerInstanceId,
+    }
   );
 }
 
@@ -2175,6 +2210,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return false;
   });
 
+  const sessionHasUnrecordedNotices = (
+    detaching: OrchestrationV2ThreadProjection["providerSessions"][number],
+  ) =>
+    providerSessions.get(detaching.id).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.succeed(false),
+          onSome: (runtime) => runtime.hasUnrecordedNotices ?? Effect.succeed(false),
+        }),
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+
   // Runs in every command transaction; avoid reading thousands of finished leaf nodes.
   const readCommandProjection = (
     threadId: ThreadId,
@@ -2890,6 +2938,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  /**
+   * A wake queued before the latest run hit its limit would replace that run without moving it. One
+   * requested later carries a real answer: the adapter offers no other while the limit holds.
+   */
+  const cancelWakesOfLimitedRun = Effect.fn("Orchestrator.cancelWakesOfLimitedRun")(function* (
+    projection: OrchestrationV2ThreadProjection,
+  ) {
+    const limited = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+    const endedAt = limited?.completedAt;
+    if (endedAt == null) return false;
+    const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+    for (const run of projection.runs) {
+      if (run.status !== "queued" || DateTime.isGreaterThan(run.requestedAt, endedAt)) continue;
+      const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+      if (message === undefined || !isBufferedProviderNotification(message)) continue;
+      yield* emitQueuedRunCancellation({
+        command: {
+          type: "queued-run.cancel",
+          commandId: CommandId.make(`command:system:limited-wake:${run.id}`),
+          threadId: projection.thread.id,
+          runId: run.id,
+        },
+        events,
+        projection,
+        run,
+        now: yield* DateTime.now,
+      });
+    }
+    const cancellations = yield* Ref.get(events);
+    if (cancellations.length === 0) return false;
+    yield* writeSystemEvents(cancellations);
+    return true;
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -2921,6 +3003,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       if (yield* cancelStaleQuestionWakes(projection)) {
+        projection = yield* readCommandProjection(threadId, recentRuns);
+      }
+      if (yield* cancelWakesOfLimitedRun(projection)) {
         projection = yield* readCommandProjection(threadId, recentRuns);
       }
       let storedQueuedRun =
@@ -2976,6 +3061,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A run that just failed moves first; the queue waits for it rather than overtaking it.
           allowPinRollover:
             latestExecutedRun(projection.runs)?.status !== "failed" &&
+            !(queuedMessage !== undefined && isBufferedProviderNotification(queuedMessage)) &&
             (yield* pinRolloverAllowed(
               projection.thread,
               queuedRunModelSelection(projection, storedQueuedRun),
@@ -8512,8 +8598,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A Stop that reached the run before its failure landed keeps it stopped, as recovery does.
       const stopped =
         source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
+      const sourceMessage = projection.messages.find(
+        (message) => message.id === source?.userMessageId,
+      );
       if (
         stopped ||
+        // The question the failed run was to pass on may have been answered since.
+        (sourceMessage !== undefined &&
+          (yield* isStaleQuestionWake(projection, sourceMessage.id, sourceMessage.notification))) ||
         command.createdBy !== "agent" ||
         command.creationSource !== "server" ||
         command.dispatchMode.type !== "start_immediately" ||
@@ -8684,9 +8776,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
-    // Background wakes, delegated completions and scheduled-task runs continue work the user
-    // already snoozed, so only a message someone actually sent ends the snooze.
+    // Background wakes, delegated completions, scheduled-task runs and moved turns continue work
+    // the user already snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
+      command.fallback !== undefined ||
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
@@ -8881,10 +8974,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (message) => message.id === command.messageId && message.runId === null,
     )?.createdAt;
     // A thread created by this command is not stored yet, and has no first run to read.
+    const wakeSelection = isBufferedProviderNotification(command)
+      ? wakeOwnSelection(projection)
+      : undefined;
     const ownSelection =
-      projection.runs.length === 0
-        ? requestedSelection
-        : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
+      wakeSelection !== undefined
+        ? wakeSelection
+        : projection.runs.length === 0
+          ? requestedSelection
+          : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
     const runPrewalk =
       command.prewalk ??
       (command.planFirst === true && preRouted === undefined
@@ -8903,6 +9001,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A fallback names its target exactly; the guard above compares it.
           allowPinRollover:
             command.fallback === undefined &&
+            !isBufferedProviderNotification(command) &&
             (yield* pinRolloverAllowed(projection.thread, command.modelSelection)),
         },
       ));
@@ -9969,7 +10068,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ]);
     const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
     for (const detaching of releasableSessions) {
-      if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
+      if (
+        (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) ||
+        // An automatic move can wait a moment; a person's message should not.
+        (command.fallback !== undefined && (yield* sessionHasUnrecordedNotices(detaching)))
+      ) {
         // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
         if (freshContext && command.scheduledTaskId !== undefined) continue;
         // A handoff starts its own session, so the busy one stays up, as for a queued handoff.
@@ -9982,6 +10085,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: freshContext
             ? "The current session is still running background agents or commands, and a fresh session would end them. Wait for them to finish, or press Stop, then send the message again."
             : "The previous provider is still running background agents or commands, and switching would end them. Wait for them to finish, or press Stop, then send the message again.",
+          busy: true,
         });
       }
       sessionsToDetach.push(detaching);

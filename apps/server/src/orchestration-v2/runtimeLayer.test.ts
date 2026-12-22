@@ -25,6 +25,7 @@ import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import * as FallbackPlan from "./FallbackPlan.ts";
 import * as PrewalkWorker from "./PrewalkWorker.ts";
 import * as AccountResolverTestkit from "../routing/AccountResolver.testkit.ts";
+import * as AccountCooldowns from "../routing/AccountCooldowns.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
@@ -124,6 +125,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as DeviceHost from "../device/DeviceHost.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -132,6 +134,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
+import * as FallbackWorker from "./FallbackWorker.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
@@ -6307,6 +6310,18 @@ const layerAnyAccountTest = Layer.mergeAll(
   ProjectionStore.layer,
   EffectOutbox.layer,
   ThreadCommandExecutor.layer,
+  // Layers memoize by reference, so the worker shares this orchestrator and its account router.
+  FallbackWorker.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        RuntimeLayer.layer,
+        AccountResolver.layer,
+        ProjectionStore.layer,
+        RoleThreads.layer,
+        Scheduler.layer,
+      ),
+    ),
+  ),
 ).pipe(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
@@ -6814,6 +6829,299 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       assert.equal(projection.runs.length, 1);
       assert.equal(projection.runs[0]?.providerInstanceId, accountInstanceId(homeAccount));
       assert.equal(projection.thread.modelSelection.instanceId, pinned.instanceId);
+    }),
+  );
+
+  const usageLimit = (now: DateTime.Utc) => ({
+    class: "usage_limit" as const,
+    reason: "usage_limit" as const,
+    message: "You've hit your weekly limit",
+    code: "api_error_429",
+    retryable: true,
+    resetAt: DateTime.formatIso(DateTime.add(now, { days: 3 })),
+  });
+  const wake = {
+    source: { kind: "background_task" as const },
+    outcome: "failed" as const,
+    summary: 'Subagent "Notifier" failed',
+  };
+  const wakeThread = (threadId: ThreadId, name: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make(`${threadId}:${name}`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "provider",
+        commandId: CommandId.make(messageId),
+        threadId,
+        messageId,
+        text: wake.summary,
+        notification: wake,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.userMessageId === messageId,
+      )!;
+    });
+  // Fails the run on its account's limit and returns the run it moves to, passing time meanwhile.
+  const hitLimit = (run: OrchestrationV2Run, whileWaiting: Effect.Effect<unknown> = Effect.void) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const moved = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filterMap((event) =>
+          event.type === "run.created" && event.payload.fallback?.ofRunId === run.id
+            ? Result.succeed(event.payload)
+            : Result.failVoid,
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const now = yield* DateTime.now;
+      const item = {
+        id: TurnItemId.make(`${run.id}:limit`),
+        threadId: run.threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 90,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${run.id}:limit`),
+            type: "turn-item.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...item,
+              type: "error",
+              status: "failed",
+              title: "Usage limit reached",
+              failure: usageLimit(now),
+            },
+          },
+          {
+            id: EventId.make(`${run.id}:failed`),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, status: "failed", completedAt: now },
+          },
+        ],
+      });
+      yield* whileWaiting;
+      return yield* Effect.raceFirst(
+        Fiber.join(moved),
+        TestClock.adjust("1 second").pipe(Effect.forever),
+      );
+    });
+
+  it.effect("a resume that hits a usage limit moves, and re-sends what it said", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("limited-resume");
+      const resumed = yield* resume(yield* send(threadId, "1"));
+      const moved = yield* hitLimit(resumed);
+
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+      const { messages, thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        messages.find((message) => message.id === moved.userMessageId)?.text,
+        "Continue where you left off.",
+      );
+      assert.equal(thread.modelSelection.instanceId, anyClaude.instanceId);
+    }),
+  );
+
+  it.effect("a wake queued behind a message that hits a usage limit does not take its place", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("wake-behind-limited");
+      const message = yield* send(threadId, "1");
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.equal(woken.status, "queued");
+
+      const moved = yield* hitLimit(message);
+      const { runs, messages } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(runs.find((run) => run.id === woken.id)?.status, "cancelled");
+      assert.equal(messages.find((row) => row.id === moved.userMessageId)?.text, "Turn 1.");
+    }),
+  );
+
+  it.effect("a wake that hits a usage limit moves once, after the last subagent ended", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const threadId = yield* anyAccountThread("limited-wake");
+      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
+      const first = yield* send(threadId, "1");
+      const now = yield* DateTime.now;
+      const sessionId = ProviderSessionId.make(`${threadId}:session`);
+      const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+      const subagent = (status: "running" | "failed") =>
+        eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:subagent:${status}`),
+              type: "turn-item.updated",
+              threadId,
+              runId: first.id,
+              providerInstanceId: first.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`${threadId}:subagent`),
+                type: "subagent",
+                threadId,
+                runId: first.id,
+                nodeId: first.rootNodeId,
+                providerThreadId: first.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 10,
+                status,
+                title: "Notifier",
+                startedAt: now,
+                completedAt: status === "running" ? null : now,
+                updatedAt: now,
+                subagentId: NodeId.make(`${threadId}:subagent`),
+                origin: "provider_native",
+                driver: claudeDriver,
+                providerInstanceId: first.providerInstanceId,
+                childThreadId: null,
+                prompt: "Send the alerts.",
+                result: null,
+              },
+            },
+          ],
+        });
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:session`),
+            type: "provider-session.attached",
+            threadId,
+            providerInstanceId: first.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: sessionId,
+              driver: claudeDriver,
+              providerInstanceId: first.providerInstanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: anyClaude.model,
+              capabilities: ClaudeProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          },
+          {
+            id: EventId.make(`${threadId}:native`),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: first.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...providerThreads.find((row) => row.id === first.providerThreadId)!,
+              providerSessionId: sessionId,
+              nativeThreadRef: { driver: claudeDriver, nativeId: "native", strength: "strong" },
+            },
+          },
+        ],
+      });
+      // Its last notice is still on its way for the first three tries.
+      const tries: Array<number> = [];
+      const liveSessions = vi.spyOn(sessions, "get").mockImplementation((id) =>
+        Effect.succeed(
+          id === sessionId
+            ? Option.some({
+                hasUnrecordedNotices: Effect.map(DateTime.now, (at) => {
+                  tries.push(DateTime.toEpochMillis(at));
+                  return tries.length <= 3;
+                }),
+              } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime)
+            : Option.none(),
+        ),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => liveSessions.mockRestore()));
+
+      yield* subagent("running");
+      yield* complete(first);
+      yield* cooldowns.noteFailure({
+        accountId: workAccount,
+        model: anyClaude.model,
+        failure: usageLimit(now),
+        now: DateTime.toEpochMillis(now),
+      });
+      yield* Effect.addFinalizer(() => cooldowns.noteSuccess(workAccount, anyClaude.model));
+      // Only this session holds what the wake replays, so it runs here although the account is out.
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).thread.modelSelection.instanceId,
+        anyClaude.instanceId,
+      );
+
+      let endedAt = 0;
+      const moved = yield* hitLimit(
+        woken,
+        Effect.gen(function* () {
+          yield* TestClock.adjust("7 minutes");
+          endedAt = DateTime.toEpochMillis(yield* DateTime.now);
+          yield* subagent("failed");
+          // Its end brings more events than there are tries.
+          const { providerThreads: rows } = yield* orchestrator.getThreadProjection(threadId);
+          const row = rows.find((candidate) => candidate.id === first.providerThreadId)!;
+          for (let index = 0; index < 8; index += 1) {
+            yield* eventSink.write({
+              events: [
+                {
+                  id: EventId.make(`${threadId}:roster:${index}`),
+                  type: "provider-thread.updated",
+                  threadId,
+                  providerInstanceId: first.providerInstanceId,
+                  occurredAt: now,
+                  payload: { ...row, pendingBackgroundTasks: [] },
+                },
+              ],
+            });
+          }
+        }).pipe(Effect.orDie),
+      );
+
+      assert.lengthOf(tries, 4);
+      assert.isAtLeast(tries[0]!, endedAt);
+      for (const [index, waitMs] of [1000, 2000, 4000].entries()) {
+        assert.isAtLeast(tries[index + 1]! - tries[index]!, waitMs);
+      }
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+      yield* TestClock.adjust("1 minute");
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(
+        after.runs.filter((run) => run.fallback !== undefined),
+        1,
+      );
+      assert.equal(
+        after.messages.find((message) => message.id === moved.userMessageId)?.text,
+        "Continue where you left off.",
+      );
+      assert.equal(after.thread.modelSelection.instanceId, anyClaude.instanceId);
     }),
   );
 });

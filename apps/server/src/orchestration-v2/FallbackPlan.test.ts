@@ -222,18 +222,87 @@ describe("fallback triggers", () => {
     expect(fallbackSource(worked, ALL_ON)?.mode).toBe("continue");
   });
 
-  it("only a prompt someone wrote is re-sent", () => {
+  const notification = {
+    source: { kind: "background_task" as const },
+    outcome: "failed" as const,
+    summary: "/review failed",
+  };
+  const moved = (
+    message: Partial<OrchestrationV2ConversationMessage>,
+    step: "account" | "driver",
+  ) => {
     const failed = run(1);
+    const source = fallbackSource(
+      projection([failed], "usage_limit", { messages: [prompt(failed, message)] }),
+      ALL_ON,
+    );
+    if (source === null) return null;
+    const command = fallbackCommand(
+      failed.threadId,
+      source,
+      { step, selection: selection(accountB) },
+      0,
+    );
+    return { text: command.text, notification: command.notification, stalled: source.stalled };
+  };
+
+  it("a command and a compaction are not re-sent", () => {
+    expect(moved({ text: "/compact" }, "account")).toBe(null);
+    expect(moved({ text: "Compact.", idleCompaction: "onReturn" }, "account")).toBe(null);
+  });
+
+  it("a resume and a delegated result re-send their own text, however it starts", () => {
+    const text = "/tmp/report is ready.";
+    const delegatedCompletion = {
+      parentRunId: run(1).id,
+      generation: 1,
+      taskIds: [],
+    };
     for (const message of [
-      prompt(failed, { text: "/compact" }),
-      prompt(failed, {
-        notification: { source: { kind: "system" }, outcome: "updated", summary: "Woke" },
-      }),
+      { text, notification },
+      { text, delegatedCompletion },
     ]) {
       expect(
-        fallbackSource(projection([failed], "usage_limit", { messages: [message] }), ALL_ON),
-      ).toBe(null);
+        moved({ createdBy: "agent", creationSource: "server", ...message }, "account"),
+      ).toEqual({
+        text,
+        notification: undefined,
+        stalled: 1,
+      });
     }
+  });
+
+  it("a buffered wake continues, and only another harness needs to be told what woke it", () => {
+    const wake = {
+      createdBy: "agent",
+      creationSource: "provider",
+      text: "/review failed",
+      notification,
+    } as const;
+    expect(moved(wake, "account")?.text).toBe("Continue where you left off.");
+    expect(moved(wake, "driver")?.text).toBe("/review failed\n\nContinue where you left off.");
+  });
+
+  it("a prompt this chain already re-sent moves again, although it now looks like a command", () => {
+    const first = run(1);
+    const second = run(2, {
+      fallback: {
+        ofRunId: first.id,
+        reason: "usage_limit",
+        step: "account",
+        count: 1,
+        to: selection(accountB),
+        mode: "resend",
+        stalled: 1,
+      },
+    });
+    const source = fallbackSource(
+      projection([first, second], "usage_limit", {
+        messages: [prompt(second, { text: "/tmp/report is ready." })],
+      }),
+      ALL_ON,
+    );
+    expect(source).toMatchObject({ mode: "resend", count: 2, stalled: 2 });
   });
 });
 

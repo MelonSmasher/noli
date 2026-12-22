@@ -33,6 +33,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { isActiveRun } from "./CommandPolicy.ts";
+import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 
 export interface FallbackPolicy {
   readonly switchWhen: RoutingPolicy["switchWhen"];
@@ -112,16 +113,21 @@ export const madeProgress = (
   projection.turnItems.some((item) => item.runId === run.id && WORK_ITEM_TYPES.has(item.type)) ||
   madeFileChanges(run, projection);
 
-/** Only a prompt someone wrote is re-sent; wakes, `/` commands and resumes are not turns to move. */
+/**
+ * A `/` command and compaction are not turns to move. A notification's text is no command, however
+ * it starts, and neither is a prompt this chain already re-sent.
+ */
 const resendable = (
   message: OrchestrationV2ConversationMessage | undefined,
+  run: Pick<OrchestrationV2Run, "fallback">,
 ): message is OrchestrationV2ConversationMessage =>
   message !== undefined &&
   message.role === "user" &&
-  message.notification === undefined &&
-  message.delegatedCompletion === undefined &&
   message.idleCompaction === undefined &&
-  !message.text.trimStart().startsWith("/") &&
+  (message.notification !== undefined ||
+    message.delegatedCompletion !== undefined ||
+    run.fallback !== undefined ||
+    !message.text.trimStart().startsWith("/")) &&
   (message.text.trim().length > 0 || message.attachments.length > 0);
 
 /** A turn that did work continues whatever started it, except compaction, which is not a task. */
@@ -178,7 +184,7 @@ export const fallbackSource = (
   // An account refused for its sign-in did nothing and is not tried again, so finding the next
   // usable account never runs out of stalled moves; the per-turn cap still bounds the chain.
   const stalled = reason === "auth" ? previous : previous + 1;
-  if (stalled > ORCHESTRATION_V2_MAX_STALLED_FALLBACKS || !resendable(message)) return null;
+  if (stalled > ORCHESTRATION_V2_MAX_STALLED_FALLBACKS || !resendable(message, run)) return null;
   return { run, reason, message, count, mode: "resend", stalled };
 };
 
@@ -327,6 +333,20 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
 export const FALLBACK_CONTINUE_TEXT = "Continue where you left off.";
 
 /**
+ * A buffered wake prompted nothing: its text only labels what the provider's own transcript holds.
+ * Another harness has no such transcript, so it gets the label too.
+ */
+const resentText = (
+  message: OrchestrationV2ConversationMessage,
+  step: FallbackTarget["step"],
+): string =>
+  !isBufferedProviderNotification(message)
+    ? message.text
+    : step === "driver"
+      ? `${message.text}\n\n${FALLBACK_CONTINUE_TEXT}`
+      : FALLBACK_CONTINUE_TEXT;
+
+/**
  * Re-sends the failed turn's prompt on the target, or continues a turn that did work. Each try has
  * its own command id; the orchestrator's guard refuses a second fallback of the same run.
  */
@@ -343,7 +363,7 @@ export const fallbackCommand = (
   ...(source.mode === "continue"
     ? { text: FALLBACK_CONTINUE_TEXT, attachments: [] }
     : {
-        text: source.message.text,
+        text: resentText(source.message, target.step),
         ...(source.message.context === undefined ? {} : { context: source.message.context }),
         attachments: source.message.attachments,
       }),
