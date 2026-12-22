@@ -1,4 +1,4 @@
-import { withDefaultAutoEffort } from "@noli/shared/autoEffort";
+import { onAutoEffort, withDefaultAutoEffort } from "@noli/shared/autoEffort";
 import type { EnvironmentThreadShell } from "@noli/client-runtime/state/shell";
 import type { UnifiedSettings } from "@noli/contracts";
 import { useMessages } from "gt-react";
@@ -232,10 +232,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       pickOptions !== undefined && pickOptions.length > 0
         ? { instanceId, model: resolvedModel, options: [...pickOptions] }
         : { instanceId, model: resolvedModel };
-    // A new thread keeps Auto effort as its default across model picks.
-    const nextModelSelection = isLocalDraftThread
-      ? withDefaultAutoEffort(pickedSelection, settings, providerStatuses)
-      : pickedSelection;
+    // Auto effort as the default effort follows a new thread to another model, until the user
+    // picks a level.
+    const nextModelSelection =
+      isLocalDraftThread && onAutoEffort(shownSelection)
+        ? withDefaultAutoEffort(pickedSelection, settings, providerStatuses)
+        : pickedSelection;
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
       hasStartedSession: activeRuntime !== null,
       supportsProviderSwitchingViaHandoff,

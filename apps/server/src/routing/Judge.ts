@@ -118,19 +118,28 @@ const make = Effect.gen(function* () {
   const askSource = Effect.fn("Judge.askSource")(function* <A, I>(
     input: JudgeAskInput<A, I>,
     requested: ModelSelection,
-    /** Undefined uses the source's own deadline within the budget. */
-    limit: Duration.Duration | undefined,
+    options: {
+      /** Without one, the source's own deadline within the budget applies. */
+      readonly limit?: Duration.Duration;
+      /** Fails when its account is out rather than waiting on it or borrowing another model. */
+      readonly refuseOut?: boolean;
+    } = {},
   ) {
+    const { limit, refuseOut = false } = options;
     const startedAt = yield* Clock.currentTimeMillis;
     const projectId = input.projectId ?? null;
     // The source is known only after resolving it, so its deadline is set from here on.
     let deadline = limit ?? input.budget;
     let source: { readonly selection: ModelSelection; readonly accountId?: string } | undefined;
+    let recorded = false;
     const record = Effect.fnUntraced(function* (
       outcome: JudgeNoOpinionReason | "opinion",
       tokens?: UsageTokenTotals,
     ) {
       const latencyMs = (yield* Clock.currentTimeMillis) - startedAt;
+      // The other judge can win while this one is being recorded.
+      if (recorded) return latencyMs;
+      recorded = true;
       // Judge calls leave no transcript, so usage counts them here (plan §6.7 item 6).
       yield* usage.record({
         instanceId: source?.selection.instanceId,
@@ -147,17 +156,18 @@ const make = Effect.gen(function* () {
         ...(source === undefined ? {} : { "judge.instance_id": source.selection.instanceId }),
       });
       return latencyMs;
-    });
+    }, Effect.uninterruptible);
     return yield* Effect.gen(function* () {
       const answer = yield* Effect.gen(function* () {
         const current = yield* settings.getSettings;
         const { selection, route } = yield* accountResolver.resolve({
           selection: requested,
           projectId,
+          refuseOutPin: refuseOut,
         });
         source = { selection, ...(route === undefined ? {} : { accountId: route.accountId }) };
         // Every account is at its limit; the router only named the one that frees up first.
-        if (route?.reason === "soonest_available") {
+        if (refuseOut && route?.reason === "soonest_available") {
           return yield* new TextGenerationError({
             operation: "judge",
             detail: "No account can serve the judge now.",
@@ -211,9 +221,12 @@ const make = Effect.gen(function* () {
     const judge = current.accountRouting.roles.judge ?? current.textGenerationModelSelection;
     const fallback = current.accountRouting.autoEffort.judgeFallback;
     if (fallback === undefined || modelSelectionsEqual(fallback, judge)) {
-      return yield* askSource(input, judge, undefined);
+      return yield* askSource(input, judge);
     }
-    const first = yield* askSource(input, judge, input.budget).pipe(Effect.forkChild);
+    const first = yield* askSource(input, judge, {
+      limit: input.budget,
+      refuseOut: true,
+    }).pipe(Effect.forkChild);
     const early = yield* Fiber.await(first).pipe(Effect.timeoutOption(JUDGE_FALLBACK_DELAY));
     if (
       Option.isSome(early) &&
@@ -225,7 +238,8 @@ const make = Effect.gen(function* () {
     const remaining = Duration.millis(
       Math.max(0, Duration.toMillis(input.budget) - ((yield* Clock.currentTimeMillis) - startedAt)),
     );
-    const second = yield* askSource(input, fallback, remaining).pipe(Effect.forkChild);
+    if (Duration.toMillis(remaining) === 0) return yield* Fiber.join(first);
+    const second = yield* askSource(input, fallback, { limit: remaining }).pipe(Effect.forkChild);
     const opinionOf = (fiber: typeof first) =>
       Fiber.join(fiber).pipe(
         Effect.filterOrFail(

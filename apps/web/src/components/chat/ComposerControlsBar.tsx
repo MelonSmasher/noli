@@ -85,8 +85,6 @@ export function ComposerControlsBar(props: {
   providerCatalogPending: boolean;
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
-  /** A draft before its first message, where Auto may choose the model. */
-  newThread: boolean;
   multipleModelSelections: ChatComposerProps["multipleModelSelections"];
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
   selectedModelSelection: ModelSelection;

@@ -292,6 +292,15 @@ describe("resolveAutoEffort", () => {
       expect(yield* levelAfter({}, opinion("low", 0.95))).toBe("low");
       // A level the model no longer offers is not kept.
       expect(yield* levelAfter({ previousLevel: "max" }, null)).toBe("medium");
+      // While no judge answers, an easy first task must not hold later ones on a low level.
+      expect(yield* levelAfter({ previousLevel: "low" }, null)).toBe("medium");
+      expect(yield* levelAfter({ previousLevel: "low" }, opinion("low", 0.3))).toBe("low");
+
+      const lowered = yield* resolveAutoEffort(input({ previousLevel: "xhigh" }), providers, {
+        enabled: true,
+        maxEffort: "medium",
+      }).pipe(judging(opinion("low", 0.3)).layer);
+      expect(lowered.record).toMatchObject({ level: "medium", kept: true });
     }),
   );
 
@@ -547,6 +556,19 @@ describe("newUserTask", () => {
     expect(previousAutoLevel([previous], run({ modelSelection: elsewhere }))).toBe("high");
     const otherModel = { ...run().modelSelection, model: "other" };
     expect(previousAutoLevel([previous], run({ modelSelection: otherModel }))).toBeUndefined();
+    expect(previousAutoLevel([previous], run({ freshContext: true }))).toBeUndefined();
+    // Neither a run stopped before its level settled nor a fallback elsewhere ends the search.
+    const later = run({ ordinal: 3 });
+    const stopped = run({ ordinal: 2, status: "cancelled" });
+    const fallback = { ofRunId: previous.id } as OrchestrationV2Run["fallback"];
+    expect(previousAutoLevel([previous, stopped], later)).toBe("high");
+    const moved = run({ ordinal: 2, modelSelection: otherModel, fallback });
+    expect(previousAutoLevel([previous, moved], later)).toBe("high");
+    expect(
+      previousAutoLevel([previous, run({ ordinal: 2, modelSelection: otherModel })], later),
+    ).toBe("high");
+    const picked = { ...previous, ordinal: 2, autoEffort: undefined } as OrchestrationV2Run;
+    expect(previousAutoLevel([previous, picked], later)).toBeUndefined();
     expect(
       previousAutoLevel([{ ...previous, autoEffort: undefined } as OrchestrationV2Run], run()),
     ).toBeUndefined();
@@ -817,7 +839,7 @@ describe("AutoEffort.beginStartingRun", () => {
         ],
       };
       expect(yield* autoEffort.keepThroughFallback({ thread, ranOn })).toEqual({
-        record: { optionId: "effort", level: "high", reason: "not_a_new_task" },
+        record: { optionId: "effort", level: "high", reason: "not_a_new_task", kept: true },
         picked: {
           ...ranOn,
           options: [

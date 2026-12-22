@@ -19,7 +19,7 @@ import {
   type SelectProviderOptionDescriptor,
   type ServerProvider,
 } from "@noli/contracts";
-import { autoEffortOptionId } from "@noli/shared/autoEffort";
+import { autoEffortOptionId, onAutoEffort } from "@noli/shared/autoEffort";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -246,6 +246,7 @@ const planEffort = (
     level: string | undefined,
     reason: AutoEffortReason,
     confidence?: number,
+    kept = false,
   ): AutoEffortResolution => {
     // Without a known default, sending no level lets the harness choose its own.
     const options = (input.selection.options ?? []).flatMap((entry) =>
@@ -262,17 +263,29 @@ const planEffort = (
         ...(level === undefined ? {} : { level }),
         reason,
         ...(confidence === undefined ? {} : { confidence }),
+        ...(kept ? { kept: true as const } : {}),
       },
     };
   };
-  const previousLevel = descriptor?.options.some((entry) => entry.id === input.previousLevel)
-    ? input.previousLevel
-    : undefined;
-  const fallback = (reason: AutoEffortReason, confidence?: number) =>
-    settle(previousLevel ?? defaultLevel, reason, confidence);
+  const levels = descriptor === undefined ? [] : judgeableLevels(descriptor);
+  // The highest automatic level can have come down since that turn.
+  const keptLevel =
+    input.previousLevel === undefined || !levels.includes(input.previousLevel)
+      ? undefined
+      : capLevel(levels, input.previousLevel, policy.maxEffort);
+  const fallback = (reason: AutoEffortReason, confidence?: number) => {
+    const kept =
+      keptLevel !== undefined &&
+      // No judge read this new task, so a low level from the last one must not hold it down.
+      !(
+        reason === "no_opinion" &&
+        defaultLevel !== undefined &&
+        effortRank(defaultLevel) > effortRank(keptLevel)
+      );
+    return settle(kept ? keptLevel : defaultLevel, reason, confidence, kept);
+  };
   if (!policy.enabled) return { settled: settle(defaultLevel, "disabled") };
   if (input.task === undefined) return { settled: fallback("not_a_new_task") };
-  const levels = descriptor === undefined ? [] : judgeableLevels(descriptor);
   if (levels.length === 0) return { settled: fallback("no_opinion") };
   return {
     levels,
@@ -412,29 +425,35 @@ export const newUserTask = (
   };
 };
 
-/** The level `auto` became on the thread's latest earlier run, when that ran the same model. */
+/**
+ * The level `auto` became on the thread's latest earlier run, when that ran the same model. A run
+ * stopped before its level settled, and a usage fallback to another model, say nothing about it.
+ */
 export const previousAutoLevel = (
   runs: ReadonlyArray<OrchestrationV2Run>,
   run: OrchestrationV2Run,
 ): string | undefined => {
-  const previous = runs
+  if (run.freshContext === true) return undefined;
+  const earlier = runs
     .filter(
       (candidate) =>
         candidate.ordinal < run.ordinal &&
         candidate.status !== "rolled_back" &&
         candidate.status !== "queued",
     )
-    .toSorted((left, right) => right.ordinal - left.ordinal)[0];
-  if (
-    previous?.autoEffort === undefined ||
-    previous.modelSelection.model !== run.modelSelection.model
-  ) {
-    return undefined;
+    .toSorted((left, right) => right.ordinal - left.ordinal);
+  for (const candidate of earlier) {
+    const sameModel = candidate.modelSelection.model === run.modelSelection.model;
+    const { autoEffort } = candidate;
+    const unsettled =
+      autoEffort === undefined &&
+      candidate.modelSelection.options?.some((option) => option.value === AUTO_EFFORT_CHOICE_ID);
+    if (sameModel && !unsettled) return autoEffort?.level;
+    if (candidate.freshContext === true || (!unsettled && candidate.fallback === undefined)) {
+      return undefined;
+    }
   }
-  const level = previous.modelSelection.options?.find(
-    (option) => option.id === previous.autoEffort?.optionId,
-  )?.value;
-  return typeof level === "string" && level !== AUTO_EFFORT_CHOICE_ID ? level : undefined;
+  return undefined;
 };
 
 export class AutoEffort extends Context.Service<
@@ -461,6 +480,8 @@ export class AutoEffort extends Context.Service<
     readonly keepThroughFallback: (input: {
       readonly thread: ModelSelection;
       readonly ranOn: ModelSelection;
+      /** The thread's folder, whose own models can offer other levels. */
+      readonly cwd?: string | null;
     }) => Effect.Effect<
       | {
           /** For the fallback run, whose level nothing rated. */
@@ -601,13 +622,15 @@ const make = Effect.gen(function* () {
   const keepThroughFallback = Effect.fn("AutoEffort.keepThroughFallback")(function* (input: {
     readonly thread: ModelSelection;
     readonly ranOn: ModelSelection;
+    readonly cwd?: string | null;
   }) {
-    const isAuto = (option: { readonly value: unknown }) => option.value === AUTO_EFFORT_CHOICE_ID;
     // A fallback model set to Auto effort is rated as its run starts, like any other.
-    if (input.thread.options?.some(isAuto) !== true || input.ranOn.options?.some(isAuto) === true) {
-      return undefined;
-    }
-    const optionId = autoEffortOptionId(yield* providerRegistry.getProviders, input.ranOn);
+    if (!onAutoEffort(input.thread) || onAutoEffort(input.ranOn)) return undefined;
+    const optionId = autoEffortOptionId(
+      yield* providerRegistry.getProviders,
+      input.ranOn,
+      input.cwd,
+    );
     if (optionId === undefined) return undefined;
     const options = input.ranOn.options ?? [];
     const level = options.find((option) => option.id === optionId)?.value;
@@ -615,6 +638,7 @@ const make = Effect.gen(function* () {
       optionId,
       ...(typeof level === "string" ? { level } : {}),
       reason: "not_a_new_task",
+      kept: true,
     };
     return {
       record,

@@ -45,10 +45,16 @@ export function seedDefaultAutoEffort(draftId: DraftId, projectRef: ScopedProjec
   if (!settings) return;
   const providers = readEnvironmentProviders(projectRef.environmentId) ?? [];
   const draft = store.getComposerDraft(draftId);
+  if (hasExplicitComposerModelSelection(draft)) return;
   const seeded = draft?.activeProvider
     ? draft.modelSelectionByProvider[draft.activeProvider]
     : resolveProjectDefaultProviderModelSelection(providers, settings, projectRef.projectId);
   if (!seeded) return;
-  const selection = withDefaultAutoEffort(seeded, settings, providers);
+  const selection = withDefaultAutoEffort(
+    seeded,
+    settings,
+    providers,
+    readProject(projectRef)?.workspaceRoot,
+  );
   if (selection !== seeded) store.setModelSelection(draftId, selection, { replaceOptions: true });
 }

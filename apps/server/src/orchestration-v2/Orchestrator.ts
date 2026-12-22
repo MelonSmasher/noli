@@ -9821,6 +9821,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : yield* autoEffort.keepThroughFallback({
             thread: projection.thread.modelSelection,
             ranOn: modelSelection,
+            cwd: projection.thread.worktreePath,
           });
     const threadSelection = leavesThreadPick(command, command)
       ? projection.thread.modelSelection
@@ -18716,9 +18717,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ]);
         }
         break;
-      case "thread.stop":
-        cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
+      case "thread.stop": {
+        const stopped = yield* dispatchThreadStop(command, events, effects);
+        // A message an older version still holds has no run to interrupt.
+        cancelUnsettledEffects = {
+          ...stopped,
+          effectTypes: [...(stopped?.effectTypes ?? []), "auto-model.dispatch"],
+          reason: stopped?.reason ?? "Stopped before the message was sent.",
+        };
         break;
+      }
       case "queued-message.promote-to-steer":
         cancelUnsettledEffects = yield* dispatchQueuedMessagePromoteToSteer(
           command,

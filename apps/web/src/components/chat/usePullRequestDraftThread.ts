@@ -1,3 +1,4 @@
+import { seedDefaultAutoEffort } from "../../lib/seedDraftModelSelection";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import type { EnvironmentProject } from "@noli/client-runtime/state/shell";
@@ -123,6 +124,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
       interactionMode: DEFAULT_INTERACTION_MODE,
       ...input,
     });
+    seedDefaultAutoEffort(nextDraftId, activeProjectRef);
     await navigate({
       to: "/draft/$draftId",
       params: buildDraftThreadRouteParams(nextDraftId),

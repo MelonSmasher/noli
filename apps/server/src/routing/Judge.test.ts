@@ -69,6 +69,8 @@ const layerJudge = (
   usage: {
     readonly calls?: Array<JudgeUsage.JudgeCallRecord>;
     readonly tokens?: UsageTokenTotals;
+    /** Every account of the first judge is at its limit. */
+    readonly firstOut?: boolean;
   } = {},
 ) =>
   Judge.layer.pipe(
@@ -89,6 +91,17 @@ const layerJudge = (
                   selection.instanceId === "codex"
                     ? { ...selection, instanceId: codexAccount }
                     : selection,
+                ...(usage.firstOut === true && selection.model === "first"
+                  ? {
+                      route: {
+                        requestedInstanceId: selection.instanceId,
+                        accountId: AccountId.make("00000000-0000-4000-8000-000000000001"),
+                        schedule: "your_order" as const,
+                        reason: "soonest_available" as const,
+                        skipped: [],
+                      },
+                    }
+                  : {}),
               }),
           }),
         ),
@@ -367,6 +380,24 @@ describe("the fallback judge", () => {
         source: { model: "second" },
         latencyMs: 500,
       });
+    }),
+  );
+
+  it.effect("is asked instead of a judge whose accounts are out, which alone still tries", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const instant = { first: "0 millis", second: "0 millis" } as const;
+      const withFallback = yield* ask(sources(instant, asked), settings, budget, {
+        firstOut: true,
+      });
+      expect(withFallback).toMatchObject({ source: { model: "second" } });
+      expect(asked).toEqual(["second"]);
+      // Text generation can still find another account or model for a lone judge.
+      const alone = {
+        accountRouting: { roles: { judge: settings!.accountRouting!.roles!.judge! } },
+      };
+      const lone = yield* ask(sources(instant, asked), alone, budget, { firstOut: true });
+      expect(lone).toMatchObject({ _tag: "Opinion", opinion: { effort: "low" } });
     }),
   );
 

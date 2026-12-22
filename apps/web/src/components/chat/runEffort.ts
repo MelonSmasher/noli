@@ -84,7 +84,7 @@ export interface RunEffort {
   readonly auto: boolean;
 }
 
-/** The other reasons mean the model's default stood in, not a level Auto chose. */
+/** With any other reason, Auto chose the level only if the run `kept` the thread's last one. */
 const AUTO_CHOSE = new Set(["judged", "capped", "auto_model_first_turn"]);
 
 /** Auto effort is sent as the level the judge chose; show that level, not "auto". */
@@ -128,7 +128,7 @@ export function resolveRunEffort(run: EffortRun, entry: ProviderInstanceEntry): 
         : descriptor.options.find((option) => option.id === injected)?.label) ?? current,
     auto:
       run.autoEffort?.level !== undefined &&
-      AUTO_CHOSE.has(run.autoEffort.reason) &&
+      (run.autoEffort.kept === true || AUTO_CHOSE.has(run.autoEffort.reason)) &&
       current !== AUTO_EFFORT_CHOICE_ID,
   };
 }

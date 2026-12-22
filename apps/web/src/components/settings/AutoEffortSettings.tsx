@@ -104,6 +104,7 @@ function AutoEffortDetails({ environmentId }: { readonly environmentId: Environm
   return (
     <>
       <SettingsRow
+        serverScoped
         className={NESTED_ROW}
         settingKeys={["accountRouting"]}
         mixed={false}
@@ -118,6 +119,7 @@ function AutoEffortDetails({ environmentId }: { readonly environmentId: Environm
         }
       />
       <SettingsRow
+        serverScoped
         className={NESTED_ROW}
         settingKeys={["accountRouting"]}
         mixed={false}
@@ -177,6 +179,7 @@ function AutoEffortDetails({ environmentId }: { readonly environmentId: Environm
         }}
       />
       <SettingsRow
+        serverScoped
         className={NESTED_ROW}
         settingKeys={["accountRouting"]}
         mixed={false}
@@ -243,6 +246,7 @@ function JudgeModelRow({
   });
   return (
     <SettingsRow
+      serverScoped
       className={NESTED_ROW}
       settingKeys={["accountRouting"]}
       mixed={false}

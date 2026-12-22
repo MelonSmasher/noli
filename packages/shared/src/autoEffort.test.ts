@@ -46,4 +46,20 @@ it("replaces only the saved level, and only while Auto effort is the default eff
   expect(withDefaultAutoEffort(selection, settings(true, false), providers)).toBe(selection);
   const plain = { ...selection, model: "plain" };
   expect(withDefaultAutoEffort(plain, settings(true, true), providers)).toBe(plain);
+  // A folder's own models replace the machine's.
+  const inFolder = [
+    {
+      ...providers[0]!,
+      workspaceSnapshots: [
+        {
+          cwd: "/project",
+          checkedAt: "2026-12-22T00:00:00.000Z",
+          slashCommands: [],
+          skills: [],
+          models: [{ ...models[0]!, slug: "plain" }],
+        },
+      ],
+    },
+  ];
+  expect(withDefaultAutoEffort(plain, settings(true, true), inFolder, "/project")).not.toBe(plain);
 });

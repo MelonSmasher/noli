@@ -60,7 +60,8 @@ export const RETIRED_AUTO_MODEL_INSTANCE_ID = ProviderInstanceId.make("auto");
 
 /**
  * Why `auto` became this level: the judge chose it (`capped` when it chose above the highest
- * automatic level), or the model's default stood in.
+ * automatic level), or nothing rated the turn and the thread's last level or the model's default
+ * stood in; `kept` on the run says which.
  */
 export const AutoEffortReason = Schema.Literals([
   "judged",
@@ -84,6 +85,8 @@ export const OrchestrationV2RunAutoEffort = Schema.Struct({
   level: Schema.optional(TrimmedNonEmptyString),
   reason: AutoEffortReason,
   confidence: Schema.optional(Schema.Number),
+  /** The thread's last automatic level stood in, not the model's default. */
+  kept: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2RunAutoEffort = typeof OrchestrationV2RunAutoEffort.Type;
 
