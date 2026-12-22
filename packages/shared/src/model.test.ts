@@ -249,8 +249,11 @@ describe("resolveSelectableModel", () => {
   it("still finds a model by the bare id its label replaced", () => {
     expect(resolveSelectableModel(provider, "qwen3:32b", options)).toBe("ollama/qwen3:32b");
     expect(resolveSelectableModel(provider, "qwen3-32b", options)).toBeNull();
-    // Offered by two providers, it would pick one, and its bill, by list order.
-    const twice = [...options, { slug: "groq/qwen3:32b", name: "Qwen3 32B" }];
+    // Offered by two providers, whose names stay raw because they would read alike.
+    const twice = ["ollama", "groq"].map((id) => ({
+      slug: `${id}/qwen3:32b`,
+      name: "qwen3:32b",
+    }));
     expect(resolveSelectableModel(provider, "qwen3:32b", twice)).toBeNull();
     expect(resolveSelectableModel(provider, "qwen3:32b", twice.toReversed())).toBeNull();
   });

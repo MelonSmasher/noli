@@ -437,7 +437,8 @@ export function modelMaker(id: string | null | undefined): ModelMaker | null {
   // ACP agents write `["provider","model"]`, Bedrock `qwen.qwen3-...` or `us.deepseek.r1-...`.
   const last = id?.split(/[/",[\]\s]+/).findLast(Boolean);
   return last
-    ? (parseMakerModel(last.replace(/^(?:us|eu|apac|global)\./i, ""))?.maker ?? null)
+    ? (parseMakerModel(last.replace(/^(?:us-gov|us|eu|apac|jp|au|ca|global)\./i, ""))?.maker ??
+        null)
     : null;
 }
 
@@ -626,6 +627,14 @@ export function resolveSelectableModel(
     return direct.slug;
   }
 
+  // A label replaced the bare id some harnesses report as the name; links and threads still use it.
+  // An id that names its provider never becomes another provider's model, and one that several
+  // offer picks none: list order would choose the account and its bill.
+  if (!trimmed.includes("/")) {
+    const byBareId = options.filter((option) => option.slug.endsWith(`/${trimmed}`));
+    if (byBareId.length > 0) return byBareId.length === 1 ? byBareId[0]!.slug : null;
+  }
+
   const byName = options.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
   if (byName) {
     return byName.slug;
@@ -636,14 +645,6 @@ export function resolveSelectableModel(
   );
   if (byAlias) {
     return byAlias.slug;
-  }
-
-  // A label replaced the bare id some harnesses report as the name; links and threads still use it.
-  // An id that names its provider never becomes another provider's model.
-  if (!trimmed.includes("/")) {
-    // Two providers of one id leave nothing to tell them apart, so neither is chosen.
-    const byBareId = options.filter((option) => option.slug.endsWith(`/${trimmed}`));
-    if (byBareId.length === 1) return byBareId[0]!.slug;
   }
 
   const normalized = normalizeModelSlug(trimmed, provider);
