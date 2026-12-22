@@ -345,7 +345,6 @@ const SESSION_HEADER = "x-test-session";
 /** A local browser session (write scope only with the header) and a stand-in alias manager. */
 const layerOpenServices = Layer.mergeAll(
   MeshIngressTestkit.layerHeader(PEER_HEADER),
-  // oxlint-disable-next-line noli/no-mock-soup-in-tests -- the real auth needs the session store and server secrets; these cases are about who may reach the routes, which only the session's scopes decide.
   Layer.mock(EnvironmentAuth.EnvironmentAuth, {
     authenticateHttpRequest: (request) =>
       Effect.succeed({

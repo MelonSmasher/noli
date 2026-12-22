@@ -7,10 +7,10 @@ import {
   type ThreadId,
 } from "@noli/contracts";
 import type { ThreadStructure } from "@noli/client-runtime/state/models";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { ListChecksIcon } from "lucide-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { Button } from "../ui/button";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
@@ -92,7 +92,7 @@ export function prewalkRestartInputs(suggestion: PrewalkSuggestion, messageId: M
 /** Offers Plan first for the running turn; one click restarts it, dismissing keeps it. */
 export function prewalkSuggestionBannerItem(
   input: { readonly onPlanFirst: () => void; readonly onDismiss: () => void },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ComposerBannerStackItem {
   return {
     id: PREWALK_SUGGESTION_BANNER_ID,

@@ -71,9 +71,6 @@ export const make = Effect.gen(function* () {
   const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
   const signedUrls = new Map<string, { readonly at: number; readonly url: string }>();
 
-  // Both media hosts are served by github.com's account, which is the host `gh` stores it under.
-  // Read on every fetch, so media loads as soon as the user signs in.
-
   const fetchFollowingRedirects = Effect.fnUntraced(function* (
     url: string,
     headers: Readonly<Record<string, string>>,
@@ -142,10 +139,15 @@ export const make = Effect.gen(function* () {
     return null;
   });
 
-  return Effect.fn("GitHubMediaFetch.fetchMedia")(function* (request: SourceControlMediaRequest) {
-    const credential = Effect.suspend(() => credentials.get("github.com", request.cwd)).pipe(
-      Effect.orElseSucceed(() => null),
-    );
+  // Both media hosts are served by github.com's account, which is the host `gh` stores it under.
+  // Read on every fetch, so media loads as soon as the user signs in.
+  const credential = Effect.flatMap(GitHubCheckout, (checkout) =>
+    credentials.get("github.com", checkout),
+  ).pipe(Effect.orElseSucceed(() => null));
+
+  const fetchMedia = Effect.fn("GitHubMediaFetch.fetchMedia")(function* (
+    request: SourceControlMediaRequest,
+  ) {
     const signedIn = yield* credential;
     const repository = signedIn === null ? undefined : uploadRepository(request);
     const cacheKey =
@@ -185,9 +187,7 @@ export const make = Effect.gen(function* () {
       if (response === null || contentTypeOf(response) !== "text/html") return response;
     }
     if (cacheKey === null || repository === undefined || signedIn === null) return response;
-    const signed = yield* renderSignedUrl(request.url, repository).pipe(
-      Effect.provideService(GitHubCheckout, request.cwd ?? null),
-    );
+    const signed = yield* renderSignedUrl(request.url, repository);
     if (signed === null) return response;
     const media = yield* fetchFollowingRedirects(signed, request.headers, null);
     if (
@@ -206,4 +206,12 @@ export const make = Effect.gen(function* () {
     }
     return media;
   });
+
+  return (request: SourceControlMediaRequest) =>
+    fetchMedia(request).pipe(
+      Effect.provideService(
+        GitHubCheckout,
+        request.cwd === undefined ? null : GitHubCredentials.GitHubCheckoutPath.make(request.cwd),
+      ),
+    );
 });

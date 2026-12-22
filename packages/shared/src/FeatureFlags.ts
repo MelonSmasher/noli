@@ -7,14 +7,13 @@ import * as Layer from "effect/Layer";
 import * as HostProcess from "./HostProcess.ts";
 
 /**
- * One comma-separated list, such as `tanstack_source,secret_providers=1`. A bare name
- * turns a flag on. Read once when the server starts; changing it takes a restart.
+ * One comma-separated list, such as `secret_providers=1`. A bare name turns a flag on. Read once
+ * when the server starts; changing it takes a restart.
  */
 const VARIABLE = "NOLI_FEATURE_FLAGS";
 
 const config = Config.all({
   secretProviders: Config.Boolean("secret_providers").pipe(Config.withDefault(false)),
-  tanstackSource: Config.Boolean("tanstack_source").pipe(Config.withDefault(false)),
 });
 
 export type FeatureFlagValues = Config.Success<typeof config>;

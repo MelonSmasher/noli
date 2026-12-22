@@ -20,12 +20,12 @@ import {
 import * as Cause from "effect/Cause";
 import * as Redacted from "effect/Redacted";
 import { AsyncResult } from "effect/reactivity";
-import { msg, T, useGT, Var } from "gt-react";
+import { getMessages, msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { sourceControlIcon } from "~/sourceControlPresentation";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { ensureLocalApi } from "../../localApi";
@@ -82,7 +82,7 @@ const FORGE_ICONS = {
   gitlab: forgeIcon("gitlab"),
 };
 
-const failureMessage = (cause: Cause.Cause<unknown>) => {
+const failureMessage = (cause: Cause.Cause<unknown>, m: MessageResolver) => {
   const error = Cause.squash(cause);
   return error instanceof Error ? (thrownErrorMessage(error, m) ?? error.message) : String(error);
 };
@@ -191,19 +191,22 @@ export function ForgeAccountsSettings({
     setFlow(id, { status: "starting" });
     const started = await start({ environmentId, input: { id } });
     if (started._tag !== "Success") {
-      setFlow(id, { status: "failed", message: failureMessage(started.cause) });
+      const message = failureMessage(started.cause, await getMessages());
+      setFlow(id, { status: "failed", message });
       return;
     }
     const prompt = started.value;
     setFlow(id, { status: "waiting", prompt });
     const finished = await wait({ environmentId, input: { id } });
+    const failure =
+      finished._tag === "Success" ? null : failureMessage(finished.cause, await getMessages());
     // A newer attempt or a cancel owns the row by now.
     setFlows((current) => {
       const flow = current.get(id);
       if (flow?.status !== "waiting" || flow.prompt !== prompt) return current;
       const next = new Map(current);
-      if (finished._tag === "Success") next.delete(id);
-      else next.set(id, { status: "failed", message: failureMessage(finished.cause) });
+      if (failure === null) next.delete(id);
+      else next.set(id, { status: "failed", message: failure });
       return next;
     });
   };
@@ -223,7 +226,7 @@ export function ForgeAccountsSettings({
       id,
       result._tag === "Success"
         ? null
-        : { status: "failed", message: failureMessage(result.cause) },
+        : { status: "failed", message: failureMessage(result.cause, await getMessages()) },
     );
   };
 

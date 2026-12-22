@@ -8,12 +8,11 @@ import type {
 import { resolveIssueLinkTarget } from "@noli/client-runtime/issue-links";
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { useNavigate } from "@tanstack/react-router";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import type { MouseEvent } from "react";
 
 import { useOpenLink } from "../browser/useOpenLink";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
 
@@ -24,7 +23,7 @@ import {
   rightPanelHostRef,
   useRightPanelStore,
 } from "../rightPanelStore";
-import { useProjects, useServerConfigs } from "../state/entities";
+import { readProjects } from "../state/entities";
 
 /**
  * Opens an issue link beside the thread, and says whether it did. Anything else — a host no
@@ -45,8 +44,6 @@ export function useOpenIssueLink(
   targetEnvironmentId?: EnvironmentId,
   trackers?: IssueTrackerConnectionList,
 ) => boolean {
-  const allProjects = useProjects();
-  const serverConfigs = useServerConfigs();
   const navigate = useNavigate();
   return (event, targetUrl, targetEnvironmentId, trackers) => {
     // Shift and Alt keep their browser meaning (new window, download), as on commit links.
@@ -55,10 +52,12 @@ export function useOpenIssueLink(
     // A list page's panel ref is a placeholder, not an environment; the link names its own.
     const environmentId = threadRef?.environmentId ?? targetEnvironmentId;
     if (resolvedPanelRef === undefined || environmentId === undefined) return false;
+    // Read at click time so config/project pushes do not re-render every mounted markdown block.
+    const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
     if (serverConfigs.get(environmentId)?.environment.capabilities.issues !== true) return false;
     const target = resolveIssueLinkTarget({
       url: targetUrl,
-      projects: allProjects.filter((project) => project.environmentId === environmentId),
+      projects: readProjects().filter((project) => project.environmentId === environmentId),
       trackers,
     });
     if (target === null) return false;
@@ -113,6 +112,7 @@ export function useOpenIssueReference(
   threadRef: ScopedThreadRef | undefined,
   projectId: ProjectId | undefined,
 ) {
+  const m = useMessages();
   const openLink = useOpenLink(threadRef);
   return (event: MouseEvent<HTMLElement>, record: IssueContextRecord) => {
     if (event.button > 1) return;

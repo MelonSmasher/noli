@@ -128,6 +128,9 @@ it.effect(
       const path = yield* Path.Path;
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-doctor-" });
       const serverRuntimeStatePath = path.join(stateDir, "server-runtime.json");
+      const dbPath = path.join(stateDir, "statev2.sqlite");
+      yield* fs.writeFileString(dbPath, "");
+      const file = yield* fs.stat(dbPath);
       const calls: string[] = [];
       const services =
         yield* Effect.context<Effect.Services<ReturnType<typeof acquireServerOwnership>>>();
@@ -140,7 +143,7 @@ it.effect(
       );
       const doctor = (dryRun: boolean) =>
         runDoctor(
-          { dbPath: path.join(stateDir, "statev2.sqlite"), serverRuntimeStatePath },
+          { dbPath, serverRuntimeStatePath },
           { fix: true, dryRun, interactive: false },
         ).pipe(
           Effect.provide(
@@ -150,7 +153,8 @@ it.effect(
                   Effect.succeed({
                     databaseBytes: 2000,
                     reclaimableBytes: 1000,
-                    incrementalVacuumEnabled: false,
+                    file,
+                    autoVacuum: 0,
                     legacyDatabaseBytes: 4000,
                     legacyOnlyRecords: { projects: 0, threads: 0 },
                   }),
@@ -201,11 +205,14 @@ it.effect("--fix refuses to reclaim when free disk space is insufficient", () =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-doctor-space-" });
+    const dbPath = path.join(stateDir, "statev2.sqlite");
+    yield* fs.writeFileString(dbPath, "");
+    const file = yield* fs.stat(dbPath);
     const calls: string[] = [];
     const hugeLiveBytes = 1024 ** 5;
     const refused = yield* runDoctor(
       {
-        dbPath: path.join(stateDir, "statev2.sqlite"),
+        dbPath,
         serverRuntimeStatePath: path.join(stateDir, "server-runtime.json"),
       },
       { fix: true, dryRun: false, interactive: false },
@@ -217,7 +224,8 @@ it.effect("--fix refuses to reclaim when free disk space is insufficient", () =>
               Effect.succeed({
                 databaseBytes: hugeLiveBytes,
                 reclaimableBytes: 0,
-                incrementalVacuumEnabled: false,
+                file,
+                autoVacuum: 0,
                 legacyDatabaseBytes: null,
                 legacyOnlyRecords: null,
               }),

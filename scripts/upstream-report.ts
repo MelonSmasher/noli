@@ -139,7 +139,9 @@ export const buildReport = (options: {
     .map((line) => {
       const [status = "", path = ""] = line.split("\t");
       return { status, path };
-    });
+    })
+    // Vendored references are read, never built: their manifests are not upstream's dependencies.
+    .filter(({ path }) => !path.startsWith(".repos/"));
   const touching = (predicate: (path: string) => boolean) =>
     commits.filter((commit) => commit.files.some((file) => predicate(file.path)));
 

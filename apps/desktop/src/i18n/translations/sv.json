@@ -5,36 +5,47 @@
   "be9c862bf6362cf6": "Ange hela sökvägen till en byggmapp med index.html.",
   "2fcf62b16083c240": "Det gick inte att spara valet av gränssnitt",
   "e65bbe9fcd576a10": "OK",
-  "15d2cd3718f98a83": "Noli kunde inte starta",
-  "2a1bb6d6e945a5e9": "Kopiera detaljer",
-  "36376190a4b2e0fa": "Avsluta",
-  "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Loggar: ", ["logDir"]],
   "c67bc755527c0a63": [
     "Version ",
     ["version"],
     ". Noli försöker igen i bakgrunden. Loggar: ",
     ["logDir"]
   ],
+  "15d2cd3718f98a83": "Noli kunde inte starta",
+  "2a1bb6d6e945a5e9": "Kopiera detaljer",
+  "36376190a4b2e0fa": "Avsluta",
+  "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
+  "dd3854ad496a693a": "Den här versionen av Noli stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "9ef9136fccf9d5ea": "Noli använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "ff0eaa82b1fdf443": "Faller tillbaka på Windows-backend så att Noli kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
   "fda8ae0fbfc49c72": "En annan Noli-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `noli update`. Om den äldre startaren inte kan uppdatera kör du `noli service uninstall` och installerar eventuellt om med `noli service install` från ett aktuellt CLI. Använd `npx noli@latest` om `noli` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens Noli-hemkatalog till varje kommando. Öppna sedan Noli igen. Du kan också ange en separat NOLI_HOME och parkoppla med servern som körs.",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "En annan Noli-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `noli update`. Om den äldre startaren inte kan uppdatera kör du `noli service uninstall` och installerar eventuellt om med `noli service install` från ett aktuellt CLI. Använd `npx noli@latest` om `noli` saknas eller är inaktuellt, och skicka med `",
+    ["flag"],
+    "` till varje kommando. Öppna sedan Noli igen. Du kan också ange en separat NOLI_HOME och parkoppla med servern som körs."
+  ],
+  "3530b77cb4d18e38": [
     "Nolis bakgrundstjänst använder den här Noli-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stoppa den med `noli service uninstall`, med `--base-dir` satt till den här Noli-hemkatalogen, och öppna Noli igen. Du kan också ange en separat NOLI_HOME och parkoppla med servern som körs."
+    "). Stoppa den med `",
+    ["command"],
+    "` och öppna Noli igen. Du kan också ange en separat NOLI_HOME och parkoppla med servern som körs."
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "Nolis bakgrundstjänst använder den här Noli-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stoppa den med `noli service uninstall`, med `--base-dir` satt till den här Noli-hemkatalogen, och öppna Noli igen. Du kan också ange en separat NOLI_HOME och parkoppla med servern som körs."
+    "). Stoppa den med `",
+    ["command"],
+    "` och öppna Noli igen. Du kan också ange en separat NOLI_HOME och parkoppla med servern som körs."
   ],
   "90ccaf218f2b1927": "Konfigurera skärminspelning",
   "bec9cd92b8557fb9": "Konfigurera hjälpmedel",

@@ -22,7 +22,7 @@ test(
       const projectId = /Added project (\S+) /.exec(added.stdout)?.[1];
       if (!projectId) throw new Error("The fixture project was not added.");
       noli.trackProject(projectId);
-      await noli.open();
+      await noli.open("/", { threadDetailsItems: { gitActions: true } });
       await screen.getByRole("button", "New thread in demo", { exact: true }).first().tap();
       const details = screen.getByRole("button", "Toggle thread details panel", { exact: true });
       if ((await details.getAttribute("aria-pressed")) !== "true") await details.tap();

@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { discoverAntigravitySkills } from "./AntigravitySkills.ts";
+import * as HostProcess from "@noli/shared/HostProcess";
 import { symlinksSupported } from "@noli/shared/testing/symlinks";
 
 const writeSkill = Effect.fn("writeSkill")(function* (directory: string, contents: string) {
@@ -195,6 +196,76 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
       }),
   );
 
+  it.effect("reads the built-in skills agy bundles in the instance's profile", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const input = yield* makeWorkspace();
+      // agy 1.5.30 ships these here and advertises them in available_commands_update.
+      yield* writeSkill(
+        path.join(
+          input.profileDirectory,
+          "antigravity-acp",
+          "builtin",
+          "skills",
+          "antigravity_guide",
+        ),
+        "---\nname: antigravity-guide\ndescription: Guide to Antigravity.\n---\n",
+      );
+
+      const skills = yield* discoverAntigravitySkills(input);
+      assert.deepEqual(
+        skills.map((skill) => skill.name),
+        ["antigravity-guide"],
+      );
+    }),
+  );
+
+  it.effect("keeps the other skills when the built-in skills do not fit the scan budget", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const input = yield* makeWorkspace();
+      const reviewDirectory = path.join(input.cwd, ".agents", "skills", "review");
+      const reviewPath = yield* writeSkill(reviewDirectory, "---\nname: review\n---\n");
+      // The skills root and the review folder together list exactly the 10,000 entries allowed.
+      for (let index = 0; index < 9_998; index += 1) {
+        yield* fileSystem.writeFileString(path.join(reviewDirectory, `asset-${index}`), "");
+      }
+      yield* writeSkill(
+        path.join(input.profileDirectory, "antigravity-acp", "builtin", "skills", "guide"),
+        "---\nname: guide\n---\n",
+      );
+
+      assert.deepEqual(yield* discoverAntigravitySkills(input), [
+        { name: "review", path: reviewPath, scope: "project", enabled: true },
+      ]);
+    }),
+  );
+
+  // Root reads any file, and Windows ignores the mode, so neither can make a skill unreadable.
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32" || process.getuid?.() === 0)(
+    "keeps the other skills when a built-in skill cannot be read",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const input = yield* makeWorkspace();
+        const reviewPath = yield* writeSkill(
+          path.join(input.cwd, ".agents", "skills", "review"),
+          "---\nname: review\n---\n",
+        );
+        const guidePath = yield* writeSkill(
+          path.join(input.profileDirectory, "antigravity-acp", "builtin", "skills", "guide"),
+          "---\nname: guide\n---\n",
+        );
+        yield* fileSystem.chmod(guidePath, 0o000);
+
+        assert.deepEqual(yield* discoverAntigravitySkills(input), [
+          { name: "review", path: reviewPath, scope: "project", enabled: true },
+        ]);
+      }),
+  );
+
   it.effect("keeps a skill whose plain description contains ': ', as agy does", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -283,7 +354,8 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
         yield* writeSkill(path.join(explicitRoot, "child"), "---\nname: not-discovered\n---\n");
         yield* fileSystem.writeFileString(path.join(explicitRoot, "SKILL.MD"), "---\n---\n");
 
-        // agy does not expand ~, so a ~/ entry loads nothing.
+        // agy loads nothing outside the workspace from a workspace skills.json, so its ~/ entry
+        // does not reach the home folder.
         yield* writeSkill(
           path.join(input.userHome, "tilde-skills", "tilde"),
           "---\nname: tilde\n---\n",
@@ -304,10 +376,7 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
           path.join(globalConfigDir, "skills.json"),
           JSON.stringify({
             inherits: [{ path: inheritedConfigPath, include_only: ["linter", "lint-.*"] }],
-            entries: [
-              { path: sharedSkills, exclude: ["experimental-.*"] },
-              { path: "~/tilde-skills" },
-            ],
+            entries: [{ path: sharedSkills, exclude: ["experimental-.*"] }],
           }),
         );
         yield* fileSystem.writeFileString(
@@ -328,6 +397,7 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
               { path: "tools/skills/excluded", exclude: ["excluded"] },
               { path: "tools/skills/excluded", include_only: ["public"] },
               { path: "tools/skills/explicit" },
+              { path: "~/tilde-skills" },
             ],
           }),
         );
@@ -351,5 +421,87 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
           },
         ]);
       }),
+  );
+  it.effect("scans the profile's skill roots once when its skills.json references them", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const input = yield* makeWorkspace();
+      const configSkills = path.join(input.profileDirectory, "config", "skills");
+      const cliSkills = path.join(input.profileDirectory, "antigravity-cli", "skills");
+      const extraSkills = path.join(input.userHome, "extra-skills");
+      const alphaPath = yield* writeSkill(
+        path.join(configSkills, "alpha"),
+        "---\nname: alpha\ndescription: From config.\n---\n",
+      );
+      const betaPath = yield* writeSkill(
+        path.join(cliSkills, "beta"),
+        "---\nname: beta\ndescription: From cli.\n---\n",
+      );
+      const gammaPath = yield* writeSkill(
+        path.join(extraSkills, "gamma"),
+        "---\nname: gamma\ndescription: From an inherited skills.json.\n---\n",
+      );
+      const userSkillsJson = path.join(input.userHome, "shared-skills.json");
+      yield* fileSystem.writeFileString(
+        userSkillsJson,
+        JSON.stringify({ entries: [{ path: extraSkills }] }),
+      );
+
+      const expected = [
+        {
+          name: "alpha",
+          description: "From config.",
+          path: alphaPath,
+          scope: "user",
+          enabled: true,
+        },
+        {
+          name: "beta",
+          description: "From cli.",
+          path: betaPath,
+          scope: "user",
+          enabled: true,
+        },
+        {
+          name: "gamma",
+          description: "From an inherited skills.json.",
+          path: gammaPath,
+          scope: "user",
+          enabled: true,
+        },
+      ];
+
+      yield* fileSystem.makeDirectory(path.join(input.profileDirectory, "config"), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(
+        path.join(input.profileDirectory, "config", "skills.json"),
+        JSON.stringify({
+          inherits: [{ path: userSkillsJson }],
+          entries: [{ path: configSkills }, { path: cliSkills }],
+        }),
+      );
+
+      const dirReads = new Map<string, number>();
+      const countingFs: FileSystem.FileSystem = {
+        ...fileSystem,
+        readDirectoryEntries: (target) => {
+          const resolved = path.resolve(target);
+          dirReads.set(resolved, (dirReads.get(resolved) ?? 0) + 1);
+          return fileSystem.readDirectoryEntries(target);
+        },
+      };
+
+      assert.deepEqual(
+        yield* discoverAntigravitySkills(input).pipe(
+          Effect.provideService(FileSystem.FileSystem, countingFs),
+        ),
+        expected,
+      );
+      assert.equal(dirReads.get(path.resolve(configSkills)), 1);
+      assert.equal(dirReads.get(path.resolve(cliSkills)), 1);
+      assert.equal(dirReads.get(path.resolve(extraSkills)), 1);
+    }),
   );
 });

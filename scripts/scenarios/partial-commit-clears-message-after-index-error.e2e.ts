@@ -37,7 +37,7 @@ test(
       }),
     );
 
-    await noli.open(thread);
+    await noli.open(thread, { threadDetailsItems: { gitActions: true } });
     const openCommit = async () => {
       await screen.getByRole("button", "Git action options").tap();
       await screen.getByRole("menuitem", "Commit", { exact: true }).tap();

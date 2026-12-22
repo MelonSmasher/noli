@@ -5,36 +5,47 @@
   "be9c862bf6362cf6": "Digite o caminho completo de uma pasta de compilação com index.html.",
   "2fcf62b16083c240": "Não foi possível salvar a preferência da interface",
   "e65bbe9fcd576a10": "OK",
-  "15d2cd3718f98a83": "O Noli não pôde iniciar",
-  "2a1bb6d6e945a5e9": "Copiar detalhes",
-  "36376190a4b2e0fa": "Sair",
-  "8ac85f6f6b935f15": "O servidor não gerou saída.",
+  "4b99117c06a10209": ["Versão ", ["version"], ". Logs: ", ["logDir"]],
   "c67bc755527c0a63": [
     "Versão ",
     ["version"],
     ". O Noli tenta novamente em segundo plano. Logs: ",
     ["logDir"]
   ],
+  "15d2cd3718f98a83": "O Noli não pôde iniciar",
+  "2a1bb6d6e945a5e9": "Copiar detalhes",
+  "36376190a4b2e0fa": "Sair",
+  "8ac85f6f6b935f15": "O servidor não gerou saída.",
+  "dd3854ad496a693a": "Esta versão do Noli não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível.",
   "4f12f349194f1c68": "O backend do WSL continua indisponível",
   "9ef9136fccf9d5ea": "O Noli vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",
   "ff0eaa82b1fdf443": "Usando o backend do Windows para que o Noli possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
   "fda8ae0fbfc49c72": "Outro servidor do Noli, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `noli update`. Se o inicializador mais antigo não conseguir atualizar, execute `noli service uninstall` e, se quiser, reinstale com `noli service install` a partir de uma CLI atual. Use `npx noli@latest` se o `noli` estiver ausente ou desatualizado e passe `--base-dir` com o Noli home do serviço em cada comando. Depois, reabra o Noli. Você também pode definir um NOLI_HOME separado e parear com o servidor em execução.",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "Outro servidor do Noli, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `noli update`. Se o inicializador mais antigo não conseguir atualizar, execute `noli service uninstall` e, se quiser, reinstale com `noli service install` a partir de uma CLI atual. Use `npx noli@latest` se o `noli` estiver ausente ou desatualizado e passe `",
+    ["flag"],
+    "` em cada comando. Depois, reabra o Noli. Você também pode definir um NOLI_HOME separado e parear com o servidor em execução."
+  ],
+  "3530b77cb4d18e38": [
     "O serviço em segundo plano do Noli está usando este Noli home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
     ", versão ",
     ["version"],
-    "). Pare-o com `noli service uninstall`, passando `--base-dir` com este Noli home, e reabra o Noli. Você também pode definir um NOLI_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `",
+    ["command"],
+    "` e reabra o Noli. Você também pode definir um NOLI_HOME separado e parear com o servidor em execução."
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "O serviço em segundo plano do Noli está usando este Noli home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
-    "). Pare-o com `noli service uninstall`, passando `--base-dir` com este Noli home, e reabra o Noli. Você também pode definir um NOLI_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `",
+    ["command"],
+    "` e reabra o Noli. Você também pode definir um NOLI_HOME separado e parear com o servidor em execução."
   ],
   "90ccaf218f2b1927": "Configurar Gravação de Tela",
   "bec9cd92b8557fb9": "Configurar Acessibilidade",

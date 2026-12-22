@@ -42,7 +42,7 @@ import {
   useEnvironmentProviders,
   usePrimaryEnvironmentId,
 } from "../state/environments";
-import { useProjects, useThreadShells } from "../state/entities";
+import { useProjects, useQuietThreadShells } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentScope } from "../state/session";
 import {
@@ -753,7 +753,7 @@ function LedgerUsageEnvironment({
     m,
   );
   const projects = useProjects();
-  const threads = useThreadShells(groupBy === "thread");
+  const threads = useQuietThreadShells();
   const providers = useEnvironmentProviders().get(environmentId) ?? [];
   const machine = useEnvironmentMachines().get(environmentId) ?? "server";
   const overview = query.data;

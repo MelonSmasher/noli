@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { scopeThreadRef } from "@noli/client-runtime/environment";
-import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@noli/client-runtime/state/threads";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  ThreadSyncError,
+} from "@noli/client-runtime/state/threads";
 import { ThreadId } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -143,7 +146,8 @@ describe("threadRoutes", () => {
         ...route,
         unlistedThreadDetail: {
           ...EMPTY_ENVIRONMENT_THREAD_STATE,
-          error: Option.some("Connection interrupted"),
+          status: "synchronizing",
+          error: Option.some(new ThreadSyncError({ detail: "Connection interrupted" })),
         },
       }),
     ).toBe("failed");

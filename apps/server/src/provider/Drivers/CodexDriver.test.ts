@@ -1,10 +1,8 @@
 import * as CodexInstallation from "../CodexInstallation.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-// oxlint-disable effecttsgo/node-builtin-import -- mocks node:fs watch to drive parent-directory events; fixture paths are joined inline
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
 import {
   AccountId,
@@ -14,10 +12,12 @@ import {
   ProviderSessionId,
   ThreadId,
 } from "@noli/contracts";
+import * as HostProcess from "@noli/shared/HostProcess";
 import type * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,7 +31,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { HttpClient } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { vi } from "vite-plus/test";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
@@ -43,9 +42,9 @@ import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventL
 import * as ModelManifest from "../ModelManifest.ts";
 import { layerManagedToolsTest } from "../../managedTools/managedExecutable.testkit.ts";
 import { codexAppServerArgs } from "../codexLaunchArgs.ts";
-import { CodexDriver } from "./CodexDriver.ts";
+import { CodexDriver, CodexHomeParentWatcher } from "./CodexDriver.ts";
 import { codexManagedShadowHome, codexManagedSharedHome } from "../managedHomes.ts";
-import * as CodexAdapterV2 from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as CodexAdapterSupport from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -59,7 +58,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
   Layer.provideMerge(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provideMerge(PortScanner.layerTest),
   Layer.provideMerge(
-    Layer.mock(CodexAdapterV2.CodexAppServerClientFactory)({
+    Layer.mock(CodexAdapterSupport.CodexAppServerClientFactory)({
       open: () => Effect.die("Maintenance resolution must not open a Codex session"),
     }),
   ),
@@ -102,6 +101,8 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
 );
 const layerTest = ProviderHostLive.layerWithoutAccounts.pipe(Layer.provideMerge(layerDeps));
 
+const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+
 const noSpawn = ChildProcessSpawner.make(() =>
   Effect.die("Disabled Codex must not spawn a process"),
 );
@@ -111,21 +112,8 @@ const noSpawn = ChildProcessSpawner.make(() =>
 const fromTimer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.delay("1 millis"), Effect.forkChild);
 
-// Parent folders registered here are watched silently; a test reports their changes itself.
-const parentWatches = vi.hoisted(
-  () => new Map<string, ((event: string, filename: string | null) => void) | undefined>(),
-);
-
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  const watch = (...args: Parameters<typeof actual.watch>) => {
-    const [path, listener] = args;
-    if (typeof path !== "string" || !parentWatches.has(path)) return actual.watch(...args);
-    parentWatches.set(path, listener as (event: string, filename: string | null) => void);
-    return { on: () => undefined, close: () => undefined };
-  };
-  return { ...actual, watch };
-});
+const silentParentWatcher = (_path: string, ready: Deferred.Deferred<void>) =>
+  Stream.unwrap(Deferred.succeed(ready, undefined).pipe(Effect.as(Stream.never)));
 
 it.layer(layerTest)("CodexDriver", (it) => {
   it.effect("points a shadow home's bundled marketplace at the shadow CODEX_HOME", () =>
@@ -137,7 +125,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const instanceId = ProviderInstanceId.make("codex-shadow");
       const shadowHome = codexManagedShadowHome(path, stateDir, instanceId);
       const launches: Array<
-        Parameters<CodexAdapterV2.CodexAppServerClientFactoryShape["open"]>[0]
+        Parameters<CodexAdapterSupport.CodexAppServerClientFactoryShape["open"]>[0]
       > = [];
       const instance = yield* CodexDriver.create({
         instanceId,
@@ -150,8 +138,8 @@ it.layer(layerTest)("CodexDriver", (it) => {
         },
       }).pipe(
         Effect.provideService(
-          CodexAdapterV2.CodexAppServerClientFactory,
-          CodexAdapterV2.CodexAppServerClientFactory.of({
+          CodexAdapterSupport.CodexAppServerClientFactory,
+          CodexAdapterSupport.CodexAppServerClientFactory.of({
             open: (launch) =>
               Effect.sync(() => launches.push(launch)).pipe(
                 Effect.andThen(Effect.die("The fixture stops after recording the launch")),
@@ -165,7 +153,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
           threadId: ThreadId.make("shadow-home-thread"),
           providerSessionId: ProviderSessionId.make("shadow-home-session"),
           modelSelection: { instanceId: instance.instanceId, model: "gpt-5.4" },
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode: "full-access",
             interactionMode: "default",
             cwd: tempDir,
@@ -176,12 +164,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       expect(launches).toHaveLength(1);
       const settings = launches[0]!.settings;
       expect(settings.homePath).toBe(shadowHome);
-      const bundledSource = NodePath.join(
-        shadowHome,
-        ".tmp",
-        "bundled-marketplaces",
-        "openai-bundled",
-      );
+      const bundledSource = path.join(shadowHome, ".tmp", "bundled-marketplaces", "openai-bundled");
       expect(codexAppServerArgs(settings.launchArgs)).toEqual([
         "app-server",
         "-c",
@@ -522,7 +505,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("probes again when auth.json in the Codex home changes", () =>
+  it.effect("ends idle retention and probes again when auth.json in the Codex home changes", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const instanceId = ProviderInstanceId.make("codex-auth-watch");
@@ -534,7 +517,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const watchedPath = yield* Deferred.make<string>();
       const homeEvents = yield* Queue.unbounded<FileSystem.WatchEvent>();
       const probes = yield* Queue.unbounded<void>();
-      yield* CodexDriver.create({
+      const instance = yield* CodexDriver.create({
         instanceId,
         displayName: "Codex auth watch",
         environment: [],
@@ -569,25 +552,27 @@ it.layer(layerTest)("CodexDriver", (it) => {
       );
       expect(yield* Deferred.await(watchedPath)).toBe(codexHome);
       yield* Queue.take(probes);
+      const policy = instance.orchestrationAdapter.viewedIdlePolicy!();
+      const invalidated = yield* Effect.forkScoped(policy.invalidated);
 
       yield* fromTimer(Queue.offer(homeEvents, { _tag: "Update", path: "auth.json" }));
       yield* TestClock.adjust("251 millis");
 
       yield* Queue.take(probes);
+      expect(invalidated.pollUnsafe()).toEqual(Exit.void);
     }),
   );
 
   it.effect("does not rewatch the Codex home when files inside it change", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const instanceId = ProviderInstanceId.make("codex-home-change");
       const codexHome = codexManagedShadowHome(
-        yield* Path.Path,
+        path,
         (yield* ServerConfig.ServerConfig).stateDir,
         instanceId,
       );
-      const parent = NodePath.dirname(codexHome);
-      parentWatches.set(parent, undefined);
       let homeWatches = 0;
       const firstWatch = yield* Deferred.make<void>();
       const probes = yield* Queue.unbounded<void>();
@@ -631,10 +616,12 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* Deferred.await(firstWatch);
       expect(homeWatches).toBe(1);
 
-      // Windows reports "change" for the home on its parent whenever Codex writes inside it.
-      yield* fromTimer(
-        Effect.sync(() => parentWatches.get(parent)?.("change", NodePath.basename(codexHome))),
-      );
+      // Writing inside the home or changing its metadata without replacing the directory
+      // must not trigger a parent-watch replacement rebuild.
+      yield* fs.writeFileString(path.join(codexHome, "note.txt"), "hello");
+      if (!windowsHost) {
+        yield* fs.chmod(codexHome, 0o700);
+      }
       yield* TestClock.adjust("2 seconds");
 
       // A rewatch rechecks sign-in status, which starts another Codex app-server.
@@ -651,7 +638,6 @@ it.layer(layerTest)("CodexDriver", (it) => {
         (yield* ServerConfig.ServerConfig).stateDir,
         instanceId,
       );
-      parentWatches.set(NodePath.dirname(codexHome), undefined);
       // The driver creates its home; the fixture hides it, as when the user deletes it.
       let homeMissing = true;
       const homeExists = (path: string) =>
@@ -669,6 +655,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         enabled: true,
         config: CodexDriver.defaultConfig(),
       }).pipe(
+        Effect.provideService(CodexHomeParentWatcher, silentParentWatcher),
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
           exists: (path) =>
@@ -743,6 +730,131 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* Deferred.succeed(watchRegistered, undefined);
       yield* TestClock.adjust("250 millis");
       expect(yield* Queue.take(probes)).toBe(true);
+    }),
+  );
+
+  it.effect("stops the warm app-server helper on beforeUpdate and invalidateCaches", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-helper-update-" });
+      const skillHelpers: Array<{ closed: boolean }> = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          if (ChildProcess.isStandardCommand(command) && command.args.includes("--version")) {
+            const code = ChildProcessSpawner.ExitCode(0);
+            return ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              exitCode: Effect.succeed(code),
+              exitStatus: Effect.succeed({ _tag: "Exited", code } as const),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.make(new TextEncoder().encode("codex-cli 0.156.1\n")),
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            });
+          }
+          const output = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+          const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+          const helper = { closed: false };
+          const close = Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(
+            Effect.andThen(Queue.end(output)),
+            Effect.andThen(Effect.sync(() => (helper.closed = true))),
+            Effect.asVoid,
+          );
+          yield* Effect.addFinalizer(() => close);
+          const respond = (id: unknown, result: unknown) =>
+            Queue.offer(output, new TextEncoder().encode(`${JSON.stringify({ id, result })}\n`));
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(900_000 + skillHelpers.length + 1),
+            exitCode: Deferred.await(exited),
+            exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited", code })),
+            isRunning: Effect.map(Deferred.isDone(exited), (done) => !done),
+            kill: () => close,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.forEach((chunk: string | Uint8Array) =>
+              Effect.forEach(
+                (typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk))
+                  .split("\n")
+                  .filter(Boolean),
+                (line) => {
+                  const frame = JSON.parse(line) as {
+                    readonly id?: number;
+                    readonly method: string;
+                    readonly params?: {
+                      readonly cwds?: ReadonlyArray<string>;
+                      readonly forceReload?: boolean;
+                    };
+                  };
+                  if (frame.id === undefined) return Effect.void;
+                  if (frame.method === "initialize") {
+                    return respond(frame.id, {
+                      codexHome: "/codex-home",
+                      platformFamily: "unix",
+                      platformOs: "linux",
+                      userAgent: "codex/test",
+                    });
+                  }
+                  if (frame.method === "account/read") {
+                    return respond(frame.id, { account: null, requiresOpenaiAuth: false });
+                  }
+                  if (frame.method === "model/list") {
+                    return respond(frame.id, { data: [] });
+                  }
+                  if (frame.method === "skills/list") {
+                    // Only the warm helper forces a reload; the provider check spawns its own.
+                    if (frame.params?.forceReload && !skillHelpers.includes(helper)) {
+                      skillHelpers.push(helper);
+                    }
+                    return respond(frame.id, {
+                      data: (frame.params?.cwds ?? []).map((cwd) => ({
+                        cwd,
+                        errors: [],
+                        skills: [],
+                      })),
+                    });
+                  }
+                  return respond(frame.id, {});
+                },
+                { discard: true },
+              ),
+            ),
+            stdout: Stream.fromQueue(output),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const instance = yield* CodexDriver.create({
+          instanceId: ProviderInstanceId.make("codex-helper-update"),
+          displayName: "Codex helper update",
+          enabled: true,
+          environment: [],
+          config: CodexDriver.defaultConfig(),
+        }).pipe(
+          Effect.provideService(CodexHomeParentWatcher, silentParentWatcher),
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            watch: () => Stream.never,
+          }),
+        );
+
+        yield* instance.snapshotForCwd!(workspace);
+        expect(skillHelpers.map((helper) => helper.closed)).toEqual([false]);
+        yield* instance.beforeUpdate ?? Effect.void;
+        expect(skillHelpers.map((helper) => helper.closed)).toEqual([true]);
+
+        yield* instance.snapshotForCwd!(workspace);
+        expect(skillHelpers.map((helper) => helper.closed)).toEqual([true, false]);
+        yield* instance.invalidateCaches ?? Effect.void;
+        expect(skillHelpers.map((helper) => helper.closed)).toEqual([true, true]);
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
     }),
   );
 });

@@ -5,36 +5,47 @@
   "be9c862bf6362cf6": "Podaj pełną ścieżkę do folderu kompilacji z plikiem index.html.",
   "2fcf62b16083c240": "Nie udało się zapisać wyboru interfejsu",
   "e65bbe9fcd576a10": "OK",
-  "15d2cd3718f98a83": "Nie udało się uruchomić Noli",
-  "2a1bb6d6e945a5e9": "Skopiuj szczegóły",
-  "36376190a4b2e0fa": "Zakończ",
-  "8ac85f6f6b935f15": "Serwer nie zwrócił żadnych komunikatów.",
+  "4b99117c06a10209": ["Wersja ", ["version"], ". Dzienniki: ", ["logDir"]],
   "c67bc755527c0a63": [
     "Wersja ",
     ["version"],
     ". Noli spróbuje ponownie w tle. Dzienniki: ",
     ["logDir"]
   ],
+  "15d2cd3718f98a83": "Nie udało się uruchomić Noli",
+  "2a1bb6d6e945a5e9": "Skopiuj szczegóły",
+  "36376190a4b2e0fa": "Zakończ",
+  "8ac85f6f6b935f15": "Serwer nie zwrócił żadnych komunikatów.",
+  "dd3854ad496a693a": "Ta wersja Noli nie obsługuje historii migracji bazy danych. Użyj wersji, która ostatnio zapisała dane w tej bazie, lub zainstaluj zgodną aktualizację.",
   "4f12f349194f1c68": "Backend WSL nadal jest niedostępny",
   "9ef9136fccf9d5ea": "Przy tym uruchomieniu Noli użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
   "ff0eaa82b1fdf443": "Przechodzimy na backend Windows, aby Noli mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
   "fda8ae0fbfc49c72": "Inny serwer Noli, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `noli update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `noli service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `noli service install` z aktualnego interfejsu CLI. Użyj `npx noli@latest`, jeśli polecenie `noli` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym Noli usługi. Następnie otwórz Noli ponownie. Możesz też ustawić oddzielne NOLI_HOME i sparować się z uruchomionym serwerem.",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "Inny serwer Noli, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `noli update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `noli service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `noli service install` z aktualnego interfejsu CLI. Użyj `npx noli@latest`, jeśli polecenie `noli` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `",
+    ["flag"],
+    "`. Następnie otwórz Noli ponownie. Możesz też ustawić oddzielne NOLI_HOME i sparować się z uruchomionym serwerem."
+  ],
+  "3530b77cb4d18e38": [
     "Usługa w tle Noli korzysta z tego katalogu domowego Noli (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", wersja ",
     ["version"],
-    "). Zatrzymaj ją poleceniem `noli service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Noli, a następnie otwórz Noli ponownie. Możesz też ustawić oddzielne NOLI_HOME i sparować się z uruchomionym serwerem."
+    "). Zatrzymaj ją poleceniem `",
+    ["command"],
+    "`, a następnie otwórz Noli ponownie. Możesz też ustawić oddzielne NOLI_HOME i sparować się z uruchomionym serwerem."
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "Usługa w tle Noli korzysta z tego katalogu domowego Noli (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Zatrzymaj ją poleceniem `noli service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Noli, a następnie otwórz Noli ponownie. Możesz też ustawić oddzielne NOLI_HOME i sparować się z uruchomionym serwerem."
+    "). Zatrzymaj ją poleceniem `",
+    ["command"],
+    "`, a następnie otwórz Noli ponownie. Możesz też ustawić oddzielne NOLI_HOME i sparować się z uruchomionym serwerem."
   ],
   "90ccaf218f2b1927": "Skonfiguruj nagrywanie ekranu",
   "bec9cd92b8557fb9": "Skonfiguruj dostępność",

@@ -35,8 +35,13 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval, threadRef } =
-    use(TimelineRowCtx);
+  const {
+    respondingRequestIds,
+    canOperateThread,
+    onRespondToApproval,
+    threadRef,
+    activeThreadEnvironmentId,
+  } = use(TimelineRowCtx);
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // Noli's own question reads as the app asking: a plain sentence, then what it names.
@@ -125,6 +130,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         onRespondToApproval ? (
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <ComposerPendingApprovalActions
+              environmentId={activeThreadEnvironmentId}
               requestId={approval.requestId}
               disabled={!canOperateThread}
               isResponding={respondingRequestIds.includes(approval.requestId)}

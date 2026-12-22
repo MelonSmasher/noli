@@ -2,13 +2,14 @@
 
 One benchmark per surface, a CI gate on wire size, and a startup profiler:
 
-| Checks                 | Run                      | Source                                                                       |
-| :--------------------- | :----------------------- | :--------------------------------------------------------------------------- |
-| Server process         | `vp run report:server`   | [`scripts/metrics/server`](../../scripts/metrics/server)                     |
-| Web client             | `vp run report:client`   | [`scripts/metrics/web`](../../scripts/metrics/web)                           |
-| Wire transfer (RX+TX)  | `vp run report:wire`     | [`scripts/metrics/wire`](../../scripts/metrics/wire)                         |
-| Thread payload budgets | At promotion             | [`apps/server/integration`](../../apps/server/integration) `TransferBudget*` |
-| Cold start             | `vp run profile:startup` | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)           |
+| Checks                 | Run                      | Source                                                                                     |
+| :--------------------- | :----------------------- | :----------------------------------------------------------------------------------------- |
+| Server process         | `vp run report:server`   | [`scripts/metrics/server`](../../scripts/metrics/server)                                   |
+| Web client             | `vp run report:client`   | [`scripts/metrics/web`](../../scripts/metrics/web)                                         |
+| Wire transfer (RX+TX)  | `vp run report:wire`     | [`scripts/metrics/wire`](../../scripts/metrics/wire)                                       |
+| Thread payload budgets | At promotion             | [`apps/server/benchmarks`](../../apps/server/benchmarks) `TransferBudget*`                 |
+| Web startup chunks     | At promotion             | [`apps/web/scripts/verify-eager-chunks.ts`](../../apps/web/scripts/verify-eager-chunks.ts) |
+| Cold start             | `vp run profile:startup` | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)                         |
 
 Each benchmark takes `run`, `ab <checkoutA> <checkoutB>` and `compare`, and `--help` says what
 each case measures. Isolated runs on a loaded machine say nothing: compare refs with `ab` on one
@@ -22,14 +23,14 @@ seed. A benchmark imports shared code from `core`, never from another benchmark.
 ## Wire and payload budgets
 
 Payload budgets are enforced in
-[`transferBudgetV2.integration.test.ts`](../../apps/server/integration/transferBudgetV2.integration.test.ts)
+[`transferBudgetV2.integration.test.ts`](../../apps/server/benchmarks/transferBudgetV2.integration.test.ts)
 (whose opt-in objects are typed `Required` against contracts so new client opt-ins must be tested)
 and formatted by `TransferBudgetReport.integration.ts`. Broad bidirectional (RX + TX) wire
 transfer across real HTTP, SSE, and WebSocket handlers (in both `remote` compressed and
 `uncompressed` modes) is enforced in
-[`wireTransferBenchmark.integration.test.ts`](../../apps/server/integration/wireTransferBenchmark.integration.test.ts),
+[`wireTransferBenchmark.integration.test.ts`](../../apps/server/benchmarks/wireTransferBenchmark.integration.test.ts),
 and client-side subscription, prefetch, Ack, and refetch efficiency is enforced in
-[`wireEfficiency.test.ts`](../../packages/client-runtime/src/state/wireEfficiency.test.ts). Run
+[`wireEfficiency.test.ts`](../../packages/client-runtime/benchmarks/wireEfficiency.test.ts). Run
 `vp run report:wire run --out <path>` and `vp run report:wire compare <before> <after>` locally
 whenever changing wire schemas, RPC streaming, compression, config/settings/shell sync, or client
 query/subscription wiring; a promotion runs all three.
@@ -39,13 +40,15 @@ Core wire invariants:
 - **Bounded windows.** Cold opens, history pages, and resume catch-ups enforce byte and row bounds
   before decoding full payloads, and exclude finished runs and duplicate message tables outside the
   active window.
-- **A jump far back leaves a gap.** Reaching an old entry by loading every row after it costs
+- **Skipped rows are a gap, not a load.** Reaching an old entry by loading every row after it costs
   seconds on a long thread, so a client that sends `detach` gets the page around the entry and
   records the rows it skipped as a gap
-  ([`threadHistoryMerge.ts`](../../packages/client-runtime/src/state/threadHistoryMerge.ts)). Only a
-  timeline that draws gaps may ask: the web chat view does. Pages beside a
-  gap are placed by turn-item ordinal, so the server never detaches a thread that shows a fork's
-  ancestry. Rows below a gap can start mid-run, with their prompt unloaded.
+  ([`threadHistoryMerge.ts`](../../packages/client-runtime/src/state/threadHistoryMerge.ts)). A
+  cold open whose newest turn is longer than the window does the same for a client that accepts
+  `historyGapCursor`: it gets the turn's prompt, a gap, and the turn's latest rows. Only a timeline
+  that draws gaps may ask: the web chat view does (`TimelineHistoryGaps`).
+  Pages beside a gap are placed by turn-item ordinal, so the server never detaches a thread that
+  shows a fork's ancestry. Rows below a jump's gap can start mid-run, with their prompt unloaded.
 - **No raw tool bodies on thread snapshots.** Raw command output, dynamic-tool result bodies, and
   inline file-change bodies are omitted at the wire boundary (diffs and explicit transcript exports
   fetch full data on demand).

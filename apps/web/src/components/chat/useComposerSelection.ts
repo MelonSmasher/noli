@@ -1,6 +1,7 @@
 import { autoEffortOptionId, onAutoEffort, withDefaultAutoEffort } from "@noli/shared/autoEffort";
 import type { EnvironmentThreadShell } from "@noli/client-runtime/state/shell";
 import type { UnifiedSettings } from "@noli/contracts";
+import { createModelSelection, normalizeSelectionOptions } from "@noli/shared/model";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
@@ -228,10 +229,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
-    const pickedSelection: ModelSelection =
-      pickOptions !== undefined && pickOptions.length > 0
-        ? { instanceId, model: resolvedModel, options: [...pickOptions] }
-        : { instanceId, model: resolvedModel };
+    const pickedSelection = normalizeSelectionOptions(
+      createModelSelection(instanceId, resolvedModel, pickOptions),
+      entry?.driver,
+      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
+    );
     // Auto effort as the default effort follows a new thread to another model, until the user
     // picks a level.
     const nextModelSelection =
@@ -240,13 +242,16 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         autoEffortOptionId(providerStatuses, shownSelection) === undefined)
         ? withDefaultAutoEffort(pickedSelection, settings, providerStatuses)
         : pickedSelection;
-    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
-      hasStartedSession: activeRuntime !== null,
-      supportsProviderSwitchingViaHandoff,
-      currentModelSelection: activeThread.modelSelection,
-      currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
-      nextModelSelection,
-    });
+    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
+      {
+        hasStartedSession: activeRuntime !== null,
+        supportsProviderSwitchingViaHandoff,
+        currentModelSelection: activeThread.modelSelection,
+        currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
+        nextModelSelection,
+      },
+      messages,
+    );
     if (modelChangeBlockReason) {
       toastManager.add({
         type: "warning",

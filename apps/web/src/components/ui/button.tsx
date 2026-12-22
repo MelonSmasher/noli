@@ -5,6 +5,9 @@ import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 
+const mediaActionClassName =
+  "[--control-icon-color:currentColor] border-transparent text-white/90 [:hover,[data-pressed]]:bg-white/10 [:hover,[data-pressed]]:text-white focus-visible:ring-white focus-visible:ring-offset-transparent";
+
 const buttonVariants = cva(
   "[--control-icon-color:currentColor] [&_svg]:-mx-0.5 relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--control-radius)] border font-chrome font-semibold text-[0.9375rem] tracking-[-0.01em] outline-none transition-[box-shadow,translate] [&:active:not([aria-haspopup],.absolute)]:translate-y-px before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--control-radius)-1px)] pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 sm:text-chrome [&_svg:not([class*='text-'])]:text-[var(--control-icon-color)] [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
@@ -65,10 +68,10 @@ const buttonVariants = cva(
         glass:
           "surface-glass [--control-icon-color:var(--contrast-muted-foreground)] border-border text-foreground shadow-[2px_2px_0_rgb(0_0_0/18%)] [:hover,[data-pressed]]:border-input",
         link: "border-transparent underline-offset-4 [:hover,[data-pressed]]:underline",
+        "media-action": mediaActionClassName,
         "media-close":
           "[--control-icon-color:currentColor] border-transparent bg-black/65 text-white shadow-sm ring-1 ring-white/20 [:hover,[data-pressed]]:bg-black/80 focus-visible:ring-white",
-        "media-navigation":
-          "[--control-icon-color:currentColor] absolute top-1/2 z-20 -translate-y-1/2 border-transparent text-white/90 [:hover,[data-pressed]]:bg-white/10 [:hover,[data-pressed]]:text-white focus-visible:ring-white focus-visible:ring-offset-transparent",
+        "media-navigation": [mediaActionClassName, "absolute top-1/2 z-20 -translate-y-1/2"],
         outline:
           "[--control-icon-color:var(--contrast-muted-foreground)] border-input bg-popover not-dark:bg-clip-padding text-foreground not-disabled:inset-shadow-[0_-2px_0_var(--input)] [:active,[data-pressed]]:inset-shadow-none dark:bg-input/32 [:hover,[data-pressed]]:bg-accent/50 dark:[:hover,[data-pressed]]:bg-input/64",
         overlay: "border-transparent bg-black/70 text-white/65 [:hover,[data-pressed]]:bg-black/90",

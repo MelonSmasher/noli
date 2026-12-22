@@ -27,13 +27,13 @@ import {
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 import { makeAcpNativeLoggerFactory } from "@noli/provider-acp/server/nativeLogging";
 import {
-  AcpProviderCapabilitiesV2,
-  makeAcpAdapterV2,
-  type AcpAdapterV2Flavor,
-  type AcpAdapterV2RuntimeInput,
+  AcpProviderCapabilities,
+  makeAcpAdapter,
+  type AcpAdapterFlavor,
+  type AcpAdapterRuntimeInput,
 } from "@noli/provider-acp/server/adapter";
 
-import { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
+import type { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 import { makeLocalAcpRuntime, resolveLocalAcpSpawn } from "./launch.ts";
 import {
   localAcpLiveCatalogKey,
@@ -45,7 +45,6 @@ import {
 
 const LOCAL_ACP_PROVIDER = ProviderDriverKind.make("localAcp");
 
-const DEFAULT_LOCAL_ACP_SETTINGS = Schema.decodeSync(LocalAcpSettings)({});
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
 /** What the instance's sessions report, so its provider snapshot can follow them. */
@@ -54,14 +53,14 @@ interface LocalAcpSessionReports {
   readonly onLiveConfiguration: (configuration: LocalAcpLiveConfiguration) => Effect.Effect<void>;
 }
 
-interface LocalAcpAdapterV2Options {
-  readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
+interface LocalAcpAdapterOptions {
+  readonly instanceId: Parameters<typeof makeAcpAdapter>[0]["instanceId"];
   readonly settings: LocalAcpSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly selfInvocation: SelfInvocation;
   readonly sessionReports?: LocalAcpSessionReports;
-  readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
-  readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]["continuationRequests"];
+  readonly nativeLogging?: Parameters<typeof makeAcpAdapter>[0]["nativeLogging"];
+  readonly continuationRequests?: Parameters<typeof makeAcpAdapter>[0]["continuationRequests"];
 }
 
 function localAcpPromptFailure(cause: unknown) {
@@ -80,12 +79,12 @@ const isHermes = (
   initializeResult: AcpSessionRuntime.AcpSessionRuntimeStartResult["initializeResult"],
 ) => initializeResult.agentInfo?.name === "hermes-agent";
 
-const makeLocalAcpAdapterV2 = Effect.fn("makeLocalAcpAdapterV2")(function* (
-  options: LocalAcpAdapterV2Options,
+const makeLocalAcpAdapter = Effect.fn("makeLocalAcpAdapter")(function* (
+  options: LocalAcpAdapterOptions,
 ) {
   const path = yield* Path.Path;
   const makeRuntime = (
-    input: AcpAdapterV2RuntimeInput,
+    input: AcpAdapterRuntimeInput,
   ): Effect.Effect<
     AcpSessionRuntime.AcpSessionRuntime["Service"],
     EffectAcpErrors.AcpError,
@@ -120,9 +119,9 @@ const makeLocalAcpAdapterV2 = Effect.fn("makeLocalAcpAdapterV2")(function* (
       });
     });
   const reports = options.sessionReports;
-  const flavor: AcpAdapterV2Flavor = {
+  const flavor: AcpAdapterFlavor = {
     driver: LOCAL_ACP_PROVIDER,
-    capabilities: AcpProviderCapabilitiesV2,
+    capabilities: AcpProviderCapabilities,
     customModels: readCustomModelEntries(options.settings.customModels).map((entry) => entry.slug),
     compactViaAdvertisedCommand: true,
     promptFailure: localAcpPromptFailure,
@@ -154,7 +153,7 @@ const makeLocalAcpAdapterV2 = Effect.fn("makeLocalAcpAdapterV2")(function* (
           },
         }),
   };
-  return yield* makeAcpAdapterV2({
+  return yield* makeAcpAdapter({
     instanceId: options.instanceId,
     flavor,
     selfInvocation: options.selfInvocation,
@@ -165,7 +164,7 @@ const makeLocalAcpAdapterV2 = Effect.fn("makeLocalAcpAdapterV2")(function* (
   });
 });
 
-export type LocalAcpAdapterV2DriverEnv =
+export type LocalAcpAdapterDriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
@@ -176,7 +175,7 @@ export type LocalAcpAdapterV2DriverEnv =
   | ProviderHost.ProviderHost;
 
 /** Builds the adapter with the instance's session reports, which only its driver can receive. */
-export const createLocalAcpAdapterV2 = Effect.fn("createLocalAcpAdapterV2")(
+export const createLocalAcpAdapter = Effect.fn("createLocalAcpAdapter")(
   function* (
     input: ProviderAdapterDriverCreateInput<LocalAcpSettings>,
     sessionReports: LocalAcpSessionReports | undefined,
@@ -185,7 +184,7 @@ export const createLocalAcpAdapterV2 = Effect.fn("createLocalAcpAdapterV2")(
     const selfInvocation = yield* resolveSelfInvocation();
     const providerEventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
     const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
-    return yield* makeLocalAcpAdapterV2({
+    return yield* makeLocalAcpAdapter({
       instanceId: input.instanceId,
       settings: { ...input.config, enabled: input.enabled },
       environment: stripAppImageRuntimeEnv(hostEnvironment),
@@ -214,12 +213,9 @@ export const createLocalAcpAdapterV2 = Effect.fn("createLocalAcpAdapterV2")(
     ),
 );
 
-export const LocalAcpAdapterV2Driver: ProviderAdapterDriver<
+export const LocalAcpAdapterDriver: ProviderAdapterDriver<
   LocalAcpSettings,
-  LocalAcpAdapterV2DriverEnv
+  LocalAcpAdapterDriverEnv
 > = {
-  driverKind: LOCAL_ACP_PROVIDER,
-  configSchema: LocalAcpSettings,
-  defaultConfig: (): LocalAcpSettings => DEFAULT_LOCAL_ACP_SETTINGS,
-  create: (input) => createLocalAcpAdapterV2(input, undefined),
+  create: (input) => createLocalAcpAdapter(input, undefined),
 };

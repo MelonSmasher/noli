@@ -5,9 +5,9 @@ import type {
   ManagedToolStatus,
   ManagedToolsState,
 } from "@noli/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 /** One machine that serves `managedTools.state`, as Settings sees it. */
 export interface ManagedToolsMachine {
@@ -84,7 +84,7 @@ function failureFor(operation: ManagedToolOperation | null, resolve: MessageReso
 /** Tools in the order the first machine lists them, one row per machine that supports the tool. */
 export function managedToolGroups(
   machines: ReadonlyArray<ManagedToolsMachine>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ReadonlyArray<ManagedToolGroup> {
   const groups = new Map<ManagedToolKey, { label: string; rows: ManagedToolRow[] }>();
   for (const machine of machines) {
@@ -124,7 +124,7 @@ export function managedToolGroups(
 
 export function managedToolProgressLabel(
   operation: ManagedToolOperation,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (operation.phase) {
     case "preparing":

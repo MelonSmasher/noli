@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { type ConnectionTarget, meshInstanceId } from "@noli/client-runtime/connection";
+import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import {
   type EnvironmentId,
   MeshError,
@@ -9,7 +10,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
 import { meshRequestUpdate, meshServerUpdateAtom } from "~/mesh/updates";
@@ -34,6 +35,7 @@ export const meshUpdateOffered = (result: MeshServerUpdateResult) =>
  */
 export function useMeshServerUpdate(environmentId: EnvironmentId) {
   const gt = useGT();
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const request = useAtomCommand(meshRequestUpdate, { reportFailure: false });
   const [pending, setPending] = useState(false);
@@ -48,7 +50,7 @@ export function useMeshServerUpdate(environmentId: EnvironmentId) {
         const error = Cause.squash(result.cause);
         return [
           instanceId,
-          isMeshError(error) ? error.message : gt`Noli Mesh did not answer.`,
+          isMeshError(error) ? thrownErrorMessage(error, m) : gt`Noli Mesh did not answer.`,
         ] as const;
       }),
     );
@@ -68,6 +70,7 @@ export function useMeshServerUpdate(environmentId: EnvironmentId) {
 /** What a paired server's update looks like from here, or null when there is nothing to say. */
 export function MeshServerUpdateText({ result }: { readonly result: MeshServerUpdateResult }) {
   const gt = useGT();
+  const m = useMessages();
   if (AsyncResult.isFailure(result)) {
     const error = Cause.squash(result.cause);
     if (!isMeshError(error)) return null;
@@ -75,7 +78,7 @@ export function MeshServerUpdateText({ result }: { readonly result: MeshServerUp
       return gt`That server no longer lets this device in. Pair with it again.`;
     }
     // An offline machine is common and shows as offline elsewhere.
-    return error.reason !== "unavailable" ? error.message : null;
+    return error.reason !== "unavailable" ? thrownErrorMessage(error, m) : null;
   }
   if (!AsyncResult.isSuccess(result)) return null;
   const status = result.value;

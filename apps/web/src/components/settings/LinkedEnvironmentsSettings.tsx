@@ -1,14 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import type { EnvironmentId, PeerLinkSummary } from "@noli/contracts";
 import {
   isAtomCommandInterrupted,
+  atomCommandFailureMessage,
   squashAtomCommandFailure,
 } from "@noli/client-runtime/state/runtime";
 import { peerLinkHealth, type PeerLinkHealth } from "@noli/client-runtime/state/peerLinks";
 import * as DateTime from "effect/DateTime";
 import { offersMeshLinks } from "@noli/client-runtime/link-request";
-import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { getMessages, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useState } from "react";
+import { textDirection } from "../../textDirection";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
@@ -72,7 +75,17 @@ export function LinkedEnvironmentsSettings({
   return (
     <SettingsSection
       {...(isSearchTarget ? { id: search.id } : {})}
-      title={environmentLabel === null ? search.title : `${search.title} · ${environmentLabel}`}
+      title={
+        environmentLabel === null ? (
+          search.title
+        ) : (
+          <>
+            {search.title}
+            {" · "}
+            <span dir={textDirection(environmentLabel)}>{environmentLabel}</span>
+          </>
+        )
+      }
       headerAction={<LinkMachineButton environmentId={environmentId} />}
     >
       {links.error ? (
@@ -100,7 +113,6 @@ export function LinkedEnvironmentsSettings({
 /** Links a paired server over Noli Mesh, with no agent asking. Never relinks a live link. */
 function LinkMachineButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const messages = useMessages();
   const [open, setOpen] = useState(false);
   const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(environmentId));
   const meshLinks = offersMeshLinks(useEnvironment(environmentId)?.serverConfig);
@@ -124,10 +136,11 @@ function LinkMachineButton({ environmentId }: { readonly environmentId: Environm
       },
     });
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
-    const failure = squashAtomCommandFailure(result);
-    return failure instanceof Error && failure.message.trim().length > 0
-      ? failure.message
-      : messages(msg("Could not link the machine. Try again."));
+    const m = await getMessages();
+    return (
+      thrownErrorMessage(squashAtomCommandFailure(result), m)?.trim() ||
+      m(msg("Could not link the machine. Try again."))
+    );
   };
   return (
     <>
@@ -178,7 +191,9 @@ function LinkedEnvironmentRow({
               }
               pingClassName={null}
             />
-            <h3 className="text-sm font-medium text-foreground">{link.label}</h3>
+            <h3 className="text-sm font-medium text-foreground" dir={textDirection(link.label)}>
+              {link.label}
+            </h3>
           </div>
           <p className="text-xs text-muted-foreground">
             {m(accessConfig[link.access].label)} · {status}
@@ -243,7 +258,10 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
         });
       }
     } else if (!isAtomCommandInterrupted(result)) {
-      failureToast(gt`Could not forget the link`, String(squashAtomCommandFailure(result)));
+      failureToast(
+        gt`Could not forget the link`,
+        atomCommandFailureMessage(result, await getMessages()),
+      );
     }
   };
   return { busy, forget };

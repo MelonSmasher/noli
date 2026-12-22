@@ -1,3 +1,4 @@
+import { markedTextEnglish, withI18nMessage } from "@noli/client-runtime/errors";
 import {
   type MeshCommand,
   MeshError,
@@ -15,18 +16,19 @@ import { msg } from "gt-react";
 
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
-import { m } from "../i18n/messages";
 
 // Pairing and dialling wait on the other machine; the helper bounds both well below this.
 const REQUEST_TIMEOUT = "30 seconds";
 
 const MeshFailure = Schema.Struct({ reason: MeshError.fields.reason, detail: Schema.String });
 
+const SERVER_UNAVAILABLE = msg("This machine's server did not answer.");
+
 const serverUnavailable = () =>
-  new MeshError({
-    reason: "unavailable",
-    detail: m(msg("This machine's server did not answer.")),
-  });
+  withI18nMessage(
+    new MeshError({ reason: "unavailable", detail: markedTextEnglish([SERVER_UNAVAILABLE]) }),
+    SERVER_UNAVAILABLE,
+  );
 
 /** Mesh is managed on this machine's own server; a paired server never accepts these calls. */
 const call = <S extends Schema.Top>(schema: S, request: HttpClientRequest.HttpClientRequest) =>

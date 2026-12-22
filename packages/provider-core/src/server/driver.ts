@@ -76,11 +76,16 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
-  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
+  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;
+  /**
+   * What the login's usage limit belongs to, when that is narrower than the session credential
+   * binding. It must differ per account: accounts can share a home or a binding, never a limit.
+   */
+  readonly usageLimitKey?: string;
   /** Local ACP fails with `AcpOperationError`, the ACP Registry driver with `AcpRegistryOperationError`. */
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

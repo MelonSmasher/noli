@@ -153,6 +153,10 @@ export type GitHubCredentialUnavailableError =
   | GitHubCliTimeoutError
   | SettingsSecretUnresolvedError;
 
+/** A checkout's path on this machine, never an `owner/name`: its project decides the account. */
+export const GitHubCheckoutPath = Schema.String.pipe(Schema.brand("GitHubCheckoutPath"));
+export type GitHubCheckoutPath = typeof GitHubCheckoutPath.Type;
+
 /** A publish confirmation must observe an external gh account switch even with a warm cache. */
 export const refreshGitHubLogin = Context.Reference<boolean>("noli/github/refreshLogin", {
   defaultValue: () => false,
@@ -164,11 +168,11 @@ export class GitHubCredentials extends Context.Service<
     /**
      * Every source in order: the bound account, the token saved in Settings, then (only when the
      * user allows this machine's own login) `GH_TOKEN` and `gh`'s own login. With a `checkout`,
-     * the bound account is that checkout's project's; without one, the host's.
+     * the bound account is that checkout's project's; null is a host-only call and takes the host's.
      */
     readonly get: (
       host: string,
-      checkout?: string | null,
+      checkout: GitHubCheckoutPath | null,
     ) => Effect.Effect<GitHubCredential, GitHubCredentialUnavailableError>;
     readonly fingerprint: (host: string, token: string) => Effect.Effect<string>;
     readonly invalidate: (host: string) => Effect.Effect<void>;
@@ -371,7 +375,7 @@ export const make = Effect.gen(function* () {
   /** The bound account, then the Settings token; and whether this machine's own login may follow. */
   const ranked = Effect.fn("GitHubCredentials.ranked")(function* (
     rawHost: string,
-    checkout: string | null | undefined,
+    checkout: GitHubCheckoutPath | null,
   ) {
     const host = normalizeHost(rawHost);
     if (!isGitHubHost(host)) return yield* new GitHubNotSignedInError({ host });

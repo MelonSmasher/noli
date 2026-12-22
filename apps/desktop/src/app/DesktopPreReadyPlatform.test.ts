@@ -119,6 +119,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
+                NOLI_HOME: " /home/alice/.noli-desktop ",
               }),
             ),
           ),
@@ -127,6 +128,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.equal(identity.desktopName, "com.noli.Noli.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/xdg/com.noli.Noli/open-url %U");
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
+        assert.include(identity.handler ?? "", "NOLI_HOME='/home/alice/.noli-desktop'");
         assert.include(identity.desktopEntry ?? "", "\nName=Noli\n");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/noli;");
         assert.include(identity.desktopEntry ?? "", "Icon=/xdg/icons/com.noli.Noli.desktop.png");

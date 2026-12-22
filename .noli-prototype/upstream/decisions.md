@@ -36,7 +36,7 @@ Format: `- <tag> \`<commit>\` <upstream title>: **keep** | **drop** | **adapt**.
 - v0.1.16 `048060a11` thread menus show keyboard shortcuts: **keep**.
 - v0.1.16 `54bf99c63` thread group headings count threads with a pull request: **keep**.
 - v0.1.16 `221c0da51` launched threads can wake their caller when done: **keep**. Fits delegation; children still go through the account resolver.
-- v0.1.16 `0244187c6` a pending approval shows as one card: **adapt**. Decisions belong in the message dock; the card in the timeline becomes read-only and the approval stays in the dock.
+- v0.1.16 `0244187c6` a pending approval shows as one card: **keep**. The owner adopted upstream's approval flow (2026-12-12): the timeline's pending-approval row answers it.
 - v0.1.16 `ce4877b74` an empty Scheduled tasks page offers example tasks: **keep**.
 - v0.1.16 `11271e692` approve a pull request from its header in two clicks: **keep**. It acts through the forge account bound to the host (M5).
 - v0.1.16 `348bf5c2d` mobile-nitro: Agents rows form a tree: **drop**. Mobile apps only.
@@ -68,3 +68,95 @@ Format: `- <tag> \`<commit>\` <upstream title>: **keep** | **drop** | **adapt**.
 - v0.1.16 `29426f3f6` show Input when a background wait needs the user: **keep**.
 - v0.1.16 (merge) large uploads only on routes the server reaches directly (`isDirectUploadConnection`, `isDirectRouteRequest`): **keep**. A Mesh route is a direct WireGuard path through a loopback forward, which is what upstream's "loopback and Tailscale routes it reaches itself" means, so Mesh gets the full upload cap.
 - v0.1.16 (merge) session-key-bound pairing codes, DPoP renewal, relay discovery, Tailscale Serve publishing, boot service and server self-update: **drop**. They extend pairing, Connect and updater paths that Noli Mesh and the Noli updater replace.
+
+## v0.1.17
+
+- v0.1.17 `d81faae74` make agent feedback available by default when requested: **drop**. Agent feedback is removed.
+- v0.1.17 `2e2e6d2f1` bitbucket: read and re-run Pipelines checks: **keep**.
+- v0.1.17 `aafbbc2b5` chat: fork from the last agent reply with /fork: **keep**.
+- v0.1.17 `16397d2fb` web: filter sidebar projects and threads by environment: **keep**.
+- v0.1.17 `b79546f46` voice: add Cohere Transcribe 2 local dictation models: **keep**.
+- v0.1.17 `1213b520a` mcp: find a launched thread by request ID without retrying: **keep**.
+- v0.1.17 `53c57ea05` web: mask sensitive details during screen sharing: **keep**.
+- v0.1.17 `259b0c0f7` web: add a setting to share the right panel width across threads: **keep**.
+- v0.1.17 `eab4a27cb` offer to move heavy threads off an overloaded machine: **adapt**. Offers only Mesh-paired machines.
+- v0.1.17 `b8c023b5b` web: review pasted API keys inline and secure them together: **adapt**. Writes to Noli's secret store; offered only when the server says it can store them.
+- v0.1.17 `5828375ce` pr: view GitHub artifacts alongside pull request changes: **keep**.
+- v0.1.17 `ee98fdcf3` infra: seal Alchemy state secrets with AWS KMS: **drop**. T3's infrastructure.
+- v0.1.17 `3234234f8` mobile-nitro: background work sheet groups subagents, commands and watched pull requests: **drop**. Mobile apps only.
+- v0.1.17 `2becd9857` web: hide Git actions by default and let users stop a push: **adapt**. Upstream's default (hidden); Noli's destination and accounts stay.
+- v0.1.17 `3f787bcd1` web: expand background work details inline under the thread status line: **keep**.
+- v0.1.17 `65eb328d7` web: add Open in new tab to the Files tree row menu: **keep**.
+- v0.1.17 `1e1cb6337` mobile: pin or unpin a thread from its title menu: **drop**. Mobile apps only.
+- v0.1.17 `639d0b472` web: reuse the background command box in expanded tool rows: **keep**.
+- v0.1.17 `c64bfec2e` web: make the terminal drawer easier to see and hide: **keep**.
+- v0.1.17 `12208e65b` mobile-nitro: Android split view keeps the tab bar in its sidebar: **drop**. Mobile apps only.
+- v0.1.17 `5fea27261` web: bindable shortcuts jump to the previous or next turn: **keep**.
+- v0.1.17 `75558eff2` composer: expand local skills into prompt text with a colon: **keep**.
+- v0.1.17 `a45382b28` desktop: sync the chat minimap to system audio by default: **drop**. Reverted upstream within this release.
+- v0.1.17 `0b4ff48f2` server: agent-made PR stacks merge in one call on GitHub and Source: **keep**.
+- v0.1.17 `56c4cb940` server: pages a terminal command opens show up in the thread's browser: **keep**.
+- v0.1.17 `ef4275c25` server: SvelteKit projects show their favicon: **keep**.
+- v0.1.17 `b9368d147` cli: print the running server's MCP URL: **keep**.
+- v0.1.17 `2343accf5` web: sort the linked pull requests in a thread: **keep**.
+- v0.1.17 `c03c95b24` Add to Home Screen card for agent-made widgets: **drop**. Phone widgets serve the mobile apps only; migrations 148 and 149 stay so the numbering matches.
+- v0.1.17 `f74c48158` interactive Home Screen widgets (buttons, checklists, counters): **drop**. Phone widgets, as above.
+- v0.1.17 `6b9b8460a` mobile-nitro: App Intents for Siri, Shortcuts and Spotlight on iOS: **drop**. Mobile apps only.
+- v0.1.17 `6209a302b` agents can make phone Home Screen widgets: **drop**. Phone widgets, as above.
+- v0.1.17 `caccc68e7` relay: tag spans with the Worker version and mark deploys in Axiom: **drop**. T3's relay.
+- v0.1.17 `70073fc4b` mobile-nitro: Android polish on Nitro UI 0.6.1: **drop**. Mobile apps only.
+- v0.1.17 `2a9d65350` web, desktop: align the chat minimap with the header and animate it during playback: **drop**. Reverted upstream within this release.
+- v0.1.17 `b80749a64` web: add a shortcut to toggle thread read status: **keep**.
+- v0.1.17 `9de62a59e` mobile-nitro: Show more loads older settled threads: **drop**. Mobile apps only.
+- v0.1.17 `d0a441939` updates: download desktop and service updates before restart: **drop**. T3's updater; Noli has its own.
+- v0.1.17 `79b50ac5c` mobile: hold the camera shutter to attach video with sound: **drop**. Mobile apps only.
+- v0.1.17 `994926253` providers: let each environment opt into automatic CLI updates: **drop**. Tools never update by themselves (owner, 2026-12-22): Noli checks, shows it, and the user clicks.
+- v0.1.17 `292901010` TanStack Source no longer needs a feature flag: **adapt**. TanStack Source loses its flag, as upstream.
+- v0.1.17 `8488e6f31` threads: thread groups get an icon, color, and optional background tint: **keep**.
+- v0.1.17 `e16f45617` web: Ctrl+Tab switches between recently used threads: **keep**.
+- v0.1.17 `e98af3250` server, web, mobile: agents can arrange sidebar thread rows: **keep**.
+- v0.1.17 `8d114692e` bitbucket: link API token setup with the needed scopes: **keep**.
+- v0.1.17 `3d325b4f6` web: split environment and worktree in thread details: **keep**.
+- v0.1.17 `0502a07aa` desktop: show step progress and flag long database upgrades on startup: **adapt**. The step count covers upstream's migrations; while Noli's own few run, the desktop keeps waiting without a count. Noli takes one copy first and keeps it through an interrupted upgrade.
+- v0.1.17 `b4740588a` clients: filled status icons and a blue Woke status: **adapt**. Upstream's states with Noli's braille glyphs in place of the filled icons.
+- v0.1.17 `cbbafdc59` open threads at your last message (opt-in): **keep**.
+- v0.1.17 `b65b23e33` mobile-nitro: organize threads in collapsible groups: **drop**. Mobile apps only.
+- v0.1.17 `c02b8e489` github: trace the points each GraphQL query costs: **keep**.
+- v0.1.17 `094be7564` mobile: signing out with no environments left fades into Welcome: **drop**. Mobile apps only.
+- v0.1.17 `18890592b` server: suggest the next prompt for Pi and ACP agents: **keep**.
+- v0.1.17 `a8d73480d` web: adjust reasoning effort with Ctrl+Shift+comma and period: **keep**.
+- v0.1.17 `92a3de5ac` mobile: light welcome screen, and an iOS splash with the T3 mark that hands off to Welcome or Home: **drop**. Mobile apps only.
+- v0.1.17 `e081e5a9a` usage: show available quota and reset times by account: **adapt**. Upstream's grouping and limit logic on Noli's account data; the fleet usage page stays.
+- v0.1.17 `28218e1b0` voice: let supported models hear recordings from the composer: **adapt**. Beside Noli's dictation, drawn as the braille waveform.
+- v0.1.17 `8cb9a5898` show agent memory use when macOS warns about low memory: **keep**.
+- v0.1.17 `6829b65dc` palette: toggle the boring sidebar without leaving the current thread: **keep**.
+- v0.1.17 `8076a0da1` mobile: snooze and settle from the thread title: **drop**. Mobile apps only.
+- v0.1.17 `51832b47d` marketing: add Swedish to the home and download pages: **drop**. Marketing site is removed.
+- v0.1.17 `03e252428` desktop: notify extracted AppImage users when a manual update is available: **drop**. T3's updater; Noli's already says when a copy cannot update itself.
+- v0.1.17 `b41e5d67f` marketing: link the web app from the site header: **drop**. Marketing site is removed.
+- v0.1.17 `3d4851999` web: search archived threads in Settings: **keep**.
+- v0.1.17 `dd972e632` web: show the most urgent thread status on collapsed groups: **keep**.
+- v0.1.17 `1483454ef` server: RPC spans record which client sent them: **keep**.
+- v0.1.17 `6d3c53d6a` web: show collapsible usage limits in thread details: **adapt**. In Noli's colours, on Noli's account data.
+- v0.1.17 `6cffa10cd` web: identify questions by topic or requesting provider: **keep**.
+- v0.1.17 `3f8d8df3c` web: question options are rows led by their number key: **keep**.
+- v0.1.17 `7ef192bbd` web: show the machine and workspace on separate rows in thread details: **keep**.
+- v0.1.17 `12de944f2` mobile: customize thread swipe actions: **drop**. Mobile apps only.
+- v0.1.17 `fa870f609` web: copy a thread link straight from the thread menu: **keep**.
+- v0.1.17 `1d0167c63` web: drag the desktop window from the empty sidebar footer: **keep**.
+- v0.1.17 `9e1d5c222` mobile: filter usage charts and totals by provider: **drop**. Mobile apps only.
+- v0.1.17 `fc9d1b57c` mobile-nitro: delete installed transcription models from voice settings: **drop**. Mobile apps only.
+- v0.1.17 `81c4877fc` server: refresh MCP sign-ins in the background before they expire: **keep**.
+- v0.1.17 `985671cf7` Labs asks first-time visitors to accept that its features are unstable: **adapt**. Kept without the blur, which Noli's design does not use.
+- v0.1.17 `cb2809db1` server: improve cross-machine worktree delegation, capability refresh, and guards: **adapt**. Machines are Mesh-paired; the forge account comes from Noli.
+- v0.1.17 `d6f35a9a8` server: new Claude sessions turn on Claude in Chrome automatically: **adapt**. Off unless the user turned it on. Upstream reads the opt-out from Claude's config, which in Noli is the managed home, so unset would have meant on.
+- v0.1.17 `c4ee2abc3` mobile: organize threads in collapsible groups: **drop**. Mobile apps only.
+- v0.1.17 `ee8afcedf` mobile: push notifications can skip finished turns and only fire when a thread needs you: **drop**. Mobile apps only.
+- v0.1.17 `026692011` clients: add setting to disable image attachment resizing: **keep**.
+- v0.1.17 (merge) GitHub account by owner and repository (#21581, #21582, #21583): **adapt**. Noli's `ForgeAgentReach` stays the only source of an agent's credentials and an account belongs to the project's checkout, so upstream's credential scope, agent environment and per-repository rules are left out. The machine login picker from v0.1.15 stays.
+- v0.1.17 (merge) Open VSX search moved into `packages/shared`: **drop**. Noli's runs off the main thread and records the source; upstream's module has no user here.
+- v0.1.17 (merge) `http.ts` compresses bodies up to 64 KB on the event loop: **keep**. It bends Noli rule 4, and the size bound keeps it short; measure it if response times slip.
+- v0.1.17 (merge) device evals TAP-01 and TAP-02, orchestration eval `control-ssh-host-ops-allowed`: **drop**. They need a device or shell on an SSH host.
+- v0.1.17 (merge) Codex sessions close before Codex is updated (`requiresInstallationWhileRunning`): **drop**. Upstream replaces the files an open session runs from; Noli keeps each release in its own folder and holds the old one until its sessions end, so an update neither closes nor waits for them.
+- v0.1.17 (merge) policy files frozen from T3 Code v0.1.14 and v0.1.16 (`policy/fixtures`): **drop**. They pin settings of releases Noli never shipped, some of them removed. Noli freezes its own `current.json` at its first release.
+- v0.1.17 `863b413d8` gitlab: show the configured host when publishing a repository: **adapt**. Noli already names the destination, pins it and checks it again before it creates the repository (`publishSelection`, `publishRevision`), for every forge; upstream's own check in the GitLab provider (`publishHost`, `expectedHost`) and its test are left out. What it reads the host from is kept, as the server suggested first: the one all the checkout's remotes name, or without remotes `GITLAB_HOST`, else the default of the machine's own `glab` login. With an account added in Noli for gitlab.com there is no such default. The remotes also order GitHub's and Forgejo's servers.

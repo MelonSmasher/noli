@@ -1,6 +1,6 @@
-import { msg } from "gt-react";
+import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
-import { m } from "~/i18n/messages";
+
 import type { EnvironmentProject, EnvironmentThreadShell } from "@noli/client-runtime/state/shell";
 import type { Dispatch } from "react";
 import type { ComposerHandleRef } from "../../composerHandleContext";
@@ -87,6 +87,7 @@ interface ChatTerminalActionsInput {
  * code blocks, which run in a reused or new drawer terminal.
  */
 export function useChatTerminalActions(input: ChatTerminalActionsInput) {
+  const m = useMessages();
   const view = useOwnerWindow();
   const {
     environmentId,

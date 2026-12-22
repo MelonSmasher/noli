@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
-import { m } from "~/i18n/messages";
+
 import {
   isAtomCommandInterrupted,
   settlePromise,
@@ -25,6 +25,7 @@ import { useManagedTool } from "../../updates/useManagedTool";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { textDirection } from "~/textDirection";
 
 interface ProviderSetupSectionProps {
   readonly environmentId: EnvironmentId;
@@ -64,7 +65,10 @@ export function ProviderSetupSection(props: ProviderSetupSectionProps) {
         description={gt`Device that runs this provider.`}
         control={
           <div className="flex min-w-0 flex-col gap-2 sm:items-end">
-            <span className="text-muted-foreground [overflow-wrap:anywhere]">
+            <span
+              className="text-muted-foreground [overflow-wrap:anywhere]"
+              dir={textDirection(props.environmentLabel)}
+            >
               {props.environmentLabel}
             </span>
             {!props.enabled && !props.readOnly ? (
@@ -106,10 +110,10 @@ function ProviderSetupActions({
   readonly provider: ServerProvider;
   readonly name: string;
 }) {
+  const m = useMessages();
   const gt = useGT();
-  const messages = useMessages();
   const target = { environmentId, input: { instanceId } };
-  const authQuery = useEnvironmentQuery(serverEnvironment.providerAuthState(target), messages);
+  const authQuery = useEnvironmentQuery(serverEnvironment.providerAuthState(target), m);
   const tool = managedToolForDriver(provider.driver);
   const managed = useManagedTool(environmentId, tool);
   const auth = authQuery.data;
@@ -127,7 +131,7 @@ function ProviderSetupActions({
   const installed = row?.status.active ?? null;
   const offer = row?.status.offer ?? null;
   const installationStatusMessage = row?.running
-    ? managedToolProgressLabel(row.running, messages)
+    ? managedToolProgressLabel(row.running, m)
     : managed.status?.supported === false
       ? gt`${{ name }} is not available on this system.`
       : row === null

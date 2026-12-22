@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { AuthMcpClientAccess, EnvironmentId, OrchestrationV2TurnItem } from "@noli/contracts";
 
@@ -18,7 +18,7 @@ export type HandoffRequestDisplay =
 export function handoffRequestDisplay(
   item: Pick<HandoffRequestItem, "handoffStatus" | "acceptedLabel">,
   visibility: "local" | "inherited" | "synthetic",
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): HandoffRequestDisplay {
   switch (item.handoffStatus) {
     case "pending":

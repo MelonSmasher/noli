@@ -189,10 +189,6 @@ vi.mock("@noli/client-runtime/environment", () => ({
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
-vi.mock("@noli/contracts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@noli/contracts")>()),
-  DEFAULT_RUNTIME_MODE: "default",
-}));
 vi.mock("@noli/shared/projectSettings", () => ({
   resolveProjectSettings: (
     settings: Record<string, unknown>,

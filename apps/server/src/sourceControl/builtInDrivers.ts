@@ -6,7 +6,6 @@ import type {
   SourceControlDriverInstance,
 } from "@noli/source-control-core/server/driver";
 import * as SourceControlRateLimit from "@noli/source-control-core/server/SourceControlRateLimit";
-import * as FeatureFlags from "@noli/shared/FeatureFlags";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -47,7 +46,7 @@ export function fromInstances(
   };
 }
 
-type DriverImport = () => Promise<{ readonly driver: SourceControlDriver }>;
+type DriverImport = () => Promise<{ readonly driver: Pick<SourceControlDriver, "make"> }>;
 
 // Each driver is a large module graph, and most servers only ever talk to one host.
 const DRIVERS: Readonly<Record<string, DriverImport>> = {
@@ -61,14 +60,15 @@ const DRIVERS: Readonly<Record<string, DriverImport>> = {
   "azure-devops": () => import("@noli/source-control-azure-devops/server/driver"),
 };
 
-/** Drivers offered only while their feature flag is on. */
-const FLAGGED_DRIVERS: Readonly<Record<string, "tanstackSource">> = {
-  "tanstack-source": "tanstackSource",
-};
+/** @public */
+export const DriverLoaders = Context.Reference<Readonly<Record<string, DriverImport>>>(
+  "noli/sourceControl/builtInDrivers/DriverLoaders",
+  { defaultValue: () => DRIVERS },
+);
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const flags = yield* FeatureFlags.FeatureFlags;
+  const driverLoaders = yield* DriverLoaders;
   const { resolveCheckout } = yield* SourceControlHost.SourceControlHost;
   const serverScope = yield* Effect.scope;
   const loaded = new Map<SourceControlProviderKind, SourceControlDriverInstance>();
@@ -100,11 +100,8 @@ export const make = Effect.gen(function* () {
 
   const drivers = new Map(
     sourceControlDefinitions.definitions.flatMap(({ kind }) => {
-      const load = DRIVERS[kind];
-      const flag = FLAGGED_DRIVERS[kind];
-      return load === undefined || (flag !== undefined && !flags[flag])
-        ? []
-        : [[kind, { kind, load }] as const];
+      const load = driverLoaders[kind];
+      return load === undefined ? [] : [[kind, { kind, load }] as const];
     }),
   );
   const kinds = [...drivers.keys()];

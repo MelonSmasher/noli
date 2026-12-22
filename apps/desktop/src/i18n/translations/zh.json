@@ -5,31 +5,42 @@
   "be9c862bf6362cf6": "请输入包含 index.html 的构建目录的完整路径。",
   "2fcf62b16083c240": "无法保存前端偏好设置",
   "e65bbe9fcd576a10": "确定",
+  "4b99117c06a10209": ["版本 ", ["version"], "。日志：", ["logDir"]],
+  "c67bc755527c0a63": ["版本 ", ["version"], "。Noli 会在后台重试。日志：", ["logDir"]],
   "15d2cd3718f98a83": "Noli 无法启动",
   "2a1bb6d6e945a5e9": "复制详情",
   "36376190a4b2e0fa": "退出",
   "8ac85f6f6b935f15": "服务器没有输出任何内容。",
-  "c67bc755527c0a63": ["版本 ", ["version"], "。Noli 会在后台重试。日志：", ["logDir"]],
+  "dd3854ad496a693a": "此版本的 Noli 不支持该数据库的迁移历史记录。请使用上次向此数据库写入数据的版本，或安装兼容的更新。",
   "4f12f349194f1c68": "WSL 后端仍不可用",
   "9ef9136fccf9d5ea": "本次启动 Noli 将使用 Windows 后端，并在下次启动应用时重试 WSL。",
   "1d2cdba7f33a334f": "WSL 后端无法启动",
   "ff0eaa82b1fdf443": "正在回退到 Windows 后端，以便打开 Noli。修复 WSL 发行版后，请在“设置 > 共享与访问”中重新启用 WSL 后端。",
   "fda8ae0fbfc49c72": "另一个 Noli 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `noli update`。如果旧版启动器无法更新，请运行 `noli service uninstall`，并可使用当前 CLI 运行 `noli service install` 重新安装。如果 `noli` 缺失或过旧，请使用 `npx noli@latest`，并在每条命令中通过 `--base-dir` 指定该服务的 Noli 主目录。然后重新打开 Noli。你也可以设置单独的 NOLI_HOME，并与正在运行的服务器配对。",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "另一个 Noli 服务器（例如后台服务）正在使用此数据目录，或此目录已配置旧版后台服务。请停止该服务器，或尝试 `noli update`。如果旧版启动器无法更新，请运行 `noli service uninstall`，并可使用当前 CLI 运行 `noli service install` 重新安装。如果 `noli` 缺失或过旧，请使用 `npx noli@latest`，并在每条命令中传入 `",
+    ["flag"],
+    "`。然后重新打开 Noli。你也可以设置单独的 NOLI_HOME，并与正在运行的服务器配对。"
+  ],
+  "3530b77cb4d18e38": [
     "Noli 后台服务正在使用此 Noli 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
     "，版本 ",
     ["version"],
-    "）。请使用 `noli service uninstall` 停止它，并通过 `--base-dir` 传入此 Noli 主目录，然后重新打开 Noli。你也可以设置单独的 NOLI_HOME 并与正在运行的服务器配对。"
+    "）。请使用 `",
+    ["command"],
+    "` 停止它，然后重新打开 Noli。你也可以设置单独的 NOLI_HOME 并与正在运行的服务器配对。"
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "Noli 后台服务正在使用此 Noli 主目录（PID ",
     ["pid"],
     "，端口 ",
     ["port"],
-    "）。请使用 `noli service uninstall` 停止它，并通过 `--base-dir` 传入此 Noli 主目录，然后重新打开 Noli。你也可以设置单独的 NOLI_HOME 并与正在运行的服务器配对。"
+    "）。请使用 `",
+    ["command"],
+    "` 停止它，然后重新打开 Noli。你也可以设置单独的 NOLI_HOME 并与正在运行的服务器配对。"
   ],
   "90ccaf218f2b1927": "设置屏幕录制",
   "bec9cd92b8557fb9": "设置辅助功能",

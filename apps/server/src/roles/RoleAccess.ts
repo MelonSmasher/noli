@@ -30,7 +30,7 @@ export const layer: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolveForRole")(function* (input) {
         const policy = yield* base.resolve(input);
         if ((yield* roles.roleOf(input.thread.id)) === undefined) return policy;
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           approvalPolicy: "never",
           sandboxPolicy: ROLE_SANDBOX_POLICY,

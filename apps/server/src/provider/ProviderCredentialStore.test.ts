@@ -1,10 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { AccountId, accountInstanceId } from "@noli/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
 
@@ -28,16 +31,9 @@ const makeVault = () => {
 
 it.effect("isolates provider bindings and preserves opaque credentials", () =>
   Effect.gen(function* () {
-    const { secretStore } = makeVault();
-    const a = yield* ProviderCredentialStore.make("cursor", "../../personal").pipe(
-      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
-    );
-    const b = yield* ProviderCredentialStore.make("cursor", "work").pipe(
-      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
-    );
-    const c = yield* ProviderCredentialStore.make("other", "../../personal").pipe(
-      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
-    );
+    const a = yield* ProviderCredentialStore.make("cursor", "../../personal");
+    const b = yield* ProviderCredentialStore.make("cursor", "work");
+    const c = yield* ProviderCredentialStore.make("other", "../../personal");
     const bytes = Uint8Array.from([0, 255, 128, 1]);
     yield* a.set(bytes);
     assert.deepStrictEqual(Option.getOrThrow(yield* a.get), bytes);
@@ -49,17 +45,22 @@ it.effect("isolates provider bindings and preserves opaque credentials", () =>
       a.binding.key,
       "provider-auth-db3cc9436c8272847fe0c152ba8b0d4695af90acd916f555649e17ba6efe6094",
     );
-    const long = yield* ProviderCredentialStore.make("a".repeat(64), "b".repeat(64)).pipe(
-      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
-    );
+    const long = yield* ProviderCredentialStore.make("a".repeat(64), "b".repeat(64));
     assert.isBelow(long.binding.key.length, 255);
-    const delimiter = yield* ProviderCredentialStore.make("cur", "sor../../personal").pipe(
-      Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
-    );
+    const delimiter = yield* ProviderCredentialStore.make("cur", "sor../../personal");
     assert.notStrictEqual(delimiter.binding.key, a.binding.key);
     yield* a.remove;
     assert.isTrue(Option.isNone(yield* a.get));
-  }).pipe(Effect.provide(NodeCrypto.layer)),
+  }).pipe(
+    Effect.provide(
+      ServerSecretStore.layer.pipe(
+        Layer.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "noli-provider-credential-store-" }),
+        ),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
 );
 
 it.effect("keys an account's credentials by account id and moves a legacy key on first read", () =>

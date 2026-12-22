@@ -7,7 +7,7 @@ import type {
 } from "@noli/contracts";
 import { msg, part, plural } from "gt-react";
 
-import { m } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 import { formatBytes } from "./lib/formatBytes";
 
 /** A rule that is off leaves its resources to the project; only then does deletion ask. */
@@ -22,7 +22,7 @@ export function dockerRulesLeaveAny(rules: DockerCleanupRules): boolean {
 
 const KIND_ORDER: ReadonlyArray<DockerResourceKind> = ["container", "network", "volume", "image"];
 
-function kindCount(kind: DockerResourceKind, count: number): string {
+function kindCount(kind: DockerResourceKind, count: number, m: MessageResolver): string {
   switch (kind) {
     case "container":
       return m(
@@ -43,7 +43,7 @@ function kindCount(kind: DockerResourceKind, count: number): string {
   }
 }
 
-function ruleOff(kind: DockerResourceKind, project: string): string {
+function ruleOff(kind: DockerResourceKind, project: string, m: MessageResolver): string {
   switch (kind) {
     case "container":
       return m(msg`Container removal is off for ${{ project }}.`);
@@ -56,7 +56,7 @@ function ruleOff(kind: DockerResourceKind, project: string): string {
   }
 }
 
-function itemText(item: DockerDeletionItem): string {
+function itemText(item: DockerDeletionItem, m: MessageResolver): string {
   const name =
     item.sizeBytes === undefined ? item.name : `${item.name} (${formatBytes(item.sizeBytes)})`;
   const count = item.removedWith?.length ?? 0;
@@ -67,10 +67,10 @@ function itemText(item: DockerDeletionItem): string {
       );
 }
 
-function countsText(preview: DockerThreadDeletionPreview): string {
+function countsText(preview: DockerThreadDeletionPreview, m: MessageResolver): string {
   return KIND_ORDER.flatMap((kind) => {
     const count = preview.items.filter((item) => item.kind === kind).length;
-    return count === 0 ? [] : [kindCount(kind, count)];
+    return count === 0 ? [] : [kindCount(kind, count, m)];
   }).join(", ");
 }
 
@@ -78,16 +78,19 @@ function countsText(preview: DockerThreadDeletionPreview): string {
  * The question asked after the worktree prompt when a rule is off. Its buttons say what each
  * choice does, since Cancel would read as not deleting the thread.
  */
-export function dockerDeletionPrompt(input: {
-  readonly preview: DockerThreadDeletionPreview;
-  readonly threadTitle: string;
-  readonly projectTitle: string;
-}) {
+export function dockerDeletionPrompt(
+  input: {
+    readonly preview: DockerThreadDeletionPreview;
+    readonly threadTitle: string;
+    readonly projectTitle: string;
+  },
+  m: MessageResolver,
+) {
   const { preview, threadTitle: title, projectTitle: project } = input;
   const count = preview.items.length + preview.more;
   const volumesOnly = preview.items.every((item) => item.kind === "volume");
   const kinds = KIND_ORDER.filter((kind) => preview.items.some((item) => item.kind === kind));
-  const list = preview.items.map(itemText).join(", ");
+  const list = preview.items.map((item) => itemText(item, m)).join(", ");
   const more = preview.more;
   const message = [
     volumesOnly
@@ -96,9 +99,9 @@ export function dockerDeletionPrompt(input: {
         )
       : m(msg("Remove this thread's Docker resources too?")),
     [
-      m(msg`“${{ title }}” has ${{ counts: countsText(preview) }}: ${{ list }}.`),
+      m(msg`“${{ title }}” has ${{ counts: countsText(preview, m) }}: ${{ list }}.`),
       ...(more > 0 ? [m(msg`And ${{ more }} more.`)] : []),
-      ...kinds.map((kind) => ruleOff(kind, project)),
+      ...kinds.map((kind) => ruleOff(kind, project, m)),
     ].join(" "),
     "",
     m(
@@ -115,12 +118,15 @@ export function dockerDeletionPrompt(input: {
 }
 
 /** "Thread deleted: 2 volumes kept in billing-api". */
-export function dockerKeptNotice(input: {
-  readonly preview: DockerThreadDeletionPreview;
-  readonly projectTitle: string;
-}): string {
+export function dockerKeptNotice(
+  input: {
+    readonly preview: DockerThreadDeletionPreview;
+    readonly projectTitle: string;
+  },
+  m: MessageResolver,
+): string {
   return m(
-    msg`Thread deleted: ${{ counts: countsText(input.preview) }} kept in ${{ project: input.projectTitle }}`,
+    msg`Thread deleted: ${{ counts: countsText(input.preview, m) }} kept in ${{ project: input.projectTitle }}`,
   );
 }
 
@@ -131,15 +137,18 @@ const PROJECT_REMOVAL_VOLUMES_SHOWN = 20;
  * Project removal: what goes with the project, for its confirmation, and the volumes question,
  * since volumes go only when asked and otherwise become yours.
  */
-export function dockerProjectRemovalPrompt(input: {
-  readonly preview: DockerProjectRemovalPreview;
-  readonly projectTitle: string;
-}) {
+export function dockerProjectRemovalPrompt(
+  input: {
+    readonly preview: DockerProjectRemovalPreview;
+    readonly projectTitle: string;
+  },
+  m: MessageResolver,
+) {
   const { preview, projectTitle: project } = input;
   const counts = [
-    ...(preview.containers > 0 ? [kindCount("container", preview.containers)] : []),
-    ...(preview.networks > 0 ? [kindCount("network", preview.networks)] : []),
-    ...(preview.images > 0 ? [kindCount("image", preview.images)] : []),
+    ...(preview.containers > 0 ? [kindCount("container", preview.containers, m)] : []),
+    ...(preview.networks > 0 ? [kindCount("network", preview.networks, m)] : []),
+    ...(preview.images > 0 ? [kindCount("image", preview.images, m)] : []),
   ].join(", ");
   const count = preview.volumes.length + preview.moreVolumes;
   const kept = preview.kept;
@@ -176,7 +185,7 @@ export function dockerProjectRemovalPrompt(input: {
               ),
               [
                 m(
-                  msg`${{ project }} and its threads have ${{ counts: kindCount("volume", count) }}: ${{ names }}.`,
+                  msg`${{ project }} and its threads have ${{ counts: kindCount("volume", count, m) }}: ${{ names }}.`,
                 ),
                 ...(more > 0 ? [m(msg`And ${{ more }} more.`)] : []),
                 ...(preview.moreVolumes > 0

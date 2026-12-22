@@ -21,10 +21,9 @@ import {
 } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
-import { msg, part, plural, T, useGT, Var } from "gt-react";
+import { getMessages, msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { m } from "../../i18n/messages";
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
@@ -436,11 +435,12 @@ function noticeWhenFinished(input: {
   let done = false;
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const finish = (result: DockerCleanupResult | null) => {
+  const finish = async (result: DockerCleanupResult | null) => {
     if (done) return;
     done = true;
     unsubscribe?.();
     if (timer !== null) clearTimeout(timer);
+    const m = await getMessages();
     if (result === null) {
       toastManager.update(toastId, {
         type: "info",
@@ -470,7 +470,7 @@ function noticeWhenFinished(input: {
       timeout: 8_000,
     });
   };
-  timer = setTimeout(() => finish(null), DOCKER_CLEANUP_PLAN_TTL_MS);
+  timer = setTimeout(() => void finish(null), DOCKER_CLEANUP_PLAN_TTL_MS);
   const stop = appAtomRegistry.subscribe(
     dockerEnvironment.resources({
       environmentId,
@@ -479,7 +479,7 @@ function noticeWhenFinished(input: {
     (value) => {
       if (!AsyncResult.isSuccess(value)) return;
       const result = value.value?.finishedCleanups.find((entry) => entry.cleanupId === cleanupId);
-      if (result !== undefined) finish(result);
+      if (result !== undefined) void finish(result);
     },
     { immediate: true },
   );
@@ -496,6 +496,7 @@ function noticeWhenFinished(input: {
 export function DockerCleanupDialog({ request }: { readonly request: DockerCleanupRequest }) {
   const { environmentId, scope } = request;
   const gt = useGT();
+  const messages = useMessages();
   const { environments } = useEnvironments();
   const machine =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
@@ -598,6 +599,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
     }
     closeDockerCleanup();
     const count = result.value.count;
+    const m = await getMessages();
     const toastId = toastManager.add({
       type: "loading",
       title: m(
@@ -669,7 +671,7 @@ export function DockerCleanupDialog({ request }: { readonly request: DockerClean
                     when: formatRelativeTimeLabel(
                       DateTime.formatIso(shown.diskCountedAt),
                       nowMs,
-                      m,
+                      messages,
                     ),
                   }}`}
                 </span>
