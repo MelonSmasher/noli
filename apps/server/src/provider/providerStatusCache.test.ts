@@ -37,7 +37,13 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
       models: [
         {
           slug: "gpt-5-mini",
-          name: "GPT-5 Mini",
+          name: "gpt-5-mini",
+          isCustom: false,
+          capabilities: emptyCapabilities,
+        },
+        {
+          slug: "gpt-5.4-2026-03-01",
+          name: "gpt-5.4-2026-03-01",
           isCustom: false,
           capabilities: emptyCapabilities,
         },
@@ -76,6 +82,13 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
           {
             slug: "gpt-5-mini",
             name: "GPT-5 Mini",
+            isCustom: false,
+            capabilities: emptyCapabilities,
+          },
+          // Its label would repeat the listed GPT-5.4.
+          {
+            slug: "gpt-5.4-2026-03-01",
+            name: "gpt-5.4-2026-03-01",
             isCustom: false,
             capabilities: emptyCapabilities,
           },

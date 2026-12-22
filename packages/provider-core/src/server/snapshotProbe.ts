@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { readCustomModelEntries } from "@noli/shared/model";
+import { readCustomModelEntries, withModelLabels } from "@noli/shared/model";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { createProviderVersionAdvisory } from "./maintenanceResolver.ts";
 import { collectUint8StreamText } from "./collectStreamText.ts";
@@ -202,11 +202,13 @@ export function parseCliVersionResult(
   return result.code === 0 ? parse(`${result.stdout}\n${result.stderr}`) : null;
 }
 
+/** A driver passes its models' names as its CLI reports them; raw ids are labelled here. */
 export function providerModelsFromSettings(
-  builtInModels: ReadonlyArray<ServerProviderModel>,
+  reportedModels: ReadonlyArray<ServerProviderModel>,
   customModels: ReadonlyArray<CustomModelSetting>,
   customModelCapabilities: ModelCapabilities | null,
 ): ReadonlyArray<ServerProviderModel> {
+  const builtInModels = withModelLabels(reportedModels);
   const entries = readCustomModelEntries(customModels);
   if (entries.length === 0) return builtInModels;
 

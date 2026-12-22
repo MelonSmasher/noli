@@ -1,13 +1,16 @@
 import { resolveProviderProbeTimeoutMs } from "@noli/provider-core/server/snapshotProbe";
 import {
+  effortRank,
   ProviderDriverKind,
   type ModelCapabilities,
   type ProviderOptionDescriptor,
+  type SelectProviderOptionDescriptor,
   type ServerProvider,
   type ServerProviderModel,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
   settingsSecretLiteral,
+  withAutoEffortChoice,
 } from "@noli/contracts";
 import type { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
@@ -228,15 +231,16 @@ function openCodeVariantDescriptors(
     label: reasoningVariantLabel(id),
     ...(id === inferred ? { isDefault: true } : {}),
   }));
-  return [
-    {
-      id: "variant",
-      label: "Reasoning",
-      type: "select",
-      options: [{ id: DEFAULT_VARIANT_CHOICE_ID, label: "Default" }, ...options],
-      currentValue: DEFAULT_VARIANT_CHOICE_ID,
-    },
-  ];
+  const descriptor: SelectProviderOptionDescriptor = {
+    id: "variant",
+    label: "Reasoning",
+    type: "select",
+    options: [{ id: DEFAULT_VARIANT_CHOICE_ID, label: "Default" }, ...options],
+    currentValue: DEFAULT_VARIANT_CHOICE_ID,
+  };
+  // Variants can be any provider setting; Auto needs reasoning levels it can rate.
+  const rateable = variants.filter((id) => effortRank(id) > effortRank("none"));
+  return [rateable.length > 1 ? withAutoEffortChoice(descriptor) : descriptor];
 }
 
 function inferDefaultAgent(agents: ReadonlyArray<Agent>): string | undefined {

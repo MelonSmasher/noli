@@ -955,6 +955,7 @@ export const layer: Layer.Layer<
         readonly willRetry?: boolean;
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
+      cwd: string | undefined,
     ) {
       const { runId, threadId } = input;
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
@@ -966,7 +967,7 @@ export const layer: Layer.Layer<
         return;
       }
       // The judge rates an `auto` effort while the session opens, which opens at the default level.
-      const startingAutoEffort = yield* autoEffort.beginStartingRun(projection, storedRun);
+      const startingAutoEffort = yield* autoEffort.beginStartingRun(projection, storedRun, cwd);
       let run = startingAutoEffort?.provisional ?? storedRun;
       captureStartingRun(run);
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
@@ -3407,14 +3408,14 @@ export const layer: Layer.Layer<
               .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
-          const startSettled = start(input, captureStartingRun).pipe(
+          const startSettled = start(input, captureStartingRun, cwd).pipe(
             Effect.filterOrElse(
               (started) => started !== CUT_TURN_SETTLED,
-              () => start(input, captureStartingRun),
+              () => start(input, captureStartingRun, cwd),
             ),
             Effect.filterOrElse(
               (started) => started !== CUT_TURN_SETTLED,
-              () => start(input, captureStartingRun),
+              () => start(input, captureStartingRun, cwd),
             ),
             Effect.map((started) => (started === CUT_TURN_SETTLED ? undefined : started)),
           );

@@ -212,17 +212,13 @@ describe("checkFxProviderStatus", () => {
       assert.deepEqual(
         draft.models.map((model) => [model.slug, model.name, model.subProvider]),
         [
-          ["default", "Default (gpt-5.5)", undefined],
-          [
-            "gateway:anthropic/claude-sonnet-5.5",
-            "anthropic/claude-sonnet-5.5",
-            "Vercel AI Gateway",
-          ],
-          ["gateway:anthropic/claude-opus-5.5", "anthropic/claude-opus-5.5", "Vercel AI Gateway"],
-          ["google:gemini-4-neon", "gemini-4-neon", "Google"],
-          ["google:gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "Google"],
-          ["codex:gpt-5.5", "gpt-5.5", "Codex subscription"],
-          ["codex:gpt-5.4-mini", "gpt-5.4-mini", "Codex subscription"],
+          ["default", "Default (GPT-5.5)", undefined],
+          ["gateway:anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5", "Vercel AI Gateway"],
+          ["gateway:anthropic/claude-opus-5.5", "Claude Opus 5.5", "Vercel AI Gateway"],
+          ["google:gemini-4-neon", "Gemini 4 Neon", "Google"],
+          ["google:gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", "Google"],
+          ["codex:gpt-5.5", "GPT-5.5", "Codex subscription"],
+          ["codex:gpt-5.4-mini", "GPT-5.4 Mini", "Codex subscription"],
         ],
       );
       assert.deepEqual(draft.subProviders, [

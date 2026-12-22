@@ -8,6 +8,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeClaudeCodeModelRoutes } from "./ClaudeCodeModelRoutes.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
+  type ClaudeModelCatalog,
   resolveClaudeCatalogApiModelId,
 } from "./ClaudeModelCatalog.ts";
 
@@ -63,5 +64,44 @@ describe("Claude Code model routes", () => {
         yield* TestClock.adjust("1 second");
         assert.deepStrictEqual(yield* Fiber.join(later), Option.some(BUNDLED_CLAUDE_MODEL_CATALOG));
       }),
+  );
+
+  it.effect("keeps reported models in a folder whose settings turn the routes off", () =>
+    Effect.gen(function* () {
+      const reported = [
+        { value: "opus", resolvedModel: "claude-synthetic-98-7" },
+        { value: "haiku", resolvedModel: "us.anthropic.claude-haiku-4-5-20251001-v1:0" },
+      ];
+      const catalogIn = Effect.fn(function* (cwd: string, launchModels?: ReadonlyArray<string>) {
+        const routes = yield* makeClaudeCodeModelRoutes(
+          (folder) => Effect.succeed(folder === "/other" ? "other settings" : "same settings"),
+          "/state",
+        );
+        yield* routes.record(reported);
+        yield* routes.settle;
+        return yield* routes.route(
+          BUNDLED_CLAUDE_MODEL_CATALOG,
+          cwd,
+          launchModels && { availableModels: [...launchModels] },
+        );
+      });
+      const summary = (catalog: ClaudeModelCatalog) => ({
+        reported: catalog.models.some(({ model }) => model.slug === "claude-synthetic-98-7"),
+        haiku: catalog.models.find(({ model }) => model.slug === "claude-haiku-4-5")?.apiModel,
+      });
+
+      assert.deepStrictEqual(summary(yield* catalogIn("/project")), {
+        reported: true,
+        haiku: "haiku",
+      });
+      assert.deepStrictEqual(summary(yield* catalogIn("/other")), {
+        reported: true,
+        haiku: undefined,
+      });
+      assert.deepStrictEqual(summary(yield* catalogIn("/project", ["opus"])), {
+        reported: true,
+        haiku: undefined,
+      });
+    }),
   );
 });

@@ -8,8 +8,22 @@ type ServerProviderEntry = ServerConfig["providers"][number];
  * model's default level, so it is not offered.
  */
 function withoutAutoEffortChoice(provider: ServerProviderEntry): ServerProviderEntry {
+  const models = modelsWithoutAuto(provider.models);
+  // A folder's own models replace the machine's in its threads.
+  let snapshotsChanged = false;
+  const workspaceSnapshots = (provider.workspaceSnapshots ?? []).map((snapshot) => {
+    const own = snapshot.models && modelsWithoutAuto(snapshot.models);
+    if (own === snapshot.models) return snapshot;
+    snapshotsChanged = true;
+    return { ...snapshot, models: own };
+  });
+  if (models === provider.models && !snapshotsChanged) return provider;
+  return { ...provider, models, ...(snapshotsChanged ? { workspaceSnapshots } : {}) };
+}
+
+function modelsWithoutAuto(models: ServerProviderEntry["models"]): ServerProviderEntry["models"] {
   let changed = false;
-  const models = provider.models.map((model) => {
+  const stripped = models.map((model) => {
     const descriptors = model.capabilities?.optionDescriptors;
     if (
       model.capabilities == null ||
@@ -39,7 +53,7 @@ function withoutAutoEffortChoice(provider: ServerProviderEntry): ServerProviderE
       },
     };
   });
-  return changed ? { ...provider, models } : provider;
+  return changed ? stripped : models;
 }
 
 /** The environment's providers with the Auto effort choice dropped for harnesses that have auto effort off. */

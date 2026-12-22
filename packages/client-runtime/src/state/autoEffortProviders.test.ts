@@ -81,6 +81,25 @@ describe("autoEffortProvidersAtom", () => {
     expect(registry.get(family(environmentId))).toBe(shown);
   });
 
+  it("drops Auto from the models a folder replaces the machine's with", () => {
+    const { models, ...machine } = provider("opencode");
+    const folder = { cwd: "/project", checkedAt: machine.checkedAt, slashCommands: [], skills: [] };
+    const entry = { ...machine, models: [], workspaceSnapshots: [{ ...folder, models }, folder] };
+    const providers = Atom.make<ServerConfig["providers"] | null>([entry]);
+    const settings = Atom.make<ServerConfig["settings"] | null>(DEFAULT_SERVER_SETTINGS);
+    const family = autoEffortProvidersAtom(
+      () => providers,
+      () => settings,
+    );
+
+    const snapshots = AtomRegistry.make().get(family(environmentId))?.[0]?.workspaceSnapshots;
+    expect(effortOptionIds({ ...entry, models: snapshots?.[0]?.models ?? [] })).toEqual({
+      options: ["high"],
+      current: undefined,
+    });
+    expect(snapshots?.[1]).toBe(folder);
+  });
+
   it("returns the providers as they are when none offers Auto", () => {
     const plain = { ...provider("codex"), models: [] };
     const providers = Atom.make<ServerConfig["providers"] | null>([plain]);

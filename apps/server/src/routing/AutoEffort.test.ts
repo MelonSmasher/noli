@@ -17,6 +17,7 @@ import {
   ThreadId,
   withAutoEffortChoice,
 } from "@noli/contracts";
+import { DEFAULT_VARIANT_CHOICE_ID } from "@noli/shared/model";
 import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
@@ -322,6 +323,56 @@ describe("resolveAutoEffort", () => {
     }),
   );
 
+  it.effect("falls back to OpenCode's own default, not the variant marked as a guess", () =>
+    Effect.gen(function* () {
+      const instance = ProviderInstanceId.make("opencode");
+      const openCode = [
+        provider(instance, "opencode", "variant", [
+          { id: DEFAULT_VARIANT_CHOICE_ID },
+          { id: "low" },
+          { id: "high", isDefault: true },
+        ]),
+      ];
+      const selection = autoSelection(instance, "variant");
+      const unsure = yield* resolveAutoEffort(
+        input({ selection, previousLevel: "high" }),
+        openCode,
+        enabled,
+      ).pipe(judging(null).layer);
+      expect(sent(unsure.selection, "variant")).toBe(DEFAULT_VARIANT_CHOICE_ID);
+
+      // A folder's config can redefine the model, and the turn offers that folder's levels.
+      const folder = (cwd: string, levels: ReadonlyArray<string>) => ({
+        cwd,
+        checkedAt: "2026-12-22T00:00:00.000Z",
+        slashCommands: [],
+        skills: [],
+        models: provider(
+          instance,
+          "opencode",
+          "variant",
+          [DEFAULT_VARIANT_CHOICE_ID, ...levels].map((id) => ({ id })),
+        ).models,
+      });
+      const inFolders = openCode.map((entry) => ({
+        ...entry,
+        workspaceSnapshots: [
+          folder("/other", ["low", "max"]),
+          folder("/project", ["medium", "xhigh"]),
+        ],
+      }));
+      for (const [cwd, levels] of [
+        [undefined, ["low", "high"]],
+        ["/project", ["medium", "xhigh"]],
+        ["/unscanned", ["low", "high"]],
+      ] as const) {
+        const { asked, layer } = judging(null);
+        yield* resolveAutoEffort(input({ selection, cwd }), inFolders, enabled).pipe(layer);
+        expect(JSON.parse(asked[0]!)).toMatchObject({ levels });
+      }
+    }),
+  );
+
   it.effect("leaves a selection without `auto` as it is", () =>
     Effect.gen(function* () {
       const selection = { ...autoSelection(codexInstance, "reasoningEffort"), options: [] };
@@ -620,7 +671,7 @@ describe("AutoEffort.beginStartingRun", () => {
   /** The session is ready 100 ms after the judge starts; the turn then waits for the judge. */
   const settleAfterSessionOpens = (waitAfterReady: Duration.Input) =>
     Effect.gen(function* () {
-      const starting = yield* (yield* AutoEffort).beginStartingRun(projection, run);
+      const starting = yield* (yield* AutoEffort).beginStartingRun(projection, run, undefined);
       // The session opens at the default level, never at `auto`.
       expect(sent(starting!.provisional.modelSelection, "reasoningEffort")).toBe("medium");
       yield* TestClock.adjust("100 millis");

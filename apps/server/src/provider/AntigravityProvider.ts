@@ -12,7 +12,7 @@ import {
   TrimmedNonEmptyString,
   withAutoEffortChoice,
 } from "@noli/contracts";
-import { createModelCapabilities } from "@noli/shared/model";
+import { createModelCapabilities, withModelLabels } from "@noli/shared/model";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -170,7 +170,7 @@ export function buildAntigravityModelsFromSession(
   const seen = new Set<string>();
   // The agent can list two IDs under one name; label the later ones so the picker tells them apart.
   const names = new Set<string>();
-  return entries.flatMap((entry): ServerProviderModel[] => {
+  const models = entries.flatMap((entry): ServerProviderModel[] => {
     if (!entry.value.trim() || seen.has(entry.value)) return [];
     seen.add(entry.value);
     const baseName = entry.name.trim() ? entry.name : entry.value;
@@ -194,6 +194,7 @@ export function buildAntigravityModelsFromSession(
       },
     ];
   });
+  return withModelLabels(models);
 }
 
 function nativeCommands(

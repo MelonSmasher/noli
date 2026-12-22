@@ -5,15 +5,21 @@ import {
   type SelectProviderOptionDescriptor,
   type ServerProvider,
 } from "@noli/contracts";
+import { DEFAULT_VARIANT_CHOICE_ID } from "@noli/shared/model";
 
-/** The model's reasoning control named by the selection's option, when it offers Auto. */
+/**
+ * The model's reasoning control named by the selection's option, when it offers Auto. A folder's
+ * own models replace the machine's, as they do in the composer; OpenCode's config can set both.
+ */
 export const reasoningDescriptorFor = (
   providers: ReadonlyArray<ServerProvider>,
   selection: ModelSelection,
   optionId: string,
+  cwd?: string,
 ): SelectProviderOptionDescriptor | undefined => {
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
-  const model = provider?.models.find(
+  const folder = provider?.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
+  const model = (folder?.models ?? provider?.models)?.find(
     (candidate) =>
       candidate.slug === selection.model || candidate.aliases?.includes(selection.model) === true,
   );
@@ -23,8 +29,12 @@ export const reasoningDescriptorFor = (
   return descriptor?.type === "select" ? descriptor : undefined;
 };
 
-/** The level the harness uses when none is chosen: its marked default, else its current value. */
+/**
+ * The level the harness uses when none is chosen: its marked default, else its current value.
+ * OpenCode's marked variant is a guess, so there the choice that sends no variant wins.
+ */
 export const modelDefaultLevel = (descriptor: SelectProviderOptionDescriptor): string | undefined =>
+  descriptor.options.find((option) => option.id === DEFAULT_VARIANT_CHOICE_ID)?.id ??
   descriptor.options.find(
     (option) => option.isDefault === true && option.id !== AUTO_EFFORT_CHOICE_ID,
   )?.id ??

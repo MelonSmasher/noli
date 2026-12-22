@@ -16243,7 +16243,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
             const promptText = applyClaudePromptEffortPrefix(
               turnInput.message.text,
-              compileClaudeModelSelection(turnInput.modelSelection, modelCatalog).promptEffort,
+              compileClaudeModelSelection(
+                turnInput.modelSelection,
+                yield* routeModelCatalog(modelCatalog, turnInput.runtimePolicy.cwd),
+              ).promptEffort,
             );
             const appContext = turnInput.appContext ?? [];
             const delivered = deliveredAppContext.get(nativeThreadId);
@@ -16906,13 +16909,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
             yield* awaitSelectionApply;
             // A selection sent with the steer applies to the running turn when the live process can switch to it.
+            const steerCatalog = yield* routedCatalogFor(existing);
             const steerSelection =
               turnInput.modelSelection === undefined
                 ? undefined
-                : compileClaudeModelSelection(
-                    turnInput.modelSelection,
-                    yield* routedCatalogFor(existing),
-                  );
+                : compileClaudeModelSelection(turnInput.modelSelection, steerCatalog);
             const liveSteerSelection =
               steerSelection !== undefined &&
               existing.selection.queryIdentity !== steerSelection.queryIdentity &&
@@ -16921,12 +16922,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 existing.openedPermissionMode === currentTurn.queryPolicy.permissionMode)
                 ? steerSelection
                 : undefined;
+            // Ultrathink changes only the prompt, so a steer can switch it whatever else must wait.
+            const promptSelection =
+              steerSelection?.apiModelId === existing.selection.apiModelId
+                ? steerSelection
+                : liveSteerSelection;
             const steerMessage = yield* makeClaudeUserMessageWithAttachments({
               text: applyClaudePromptEffortPrefix(
                 turnInput.message.text,
                 (
-                  liveSteerSelection ??
-                  compileClaudeModelSelection(currentTurn.input.modelSelection, modelCatalog)
+                  promptSelection ??
+                  compileClaudeModelSelection(currentTurn.input.modelSelection, steerCatalog)
                 ).promptEffort,
               ),
               attachments: turnInput.message.attachments,

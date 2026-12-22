@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { type ModelSelection, ProviderDriverKind, ProviderInstanceId } from "@noli/contracts";
 
+import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
 import { resolveProviderCatalog, type ModelManifestData } from "./ModelManifest.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   type ClaudeModelCatalog,
+  type ClaudeReportedModel,
   claudeReportedModels,
   formatClaudeVersionUpgradeMessage,
   getClaudeCatalogModelCapabilities,
@@ -19,6 +21,7 @@ import {
   scopeClaudeModelCatalog,
   scopeClaudeUpgradeMessageToChannel,
   withClaudeCodeModelRoutes,
+  withUnlistedClaudeModels,
 } from "./ClaudeModelCatalog.ts";
 
 const manifest = (): ModelManifestData => ({
@@ -248,6 +251,78 @@ describe("Claude model catalog", () => {
 
     assert.include(slugs, "codex-2/gpt-6-astra");
     assert.include(slugs, "codex-2/gpt-6.1-sol");
+  });
+
+  it("offers Auto on every listed model with effort levels, and never sends it as one", () => {
+    const catalog = catalogFromManifest(manifest());
+    const effort = getClaudeCatalogModelCapabilities(catalog, "synthetic").optionDescriptors?.find(
+      ({ id }) => id === "effort",
+    );
+    assert.deepStrictEqual(effort?.type === "select" ? effort.options.map(({ id }) => id) : [], [
+      "auto",
+      "extreme",
+    ]);
+    assert.isUndefined(normalizeClaudeCatalogEffort(catalog, "auto", "synthetic"));
+  });
+
+  it("offers and applies the options Claude Code reports for a model the manifest lacks", () => {
+    const row = (value: string, efforts: ClaudeReportedModel["supportedEffortLevels"]) => ({
+      value: "opus",
+      resolvedModel: value,
+      displayName: "Opus",
+      description: "",
+      supportsEffort: true,
+      supportedEffortLevels: efforts ?? [],
+      supportsFastMode: true,
+    });
+    const optionsOf = (reported: ReturnType<typeof row>) =>
+      claudeReportedModels(BUNDLED_CLAUDE_MODEL_CATALOG, [], [reported]).models.flatMap(
+        (model) =>
+          model.capabilities?.optionDescriptors?.map((descriptor) =>
+            descriptor.type === "select"
+              ? descriptor.options.map((option) => option.id).join(" ")
+              : descriptor.id,
+          ) ?? [],
+      );
+    const newer = row("claude-synthetic-98-7", ["low", "xhigh"]);
+
+    assert.deepStrictEqual(optionsOf(newer), [
+      "auto default low xhigh ultrathink",
+      "ultracode",
+      "fastMode",
+    ]);
+    assert.notInclude(optionsOf(row("claude-synthetic-98-7", ["low", "max"])), "ultracode");
+    assert.deepStrictEqual(optionsOf(row("gateway/synthetic", ["low", "xhigh"])), [
+      "auto default low xhigh",
+    ]);
+
+    const routed = withUnlistedClaudeModels(BUNDLED_CLAUDE_MODEL_CATALOG, [], [newer]);
+    const compile = (effort: string) =>
+      compileClaudeModelSelection(
+        {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-synthetic-98-7",
+          options: [
+            { id: "effort", value: effort },
+            { id: "ultracode", value: true },
+          ],
+        },
+        routed,
+      );
+    assert.deepInclude(compile("xhigh"), {
+      apiModelId: "claude-synthetic-98-7",
+      effort: "xhigh",
+      settings: { fastMode: false, ultracode: true },
+    });
+    for (const unsent of ["auto", "default", "ultrathink"]) {
+      assert.isUndefined(compile(unsent).effort);
+    }
+    assert.strictEqual(compile("ultrathink").promptEffort, "ultrathink");
+    // The user's own entry for the model keeps its options, so the reported ones stay out.
+    assert.strictEqual(
+      withUnlistedClaudeModels(BUNDLED_CLAUDE_MODEL_CATALOG, ["claude-synthetic-98-7"], [newer]),
+      BUNDLED_CLAUDE_MODEL_CATALOG,
+    );
   });
 
   it.each([

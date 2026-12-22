@@ -108,6 +108,7 @@ import {
   type ClaudeModelCatalog,
   resolveClaudeModelCatalog,
   withClaudeCodeModelRoutes,
+  withUnlistedClaudeModels,
 } from "../../provider/ClaudeModelCatalog.ts";
 import { resolveProviderCatalog } from "../../provider/ModelManifest.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
@@ -6818,6 +6819,72 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         `<external_mcp_app_item-1 updated_at="${noteSetAt}">Created Jira issue PROJ-43`,
       );
     }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("adds Ultrathink to prompts and steers on a model only Claude Code lists", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const harness = yield* makeWakeHarnessWithOptions({
+          routeModelCatalog: (catalog) =>
+            Effect.succeed(
+              withUnlistedClaudeModels(
+                catalog,
+                [],
+                [
+                  {
+                    value: "opus",
+                    resolvedModel: "claude-synthetic-98-7",
+                    supportsEffort: true,
+                    supportedEffortLevels: ["low", "high"],
+                  },
+                ],
+              ),
+            ),
+        });
+        const attemptId = RunAttemptId.make("attempt-unlisted-ultrathink");
+        const selection = (effort: string) => ({
+          instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          model: "claude-synthetic-98-7",
+          options: [{ id: "effort", value: effort }],
+        });
+        const turnInput = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId,
+          text: "Start.",
+          attachments: [],
+          providerTurnOrdinal: 1,
+          modelSelection: selection("ultrathink"),
+        });
+        yield* harness.runtime.startTurn(turnInput);
+        assert.equal(harness.offeredMessages.at(-1)?.message.content, "Ultrathink:\nStart.");
+
+        // A steer without its own pick keeps the turn's, and one with a pick switches it.
+        for (const [effort, sent] of [
+          [undefined, "Ultrathink:\nContinue."],
+          ["default", "Continue."],
+          ["ultrathink", "Ultrathink:\nContinue."],
+          ["high", "Continue."],
+          // The live process cannot clear the level, but the prompt still changes.
+          ["ultrathink", "Ultrathink:\nContinue."],
+        ] as const) {
+          yield* harness.runtime.steerTurn({
+            threadId: harness.threadId,
+            runId: turnInput.runId,
+            providerThread: harness.providerThread,
+            providerTurnId: idAllocator.derive.providerTurn({
+              driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+              nativeTurnId: `turn:${attemptId}`,
+            }),
+            message: { ...turnInput.message, text: "Continue." },
+            ...(effort === undefined ? {} : { modelSelection: selection(effort) }),
+          });
+          assert.equal(harness.offeredMessages.at(-1)?.message.content, sent);
+        }
+      }).pipe(Effect.provide(layerAdapterTest)),
+    ),
   );
 
   it.effect("sends the model id Claude Code reported for the selected catalog model", () =>
