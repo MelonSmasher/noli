@@ -6262,6 +6262,7 @@ const anyClaude = {
   model: "claude-opus-4-6",
 } satisfies ModelSelection;
 const otherClaudeModel = "claude-sonnet-4-6";
+const claudeModelWithoutEffort = "claude-haiku-4-5";
 const claudeAccountRecord = (id: AccountId, label: string, order: number): AccountRecord => ({
   id,
   kind: "claude",
@@ -6306,6 +6307,7 @@ const claudeAccountSnapshot = (id: AccountId) =>
     models: [
       { slug: anyClaude.model, name: "Opus", capabilities: claudeEffort },
       { slug: otherClaudeModel, name: "Sonnet", capabilities: claudeEffort },
+      { slug: claudeModelWithoutEffort, name: "Haiku" },
     ],
     slashCommands: [],
     skills: [],
@@ -7293,23 +7295,30 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
   );
 
   // regression: the wake ran at the moved run's level as if someone had picked it.
-  it.effect("a wake after a move to another model leaves the thread's automatic effort alone", () =>
+  it.effect.each([
+    {
+      name: "another model",
+      fallback: { model: otherClaudeModel, options: [{ id: "effort", value: "low" }] },
+      woken: { optionId: "effort", level: "low", reason: "not_a_new_task" as const },
+    },
+    {
+      name: "a model without effort levels",
+      fallback: { model: claudeModelWithoutEffort },
+      woken: undefined,
+    },
+  ])("a wake after a move to $name leaves the thread's automatic effort alone", (moveTo) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const settings = yield* ServerSettings.ServerSettingsService;
       const cooldowns = yield* AccountCooldowns.AccountCooldowns;
       yield* settings.updateSettings({
-        fallbackModelSelection: {
-          instanceId: anyClaude.instanceId,
-          model: otherClaudeModel,
-          options: [{ id: "effort", value: "low" }],
-        },
+        fallbackModelSelection: { instanceId: anyClaude.instanceId, ...moveTo.fallback },
       });
       yield* Effect.addFinalizer(() =>
         settings.updateSettings({ fallbackModelSelection: null }).pipe(Effect.orDie),
       );
       const auto = { ...anyClaude, options: [{ id: "effort", value: AUTO_EFFORT_CHOICE_ID }] };
-      const threadId = yield* anyAccountThread("wake-effort");
+      const threadId = yield* anyAccountThread(`wake-effort ${moveTo.name}`);
       const first = yield* send(threadId, "1", auto);
       const rated: OrchestrationV2Run = {
         ...first,
@@ -7327,15 +7336,11 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* Effect.addFinalizer(() => cooldowns.noteSuccess(homeAccount, anyClaude.model));
 
       const moved = yield* hitLimit(rated);
-      assert.equal(moved.modelSelection.model, otherClaudeModel);
+      assert.equal(moved.modelSelection.model, moveTo.fallback.model);
       yield* complete(moved);
       const woken = yield* wakeThread(threadId, "wake");
       assert.deepEqual(woken.modelSelection, moved.modelSelection);
-      assert.deepEqual(woken.autoEffort, {
-        optionId: "effort",
-        level: "low",
-        reason: "not_a_new_task",
-      });
+      assert.deepEqual(woken.autoEffort, moveTo.woken);
       yield* complete(woken);
 
       const next = yield* send(threadId, "2", auto);

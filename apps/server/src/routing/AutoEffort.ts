@@ -21,6 +21,7 @@ import {
   type ServerProvider,
 } from "@noli/contracts";
 import { autoEffortOptionId, onAutoEffort } from "@noli/shared/autoEffort";
+import { modelSelectionsEqual } from "@noli/shared/model";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -475,7 +476,15 @@ export const previousAutoLevel = (
     if (sameModel && !unsettled) {
       return autoEffort !== undefined && autoChoseLevel(autoEffort) ? autoEffort.level : undefined;
     }
-    const automatic = candidate.fallback !== undefined || autoEffort?.reason === "not_a_new_task";
+    // A wake repeats the moved run's selection, whose model may have no levels to record.
+    const automatic =
+      autoEffort?.reason === "not_a_new_task" ||
+      earlier.some(
+        (moved) =>
+          moved.fallback !== undefined &&
+          moved.ordinal <= candidate.ordinal &&
+          modelSelectionsEqual(moved.modelSelection, candidate.modelSelection),
+      );
     if (candidate.freshContext === true || (!unsettled && !automatic)) {
       return undefined;
     }
