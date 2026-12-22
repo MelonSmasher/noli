@@ -15692,6 +15692,160 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  // Every subagent runs on the account that ran out, so they all end after the turn that hit it.
+  it.effect("settles all background work after a usage limit without offering a wake for it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      const resetsAt = Math.floor(DateTime.toEpochMillis(now) / 1000) + 3 * 86_400;
+      let frames = 0;
+      const frame = (fields: Record<string, unknown>) =>
+        claudeSdkFrame({
+          uuid: `00000000-0000-4000-8000-${String(900_000 + ++frames).padStart(12, "0")}`,
+          session_id: WAKE_NATIVE_SESSION,
+          ...fields,
+        });
+      const offer = (...messages: ReadonlyArray<SDKMessage>) =>
+        Effect.forEach(messages, (message) => harness.offerAndWait(message), { discard: true });
+      const startTurn = (ordinal: number) =>
+        harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make(`attempt-claude-limit-held-${ordinal}`),
+            text: `Turn ${ordinal}.`,
+            attachments: [],
+            providerTurnOrdinal: ordinal,
+          }),
+        );
+      const subagentStarted = (taskId: string) =>
+        makeSubagentTaskStartedFrame({ taskId, toolUseId: `toolu-${taskId}`, uuid: taskId });
+      const shellStarted = (taskId: string) =>
+        frame({
+          type: "system",
+          subtype: "task_started",
+          task_id: taskId,
+          tool_use_id: `toolu-${taskId}`,
+          description: "npm test",
+          is_backgrounded: true,
+          task_type: "local_bash",
+        });
+      const roster = (...tasks: ReadonlyArray<string>) =>
+        frame({
+          type: "system",
+          subtype: "background_tasks_changed",
+          tasks: tasks.map((task_id) => ({
+            task_id,
+            task_type: task_id.endsWith("shell") ? "local_bash" : "local_agent",
+            description: task_id,
+          })),
+        });
+      const ended = (taskId: string, status: "completed" | "failed") =>
+        frame({
+          type: "system",
+          subtype: "task_notification",
+          task_id: taskId,
+          run_id: `run-${taskId}`,
+          tool_use_id: `toolu-${taskId}`,
+          status,
+          output_file: `/tmp/${taskId}.output`,
+          summary: `${taskId} ${status}`,
+        });
+      const init = () => frame({ ...wakeTurnInit });
+      const limitText = "You've hit your weekly limit";
+      const refusal = () => makeAssistantErrorFrame({ uuid: "refusal", error: "rate_limit" });
+      const refused = (taskId?: string) =>
+        frame({
+          ...makeResultFrame({
+            uuid: "refused",
+            result: limitText,
+            isError: true,
+            apiErrorStatus: 429,
+            terminalReason: "api_error",
+          }),
+          ...(taskId === undefined
+            ? {}
+            : { origin: { kind: "task-notification", runId: `run-${taskId}` } }),
+        });
+      const emptyWake = (taskId: string) =>
+        frame({
+          ...makeResultFrame({ uuid: "empty", result: "", numTurns: 0, terminalReason: null }),
+          origin: { kind: "task-notification", runId: `run-${taskId}` },
+        });
+      const statusOf = (taskId: string) =>
+        harness.events.findLast(
+          (event) =>
+            event.type === "subagent.updated" && event.subagent.nativeTaskRef?.nativeId === taskId,
+        );
+      const lastRoster = () =>
+        harness.events
+          .findLast((event) => event.type === "provider_thread.updated")
+          ?.providerThread.pendingBackgroundTasks?.map((task) => task.taskId);
+
+      yield* startTurn(1);
+      yield* offer(
+        subagentStarted("earlier-a"),
+        subagentStarted("earlier-b"),
+        roster("earlier-a", "earlier-b"),
+        makeResultFrame({ uuid: "turn-1", result: "Started two agents." }),
+      );
+      yield* harness.awaitTerminal(1);
+
+      yield* startTurn(2);
+      yield* offer(
+        subagentStarted("own"),
+        shellStarted("quick-shell"),
+        shellStarted("slow-shell"),
+        roster("earlier-a", "earlier-b", "own", "quick-shell", "slow-shell"),
+        // Ends inside the turn, after Claude last read its tool results.
+        roster("earlier-a", "earlier-b", "own", "slow-shell"),
+        ended("quick-shell", "completed"),
+        frame({
+          type: "rate_limit_event",
+          rate_limit_info: { status: "rejected", rateLimitType: "seven_day", resetsAt },
+        }),
+        refusal(),
+        refused(),
+      );
+      yield* harness.awaitTerminal(2);
+      const terminal = harness.terminalEvents()[1];
+      assert.equal(terminal?.status, "failed");
+      assert.isTrue(terminal?.status === "failed" && terminal.childTurnsContinue);
+      assert.deepEqual(lastRoster(), ["slow-shell"]);
+
+      // The wakes come in both forms Claude sends once the limit is reached.
+      yield* offer(ended("earlier-a", "failed"), roster("earlier-b", "own", "slow-shell"));
+      yield* offer(init(), refusal(), refused("earlier-a"));
+      yield* offer(roster("earlier-b", "own"), ended("slow-shell", "completed"));
+      yield* offer(init(), emptyWake("slow-shell"));
+      yield* offer(ended("own", "failed"), roster("earlier-b"), init(), emptyWake("own"));
+      assert.isTrue(yield* harness.hasPendingBackgroundWork);
+      // No wake takes up the notice that came inside the turn; it stops counting after a while.
+      const unrecorded = harness.runtime.hasUnrecordedNotices!;
+      assert.isTrue(yield* unrecorded);
+      yield* TestClock.adjust("10 seconds");
+      assert.isFalse(yield* unrecorded);
+      yield* offer(ended("earlier-b", "failed"), roster());
+      assert.isFalse(yield* harness.hasPendingBackgroundWork);
+      assert.isTrue(yield* unrecorded);
+      yield* offer(init(), emptyWake("earlier-b"));
+      assert.isFalse(yield* unrecorded);
+
+      for (const taskId of ["earlier-a", "earlier-b", "own"]) {
+        const event = statusOf(taskId);
+        assert.equal(event?.type === "subagent.updated" && event.subagent.status, "failed");
+      }
+      assert.deepEqual(lastRoster(), []);
+      assert.isFalse(yield* harness.hasPendingBackgroundWork);
+      assert.lengthOf(harness.continuationRequests, 0);
+
+      // The account answers again before the reset it named: that wake is real.
+      yield* offer(init(), makeAssistantTextFrame({ uuid: "answer", text: "Back to work." }));
+      assert.lengthOf(harness.continuationRequests, 1);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("streams a background subagent's work while the root turn is idle", () =>
     Effect.gen(function* () {
       const TASK_ID = "task-live-idle";
@@ -16536,9 +16690,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each(["exit", "Stop"] as const)(
-    "settles a plain background subagent and its open call on %s after the root turn completes",
-    (reason) =>
+  it.effect.each([
+    ["exit", "completes"],
+    ["Stop", "completes"],
+    ["exit", "hits a usage limit"],
+  ] as const)(
+    "settles a plain background subagent and its open call on %s after the root turn %s",
+    ([reason, turn]) =>
       Effect.gen(function* () {
         const TOOL_USE_ID = "toolu-idle-exit";
         const BASH = "toolu-idle-exit-bash";
@@ -16580,10 +16738,11 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           makeResultFrame({
             uuid: "00000000-0000-4000-8000-000000000983",
             result: "Auditing in the background.",
+            ...(turn === "completes" ? {} : { isError: true, apiErrorStatus: 429 }),
           }),
         );
         const terminal = yield* Queue.take(harness.terminalReceipts);
-        assert.equal(terminal.status, "completed");
+        assert.equal(terminal.status, turn === "completes" ? "completed" : "failed");
         assert.isTrue(yield* harness.hasPendingBackgroundWork);
         assert.deepEqual(bashStatuses(), ["command_execution:running"]);
 
