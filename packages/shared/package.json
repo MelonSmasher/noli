@@ -74,10 +74,6 @@
       "types": "./src/vscodeSyntaxScopes.ts",
       "import": "./src/vscodeSyntaxScopes.ts"
     },
-    "./openVsxThemes": {
-      "types": "./src/openVsxThemes.ts",
-      "import": "./src/openVsxThemes.ts"
-    },
     "./sidebarRowLayout": {
       "types": "./src/sidebarRowLayout.ts",
       "import": "./src/sidebarRowLayout.ts"

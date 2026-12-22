@@ -36,7 +36,7 @@ Format: `- <tag> \`<commit>\` <upstream title>: **keep** | **drop** | **adapt**.
 - v0.1.16 `048060a11` thread menus show keyboard shortcuts: **keep**.
 - v0.1.16 `54bf99c63` thread group headings count threads with a pull request: **keep**.
 - v0.1.16 `221c0da51` launched threads can wake their caller when done: **keep**. Fits delegation; children still go through the account resolver.
-- v0.1.16 `0244187c6` a pending approval shows as one card: **adapt**. Decisions belong in the message dock; the card in the timeline becomes read-only and the approval stays in the dock.
+- v0.1.16 `0244187c6` a pending approval shows as one card: **keep**. The owner adopted upstream's approval flow (2026-12-12): the timeline's pending-approval row answers it.
 - v0.1.16 `ce4877b74` an empty Scheduled tasks page offers example tasks: **keep**.
 - v0.1.16 `11271e692` approve a pull request from its header in two clicks: **keep**. It acts through the forge account bound to the host (M5).
 - v0.1.16 `348bf5c2d` mobile-nitro: Agents rows form a tree: **drop**. Mobile apps only.
@@ -117,7 +117,7 @@ Format: `- <tag> \`<commit>\` <upstream title>: **keep** | **drop** | **adapt**.
 - v0.1.17 `e98af3250` server, web, mobile: agents can arrange sidebar thread rows: **keep**.
 - v0.1.17 `8d114692e` bitbucket: link API token setup with the needed scopes: **keep**.
 - v0.1.17 `3d325b4f6` web: split environment and worktree in thread details: **keep**.
-- v0.1.17 `0502a07aa` desktop: show step progress and flag long database upgrades on startup: **adapt**. Covers Noli's own migrations too; Noli takes one copy first and keeps it through an interrupted upgrade.
+- v0.1.17 `0502a07aa` desktop: show step progress and flag long database upgrades on startup: **adapt**. The step count covers upstream's migrations; while Noli's own few run, the desktop keeps waiting without a count. Noli takes one copy first and keeps it through an interrupted upgrade.
 - v0.1.17 `b4740588a` clients: filled status icons and a blue Woke status: **adapt**. Upstream's states with Noli's braille glyphs in place of the filled icons.
 - v0.1.17 `cbbafdc59` open threads at your last message (opt-in): **keep**.
 - v0.1.17 `b65b23e33` mobile-nitro: organize threads in collapsible groups: **drop**. Mobile apps only.
@@ -157,3 +157,5 @@ Format: `- <tag> \`<commit>\` <upstream title>: **keep** | **drop** | **adapt**.
 - v0.1.17 (merge) Open VSX search moved into `packages/shared`: **drop**. Noli's runs off the main thread and records the source; upstream's module has no user here.
 - v0.1.17 (merge) `http.ts` compresses bodies up to 64 KB on the event loop: **keep**. It bends Noli rule 4, and the size bound keeps it short; measure it if response times slip.
 - v0.1.17 (merge) device evals TAP-01 and TAP-02, orchestration eval `control-ssh-host-ops-allowed`: **drop**. They need a device or shell on an SSH host.
+- v0.1.17 (merge) Codex sessions close before Codex is updated (`requiresInstallationWhileRunning`): **drop**. Upstream replaces the files an open session runs from; Noli keeps each release in its own folder and holds the old one until its sessions end, so an update neither closes nor waits for them.
+- v0.1.17 (merge) policy files frozen from T3 Code v0.1.14 and v0.1.16 (`policy/fixtures`): **drop**. They pin settings of releases Noli never shipped, some of them removed. Noli freezes its own `current.json` at its first release.
