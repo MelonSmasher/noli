@@ -43,7 +43,7 @@ describe("applyDockerResourcesEvent", () => {
       first,
       update([lane("a", "thread"), lane("b", "deleted"), lane("i", "inferred")]),
     );
-    expect(next.lanes.map((each) => each.id)).toEqual(["a", "b", "i", "p", "u"]);
+    expect(next.lanes.map((each) => each.id)).toEqual(["a", "i", "b", "p", "u"]);
     expect(next.lanes[3]).toBe(first.lanes[2]);
     expect(next.lanes[4]).toBe(first.lanes[3]);
   });
