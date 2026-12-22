@@ -10394,8 +10394,6 @@
     ", estimated at API prices"
   ],
   "cf036791298e4cf9": ["This thread's cost: ", ["amount"], ", estimated at API prices"],
-  "40a9ec71b5530300": "This thread's cost is not known: its turns could not be counted.",
-  "d17acb6d981d93c9": "This thread's cost is not known: its usage or its model's price was not reported.",
   "cd1795cf6c76d4f3": ["Paid per token (API): ", ["amount"]],
   "c45fff0bba4a1444": ["Value of subscription use: ", ["amount"]],
   "7163cd78520f1eb2": ["Account not known: ", ["amount"]],
@@ -10428,13 +10426,11 @@
       }
     ]
   ],
-  "aa49bb7712aa76f1": ["Counts turns since ", ["date"], "; earlier turns are not included"],
   "a687d3db666d477c": [
     "Counts turns since ",
     ["date"],
     "; any earlier turns are not included, so the true cost may be higher"
   ],
-  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Thread status bar",
   "d4181280214434fb": [["amount"], "/s"],
   "65f313168c5434b5": "Load on this thread's machine",

@@ -308,12 +308,7 @@ function ContextSegment(props: {
 }
 
 /** `lowerBound`: the amount reads "at least", so it rounds down, never past the true cost. */
-function formatCost(
-  micros: number | null,
-  locale: string | undefined,
-  lowerBound = false,
-): string | null {
-  if (micros === null) return null;
+function formatCost(micros: number, locale: string | undefined, lowerBound = false): string {
   const usd = micros / 1_000_000;
   // Cents would round most single turns to $0.00, which reads as free.
   if (usd > 0 && usd < 0.01) return costFormatter(locale, "subCent", lowerBound).format(usd);
@@ -386,10 +381,14 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
   const total = formatCost(cost.total.micros, locale, cost.workPartial);
   const amountOf = (amount: ThreadCostAmount) => {
     // Rounded like the total when that is a lower bound, so no line reads above it.
+    if (amount.micros === null) return gt`unpriced`;
     const value = formatCost(amount.micros, locale, amount.partial || cost.workPartial);
-    return value === null ? gt`unpriced` : amount.partial ? gt`≥${{ amount: value }}` : value;
+    return amount.partial ? gt`≥${{ amount: value }}` : value;
   };
-  const provisional = formatCost(cost.provisionalMicros, locale, cost.workPartial);
+  const provisional =
+    cost.provisionalMicros === null
+      ? null
+      : formatCost(cost.provisionalMicros, locale, cost.workPartial);
   const count = cost.unaccountedTurns;
   const late = cost.lateUsageTurns;
   const historyFrom =
@@ -398,16 +397,11 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
       : new Date(cost.historyFromMs).toLocaleDateString(formatLocale(locale), {
           dateStyle: "medium",
         });
-  const summary =
-    total !== null
-      ? cost.workPartial
-        ? gt`This thread's cost: at least ${{ amount: total }}, estimated at API prices`
-        : historyFrom !== null
-          ? gt`This thread's cost since ${{ date: historyFrom }}: ${{ amount: total }}, estimated at API prices`
-          : gt`This thread's cost: ${{ amount: total }}, estimated at API prices`
-      : count > 0
-        ? gt`This thread's cost is not known: its turns could not be counted.`
-        : gt`This thread's cost is not known: its usage or its model's price was not reported.`;
+  const summary = cost.workPartial
+    ? gt`This thread's cost: at least ${{ amount: total }}, estimated at API prices`
+    : historyFrom !== null
+      ? gt`This thread's cost since ${{ date: historyFrom }}: ${{ amount: total }}, estimated at API prices`
+      : gt`This thread's cost: ${{ amount: total }}, estimated at API prices`;
   const breakdown = [
     cost.apiEstimate && gt`Paid per token (API): ${{ amount: amountOf(cost.apiEstimate) }}`,
     cost.subscriptionValue &&
@@ -419,8 +413,7 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
       (provisional === null
         ? gt`Some turns are still settling, and the cost may change`
         : gt`${{ amount: provisional }} is from turns still settling, and may change`),
-    total !== null &&
-      cost.pricePartial &&
+    cost.pricePartial &&
       gt`Some work is unpriced or partly counted, so the true cost may be higher`,
     count > 0 &&
       gt`${plural(
@@ -439,9 +432,7 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
         },
       )}`,
     historyFrom !== null &&
-      (total === null
-        ? gt`Counts turns since ${{ date: historyFrom }}; earlier turns are not included`
-        : gt`Counts turns since ${{ date: historyFrom }}; any earlier turns are not included, so the true cost may be higher`),
+      gt`Counts turns since ${{ date: historyFrom }}; any earlier turns are not included, so the true cost may be higher`,
   ].filter((line) => typeof line === "string");
   return (
     <SharedTooltipTrigger
@@ -470,10 +461,10 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
     >
       {/* A total still settling is an estimate, so it dims (after a delay) until it settles. */}
       <span className="text-foreground/80" data-cost-settling={cost.settling ? "" : undefined}>
-        {total ?? gt({ context: "cost not known" })`$?`}
+        {total}
       </span>
       {/* A lower bound: some work is unpriced. */}
-      {total !== null && cost.total.partial ? <span aria-hidden>+</span> : null}
+      {cost.total.partial ? <span aria-hidden>+</span> : null}
     </SharedTooltipTrigger>
   );
 }
