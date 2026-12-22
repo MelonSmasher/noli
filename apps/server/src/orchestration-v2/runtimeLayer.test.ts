@@ -6492,6 +6492,167 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
+  // Resumes the run a restart or a sign-in renewal cut short, on the account it ran on.
+  const resume = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${run.id}:cancelled`),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, status: "cancelled", completedAt: now },
+          },
+        ],
+      });
+      yield* TestClock.adjust("1 second");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "server",
+        commandId: CommandId.make(`${run.id}:resume`),
+        threadId: run.threadId,
+        messageId: MessageId.make(`${run.id}:resume`),
+        text: "Continue where you left off.",
+        notification: {
+          source: { kind: "system" },
+          outcome: "updated",
+          summary: "The account's sign-in was renewed, so this turn resumed",
+        },
+        attachments: [],
+        modelSelection: run.modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        restartContinuationOfRunId: run.id,
+      });
+      return (yield* orchestrator.getThreadProjection(run.threadId)).runs.find(
+        (candidate) => candidate.restartContinuationOfRunId === run.id,
+      )!;
+    });
+
+  it.effect("a resume leaves the thread on any account, and a person's pick still changes it", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("resume-stays-any");
+      const resumed = yield* resume(yield* send(threadId, "1"));
+      assert.equal(resumed.providerInstanceId, accountInstanceId(workAccount));
+      let thread = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.equal(thread.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(thread.modelSelection.instanceId, anyClaude.instanceId);
+
+      yield* complete(resumed);
+      const picked = { ...anyClaude, instanceId: accountInstanceId(homeAccount) };
+      yield* send(threadId, "2", picked);
+      thread = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.equal(thread.modelSelection.instanceId, picked.instanceId);
+    }),
+  );
+
+  // The composer sends `/compact` and the message right after each other, naming one pick.
+  it.effect("a message sent behind an idle compaction is routed, not pinned to its account", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("compact-then-send");
+      yield* complete(yield* send(threadId, "1"));
+      // The thread was left on the account the router chose, as a resume did before.
+      const pinned = { ...anyClaude, instanceId: accountInstanceId(workAccount) };
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`${threadId}:pin`),
+        threadId,
+        modelSelection: pinned,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:compact`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:compact`),
+        text: "/compact",
+        idleCompaction: "onReturn",
+        attachments: [],
+        modelSelection: pinned,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const queued = yield* send(threadId, "2", pinned);
+      assert.equal(queued.status, "queued");
+      assert.equal(queued.accountRoute?.requestedInstanceId, anyClaude.instanceId);
+    }),
+  );
+
+  it.effect("a steer a resumed turn never read goes back to any account", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("unread-steer");
+      const resumed = yield* resume(yield* send(threadId, "1"));
+      const messageId = MessageId.make(`${threadId}:steer`);
+      const now = yield* DateTime.now;
+      const steer = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        threadId,
+        runId: resumed.id,
+        nodeId: resumed.rootNodeId,
+        text: "Also update the docs.",
+        attachments: [],
+        updatedAt: now,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${messageId}:message`),
+            type: "message.updated",
+            threadId,
+            runId: resumed.id,
+            occurredAt: now,
+            payload: { ...steer, id: messageId, role: "user", streaming: false, createdAt: now },
+          },
+          {
+            id: EventId.make(`${messageId}:item`),
+            type: "turn-item.updated",
+            threadId,
+            runId: resumed.id,
+            occurredAt: now,
+            payload: {
+              ...steer,
+              id: TurnItemId.make(`${messageId}:item`),
+              type: "user_message",
+              messageId,
+              inputIntent: "steer",
+              providerThreadId: resumed.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 50,
+              status: "pending",
+              title: null,
+              startedAt: null,
+              completedAt: null,
+            },
+          },
+        ],
+      });
+      yield* complete(resumed);
+      yield* orchestrator.dispatch({
+        type: "queue.resume",
+        commandId: CommandId.make(`${threadId}:flush`),
+        threadId,
+      });
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const followUp = projection.runs.find((run) => run.userMessageId === messageId);
+      assert.equal(followUp?.accountRoute?.requestedInstanceId, anyClaude.instanceId);
+      assert.equal(projection.thread.modelSelection.instanceId, anyClaude.instanceId);
+    }),
+  );
+
   it.effect("starts a new thread pinned to one account with its first message", () =>
     Effect.gen(function* () {
       setClaudeAccounts(true);

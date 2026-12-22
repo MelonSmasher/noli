@@ -1264,16 +1264,22 @@ function queuedRunModelSelection(
     : AccountResolver.pickedSelectionOf(run);
 }
 
+/** Nobody picked the account of a resumed turn or an idle compaction, so the thread keeps its pick. */
+function leavesThreadPick(
+  run: Pick<OrchestrationV2Run, "restartContinuationOfRunId">,
+  message: Pick<OrchestrationV2ConversationMessage, "idleCompaction"> | undefined,
+): boolean {
+  return run.restartContinuationOfRunId !== undefined || message?.idleCompaction !== undefined;
+}
+
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
 ): ModelSelection {
-  const tail = queuedRunsInDeliveryOrder(projection).findLast(
-    (run) =>
-      !followsCurrentConversation(
-        projection.messages.find((message) => message.id === run.userMessageId),
-      ),
-  );
+  const tail = queuedRunsInDeliveryOrder(projection).findLast((run) => {
+    const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    return !followsCurrentConversation(message) && !leavesThreadPick(run, message);
+  });
   return tail === undefined
     ? projection.thread.modelSelection
     : AccountResolver.pickedSelectionOf(tail);
@@ -2057,22 +2063,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   /**
    * Earlier builds wrote the account "any account" chose back to the thread as its pick. A thread
    * whose pick is still that account, and whose first run was routed, asks for "any account" again.
+   * An unread steer names the account its run was on, so it asks for what that run was sent with.
    */
   const unpinRoutedThreadPick = Effect.fn("Orchestrator.unpinRoutedThreadPick")(function* (
     command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
     selection: ModelSelection,
     thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection">,
+    steeredRun: Pick<OrchestrationV2Run, "providerInstanceId" | "accountRoute"> | undefined,
   ) {
-    if (
-      accountIdOfInstance(selection.instanceId) === undefined ||
-      selection.instanceId !== thread.modelSelection.instanceId
-    ) {
-      return selection;
-    }
-    const firstRun = yield* projectionStore
-      .getRun(thread.id, idAllocator.derive.run({ threadId: thread.id, ordinal: 1 }))
-      .pipe(mapDispatchError(command));
-    const requested = firstRun?.accountRoute?.requestedInstanceId;
+    if (accountIdOfInstance(selection.instanceId) === undefined) return selection;
+    const threadInstanceId = thread.modelSelection.instanceId;
+    // A resumed or moved run was not routed, so the thread's own pick stands in for its route.
+    const steeredPick =
+      steeredRun?.providerInstanceId === selection.instanceId
+        ? (steeredRun.accountRoute?.requestedInstanceId ?? threadInstanceId)
+        : undefined;
+    const steeredWithAny =
+      steeredPick !== undefined && anyAccountDriverOf(steeredPick) !== undefined;
+    if (!steeredWithAny && selection.instanceId !== threadInstanceId) return selection;
+    const requested = steeredWithAny
+      ? steeredPick
+      : (yield* projectionStore
+          .getRun(thread.id, idAllocator.derive.run({ threadId: thread.id, ordinal: 1 }))
+          .pipe(mapDispatchError(command)))?.accountRoute?.requestedInstanceId;
     const driver = requested === undefined ? undefined : anyAccountDriverOf(requested);
     if (requested === undefined || driver === undefined) return selection;
     const adapter = yield* providerAdapters
@@ -3671,9 +3684,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
+      const nextThreadSelection = leavesThreadPick(queuedRun, queuedMessage)
+        ? projection.thread.modelSelection
+        : threadSelection;
       yield* writeSystemEvents(
         [
-          ...(selectionChanged ||
+          ...(!modelSelectionsEqual(projection.thread.modelSelection, nextThreadSelection) ||
           queuedRun.providerInstanceId !== projection.thread.providerInstanceId
             ? [
                 {
@@ -3687,7 +3703,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   payload: {
                     ...projection.thread,
                     providerInstanceId: queuedRun.providerInstanceId,
-                    modelSelection: threadSelection,
+                    modelSelection: nextThreadSelection,
                     updatedAt: now,
                   },
                 },
@@ -8843,7 +8859,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const ownSelection =
       projection.runs.length === 0
         ? requestedSelection
-        : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
+        : yield* unpinRoutedThreadPick(
+            command,
+            requestedSelection,
+            projection.thread,
+            command.steerFollowUpOfRunId === undefined
+              ? undefined
+              : projection.runs.find((run) => run.id === command.steerFollowUpOfRunId),
+          );
     const runPrewalk =
       command.prewalk ??
       (command.planFirst === true && preRouted === undefined
@@ -9816,8 +9839,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const now = yield* DateTime.now;
     const pickedSelection = AccountResolver.pickedSelectionOf({ modelSelection, accountRoute });
-    const threadSelection =
-      command.fallback === undefined
+    const threadSelection = leavesThreadPick(command, command)
+      ? projection.thread.modelSelection
+      : command.fallback === undefined
         ? pickedSelection
         : threadSelectionAfterFallback({
             thread: projection.thread.modelSelection,
