@@ -255,6 +255,8 @@ describe("resolveSelectableModel", () => {
       name: "qwen3:32b",
     }));
     expect(resolveSelectableModel(provider, "qwen3:32b", twice)).toBeNull();
+    // Names match in any case, so ids must too, or a capital would bring the list order back.
+    expect(resolveSelectableModel(provider, "QWEN3:32B", twice)).toBeNull();
     expect(resolveSelectableModel(provider, "qwen3:32b", twice.toReversed())).toBeNull();
   });
 

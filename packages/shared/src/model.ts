@@ -631,7 +631,8 @@ export function resolveSelectableModel(
   // An id that names its provider never becomes another provider's model, and one that several
   // offer picks none: list order would choose the account and its bill.
   if (!trimmed.includes("/")) {
-    const byBareId = options.filter((option) => option.slug.endsWith(`/${trimmed}`));
+    const suffix = `/${trimmed.toLowerCase()}`;
+    const byBareId = options.filter((option) => option.slug.toLowerCase().endsWith(suffix));
     if (byBareId.length > 0) return byBareId.length === 1 ? byBareId[0]!.slug : null;
   }
 
