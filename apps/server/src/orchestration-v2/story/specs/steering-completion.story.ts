@@ -62,11 +62,14 @@ describe("Spec: Steering & Completion Races", () => {
       Story.when(Thread.queue(t1, "ahead", { modelSelection: queuedAhead })),
       Story.when(Thread.steer(t1, "second", { modelSelection: steered })),
       Story.call(Provider.steerTurn, { threadId: t1, text: "second" }),
+
+      // The thread's model changes while the steer is still on its way.
+      Story.when(Thread.setModel(t1, { instanceId: codex, model: "gpt-5.3-codex" })),
       Story.fail(Provider.steerTurn, Provider.steerDeclined()),
       Story.runs(t1, ["running", "queued", "queued"]),
-
-      // "ahead" starts first and sets the thread to its model.
       Story.emit(Provider.turnCompleted(t1)),
+      Story.call(Provider.applyModelSelection, { threadId: t1 }),
+      Story.succeed(Provider.applyModelSelection),
       Story.turnStarts(t1, "ahead"),
       Story.emit(Provider.turnCompleted(t1)),
       Story.turnStarts(t1, "second"),

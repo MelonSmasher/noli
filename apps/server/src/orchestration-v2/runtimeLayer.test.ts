@@ -117,6 +117,7 @@ import * as RenewalResume from "./RenewalResume.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
+import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -6704,11 +6705,15 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
-  it.effect("a queued message that starts on another account resumes the conversation there", () =>
+  it.effect.each([
+    { name: "resumes the conversation there", busy: false },
+    { name: "starts beside a session that still runs background work", busy: true },
+  ])("a queued message the router moves to another account $name", ({ busy }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const threadId = yield* anyAccountThread("queued-switch");
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const threadId = yield* anyAccountThread(`queued-switch:${busy}`);
       const first = yield* send(threadId, "1");
       const now = yield* DateTime.now;
       const firstThread = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
@@ -6719,6 +6724,18 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
         nativeId: "native-conversation",
         strength: "strong" as const,
       };
+      // Not the conversation's own session: a scheduled fresh run can leave another one open.
+      const otherSessionId = ProviderSessionId.make(`${threadId}:other-session`);
+      const liveSessions = vi.spyOn(sessions, "get").mockImplementation((sessionId) =>
+        Effect.succeed(
+          sessionId === otherSessionId
+            ? Option.some({
+                hasPendingBackgroundWork: Effect.succeed(busy),
+              } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime)
+            : Option.none(),
+        ),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => liveSessions.mockRestore()));
       yield* eventSink.write({
         events: [
           {
@@ -6729,6 +6746,25 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
             occurredAt: now,
             payload: { ...firstThread, nativeThreadRef },
           },
+          {
+            id: EventId.make(`${threadId}:other-session`),
+            type: "provider-session.attached",
+            threadId,
+            providerInstanceId: first.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: otherSessionId,
+              driver: claudeDriver,
+              providerInstanceId: first.providerInstanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: anyClaude.model,
+              capabilities: ClaudeProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          },
         ],
       });
       assert.equal((yield* send(threadId, "2")).status, "queued");
@@ -6737,12 +6773,13 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* complete(first);
       const projection = yield* orchestrator.getThreadProjection(threadId);
       const second = projection.runs[1]!;
+      assert.isFalse(second.queueHeld ?? false);
       assert.notEqual(second.status, "queued");
       assert.equal(second.providerInstanceId, accountInstanceId(homeAccount));
       assert.deepEqual(
         projection.providerThreads.find((row) => row.id === second.providerThreadId)
-          ?.nativeThreadRef,
-        nativeThreadRef,
+          ?.nativeThreadRef ?? null,
+        busy ? null : nativeThreadRef,
       );
     }),
   );

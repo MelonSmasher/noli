@@ -3221,28 +3221,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // Another provider is handed what ran since it last saw the thread, so a provider switch
       // reads the whole history before planning the handoff.
       if (
-        leavesActiveProvider ||
+        switchFromActiveProvider ||
+        (leavesActiveProvider && !freshContext) ||
         (selectionChanged &&
           projection.thread.modelSelection.instanceId !== queuedRun.providerInstanceId)
       ) {
         projection = yield* readCommandProjection(threadId);
       }
+      // An idle compaction can have moved the conversation without moving the thread's pick.
+      const plannedFromInstanceId =
+        switchFromActiveProvider || (!leavesActiveProvider && !freshContext)
+          ? activeProviderThread?.providerInstanceId
+          : undefined;
       const switchPlan =
         selectionChanged || switchFromActiveProvider
           ? yield* providerSwitchService
               .plan({
-                projection: switchFromActiveProvider
-                  ? {
-                      ...projection,
-                      thread: {
-                        ...projection.thread,
-                        modelSelection: {
-                          ...projection.thread.modelSelection,
-                          instanceId: activeProviderThread.providerInstanceId,
+                projection:
+                  plannedFromInstanceId !== undefined
+                    ? {
+                        ...projection,
+                        thread: {
+                          ...projection.thread,
+                          modelSelection: {
+                            ...projection.thread.modelSelection,
+                            instanceId: plannedFromInstanceId,
+                          },
                         },
-                      },
-                    }
-                  : projection,
+                      }
+                    : projection,
                 targetModelSelection: queuedRun.modelSelection,
               })
               .pipe(
@@ -4193,14 +4200,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
         ),
       );
-      placed.push({ item, run, message, afterRunOrdinal });
+      placed.push({ item, run, message, steer, afterRunOrdinal });
     }
     // Each requeue starts the queue once it commits, so earlier places go first.
     placed.sort(
       (left, right) =>
         left.afterRunOrdinal - right.afterRunOrdinal || left.item.ordinal - right.item.ordinal,
     );
-    for (const { run, message, afterRunOrdinal } of placed) {
+    for (const { run, message, steer, afterRunOrdinal } of placed) {
       yield* dispatchWithReceiptEffect({
         type: "message.dispatch",
         commandId: CommandId.make(`command:unread-steer:${run.id}:${message.id}`),
@@ -4208,13 +4215,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: message.id,
         steerFollowUpOfRunId: run.id,
         steerFollowUpAfterRunOrdinal: afterRunOrdinal,
-        // The thread took the steer's pick when it was sent. Name it now: a message queued ahead
-        // changes the thread's pick before this one starts.
         ...(message.followsThreadSelection === true ||
         message.delegatedCompletion !== undefined ||
         message.notification !== undefined
           ? {}
-          : { modelSelection: projection.thread.modelSelection }),
+          : {
+              modelSelection: steer?.pickedModelSelection ?? projection.thread.modelSelection,
+            }),
         text: message.text,
         ...(message.context ? { context: message.context } : {}),
         attachments: message.attachments,
@@ -7769,7 +7776,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerThreadId: providerThread.id,
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
-            ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
+            ...(steerCarriesSelection
+              ? { modelSelection: input.modelSelection, pickedModelSelection: threadSelection }
+              : {}),
             steerFollowUpAfterRunOrdinal: Math.max(
               0,
               ...input.projection.runs.map((run) => run.ordinal),
@@ -8072,7 +8081,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: { ...currentRootNode, status: "interrupted", completedAt: now },
       });
     }
-    if (selectionChanged) {
+    // A steer can name the account its run is already on while the thread asks for any.
+    const picksForThread =
+      input.delegatedCompletion === undefined &&
+      input.notification === undefined &&
+      !modelSelectionsEqual(input.projection.thread.modelSelection, input.threadModelSelection);
+    if (selectionChanged || picksForThread) {
       yield* emitEvent({
         type: providerInstanceChanged
           ? "thread.provider-switched"
