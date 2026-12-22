@@ -22,6 +22,7 @@ import {
   latestExecutedRun,
   latestRootProviderFailure,
 } from "@noli/shared/orchestrationV2ThreadError";
+import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -334,9 +335,8 @@ export const layer = Layer.effectDiscard(
             () => Effect.succeed(true),
           ),
           Effect.tapCause(() =>
-            // The next approval, or the next failure, gets all its tries again.
             Effect.sync(() => {
-              if (accepted || spent >= MAX_DISPATCH_ATTEMPTS) waiting.delete(threadId);
+              if (spent >= MAX_DISPATCH_ATTEMPTS) waiting.delete(threadId);
             }),
           ),
         );
@@ -368,6 +368,23 @@ export const layer = Layer.effectDiscard(
       return failed.id;
     });
 
+    /** After a decision that failed: the sweep and the next approval both start afresh. */
+    const recover = Effect.fnUntraced(
+      function* (threadId: ThreadId, cause: Cause.Cause<unknown>) {
+        swept.delete(threadId);
+        yield* Effect.logWarning("orchestration-v2.fallback.failed", { threadId, cause });
+        // An accepted move that failed becomes an offer again, or it would stand forever.
+        const thread = yield* projections.getThread(threadId);
+        if (thread.rollover?.status !== "accepted") return;
+        waiting.delete(threadId);
+        yield* record(thread, { ...thread.rollover, status: "offered" });
+      },
+      (recovery, threadId) =>
+        Effect.catchCause(recovery, (cause) =>
+          Effect.logWarning("orchestration-v2.fallback.recovery-failed", { threadId, cause }),
+        ),
+    );
+
     /** The failed run whose queue may go on, or null when there is none or it may still move. */
     const evaluate = Effect.fn("FallbackWorker.evaluate")(function* (threadId: ThreadId) {
       const head = yield* projections.getThreadRecords(threadId, ["runs", "runtimeRequests"]);
@@ -380,28 +397,13 @@ export const layer = Layer.effectDiscard(
         return null;
       }
       return yield* moveFailedRun(threadId, head, failed).pipe(
-        Effect.catchCause((cause) =>
-          Effect.gen(function* () {
-            swept.delete(threadId);
-            yield* Effect.logWarning("orchestration-v2.fallback.failed", { threadId, cause });
-            // An accepted move that failed becomes an offer again, or it would stand forever.
-            const { rollover } = head.thread;
-            if (rollover?.runId === failed.id && rollover.status === "accepted") {
-              yield* record(head.thread, { ...rollover, status: "offered" });
-            }
-            return failed.id;
-          }),
-        ),
+        Effect.catchCause((cause) => recover(threadId, cause).pipe(Effect.as(failed.id))),
       );
     });
 
     const decide = (threadId: ThreadId) =>
       evaluate(threadId).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.fallback.failed", { threadId, cause }).pipe(
-            Effect.as(undefined),
-          ),
-        ),
+        Effect.catchCause((cause) => recover(threadId, cause).pipe(Effect.as(undefined))),
         Effect.flatMap((runId) =>
           runId === null ? Effect.void : orchestrator.startQueueAfterFailedRun(threadId, runId),
         ),

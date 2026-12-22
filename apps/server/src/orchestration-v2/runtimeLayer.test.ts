@@ -7076,6 +7076,23 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       );
     });
 
+  // The worker's two reads, by what only they ask for.
+  const workerReads = {
+    runs: (fields: ReadonlyArray<string>) => fields.join() === "runs,runtimeRequests",
+    work: (fields: ReadonlyArray<string>) => fields.includes("checkpoints"),
+  };
+  const failReads = (matches: (fields: ReadonlyArray<string>) => boolean) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const readRecords = projections.getThreadRecords;
+      const reads = vi
+        .spyOn(projections, "getThreadRecords")
+        .mockImplementation((id, fields, filter) =>
+          matches(fields) ? Effect.die("The disk is full.") : readRecords(id, fields, filter),
+        );
+      yield* Effect.addFinalizer(() => Effect.sync(() => reads.mockRestore()));
+      return reads;
+    });
   const askFirst = Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     yield* settings.updateSettings({ onUsageLimit: "ask" });
@@ -7401,12 +7418,12 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
   );
 
   it.effect.each([
-    { name: "stayed refused", refusals: 5 },
-    { name: "could not be checked", refusals: 0 },
-  ])("an approved move that $name can be approved again", ({ name, refusals }) =>
+    { name: "stayed refused", refusals: 5, unread: null },
+    { name: "lost its thread's runs", refusals: 0, unread: workerReads.runs },
+    { name: "lost its turn's work", refusals: 0, unread: workerReads.work },
+  ])("an approved move that $name can be approved again", ({ name, refusals, unread }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
       yield* askFirst;
       const threadId = yield* anyAccountThread(`approve-twice ${name}`);
       const run = yield* send(threadId, "1");
@@ -7431,18 +7448,10 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* firstOffer;
 
       const secondOffer = yield* awaitRollover(threadId, "offered");
-      const readRecords = projections.getThreadRecords;
-      const reads = vi
-        .spyOn(projections, "getThreadRecords")
-        .mockImplementation((id, fields, filter) =>
-          refusals === 0 && fields.includes("checkpoints")
-            ? Effect.die("The disk is full.")
-            : readRecords(id, fields, filter),
-        );
-      yield* Effect.addFinalizer(() => Effect.sync(() => reads.mockRestore()));
+      const reads = unread === null ? null : yield* failReads(unread);
       yield* approve("first");
       yield* secondOffer;
-      reads.mockRestore();
+      reads?.mockRestore();
       assert.equal(tries, refusals);
 
       yield* approve("second");
@@ -7639,6 +7648,29 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* accountOut(workAccount);
       yield* failOnLimit(run);
       yield* Fiber.join(next);
+    }),
+  );
+
+  it.effect("a move that waited for an account is tried again when its thread cannot be read", () =>
+    Effect.gen(function* () {
+      const threadId = yield* anyAccountThread("unread-after-wait");
+      const run = yield* send(threadId, "1");
+      yield* accountOut(workAccount);
+      yield* accountOut(homeAccount, "1 hour");
+      const wait = yield* awaitRollover(threadId, "waiting");
+      const move = yield* awaitMove(run);
+      yield* failOnLimit(run);
+      yield* wait;
+      // The account frees up in a minute, so the read that fails is the one made for that.
+      yield* TestClock.adjust("59 minutes");
+      let failed = false;
+      yield* failReads((fields) => {
+        const fails = !failed && workerReads.runs(fields);
+        failed ||= fails;
+        return fails;
+      });
+      assert.equal((yield* move).providerInstanceId, accountInstanceId(homeAccount));
+      assert.isTrue(failed);
     }),
   );
 });
