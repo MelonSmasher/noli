@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type ServerConfig } from "@noli/contracts";
+import { AUTO_EFFORT_CHOICE_ID, EnvironmentId, type ServerConfig } from "@noli/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
@@ -91,6 +91,35 @@ describe("environment summary subscriptions", () => {
       stop();
       h.registry.dispose();
     }
+  });
+});
+
+describe("providers by environment", () => {
+  it("offers Auto effort only for harnesses that have it on, as the picker reads this map", () => {
+    const { configs, full, registry } = harness();
+    const levels = [{ id: AUTO_EFFORT_CHOICE_ID }, { id: "high" }];
+    const provider = (driver: string) => ({
+      driver,
+      models: [
+        {
+          capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: levels }] },
+        },
+      ],
+    });
+    registry.set(configs(FIRST), {
+      ...config(),
+      providers: [provider("codex"), provider("opencode")],
+      settings: { accountRouting: { autoEffort: { enabled: { codex: true } } } },
+    } as unknown as ServerConfig);
+
+    const offered = registry
+      .get(full.providersByEnvironmentAtom)
+      .get(FIRST)
+      ?.map(({ models }) => {
+        const descriptor = models[0]?.capabilities?.optionDescriptors?.[0];
+        return descriptor?.type === "select" ? descriptor.options.map(({ id }) => id) : [];
+      });
+    expect(offered).toEqual([[AUTO_EFFORT_CHOICE_ID, "high"], ["high"]]);
   });
 });
 

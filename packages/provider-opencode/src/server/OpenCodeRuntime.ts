@@ -1,7 +1,12 @@
 import { resolveProviderProbeTimeoutMs } from "@noli/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
-import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@noli/contracts";
+import {
+  AUTO_EFFORT_CHOICE_ID,
+  type ChatAttachment,
+  type ModelSelection,
+  type ProviderApprovalDecision,
+} from "@noli/contracts";
 import {
   createOpencodeClient,
   type Agent,
@@ -404,7 +409,9 @@ export function parseOpenCodeModelSlug(
 
 export function openCodeVariant(selection: ModelSelection): string | undefined {
   const variant = getModelSelectionStringOptionValue(selection, "variant");
-  return variant === DEFAULT_VARIANT_CHOICE_ID ? undefined : variant;
+  return variant === DEFAULT_VARIANT_CHOICE_ID || variant === AUTO_EFFORT_CHOICE_ID
+    ? undefined
+    : variant;
 }
 
 export function openCodeQuestionId(

@@ -20,6 +20,7 @@ import {
   type EnvironmentPresentation,
   type EnvironmentServerConfig,
 } from "../connection/presentation.ts";
+import { autoEffortProvidersAtom } from "./autoEffortProviders.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
@@ -194,11 +195,19 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   }).pipe(Atom.withLabel("environment-server-configs-without-providers"));
 
+  const providersValueAtom = autoEffortProvidersAtom(
+    Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.providers ?? null),
+    ),
+    Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.settings ?? null),
+    ),
+  );
   const providersByEnvironmentAtom = Atom.make((get) => {
     const next = new Map<EnvironmentId, ReadonlyArray<ServerProvider>>();
     for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
-      const providers = get(input.serverConfigValueAtom(environmentId))?.providers;
-      if (providers !== undefined) {
+      const providers = get(providersValueAtom(environmentId));
+      if (providers !== null) {
         next.set(environmentId, providers);
       }
     }

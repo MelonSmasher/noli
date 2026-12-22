@@ -56,6 +56,26 @@ describe("providerModelsFromSettings", () => {
       { slug: "named", name: "Named", isCustom: true, capabilities },
     ]);
   });
+
+  it("labels reported raw ids, and leaves the names the user typed", () => {
+    const reported = ["claude-synthetic-98-7", "grok-98"].map((slug) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+    }));
+    const models = providerModelsFromSettings(
+      reported,
+      [{ slug: "grok-98", name: "gpt-98-mine" }, "gpt-98-custom"],
+      null,
+    );
+
+    expect(models.map(({ name }) => name)).toEqual([
+      "Claude Synthetic 98.7",
+      "gpt-98-mine",
+      "gpt-98-custom",
+    ]);
+  });
 });
 
 describe("parseGenericCliVersion", () => {

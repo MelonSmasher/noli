@@ -38,7 +38,7 @@ import {
   withAutoEffortChoice,
 } from "@noli/contracts";
 
-import { codexModelFamily, createModelCapabilities } from "@noli/shared/model";
+import { codexModelFamily, createModelCapabilities, formatOptionIdLabel } from "@noli/shared/model";
 import { resolveSpawnCommand } from "@noli/shared/shell";
 import {
   codexAppServerArgs,
@@ -199,7 +199,7 @@ const CYBER_ACCESS_PROGRAM_LABELS: Readonly<Record<string, string>> = {
 };
 
 function reasoningEffortLabel(reasoningEffort: string): string {
-  return REASONING_EFFORT_LABELS[reasoningEffort] ?? reasoningEffort;
+  return REASONING_EFFORT_LABELS[reasoningEffort] ?? formatOptionIdLabel(reasoningEffort);
 }
 
 function codexAccountAuthLabel(
@@ -283,7 +283,7 @@ export function mapCodexModelCapabilities(
       ? model.serviceTiers
       : (model.additionalSpeedTiers ?? []).map((id) => ({
           id,
-          name: id === "fast" ? "Fast" : id,
+          name: formatOptionIdLabel(id),
           description: "",
         }));
   const catalogDefaultServiceTier = serviceTiers.some(
@@ -341,7 +341,7 @@ export function mapCodexModelCapabilities(
       options: (hasStandard ? cyberAccessPrograms : ["standard", ...cyberAccessPrograms]).map(
         (program) => ({
           id: program,
-          label: CYBER_ACCESS_PROGRAM_LABELS[program] ?? program,
+          label: CYBER_ACCESS_PROGRAM_LABELS[program] ?? formatOptionIdLabel(program),
           ...(program === defaultProgram ? { isDefault: true } : {}),
         }),
       ),

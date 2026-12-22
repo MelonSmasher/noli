@@ -178,8 +178,8 @@ describe("KiroProvider", () => {
         snapshot.models.map((model) => [model.slug, model.name, model.isDefault === true]),
         [
           ["default", "auto", true],
-          ["claude-sonnet-4.5", "claude-sonnet-4.5", false],
-          ["claude-haiku-4.5", "claude-haiku-4.5", false],
+          ["claude-sonnet-4.5", "Claude Sonnet 4.5", false],
+          ["claude-haiku-4.5", "Claude Haiku 4.5", false],
         ],
       );
     }),

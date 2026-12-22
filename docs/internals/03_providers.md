@@ -88,10 +88,16 @@ and permission claims match what the protocol can enforce.
 ## Model manifest
 
 The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) is the only
-model metadata source; nothing fetches a newer copy, so a model or policy change ships with a
-release. Declare broken-version minimums in the manifest policy rather than as driver constants.
-Test catalog and adapter semantics with synthetic model names so adding a model never requires
-duplicating config in tests.
+curated model metadata; nothing fetches a newer copy, so a model or policy change ships with a
+release. A model released since then still appears once its CLI reports it. `withModelLabels`
+cleans the raw ids harnesses report as names, inside `providerModelsFromSettings` or, for
+Antigravity, its own model builder. For Claude, the options
+also come from the CLI's row, but two are inferred because rows omit them: Ultracode follows the
+`xhigh` level, and Ultrathink is a prompt keyword Claude Code acts on for every model.
+
+Declare broken-version minimums in the manifest policy rather than as driver constants. Test catalog
+and adapter semantics with synthetic model names so adding a model never requires duplicating config
+in tests.
 
 ## Cross-provider traps and testing
 

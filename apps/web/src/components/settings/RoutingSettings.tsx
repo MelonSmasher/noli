@@ -11,6 +11,7 @@ import {
   type ModelSelection,
   PREWALK_PLANNER_DRIVERS,
   PROVIDER_DISPLAY_NAMES,
+  ProviderDriverKind,
   resolveRoutingRole,
   type RoutingPolicy,
   type RoutingRole,
@@ -46,6 +47,8 @@ const AUTO_EFFORT_CAPS = {
   xhigh: msg({ context: "reasoning level" })`Extra High`,
   max: msg({ context: "reasoning level" })`Max`,
 } as const satisfies Record<AutoEffortCap, unknown>;
+
+const AUTO_EFFORT_DRIVERS = [...ANY_ACCOUNT_DRIVERS, ProviderDriverKind.make("opencode")];
 
 const isAutoEffortCap = (value: unknown): value is AutoEffortCap =>
   AutoEffortCap.literals.some((cap) => cap === value);
@@ -134,7 +137,7 @@ export function RoutingSettings({
   const drivers = ANY_ACCOUNT_DRIVERS.filter((driver) =>
     accounts.some((account) => accountDriverKind(account.kind) === driver),
   );
-  const autoEffortDrivers = ANY_ACCOUNT_DRIVERS.filter((driver) =>
+  const autoEffortDrivers = AUTO_EFFORT_DRIVERS.filter((driver) =>
     providers.some((provider) => provider.driver === driver),
   );
   const autoEffortOn = autoEffortDrivers.some((driver) => policy.autoEffort.enabled[driver]);

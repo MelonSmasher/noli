@@ -18,6 +18,7 @@ import {
   type SelectProviderOptionDescriptor,
   type ServerProvider,
 } from "@noli/contracts";
+import { DEFAULT_VARIANT_CHOICE_ID } from "@noli/shared/model";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -209,6 +210,8 @@ export interface AutoEffortInput {
    */
   readonly previousLevel: string | undefined;
   readonly projectId: ProjectId | null;
+  /** The folder the turn runs in, whose own models can offer other levels. */
+  readonly cwd?: string | undefined;
   /** Set when automatic prewalk may route this turn; the same judge call then routes it. */
   readonly prewalk?: AutoPrewalkCandidate | undefined;
 }
@@ -236,7 +239,7 @@ const planEffort = (
 ): EffortPlan => {
   const option = input.selection.options?.find((entry) => entry.value === AUTO_EFFORT_CHOICE_ID);
   if (option === undefined) return { settled: { selection: input.selection } };
-  const descriptor = reasoningDescriptorFor(providers, input.selection, option.id);
+  const descriptor = reasoningDescriptorFor(providers, input.selection, option.id, input.cwd);
   const defaultLevel = descriptor === undefined ? undefined : modelDefaultLevel(descriptor);
   const settle = (
     level: string | undefined,
@@ -264,6 +267,8 @@ const planEffort = (
   const fallback = (reason: AutoEffortReason, confidence?: number) =>
     settle(
       defaultLevel !== undefined &&
+        // OpenCode clears a variant without a restart, so its own default applies.
+        defaultLevel !== DEFAULT_VARIANT_CHOICE_ID &&
         effortRank(defaultLevel) < 0 &&
         input.previousLevel !== undefined
         ? input.previousLevel
@@ -450,6 +455,7 @@ export class AutoEffort extends Context.Service<
     readonly beginStartingRun: (
       projection: TurnStartContext,
       run: OrchestrationV2Run,
+      cwd: string | undefined,
     ) => Effect.Effect<StartingAutoEffort | undefined>;
     /** A steer keeps the level its run already sends; a different model gets its default. */
     readonly resolveSteer: (input: {
@@ -481,6 +487,7 @@ const make = Effect.gen(function* () {
   const beginStartingRun = Effect.fn("AutoEffort.beginStartingRun")(function* (
     projection: TurnStartContext,
     run: OrchestrationV2Run,
+    cwd: string | undefined,
   ) {
     const activeAttemptId = run.activeAttemptId;
     if (run.status !== "starting" || activeAttemptId === null) return undefined;
@@ -503,6 +510,7 @@ const make = Effect.gen(function* () {
       autoModelTurn: run.autoModel !== undefined,
       previousLevel: previousAutoLevel(projection.runs, run),
       projectId: projection.thread.projectId,
+      cwd,
       prewalk,
     };
     const policy = yield* policyFor(run.modelSelection, providers);

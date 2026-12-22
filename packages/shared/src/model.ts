@@ -384,24 +384,72 @@ export function codexModelFamily(slug: string): string {
   return slug.startsWith("openai.gpt-") ? slug.slice("openai.".length) : slug;
 }
 
+const MODEL_BRANDS: Readonly<Record<string, string>> = {
+  claude: "Claude",
+  composer: "Composer",
+  deepseek: "DeepSeek",
+  gemini: "Gemini",
+  glm: "GLM",
+  gpt: "GPT",
+  grok: "Grok",
+  kimi: "Kimi",
+  muse: "Muse",
+};
+const MODEL_MAKER_PREFIX = /^(?:anthropic|openai|google|x-?ai|moonshotai|z-?ai|deepseek)\/$/i;
+
+/**
+ * Labels a model id by its family's naming, so a model released after this build reads like the
+ * ones it lists: `claude-opus-5-6` is "Claude Opus 5.6". Other text, spaced names included, is kept.
+ */
 export function formatModelSlugName(slug: string): string {
   const separator = slug.lastIndexOf("/") + 1;
   const prefix = slug.slice(0, separator);
-  const name = slug.slice(separator);
-  if (/^gpt-\d/i.test(name)) {
-    return (
-      prefix + name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c) => "-" + c.toUpperCase())
-    );
-  }
-  if (!/^(claude-(opus|sonnet|haiku|fable)|gemini|grok|composer)-\d/i.test(name)) return slug;
-  return (
-    prefix +
-    name
-      .replace(/^(claude-[a-z]+-\d+)-(\d{1,2})(?=-|\[|$)/i, "$1.$2")
-      .split("-")
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ")
+  const [family = "", ...words] = slug
+    .slice(separator)
+    .replace(/[-@](?:\d{8}|\d{4}-\d{2}-\d{2})(?=\[|$)/, "")
+    .replace(/^(claude-(?:[a-z]+-)?\d+)-(\d{1,2})(?=-|\[|$)/i, "$1.$2")
+    .split("-");
+  const brand = MODEL_BRANDS[family.toLowerCase()];
+  const hasVersion = (family.toLowerCase() === "gpt" ? words.slice(0, 1) : words).some((word) =>
+    /^[a-z]?\d/i.test(word),
   );
+  if (!brand || !hasVersion || /\s/.test(slug)) return slug;
+  const label = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+  return `${MODEL_MAKER_PREFIX.test(prefix) ? "" : prefix}${brand}${brand === "GPT" ? "-" : " "}${label}`;
+}
+
+/** Labels a level or program a harness added after this build: `ultra-long` is "Ultra Long". */
+export function formatOptionIdLabel(id: string): string {
+  return id
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/** Labels the raw ids harnesses report as names, except where two models would then read alike. */
+export function withModelLabels<
+  M extends {
+    readonly name: string;
+    readonly subProvider?: string | undefined;
+    readonly isCustom: boolean;
+  },
+>(models: ReadonlyArray<M>): ReadonlyArray<M> {
+  const labels = models.map((model) =>
+    model.isCustom ? model.name : formatModelSlugName(model.name),
+  );
+  if (models.every((model, index) => model.name === labels[index])) return models;
+  const keyOf = (model: M, label: string) => `${model.subProvider ?? ""}\n${label}`;
+  const uses = new Map<string, number>();
+  models.forEach((model, index) => {
+    const key = keyOf(model, labels[index]!);
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  });
+  return models.map((model, index) => {
+    const name = labels[index]!;
+    return name === model.name || uses.get(keyOf(model, name)) !== 1 ? model : { ...model, name };
+  });
 }
 
 export function normalizeModelSlug(

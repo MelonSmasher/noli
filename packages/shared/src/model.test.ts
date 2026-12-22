@@ -11,6 +11,9 @@ import {
   modelSelectionsEqual,
   pickModelSelection,
   withImplicitFastModeDefault,
+  formatModelSlugName,
+  formatOptionIdLabel,
+  withModelLabels,
 } from "./model.ts";
 
 const codexCaps: ModelCapabilities = createModelCapabilities({
@@ -206,5 +209,56 @@ describe("withImplicitFastModeDefault", () => {
     expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
       { id: "fastMode", value: true },
     ]);
+  });
+});
+
+describe("model labels", () => {
+  it.each([
+    ["ultra-long", "Ultra Long"],
+    ["daybreakGreen", "Daybreak Green"],
+  ])("labels the unlisted option %s as %s", (id, label) => {
+    expect(formatOptionIdLabel(id)).toBe(label);
+  });
+
+  it.each([
+    ["claude-synthetic-98-7", "Claude Synthetic 98.7"],
+    ["claude-synthetic-98-20990101", "Claude Synthetic 98"],
+    ["claude-synthetic-98-7@20990101", "Claude Synthetic 98.7"],
+    ["claude-98-7-synthetic[1m]", "Claude 98.7 Synthetic[1m]"],
+    ["anthropic/claude-synthetic-98.7", "Claude Synthetic 98.7"],
+    ["proxy-2/gpt-98.1-synthetic", "proxy-2/GPT-98.1 Synthetic"],
+    ["GPT-98.1-Synthetic", "GPT-98.1 Synthetic"],
+    ["gemini-98.1-flash-lite", "Gemini 98.1 Flash Lite"],
+    ["kimi-k98", "Kimi K98"],
+    ["gpt-synthetic-latest", "gpt-synthetic-latest"],
+    ["GPT-98 Synthetic-mini", "GPT-98 Synthetic-mini"],
+    ["my-proxy-98", "my-proxy-98"],
+  ])("labels %s as %s", (id, label) => {
+    expect(formatModelSlugName(id)).toBe(label);
+  });
+
+  it("keeps the user's names, and raw ids that would read alike within one backend", () => {
+    const model = (name: string, extra: { isCustom?: boolean; subProvider?: string } = {}) => ({
+      name,
+      isCustom: false,
+      ...extra,
+    });
+    const names = (models: ReadonlyArray<ReturnType<typeof model>>) =>
+      withModelLabels(models).map(({ name }) => name);
+
+    expect(names([model("gpt-98", { isCustom: true }), model("grok-98")])).toEqual([
+      "gpt-98",
+      "Grok 98",
+    ]);
+    expect(names([model("gpt-98"), model("openai/gpt-98"), model("GPT-98")])).toEqual([
+      "gpt-98",
+      "openai/gpt-98",
+      "GPT-98",
+    ]);
+    expect(
+      names([model("gpt-98", { subProvider: "A" }), model("gpt-98", { subProvider: "B" })]),
+    ).toEqual(["GPT-98", "GPT-98"]);
+    const clean = [model("Claude Synthetic 98")];
+    expect(withModelLabels(clean)).toBe(clean);
   });
 });

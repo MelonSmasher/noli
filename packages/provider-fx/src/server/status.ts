@@ -4,7 +4,7 @@ import {
   type ServerProviderSubProvider,
 } from "@noli/contracts";
 import type { FxSettings } from "../settings.ts";
-import { createModelCapabilities } from "@noli/shared/model";
+import { createModelCapabilities, formatModelSlugName } from "@noli/shared/model";
 import { resolveSpawnCommand } from "@noli/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -83,7 +83,8 @@ const fxModels = (
     [
       {
         slug: FX_DEFAULT_MODEL_SLUG,
-        name: defaultModel === undefined ? "Default" : `Default (${defaultModel})`,
+        name:
+          defaultModel === undefined ? "Default" : `Default (${formatModelSlugName(defaultModel)})`,
         isCustom: false,
         isDefault: true,
         capabilities: FX_MODEL_CAPABILITIES,
