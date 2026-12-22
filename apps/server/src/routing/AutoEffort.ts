@@ -274,17 +274,23 @@ const planEffort = (
     input.previousLevel === undefined || !levels.includes(input.previousLevel)
       ? undefined
       : capped(input.previousLevel);
-  const standIn = defaultLevel === undefined ? undefined : (capped(defaultLevel) ?? defaultLevel);
+  // A default the scale does not name, such as OpenCode's, counts as medium.
+  const defaultRank =
+    defaultLevel === undefined || effortRank(defaultLevel) < 0
+      ? effortRank("medium")
+      : effortRank(defaultLevel);
+  const standIn =
+    defaultLevel === undefined || defaultRank <= effortRank(policy.maxEffort)
+      ? defaultLevel
+      : (capped("max") ?? defaultLevel);
   const fallback = (reason: AutoEffortReason, confidence?: number) => {
     const kept =
       keptLevel !== undefined &&
-      // No judge read this new task, so a low level from the last one must not hold it down. A
-      // default the scale does not name counts as medium.
+      // No judge read this new task, so a low level from the last one must not hold it down.
       !(
         reason === "no_opinion" &&
         standIn !== undefined &&
-        (effortRank(standIn) < 0 ? effortRank("medium") : effortRank(standIn)) >
-          effortRank(keptLevel)
+        Math.min(defaultRank, effortRank(policy.maxEffort)) > effortRank(keptLevel)
       );
     return settle(kept ? keptLevel : standIn, reason, confidence, kept);
   };
@@ -612,6 +618,7 @@ const make = Effect.gen(function* () {
         ),
       };
     }
+    const { autoEffortEnabled, accountRouting } = yield* settings.getSettings.pipe(Effect.orDie);
     const providers = yield* providerRegistry.getProviders;
     const resolution = yield* resolveAutoEffort(
       {
@@ -622,7 +629,7 @@ const make = Effect.gen(function* () {
       },
       providers,
       // A steer is not a new task, so this never asks the judge.
-      { enabled: true, maxEffort: "xhigh" },
+      { enabled: autoEffortEnabled, maxEffort: accountRouting.autoEffort.maxEffort },
     ).pipe(Effect.provideService(Judge.Judge, judge));
     return resolution.selection;
   });
@@ -650,6 +657,7 @@ const make = Effect.gen(function* () {
       // Another model runs at its own configured level, which Auto did not choose.
       ...(input.failed?.autoEffort !== undefined &&
       autoChoseLevel(input.failed.autoEffort) &&
+      input.failed.autoEffort.level === level &&
       input.failed.modelSelection.model === input.ranOn.model
         ? { kept: true as const }
         : {}),

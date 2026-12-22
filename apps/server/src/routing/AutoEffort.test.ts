@@ -307,6 +307,18 @@ describe("resolveAutoEffort", () => {
         maxEffort: "low",
       }).pipe(judging(null).layer);
       expect(sent(belowDefault.selection, "reasoningEffort")).toBe("low");
+      // Claude's unnamed default counts as medium: over a Low cap, under any other.
+      const onClaude = (maxEffort: "low" | "high") =>
+        resolveAutoEffort(
+          input({ selection: autoSelection(claudeInstance, "effort"), previousLevel: "low" }),
+          providers,
+          { enabled: true, maxEffort },
+        ).pipe(
+          judging(null).layer,
+          Effect.map((result) => sent(result.selection, "effort")),
+        );
+      expect(yield* onClaude("low")).toBe("low");
+      expect(yield* onClaude("high")).toBe("default");
     }),
   );
 
