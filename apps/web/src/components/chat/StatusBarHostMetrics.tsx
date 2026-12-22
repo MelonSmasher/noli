@@ -31,8 +31,8 @@ import {
   hostTraceLevels,
   isHostMetricsShown,
   TRACE_COLUMNS,
+  tracePath,
 } from "./StatusBarHostMetrics.logic";
-import { tracePath } from "./StatusBarTrace.logic";
 
 /**
  * The status bar footer's room for machine load. It starts closed, so a narrow bar never

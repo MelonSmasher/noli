@@ -87,14 +87,6 @@ export const SKELETON_REVEAL_DELAY_MS = 150;
 export const COST_SETTLING_DIM_DELAY_MS = 1000;
 
 /**
- * The status bar trace: `TRACE_CELLS` cells, one column per `TRACE_WINDOW_MS` window of streamed
- * assistant text, newest at the right. A column lights one dot per threshold its window reaches.
- */
-export const TRACE_CELLS = 8;
-export const TRACE_WINDOW_MS = 250;
-export const TRACE_LEVEL_THRESHOLDS = [1, 24, 64, 128] as const;
-
-/**
  * The status bar's machine load: four-cell gauges for CPU and memory, and eight-cell traces of
  * network and disk throughput (one column per sample, newest at the right). A trace scales to
  * its busiest sample in view, but never below its floor, so an idle link does not fill with noise.
