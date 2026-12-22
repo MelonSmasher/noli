@@ -141,7 +141,11 @@ export function stepClaudeLimitHold(
           : hold,
       };
     case "limit":
-      return { action: "skip", hold: { ...hold, wakeLimited: frame.blocked } };
+      // Claude reports each window by itself, so one that is open does not undo one that is not.
+      return {
+        action: "skip",
+        hold: { ...hold, wakeLimited: hold.wakeLimited || frame.blocked },
+      };
     case "result": {
       const refused =
         frame.outcome === "empty" ||

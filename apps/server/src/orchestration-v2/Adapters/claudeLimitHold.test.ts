@@ -112,6 +112,9 @@ describe("while a usage limit holds an idle Claude session", () => {
     expect(
       play(held(), [[event, { blockingRateLimit: true }], [result(null, true)]]).actions,
     ).toEqual(["skip", "discard_wake"]);
+    expect(
+      play(held(), [[event, { blockingRateLimit: true }], [event], [result(null, true)]]).actions,
+    ).toEqual(["skip", "skip", "discard_wake"]);
     expect(play(held(), [[result(null, true), { limitResult: true }]]).actions).toEqual([
       "discard_wake",
     ]);

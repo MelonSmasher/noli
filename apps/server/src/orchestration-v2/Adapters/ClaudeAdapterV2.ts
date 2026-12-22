@@ -16349,7 +16349,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 reason: "previous_turn_active",
               });
             }
-            limitHolds.delete(nativeThreadId);
             yield* Ref.update(lastTurnRouteByNativeThread, (current) => {
               const updated = new Map(current);
               updated.set(nativeThreadId, {
@@ -16590,6 +16589,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   };
                 }
                 querySession.lastTurn = context;
+                limitHolds.delete(context.nativeThreadId);
                 return [true, current];
               });
               if (!attached) {

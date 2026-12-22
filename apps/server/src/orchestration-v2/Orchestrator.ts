@@ -1312,32 +1312,6 @@ function instanceDisabledForProject(
 }
 
 /**
- * A buffered wake replays what its own session holds, so it runs on that session's account and
- * model, whatever the thread is set to by now.
- */
-function wakeOwnSelection(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "providerThreads">,
-): ModelSelection | undefined {
-  const own = projection.providerThreads.find(
-    (candidate) => candidate.id === projection.thread.activeProviderThreadId,
-  );
-  if (own === undefined || own.providerInstanceId === projection.thread.modelSelection.instanceId) {
-    return undefined;
-  }
-  return (
-    projection.runs.findLast(
-      (run) =>
-        run.status !== "queued" &&
-        run.providerThreadId === own.id &&
-        run.providerInstanceId === own.providerInstanceId,
-    )?.modelSelection ?? {
-      ...projection.thread.modelSelection,
-      instanceId: own.providerInstanceId,
-    }
-  );
-}
-
-/**
  * The provider's latest run stopped on its usage limit and nothing ran after it.
  * With `now` (automatic starts), a run on another provider since does not lift
  * a reported reset still in the future; an unknown reset is lifted, as transient 429s are.
@@ -2120,6 +2094,53 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .get(selection.instanceId)
       .pipe(Effect.orElseSucceed(() => undefined));
     return adapter?.driver === driver ? { ...selection, instanceId: requested } : selection;
+  });
+
+  /**
+   * A buffered wake replays what its own session holds, so it runs on that session's account. The
+   * model is the thread's, which may have changed since, unless a fallback chose the session's.
+   */
+  const wakeOwnSelection = Effect.fn("Orchestrator.wakeOwnSelection")(function* (
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "providerThreads">,
+  ) {
+    const picked = projection.thread.modelSelection;
+    const own = projection.providerThreads.find(
+      (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+    );
+    if (own === undefined) return undefined;
+    const ran = projection.runs.filter(
+      (run) =>
+        run.status !== "queued" &&
+        run.providerThreadId === own.id &&
+        run.providerInstanceId === own.providerInstanceId,
+    );
+    const moved = ran.findLast(
+      (run) => run.fallback?.step === "model" || run.fallback?.step === "driver",
+    );
+    if (moved !== undefined) {
+      const later = ran.filter((run) => run.ordinal > moved.ordinal);
+      const { messages } =
+        later.length === 0
+          ? { messages: [] }
+          : yield* projectionStore.getThreadRecords(projection.thread.id, ["messages"], {
+              messageIds: later.map((run) => run.userMessageId),
+            });
+      const onlyWakesSince = later.every((run) =>
+        messages.some(
+          (message) => message.id === run.userMessageId && isBufferedProviderNotification(message),
+        ),
+      );
+      if (onlyWakesSince) return moved.modelSelection;
+    }
+    const pickedDriver =
+      anyAccountDriverOf(picked.instanceId) ??
+      (yield* providerAdapters.get(picked.instanceId).pipe(
+        Effect.map((adapter) => adapter.driver),
+        Effect.orElseSucceed(() => undefined),
+      ));
+    return pickedDriver === own.driver
+      ? { ...picked, instanceId: own.providerInstanceId }
+      : ran.at(-1)?.modelSelection;
   });
 
   const mapDelegatedCompletionError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -3314,11 +3335,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         projection = yield* readCommandProjection(threadId);
       }
-      // An idle compaction can have moved the conversation without moving the thread's pick.
-      const plannedFromInstanceId =
-        switchFromActiveProvider || (!leavesActiveProvider && !freshContext)
-          ? activeProviderThread?.providerInstanceId
-          : undefined;
+      // Selections, and an idle compaction, can leave the thread's pick behind the conversation.
+      const plannedFromInstanceId = freshContext
+        ? undefined
+        : activeProviderThread?.providerInstanceId;
       const switchPlan =
         selectionChanged || switchFromActiveProvider
           ? yield* providerSwitchService
@@ -8598,14 +8618,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A Stop that reached the run before its failure landed keeps it stopped, as recovery does.
       const stopped =
         source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
-      const sourceMessage = projection.messages.find(
-        (message) => message.id === source?.userMessageId,
-      );
+      const [firstMessage] =
+        source === undefined
+          ? []
+          : (yield* projectionStore
+              .getThreadRecords(command.threadId, ["messages"], {
+                messageIds: fallbackChain(source, projection.runs)
+                  .slice(-1)
+                  .map((run) => run.userMessageId),
+              })
+              .pipe(mapDispatchError(command))).messages;
       if (
         stopped ||
-        // The question the failed run was to pass on may have been answered since.
-        (sourceMessage !== undefined &&
-          (yield* isStaleQuestionWake(projection, sourceMessage.id, sourceMessage.notification))) ||
+        // The question this turn was to pass on may have been answered since.
+        (firstMessage !== undefined &&
+          (yield* isStaleQuestionWake(projection, firstMessage.id, firstMessage.notification))) ||
         command.createdBy !== "agent" ||
         command.creationSource !== "server" ||
         command.dispatchMode.type !== "start_immediately" ||
@@ -8783,7 +8810,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
-    if (projection.thread.snoozedUntil != null && !automaticWake) {
+    // The snooze a usage limit set was until this thread could go on, which it now does.
+    const limitRecovery = projection.thread.limitRecovery;
+    const endsLimitSnooze =
+      command.fallback !== undefined &&
+      limitRecovery?.snooze === true &&
+      limitRecovery.runId === command.fallback.ofRunId &&
+      projection.thread.snoozedUntil != null &&
+      DateTime.toEpochMillis(projection.thread.snoozedUntil) === Date.parse(limitRecovery.resetAt);
+    if (projection.thread.snoozedUntil != null && (!automaticWake || endsLimitSnooze)) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
@@ -8975,7 +9010,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     )?.createdAt;
     // A thread created by this command is not stored yet, and has no first run to read.
     const wakeSelection = isBufferedProviderNotification(command)
-      ? wakeOwnSelection(projection)
+      ? yield* wakeOwnSelection(projection).pipe(mapDispatchError(command))
       : undefined;
     const ownSelection =
       wakeSelection !== undefined
@@ -19287,12 +19322,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes or an open question the user can change; a recorded rejection
-          // would block the retry.
+          // Refusals depend on modes, an open question or background work, which can change; a
+          // recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError"
+            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            (cause._tag === "OrchestratorDispatchError" && cause.busy === true)
           ) {
             return yield* cause;
           }

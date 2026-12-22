@@ -6257,6 +6257,7 @@ const anyClaude = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
   model: "claude-opus-4-6",
 } satisfies ModelSelection;
+const otherClaudeModel = "claude-sonnet-4-6";
 const claudeAccountRecord = (id: AccountId, label: string, order: number): AccountRecord => ({
   id,
   kind: "claude",
@@ -6288,7 +6289,10 @@ const claudeAccountSnapshot = (id: AccountId) =>
     status: "ready",
     auth: { status: "authenticated" },
     checkedAt: "2026-12-12T12:00:00.000Z",
-    models: [{ slug: anyClaude.model, name: "Opus" }],
+    models: [
+      { slug: anyClaude.model, name: "Opus" },
+      { slug: otherClaudeModel, name: "Sonnet" },
+    ],
     slashCommands: [],
     skills: [],
   }) as unknown as ServerProvider;
@@ -6331,7 +6335,7 @@ const layerAnyAccountTest = Layer.mergeAll(
   Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(
     layerProviderInstanceRegistryOf(
       [
@@ -6865,21 +6869,9 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
         (run) => run.userMessageId === messageId,
       )!;
     });
-  // Fails the run on its account's limit and returns the run it moves to, passing time meanwhile.
-  const hitLimit = (run: OrchestrationV2Run, whileWaiting: Effect.Effect<unknown> = Effect.void) =>
+  const failOnLimit = (run: OrchestrationV2Run) =>
     Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const moved = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filterMap((event) =>
-          event.type === "run.created" && event.payload.fallback?.ofRunId === run.id
-            ? Result.succeed(event.payload)
-            : Result.failVoid,
-        ),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-        Effect.forkScoped({ startImmediately: true }),
-      );
       const now = yield* DateTime.now;
       const item = {
         id: TurnItemId.make(`${run.id}:limit`),
@@ -6923,11 +6915,87 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
           },
         ],
       });
-      yield* whileWaiting;
-      return yield* Effect.raceFirst(
-        Fiber.join(moved),
-        TestClock.adjust("1 second").pipe(Effect.forever),
+    });
+  // Resolves with the run a limited one moves to. Yield it before the move, and the result after.
+  const awaitMove = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const moved = yield* orchestrator.streamDomainEvents.pipe(
+        Stream.filterMap((event) =>
+          event.type === "run.created" && event.payload.fallback?.ofRunId === run.id
+            ? Result.succeed(event.payload)
+            : Result.failVoid,
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.forkScoped({ startImmediately: true }),
       );
+      return Effect.raceFirst(Fiber.join(moved), TestClock.adjust("1 second").pipe(Effect.forever));
+    });
+  // Fails the run on its account's limit and returns the run it moves to, passing time meanwhile.
+  const hitLimit = (run: OrchestrationV2Run, whileWaiting: Effect.Effect<unknown> = Effect.void) =>
+    Effect.gen(function* () {
+      const move = yield* awaitMove(run);
+      yield* failOnLimit(run);
+      yield* whileWaiting;
+      return yield* move;
+    });
+
+  // Gives the run a live Claude session that still has notices to record while `busy` says so.
+  const holdSession = (run: OrchestrationV2Run, busy: Effect.Effect<boolean>) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const { threadId } = run;
+      const sessionId = ProviderSessionId.make(`${threadId}:session`);
+      const now = yield* DateTime.now;
+      const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:session`),
+            type: "provider-session.attached",
+            threadId,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: sessionId,
+              driver: claudeDriver,
+              providerInstanceId: run.providerInstanceId,
+              status: "ready",
+              cwd: process.cwd(),
+              model: anyClaude.model,
+              capabilities: ClaudeProviderCapabilitiesV2,
+              createdAt: now,
+              updatedAt: now,
+              lastError: null,
+            },
+          },
+          {
+            id: EventId.make(`${threadId}:native`),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...providerThreads.find((row) => row.id === run.providerThreadId)!,
+              providerSessionId: sessionId,
+              nativeThreadRef: { driver: claudeDriver, nativeId: "native", strength: "strong" },
+            },
+          },
+        ],
+      });
+      const liveSessions = vi.spyOn(sessions, "get").mockImplementation((id) =>
+        Effect.succeed(
+          id === sessionId
+            ? Option.some({
+                hasUnrecordedNotices: busy,
+              } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime)
+            : Option.none(),
+        ),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => liveSessions.mockRestore()));
     });
 
   it.effect("a resume that hits a usage limit moves, and re-sends what it said", () =>
@@ -6966,13 +7034,10 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
-      const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const threadId = yield* anyAccountThread("limited-wake");
       const cooldowns = yield* AccountCooldowns.AccountCooldowns;
       const first = yield* send(threadId, "1");
       const now = yield* DateTime.now;
-      const sessionId = ProviderSessionId.make(`${threadId}:session`);
-      const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
       const subagent = (status: "running" | "failed") =>
         eventSink.write({
           events: [
@@ -7010,56 +7075,15 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
             },
           ],
         });
-      yield* eventSink.write({
-        events: [
-          {
-            id: EventId.make(`${threadId}:session`),
-            type: "provider-session.attached",
-            threadId,
-            providerInstanceId: first.providerInstanceId,
-            occurredAt: now,
-            payload: {
-              id: sessionId,
-              driver: claudeDriver,
-              providerInstanceId: first.providerInstanceId,
-              status: "ready",
-              cwd: process.cwd(),
-              model: anyClaude.model,
-              capabilities: ClaudeProviderCapabilitiesV2,
-              createdAt: now,
-              updatedAt: now,
-              lastError: null,
-            },
-          },
-          {
-            id: EventId.make(`${threadId}:native`),
-            type: "provider-thread.updated",
-            threadId,
-            providerInstanceId: first.providerInstanceId,
-            occurredAt: now,
-            payload: {
-              ...providerThreads.find((row) => row.id === first.providerThreadId)!,
-              providerSessionId: sessionId,
-              nativeThreadRef: { driver: claudeDriver, nativeId: "native", strength: "strong" },
-            },
-          },
-        ],
-      });
       // Its last notice is still on its way for the first three tries.
       const tries: Array<number> = [];
-      const liveSessions = vi.spyOn(sessions, "get").mockImplementation((id) =>
-        Effect.succeed(
-          id === sessionId
-            ? Option.some({
-                hasUnrecordedNotices: Effect.map(DateTime.now, (at) => {
-                  tries.push(DateTime.toEpochMillis(at));
-                  return tries.length <= 3;
-                }),
-              } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime)
-            : Option.none(),
-        ),
+      yield* holdSession(
+        first,
+        Effect.map(DateTime.now, (at) => {
+          tries.push(DateTime.toEpochMillis(at));
+          return tries.length <= 3;
+        }),
       );
-      yield* Effect.addFinalizer(() => Effect.sync(() => liveSessions.mockRestore()));
 
       yield* subagent("running");
       yield* complete(first);
@@ -7122,6 +7146,136 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
         "Continue where you left off.",
       );
       assert.equal(after.thread.modelSelection.instanceId, anyClaude.instanceId);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "with the thread's new model",
+      picked: { instanceId: anyClaude.instanceId, model: otherClaudeModel },
+    },
+    {
+      name: "when an earlier build pinned the thread to it",
+      picked: { ...anyClaude, instanceId: accountInstanceId(workAccount) },
+    },
+  ])("a wake runs on its session's account $name", ({ name, picked }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
+      const threadId = yield* anyAccountThread(`own-account ${name}`);
+      yield* complete(yield* send(threadId, "1"));
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`${threadId}:pick`),
+        threadId,
+        modelSelection: picked,
+      });
+      const now = yield* DateTime.now;
+      yield* cooldowns.noteFailure({
+        accountId: workAccount,
+        model: anyClaude.model,
+        failure: usageLimit(now),
+        now: DateTime.toEpochMillis(now),
+      });
+      yield* Effect.addFinalizer(() => cooldowns.noteSuccess(workAccount, anyClaude.model));
+
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(woken.modelSelection.model, picked.model);
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(thread.modelSelection, picked);
+    }),
+  );
+
+  it.effect("an approved move that stayed refused can be approved again", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({ onUsageLimit: "ask" });
+      yield* Effect.addFinalizer(() =>
+        settings.updateSettings({ onUsageLimit: "move" }).pipe(Effect.ignore),
+      );
+      const threadId = yield* anyAccountThread("approve-twice");
+      const run = yield* send(threadId, "1");
+      let tries = 0;
+      yield* holdSession(
+        run,
+        Effect.sync(() => {
+          tries += 1;
+          return tries <= 5;
+        }),
+      );
+      const offerStands = Effect.raceFirst(
+        orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "thread.metadata-updated" &&
+              event.threadId === threadId &&
+              event.payload.rollover?.status === "offered",
+          ),
+          Stream.runHead,
+        ),
+        TestClock.adjust("1 second").pipe(Effect.forever),
+      );
+      const approve = (name: string) =>
+        orchestrator.dispatch({
+          type: "thread.rollover.accept",
+          commandId: CommandId.make(`${threadId}:${name}`),
+          threadId,
+          runId: run.id,
+        });
+      const move = yield* awaitMove(run);
+      const firstOffer = yield* offerStands.pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* failOnLimit(run);
+      yield* Fiber.join(firstOffer);
+
+      const secondOffer = yield* offerStands.pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* approve("first");
+      yield* Fiber.join(secondOffer);
+      assert.equal(tries, 5);
+
+      yield* approve("second");
+      assert.equal((yield* move).providerInstanceId, accountInstanceId(homeAccount));
+    }),
+  );
+
+  it.effect.each([
+    { name: "ends the snooze its limit set", byLimit: true },
+    { name: "keeps a person's snooze", byLimit: false },
+  ])("a move $name", ({ byLimit }) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread(`snoozed-${byLimit}`);
+      const run = yield* send(threadId, "1");
+      // Refused once, and time stands still until the snooze is set, so the move comes after it.
+      let tries = 0;
+      yield* holdSession(
+        run,
+        Effect.sync(() => {
+          tries += 1;
+          return tries === 1;
+        }),
+      );
+      const resetAt = usageLimit(yield* DateTime.now).resetAt;
+      const commandId = CommandId.make(`${threadId}:snooze`);
+      const moved = yield* hitLimit(
+        run,
+        orchestrator
+          .dispatch(
+            byLimit
+              ? {
+                  type: "thread.metadata.update",
+                  commandId,
+                  threadId,
+                  limitRecovery: { runId: run.id, resetAt, snooze: true },
+                }
+              : { type: "thread.snooze", commandId, threadId, snoozedUntil: resetAt },
+          )
+          .pipe(Effect.orDie),
+      );
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(thread.snoozedUntil == null, byLimit);
     }),
   );
 });

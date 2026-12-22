@@ -212,7 +212,10 @@ export const layer = Layer.effectDiscard(
           session.status !== "error",
       );
       const runsSubagents = work.turnItems.some(
-        (item) => item.type === "subagent" && item.origin === "provider_native",
+        (item) =>
+          item.type === "subagent" &&
+          item.origin === "provider_native" &&
+          item.providerInstanceId === failed.providerInstanceId,
       );
       if (sessionLives && runsSubagents) return;
       if (retryAtMs !== undefined && retryAtMs > DateTime.toEpochMillis(yield* DateTime.now))
@@ -335,7 +338,11 @@ export const layer = Layer.effectDiscard(
             (error) => isBusyRefusal(error) && spent < MAX_DISPATCH_ATTEMPTS,
             () => Effect.succeed(true),
           ),
-          Effect.tapCause(() => revertAccepted.pipe(Effect.ignore)),
+          Effect.tapCause(() => {
+            // The next approval, or the next failure, gets all its tries again.
+            if (accepted || spent >= MAX_DISPATCH_ATTEMPTS) waiting.delete(threadId);
+            return revertAccepted.pipe(Effect.ignore);
+          }),
         );
       if (busy) {
         const delayMs = busyRetryMs(spent);
