@@ -7,7 +7,11 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 
-import { type MeshUpdateStatus, meshUpdateRunning } from "@noli/contracts";
+import {
+  type DesktopAppUpdateStatus,
+  type MeshUpdateStatus,
+  meshUpdateRunning,
+} from "@noli/contracts";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { extractUpdateArchive, isUpdateArchiveError } from "@noli/shared/updateArchive";
@@ -39,6 +43,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { isProcessAlive, readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import * as UserService from "../service/UserService.ts";
 
@@ -435,8 +440,11 @@ export class HeadlessUpdate extends Context.Service<
     /**
      * Starts `noli update --yes` outside the service's process tree, which a restart kills, and
      * answers as soon as it runs. A running update is answered as it is, not started twice.
+     * With `release`, only that version: another offer by then is answered and nothing starts.
      */
-    readonly startDetached: Effect.Effect<MeshUpdateStatus, HeadlessUpdateDetachError>;
+    readonly startDetached: (
+      release?: string,
+    ) => Effect.Effect<MeshUpdateStatus, HeadlessUpdateDetachError>;
   }
 >()("noli/update/HeadlessUpdate") {}
 
@@ -490,6 +498,8 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
   const arch = yield* HostProcess.Architecture;
   const environment = yield* HostProcess.Environment;
   const uid = yield* HostProcess.UserId;
+  // Only a server has it; `noli update` runs without one.
+  const desktopApp = yield* Effect.serviceOption(DesktopTelemetryReceiver.DesktopTelemetryReceiver);
 
   const libDir = path.join(homeDir, ".local", "lib", "noli");
   const currentLink = path.join(libDir, "current");
@@ -979,6 +989,10 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
   let offerCache: { readonly until: number; readonly offer: UpdateOffer | null } | undefined;
   /** The update this server started; it restarts, and forgets it, once the update switches. */
   let requested: { readonly to: string; readonly at: number; locked: boolean } | undefined;
+  /** The install the desktop app was asked for, and what it had said before that. */
+  let desktopRequest:
+    | { to: string; at: number; before: DesktopAppUpdateStatus | undefined }
+    | undefined;
   const startPermit = yield* Semaphore.make(1);
 
   /**
@@ -1025,6 +1039,38 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     };
   });
 
+  /** What the desktop app said last, or the install it was asked for and has not reported yet. */
+  const desktopAppUpdate = Effect.gen(function* () {
+    const said = Option.isNone(desktopApp)
+      ? Option.none<DesktopAppUpdateStatus>()
+      : yield* desktopApp.value.appUpdate;
+    if (Option.isNone(said)) return null;
+    const app = said.value;
+    const asked = desktopRequest;
+    if (asked === undefined) return app;
+    if ((app !== asked.before && app.attempt !== null) || app.offer !== asked.to) {
+      desktopRequest = undefined;
+      return app;
+    }
+    const now = yield* Clock.currentTimeMillis;
+    const phase = now - asked.at < START_GRACE_MS ? "starting" : "failed";
+    return { ...app, attempt: { phase, to: asked.to } };
+  });
+
+  const askDesktopApp = Effect.fnUntraced(function* (to: string) {
+    if (Option.isNone(desktopApp)) return;
+    const before = Option.getOrUndefined(yield* desktopApp.value.appUpdate);
+    yield* desktopApp.value
+      .installAppUpdate(to)
+      .pipe(
+        Effect.mapError(
+          (cause) =>
+            new HeadlessUpdateDetachError({ command: "desktop app", exitCode: null, cause }),
+        ),
+      );
+    desktopRequest = { to, at: yield* Clock.currentTimeMillis, before };
+  });
+
   const meshStatus: HeadlessUpdate["Service"]["meshStatus"] = Effect.gen(function* () {
     const base = { v: 1, version: packageJson.version };
     // The controller shows why only when there is a newer release, so every refusal names it.
@@ -1032,8 +1078,25 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
       offered.pipe(
         Effect.map((offer): MeshUpdateStatus => ({ ...base, canUpdate: false, reason, ...offer })),
       );
-    // The desktop app updates the server it bundles.
-    if (config.mode === "desktop") return yield* cannot("desktop");
+    // The desktop app updates the server it bundles, and says how that stands.
+    if (config.mode === "desktop") {
+      const app = yield* desktopAppUpdate;
+      if (app === null) return yield* cannot("desktop");
+      const known = {
+        ...base,
+        desktop: true,
+        ...(app.offer === null ? {} : { offer: { version: app.offer } }),
+        ...(app.attempt === null ? {} : { attempt: app.attempt }),
+      };
+      if (app.attempt !== null && app.attempt.phase !== "failed") {
+        return meshUpdateRunning({ ...known, canUpdate: true })
+          ? { ...known, canUpdate: true }
+          : { ...known, canUpdate: false, reason: "unresolved" };
+      }
+      return app.canInstall
+        ? { ...known, canUpdate: true }
+        : { ...known, canUpdate: false, reason: "desktop" };
+    }
     if (platform !== "linux" && platform !== "darwin") {
       return { ...base, canUpdate: false, reason: "unsupported_platform" };
     }
@@ -1064,7 +1127,10 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
    * bootstrapped from a plist: `launchctl submit` keeps its job alive, so a failed update would
    * run again and again.
    */
-  const detachCommand = Effect.fn("HeadlessUpdate.detachCommand")(function* (attemptId: string) {
+  const detachCommand = Effect.fn("HeadlessUpdate.detachCommand")(function* (
+    attemptId: string,
+    release: string,
+  ) {
     const noli = path.join(currentLink, "noli");
     if (platform !== "darwin") {
       return {
@@ -1078,6 +1144,8 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
           noli,
           "update",
           "--yes",
+          "--release",
+          release,
         ],
       };
     }
@@ -1103,7 +1171,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
           plistPath,
           UserService.renderLaunchdJob({
             label,
-            programArguments: [noli, "update", "--yes"],
+            programArguments: [noli, "update", "--yes", "--release", release],
             environmentPath: environment.PATH ?? "/usr/bin:/bin",
             logPath: path.join(homeDir, "Library", "Logs", "codes.noli.update.log"),
           }),
@@ -1117,13 +1185,20 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     return { command: "launchctl", args: ["bootstrap", domain, plistPath] };
   });
 
-  const startDetached: HeadlessUpdate["Service"]["startDetached"] = Effect.gen(function* () {
+  const startUpdate = Effect.fnUntraced(function* (release: string | undefined) {
+    // The last try failed, perhaps because the release it named is no longer the latest.
+    if (requested !== undefined) offerCache = undefined;
     const status = yield* meshStatus;
     if (!status.canUpdate || meshUpdateRunning(status) || status.offer === undefined) {
       return status;
     }
     const to = status.offer.version;
-    const { command, args } = yield* detachCommand(NodeCrypto.randomUUID());
+    if (release !== undefined && release !== to) return status;
+    if (status.desktop === true) {
+      yield* askDesktopApp(to);
+      return { ...status, attempt: { phase: "starting", to } };
+    }
+    const { command, args } = yield* detachCommand(NodeCrypto.randomUUID(), to);
     const result = yield* runner
       .run({ command, args, timeout: Duration.seconds(30) })
       .pipe(
@@ -1139,7 +1214,12 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     }
     requested = { to, at: yield* Clock.currentTimeMillis, locked: false };
     return { ...status, attempt: { phase: "starting", to } };
-  }).pipe(startPermit.withPermits(1), Effect.withSpan("HeadlessUpdate.startDetached"));
+  });
+  const startDetached: HeadlessUpdate["Service"]["startDetached"] = (release) =>
+    startUpdate(release).pipe(
+      startPermit.withPermits(1),
+      Effect.withSpan("HeadlessUpdate.startDetached"),
+    );
 
   return HeadlessUpdate.of({
     status,

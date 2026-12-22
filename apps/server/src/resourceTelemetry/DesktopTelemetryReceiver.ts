@@ -5,6 +5,7 @@ import * as NodeTls from "node:tls";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import {
+  type DesktopAppUpdateStatus,
   DesktopHostTelemetryMessage,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
@@ -183,6 +184,12 @@ export class DesktopTelemetryReceiver extends Context.Service<
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** Tells the desktop parent that the server accepts requests, so it can skip readiness polling. */
     readonly announceServerReady: Effect.Effect<void, DesktopTelemetryControlError>;
+    /** What the desktop app last said about its own update; none when no app hosts this server. */
+    readonly appUpdate: Effect.Effect<Option.Option<DesktopAppUpdateStatus>>;
+    /** Asks the desktop app to install `release`; how it goes shows in `appUpdate`. */
+    readonly installAppUpdate: (
+      release: string,
+    ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** False when no desktop app hosts this server, so nothing was asked to reveal the item. */
     readonly revealItemInFolder: (
       path: string,
@@ -404,6 +411,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
   const shellEnvironment = yield* makeDesktopShellEnvironmentUpdates(environment, platform);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const latest = yield* Ref.make(Option.none<DesktopHostTelemetrySnapshot>());
+  const appUpdate = yield* Ref.make(Option.none<DesktopAppUpdateStatus>());
   const receiverStartedAt = yield* DateTime.now;
   const lastContactAtMs = yield* Ref.make(
     initialDesktopTelemetryContactAt(
@@ -599,6 +607,10 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
           return recordContact.pipe(Effect.andThen(shellEnvironment.apply(message)));
         }
 
+        if (message.type === "appUpdate") {
+          return recordContact.pipe(Effect.andThen(Ref.set(appUpdate, Option.some(message))));
+        }
+
         const sampledAt = DateTime.makeUnsafe(message.sampledAtUnixMs);
         return snapshotMutex.withPermits(1)(
           recordContact.pipe(
@@ -712,6 +724,10 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     announceServerReady: sendControlMessage({ version: 1, type: "serverReady" }).pipe(
       Effect.withSpan("DesktopTelemetryReceiver.announceServerReady"),
     ),
+    appUpdate: Ref.get(appUpdate),
+    installAppUpdate: Effect.fn("DesktopTelemetryReceiver.installAppUpdate")(function* (release) {
+      yield* sendControlMessage({ version: 1, type: "installAppUpdate", release });
+    }),
     revealItemInFolder: Effect.fn("DesktopTelemetryReceiver.revealItemInFolder")(function* (path) {
       if (config.desktopTelemetryControlFd === undefined) return false;
       yield* sendControlMessage({ version: 1, type: "revealItemInFolder", path });
@@ -761,6 +777,10 @@ export const layerTest = (
         return Effect.void;
       }),
       announceServerReady: Effect.void,
+      appUpdate: Effect.succeedNone,
+      installAppUpdate: Effect.fn("DesktopTelemetryReceiver.installAppUpdate")(function () {
+        return Effect.void;
+      }),
       revealItemInFolder: Effect.fn("DesktopTelemetryReceiver.revealItemInFolder")(function () {
         return Effect.succeed(false);
       }),

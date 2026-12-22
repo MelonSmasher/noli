@@ -4,7 +4,11 @@
  * build on its next start. Decisions live in `UpdateState.ts`; this service wires them to the
  * window, the backend pool and the app's lifecycle.
  */
-import type { DesktopUpdateInstallResult, DesktopUpdateView } from "@noli/contracts";
+import type {
+  DesktopAppUpdateStatus,
+  DesktopUpdateInstallResult,
+  DesktopUpdateView,
+} from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import type { UpdateFeed } from "@noli/shared/updateFeed";
 import type { UpdateTarget } from "@noli/shared/updateManifest";
@@ -13,6 +17,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -30,6 +35,7 @@ import { relaunchArguments } from "../app/DesktopLifecycle.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import { resolveUserDataPath } from "../app/DesktopUserData.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
@@ -74,10 +80,12 @@ import {
 import { type Attempt, isJournalError, isRecoveryPhase, Journal, uuidV7 } from "./UpdateJournal.ts";
 import {
   type ActiveInstall,
+  appUpdateStatus,
   type BackendHealth,
   DesktopUpdatesError,
   isDesktopUpdatesError,
   HEALTH_TIMEOUT,
+  installRequestedRelease,
   reconcile,
   resolveRecovery,
   UpdateState,
@@ -136,6 +144,7 @@ export const layer = Layer.effect(
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const httpClient = yield* HttpClient.HttpClient;
     const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
+    const publisher = yield* DesktopTelemetryPublisher.DesktopTelemetryPublisher;
     const path = yield* Path.Path;
     const scope = yield* Scope.Scope;
     const env = yield* HostProcess.Environment;
@@ -157,7 +166,15 @@ export const layer = Layer.effect(
         ),
       );
 
-    const state = new UpdateState(version, (view) => void sendToMain(UPDATES_STATE_CHANNEL, view));
+    let published: DesktopAppUpdateStatus | null = null;
+    const state = new UpdateState(version, (view) => {
+      sendToMain(UPDATES_STATE_CHANNEL, view);
+      const status = appUpdateStatus(view);
+      // Each downloaded chunk changes the view; a paired machine only follows the phases.
+      if (published !== null && Equal.equals(published, status)) return;
+      published = status;
+      runSync(publisher.publishAppUpdate(status));
+    });
     const rendererReady = yield* SubscriptionRef.make(false);
     const automaticChecks = yield* SubscriptionRef.make(true);
     const checkRequests = yield* Queue.sliding<void>(1);
@@ -555,6 +572,35 @@ export const layer = Layer.effect(
       ),
     );
 
+    const install = Effect.fn("DesktopUpdates.install")(function* (offerId: string) {
+      const admission = state.admit(offerId, yield* Ref.get(desktopState.quitting), uuidV7);
+      // Re-publish the current offer even when the renderer missed the event that changed it.
+      state.update({});
+      if (admission._tag === "Refused") return admission.result;
+      if (admission._tag === "AlreadyRunning") return { ok: true } as const;
+      const { active, offer } = admission;
+      yield* runInstall(active, offer).pipe(
+        Effect.catch((error) => Effect.sync(() => state.fail(active.id, error))),
+        Effect.forkIn(scope),
+      );
+      return { ok: true } as const;
+    });
+
+    yield* publisher.appUpdateRequests.pipe(
+      Stream.runForEach((release) =>
+        installRequestedRelease(release, state, install).pipe(
+          Effect.flatMap((result) =>
+            result.ok
+              ? logInfo("installing an update a paired machine asked for", { release })
+              : logWarning("refused an update a paired machine asked for", {
+                  release,
+                  code: result.code,
+                }),
+          ),
+        ),
+      ),
+      Effect.forkScoped,
+    );
     yield* Effect.forkScoped(start);
     yield* Effect.addFinalizer(() => Effect.sync(() => state.cancelStaging()));
 
@@ -569,19 +615,7 @@ export const layer = Layer.effect(
         if (started) yield* Queue.offer(checkRequests, undefined);
         return state.view;
       }),
-      install: Effect.fn("DesktopUpdates.install")(function* (offerId) {
-        const admission = state.admit(offerId, yield* Ref.get(desktopState.quitting), uuidV7);
-        // Re-publish the current offer even when the renderer missed the event that changed it.
-        state.update({});
-        if (admission._tag === "Refused") return admission.result;
-        if (admission._tag === "AlreadyRunning") return { ok: true } as const;
-        const { active, offer } = admission;
-        yield* runInstall(active, offer).pipe(
-          Effect.catch((error) => Effect.sync(() => state.fail(active.id, error))),
-          Effect.forkIn(scope),
-        );
-        return { ok: true } as const;
-      }),
+      install,
       resolveRecovery: Effect.fn("DesktopUpdates.resolveRecovery")(function* (attemptId) {
         return yield* resolveRecovery(state, config?.journal ?? null, attemptId);
       }),

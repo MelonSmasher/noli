@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthAccessWriteScope,
   AuthSessionId,
+  type DesktopAppUpdateStatus,
   MESH_PROTOCOL_RANGE,
   MeshError,
   FLEET_REPLICA_PATH,
@@ -9,6 +10,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -17,6 +19,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as UserService from "../service/UserService.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as MeshHttp from "./http.ts";
 import * as MeshControl from "./MeshControl.ts";
@@ -80,6 +83,9 @@ const observed: Array<{ readonly controllerId: string } & MeshPresence.MeshClien
 const issuedKinds: Array<string | undefined> = [];
 // What the running helper's `--version` said about the forwarded mark.
 let helperHonoursForwardedMark = true;
+// What the desktop app last said about its own update, and the releases it was asked to install.
+let appUpdate = Option.none<DesktopAppUpdateStatus>();
+const askedReleases: Array<string> = [];
 
 const layerServices = Layer.mergeAll(
   MeshIngressTestkit.layerHeader(PEER_HEADER),
@@ -123,6 +129,12 @@ const layerServices = Layer.mergeAll(
           restart: unreached("restart"),
         }),
       ),
+    ),
+    Layer.provide(
+      DesktopTelemetryReceiver.layerTest({
+        appUpdate: Effect.sync(() => appUpdate),
+        installAppUpdate: (release) => Effect.sync(() => void askedReleases.push(release)),
+      }),
     ),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(FetchHttpClient.layer),
@@ -171,6 +183,74 @@ describe("/api/mesh/update", () => {
       const refused = await handler(updateRequest("POST", GRANTED));
       expect(refused.status).toBe(409);
       expect(await refused.json()).toEqual(body);
+    }),
+  );
+
+  it.live("asks the desktop app to install its update, once, and follows what it reports", () =>
+    withHandler(async (handler) => {
+      const said = (
+        attempt: DesktopAppUpdateStatus["attempt"],
+        canInstall = true,
+      ): DesktopAppUpdateStatus => ({
+        version: 1,
+        type: "appUpdate",
+        canInstall,
+        offer: "9.9.9",
+        attempt,
+      });
+      const read = async () => (await handler(updateRequest("GET", GRANTED))).json();
+      const offer = { version: "9.9.9" };
+
+      // A Flatpak names the release but cannot take it.
+      appUpdate = Option.some(said(null, false));
+      expect(await read()).toMatchObject({ canUpdate: false, reason: "desktop", offer });
+      expect((await handler(updateRequest("POST", GRANTED))).status).toBe(409);
+      expect((await handler(updateRequest("POST", STRANGER))).status).toBe(403);
+      expect(askedReleases).toEqual([]);
+
+      // An earlier failure may be tried again, and does not answer for the new attempt.
+      appUpdate = Option.some(said({ phase: "failed", to: "9.9.9" }));
+      expect(await read()).toMatchObject({ canUpdate: true, desktop: true, offer });
+      expect((await handler(updateRequest("POST", GRANTED))).status).toBe(202);
+      expect(await read()).toMatchObject({ attempt: { phase: "starting", to: "9.9.9" } });
+      expect((await handler(updateRequest("POST", GRANTED))).status).toBe(202);
+      expect(askedReleases).toEqual(["9.9.9"]);
+
+      appUpdate = Option.some(said({ phase: "downloading", to: "9.9.9" }));
+      expect(await read()).toMatchObject({ canUpdate: true, attempt: { phase: "downloading" } });
+      appUpdate = Option.some(said({ phase: "interrupted", to: "9.9.9" }));
+      expect(await read()).toMatchObject({ canUpdate: false, reason: "unresolved" });
+      appUpdate = Option.none();
+    }),
+  );
+
+  it.live("installs only the release that was clicked", () =>
+    withHandler(async (handler) => {
+      askedReleases.length = 0;
+      appUpdate = Option.some({
+        version: 1,
+        type: "appUpdate",
+        canInstall: true,
+        offer: "9.9.9",
+        attempt: null,
+      });
+      const click = (body: string) =>
+        handler(
+          new Request("http://mesh.invalid/api/mesh/update", {
+            method: "POST",
+            headers: { [PEER_HEADER]: GRANTED, "content-type": "application/json" },
+            body,
+          }),
+        );
+      // The row showed 9.9.8, and the target has moved on: it says so and starts nothing.
+      const stale = await click(JSON.stringify({ release: "9.9.8" }));
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toMatchObject({ offer: { version: "9.9.9" } });
+      expect((await click("not json")).status).toBe(400);
+      expect(askedReleases).toEqual([]);
+      expect((await click(JSON.stringify({ release: "9.9.9" }))).status).toBe(202);
+      expect(askedReleases).toEqual(["9.9.9"]);
+      appUpdate = Option.none();
     }),
   );
 });

@@ -16257,6 +16257,7 @@
   "0f617530b2649b5d": "Avbryter installationen",
   "69c610cad71bf4d5": "Startar installationen",
   "dd3b83e636657ab8": ["Uppdatera ", ["name"]],
+  "fb2e501965e52b84": ["Uppdatera ", ["name"], " på ", ["machine"]],
   "94a0ee4100b8c7f5": ["Installera om ", ["name"]],
   "b262e505f1757e67": ["Installera ", ["name"]],
   "b66d68c080ce9070": "Avbryt installationen",
@@ -20830,6 +20831,32 @@
       "v": "v"
     }
   ],
+  "fe57c0564eb710ec": "En uppdatering slutfördes inte",
+  "f517868e2a71526d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Installerar en uppdatering…",
+        "other": ["Installerar ", ["count"], " uppdateringar…"]
+      }
+    ]
+  ],
+  "4da553d125503024": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 uppdatering tillgänglig",
+        "other": [["count"], " uppdateringar tillgängliga"]
+      }
+    ]
+  ],
+  "f3f22baf31970dcf": "Uppdateringar installerade",
+  "4beca993956cc147": "Uppdaterad",
+  "f2b2310fde237128": "Uppdatering tillgänglig",
+  "22524338ea705149": ["Försök igen: ", ["name"]],
+  "398d5661afdcf11f": ["Försök igen: ", ["name"], " på ", ["machine"]],
   "9153def84dc8aca3": "Startar uppdateringen…",
   "94642a0702f5276b": "Sparar utkast…",
   "51b5a21c59342147": "Bekräftar uppdateringen…",
@@ -20855,6 +20882,10 @@
   "0b637aca1a5a7c0b": "Väntar på att pågående sessioner ska avslutas…",
   "f0069d727b1ab87a": "Aktiverar…",
   "f28a71884ef49005": "Återställer…",
+  "59276bf993db0c3c": "Installationen slutfördes inte. Försök igen.",
+  "fd49c8d762c9806f": "Uppdateringen slutfördes inte. Kontrollera Noli på den datorn.",
+  "2668fe7996eabfd6": "Uppdateringen slutfördes inte. Försök igen.",
+  "9677cf6831437235": "Uppdatera Noli",
   "cba77c4627facf1f": "Månadspris för planen",
   "0f90fd428e5949d9": "Vad planen kostar per månad. Huvudboken jämför det med vad kontots turer skulle kosta till API-priser. Lämna tomt för att hoppa över.",
   "30813c599d67ccde": ["Använt ", ["amount"]],
@@ -22125,6 +22156,11 @@
   "f981bbbe8048c0db": "inga länkar",
   "0884cb572e2ae0e6": "Den servern släpper inte längre in den här enheten. Parkoppla den igen.",
   "a5e6f7fdded34621": ["Uppdaterar till Noli ", ["version"], "…"],
+  "2739c38e0b69a318": [
+    "Uppdateringen till Noli ",
+    ["version"],
+    " slutfördes inte. Öppna Noli på den datorn för att se varför."
+  ],
   "fbccdd822aec5d43": [
     "Uppdateringen till Noli ",
     ["version"],
@@ -22139,6 +22175,8 @@
   "04daf0e89c9c9ad8": "Den kan inte uppdatera sig själv härifrån.",
   "48129a6df6d000aa": ["Noli ", ["version"], " finns tillgänglig."],
   "2eb499c63d2792a1": "Uppdatera",
+  "deb118623531671e": ["Stäng meddelandet om ", ["name"]],
+  "64b5d5f5f6c00272": ["Stäng meddelandet om ", ["name"], " för ", ["machine"]],
   "2db632124d3dac19": "Parkopplade servrar",
   "500714a5493d315e": "Uppdatera varje parkopplad server som har en nyare Noli.",
   "4b615738deb70c94": "Uppdatera alla",

@@ -16367,6 +16367,7 @@
   "0f617530b2649b5d": "Cancelando instalação",
   "69c610cad71bf4d5": "Iniciando instalação",
   "dd3b83e636657ab8": ["Atualizar ", ["name"]],
+  "fb2e501965e52b84": ["Atualizar ", ["name"], " em ", ["machine"]],
   "94a0ee4100b8c7f5": ["Reinstalar ", ["name"]],
   "b262e505f1757e67": ["Instalar ", ["name"]],
   "b66d68c080ce9070": "Cancelar instalação",
@@ -20952,6 +20953,32 @@
       "v": "v"
     }
   ],
+  "fe57c0564eb710ec": "Uma atualização não foi concluída",
+  "f517868e2a71526d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Instalando uma atualização…",
+        "other": ["Instalando ", ["count"], " atualizações…"]
+      }
+    ]
+  ],
+  "4da553d125503024": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 atualização disponível",
+        "other": [["count"], " atualizações disponíveis"]
+      }
+    ]
+  ],
+  "f3f22baf31970dcf": "Atualizações instaladas",
+  "4beca993956cc147": "Atualizado",
+  "f2b2310fde237128": "Atualização disponível",
+  "22524338ea705149": ["Tentar novamente: ", ["name"]],
+  "398d5661afdcf11f": ["Tentar novamente: ", ["name"], " em ", ["machine"]],
   "9153def84dc8aca3": "Iniciando atualização…",
   "94642a0702f5276b": "Salvando rascunhos…",
   "51b5a21c59342147": "Confirmando a atualização…",
@@ -20977,6 +21004,10 @@
   "0b637aca1a5a7c0b": "Aguardando o fim das sessões em execução…",
   "f0069d727b1ab87a": "Ativando…",
   "f28a71884ef49005": "Revertendo…",
+  "59276bf993db0c3c": "A instalação não foi concluída. Tente novamente.",
+  "fd49c8d762c9806f": "A atualização não foi concluída. Verifique o Noli nessa máquina.",
+  "2668fe7996eabfd6": "A atualização não foi concluída. Tente novamente.",
+  "9677cf6831437235": "Atualizar o Noli",
   "cba77c4627facf1f": "Preço mensal do plano",
   "0f90fd428e5949d9": "Quanto este plano custa por mês. O registro compara com quanto os turnos da conta custariam a preços de API. Deixe vazio para ignorar.",
   "30813c599d67ccde": ["Usado ", ["amount"]],
@@ -22240,6 +22271,11 @@
   "f981bbbe8048c0db": "sem conexões",
   "0884cb572e2ae0e6": "Esse servidor não aceita mais este dispositivo. Pareie-o novamente.",
   "a5e6f7fdded34621": ["Atualizando para o Noli ", ["version"], "…"],
+  "2739c38e0b69a318": [
+    "A atualização para o Noli ",
+    ["version"],
+    " não foi concluída. Abra o Noli nessa máquina para ver o motivo."
+  ],
   "fbccdd822aec5d43": [
     "A atualização para o Noli ",
     ["version"],
@@ -22254,6 +22290,8 @@
   "04daf0e89c9c9ad8": "Ele não consegue se atualizar sozinho daqui.",
   "48129a6df6d000aa": ["O Noli ", ["version"], " está disponível."],
   "2eb499c63d2792a1": "Atualizar",
+  "deb118623531671e": ["Dispensar o aviso de ", ["name"]],
+  "64b5d5f5f6c00272": ["Dispensar o aviso de ", ["name"], " para ", ["machine"]],
   "2db632124d3dac19": "Servidores pareados",
   "500714a5493d315e": "Atualizar todos os servidores pareados que têm um Noli mais recente.",
   "4b615738deb70c94": "Atualizar todos",

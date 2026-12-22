@@ -13,6 +13,7 @@ import {
   MeshSessionRequest,
   type MeshStatus,
   type MeshStatusUpdate,
+  MeshUpdateRequest,
   MeshUpdateStatus,
   selectMeshProtocolVersion,
 } from "@noli/contracts";
@@ -95,6 +96,7 @@ const toStatus = (status: MeshControl.HelperStatus): MeshStatus => ({
 
 const decodeSessionGrant = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionGrant));
 const decodeSessionRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionRefusal));
+const encodeUpdateRequest = Schema.encodeSync(Schema.fromJsonString(MeshUpdateRequest));
 const decodeUpdateStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshUpdateStatus));
 const encodeSessionRequest = Schema.encodeSync(Schema.fromJsonString(MeshSessionRequest));
 // What this build speaks, and the icon this machine shows, sent to every paired server it opens a session on.
@@ -186,7 +188,10 @@ export class Mesh extends Context.Service<
     /** Whether a paired server can update itself, and how its update is going. */
     readonly updateStatus: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
     /** Tells a paired server to update itself; answers once its update has started. */
-    readonly requestUpdate: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
+    readonly requestUpdate: (
+      instanceId: string,
+      release?: string,
+    ) => Effect.Effect<MeshUpdateStatus, MeshError>;
     /**
      * The status now, then each change the helper reports. The helper is followed by one
      * long poll, and only while something consumes this or `waitStatus`.
@@ -471,8 +476,12 @@ const make = Effect.gen(function* () {
   );
 
   // Untraced: `updateStatus` and `requestUpdate` name the span.
-  const update = Effect.fnUntraced(function* (instanceId: string, method: "GET" | "POST") {
-    const response = yield* exchange(instanceId, method, MESH_UPDATE_PATH);
+  const update = Effect.fnUntraced(function* (
+    instanceId: string,
+    method: "GET" | "POST",
+    body?: string,
+  ) {
+    const response = yield* exchange(instanceId, method, MESH_UPDATE_PATH, body);
     // A 409 carries the status too: the server did not start an update, and the status says why.
     if (response.status === 200 || response.status === 202 || response.status === 409) {
       return yield* decodeUpdateStatus(response.body).pipe(
@@ -489,7 +498,7 @@ const make = Effect.gen(function* () {
     }
     return yield* response.status === 403
       ? new MeshError({
-          reason: "rejected",
+          reason: "chat_only",
           detail: "The paired server does not let this device update it.",
         })
       : response.status === 404
@@ -519,8 +528,12 @@ const make = Effect.gen(function* () {
     updateStatus: Effect.fn("Mesh.updateStatus")(function* (instanceId) {
       return yield* update(instanceId, "GET");
     }),
-    requestUpdate: Effect.fn("Mesh.requestUpdate")(function* (instanceId) {
-      return yield* update(instanceId, "POST");
+    requestUpdate: Effect.fn("Mesh.requestUpdate")(function* (instanceId, release) {
+      return yield* update(
+        instanceId,
+        "POST",
+        release === undefined ? undefined : encodeUpdateRequest({ release }),
+      );
     }),
   });
 });

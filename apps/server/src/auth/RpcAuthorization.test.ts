@@ -1,5 +1,6 @@
 import {
   AccountId,
+  clientRpcRequiredScopes,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -991,4 +992,15 @@ describe("scoped settings authorization", () => {
       expect(handled).toBe(1);
     }),
   );
+
+  it("asks for maintenance to update this server, and for access to update a paired one", () => {
+    for (const method of [WS_METHODS.meshRequestUpdate, WS_METHODS.meshUpdateStatus]) {
+      expect(clientRpcRequiredScopes(method, { release: "2.0.0" })).toEqual([
+        AuthEnvironmentMaintainScope,
+      ]);
+      expect(clientRpcRequiredScopes(method, { instanceId: "peer" })).toEqual([
+        AuthAccessWriteScope,
+      ]);
+    }
+  });
 });

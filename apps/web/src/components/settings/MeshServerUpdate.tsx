@@ -13,7 +13,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
-import { meshRequestUpdate, meshServerUpdateAtom } from "~/mesh/updates";
+import { followServerUpdate, meshRequestUpdate, meshServerUpdateAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
@@ -44,9 +44,18 @@ export function useMeshServerUpdate(environmentId: EnvironmentId) {
     setPending(true);
     const answers = await Promise.all(
       instanceIds.map(async (instanceId) => {
-        const result = await request({ environmentId, input: { instanceId } });
-        registry.refresh(meshServerUpdateAtom(environmentId, instanceId));
-        if (result._tag === "Success") return [instanceId, null] as const;
+        const update = meshServerUpdateAtom(environmentId, instanceId);
+        const shown = registry.get(update);
+        const release = AsyncResult.isSuccess(shown) ? shown.value.offer?.version : undefined;
+        const result = await request({
+          environmentId,
+          input: { instanceId, ...(release === undefined ? {} : { release }) },
+        });
+        if (result._tag === "Success") {
+          followServerUpdate(registry, environmentId, instanceId, result.value);
+          return [instanceId, null] as const;
+        }
+        registry.refresh(update);
         const error = Cause.squash(result.cause);
         return [
           instanceId,
@@ -86,7 +95,9 @@ export function MeshServerUpdateText({ result }: { readonly result: MeshServerUp
   if (attempt !== undefined) {
     return meshUpdateRunning(status)
       ? gt`Updating to Noli ${{ version: attempt.to }}…`
-      : gt`The update to Noli ${{ version: attempt.to }} did not finish. Run ${{ command: "noli update" }} on that machine to see why.`;
+      : status.desktop === true
+        ? gt`The update to Noli ${{ version: attempt.to }} did not finish. Open Noli on that machine to see why.`
+        : gt`The update to Noli ${{ version: attempt.to }} did not finish. Run ${{ command: "noli update" }} on that machine to see why.`;
   }
   // Without a newer version there is nothing to update, so why it can't is beside the point.
   if (offer === undefined) return null;
