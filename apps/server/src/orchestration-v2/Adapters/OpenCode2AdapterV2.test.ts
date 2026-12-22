@@ -2554,7 +2554,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
         samples,
         expected.map((sample) => ({
           type: "generation_sample.observed" as const,
-          driver: samples[0]!.driver,
+          driver: OPENCODE_PROVIDER,
           threadId: input.threadId,
           runId: input.runId,
           attemptId: input.attemptId,
