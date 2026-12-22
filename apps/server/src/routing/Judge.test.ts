@@ -69,6 +69,8 @@ const layerJudge = (
   usage: {
     readonly calls?: Array<JudgeUsage.JudgeCallRecord>;
     readonly tokens?: UsageTokenTotals;
+    /** Every account of the first judge is at its limit. */
+    readonly firstOut?: boolean;
   } = {},
 ) =>
   Judge.layer.pipe(
@@ -89,6 +91,17 @@ const layerJudge = (
                   selection.instanceId === "codex"
                     ? { ...selection, instanceId: codexAccount }
                     : selection,
+                ...(usage.firstOut === true && selection.model === "first"
+                  ? {
+                      route: {
+                        requestedInstanceId: selection.instanceId,
+                        accountId: AccountId.make("00000000-0000-4000-8000-000000000001"),
+                        schedule: "your_order" as const,
+                        reason: "soonest_available" as const,
+                        skipped: [],
+                      },
+                    }
+                  : {}),
               }),
           }),
         ),
@@ -113,7 +126,6 @@ const ask = (
   settings?: Parameters<typeof ServerSettings.layerTest>[0],
   budget: Duration.Duration = Duration.seconds(20),
   usage?: Parameters<typeof layerJudge>[2],
-  deadlinePolicy?: "source" | "budget",
 ) =>
   Effect.gen(function* () {
     const judge = yield* Judge.Judge;
@@ -122,7 +134,6 @@ const ask = (
       prompt: "Rename one variable.",
       outputSchema: Effort,
       budget,
-      ...(deadlinePolicy === undefined ? {} : { deadlinePolicy }),
     });
   }).pipe(Effect.provide(layerJudge(runner, settings, usage)));
 
@@ -163,7 +174,7 @@ it.effect("returns the opinion that arrives within the deadline", () =>
 
 describe("the answering source's deadline", () => {
   const cases = [
-    { instanceId: "claudeAgent-work", deadlineMs: 1000 },
+    { instanceId: "claudeAgent-work", deadlineMs: 2500 },
     { instanceId: "codex-work", deadlineMs: 2500 },
     { instanceId: "antigravity-work", deadlineMs: 4000 },
     // An endpoint account answers from its endpoint, as a text generator does.
@@ -218,47 +229,6 @@ describe("the answering source's deadline", () => {
       expect(yield* Fiber.join(fiber)).toMatchObject({ reason: "late", latencyMs: 1000 });
     }),
   );
-
-  // Auto's choice: a long prompt and a reasoned answer took Haiku 3 s warm, 7 s cold.
-  it.effect("waits a caller's whole budget when it asks outside a turn", () =>
-    Effect.gen(function* () {
-      const seen: Array<TextGenerationOperations.Request<Schema.Top>> = [];
-      const slow =
-        (delay: Duration.Duration): TextGenerationOperations.Runner =>
-        (request) => {
-          seen.push(request);
-          return Effect.sleep(delay).pipe(
-            Effect.andThen(
-              TextGenerationOperations.decodeJsonReply(request, "FakeJudge", '{"effort": "high"}'),
-            ),
-          );
-        };
-      const answered = yield* ask(
-        slow(Duration.seconds(7)),
-        judgeOn("claudeAgent-work"),
-        Duration.seconds(20),
-        undefined,
-        "budget",
-      ).pipe(Effect.forkChild);
-      yield* TestClock.adjust("7 seconds");
-      expect(yield* Fiber.join(answered)).toMatchObject({
-        _tag: "Opinion",
-        opinion: { effort: "high" },
-        latencyMs: 7000,
-      });
-      expect(seen[0]?.responseTimeout).toBe("20000 millis");
-
-      const late = yield* ask(
-        slow(Duration.seconds(21)),
-        judgeOn("claudeAgent-work"),
-        Duration.seconds(20),
-        undefined,
-        "budget",
-      ).pipe(Effect.forkChild);
-      yield* TestClock.adjust("20 seconds");
-      expect(yield* Fiber.join(late)).toMatchObject({ reason: "late", latencyMs: 20000 });
-    }),
-  );
 });
 
 it.effect("records each call in usage with its source, outcome, latency and tokens", () =>
@@ -278,7 +248,7 @@ it.effect("records each call in usage with its source, outcome, latency and toke
     const late = yield* ask(() => Effect.never, judgeOn("claudeAgent-work"), undefined, {
       calls,
     }).pipe(Effect.forkChild);
-    yield* TestClock.adjust("1 second");
+    yield* TestClock.adjust("2500 millis");
     yield* Fiber.join(late);
     expect(calls).toEqual([
       {
@@ -294,7 +264,7 @@ it.effect("records each call in usage with its source, outcome, latency and toke
         accountId: undefined,
         model: "model",
         outcome: "late",
-        latencyMs: 1000,
+        latencyMs: 2500,
         tokens: undefined,
       },
     ]);
@@ -350,3 +320,130 @@ it.effect("asks the judge role's model, else the text generation model", () =>
     });
   }),
 );
+
+describe("the fallback judge", () => {
+  const settings: Parameters<typeof ServerSettings.layerTest>[0] = {
+    accountRouting: {
+      roles: { judge: { instanceId: ProviderInstanceId.make("claudeAgent-work"), model: "first" } },
+      autoEffort: {
+        judgeFallback: { instanceId: ProviderInstanceId.make("codex-work"), model: "second" },
+      },
+    },
+  };
+  /** Each model answers after its delay, or fails at once. */
+  const sources =
+    (
+      delays: { readonly first: Duration.Input | "fails"; readonly second: Duration.Input },
+      asked: Array<string> = [],
+    ): TextGenerationOperations.Runner =>
+    (request) =>
+      Effect.suspend(() => {
+        const { model } = request.modelSelection;
+        asked.push(model);
+        const delay = model === "first" ? delays.first : delays.second;
+        if (delay === "fails") {
+          return Effect.fail(
+            new TextGenerationError({ operation: request.operation, detail: "Usage limit" }),
+          );
+        }
+        const text = `{"effort": "${model === "first" ? "low" : "high"}"}`;
+        return Effect.sleep(delay).pipe(
+          Effect.andThen(TextGenerationOperations.decodeJsonReply(request, "FakeJudge", text)),
+        );
+      });
+  const budget = Duration.seconds(4);
+
+  it.effect("is not asked when the judge answers in good time", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const fiber = yield* ask(
+        sources({ first: "1900 millis", second: "0 millis" }, asked),
+        settings,
+        budget,
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1900 millis");
+      expect(yield* Fiber.join(fiber)).toMatchObject({ opinion: { effort: "low" } });
+      expect(asked).toEqual(["first"]);
+    }),
+  );
+
+  it.effect("is asked at once when the judge cannot answer", () =>
+    Effect.gen(function* () {
+      const fiber = yield* ask(
+        sources({ first: "fails", second: "500 millis" }),
+        settings,
+        budget,
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("500 millis");
+      expect(yield* Fiber.join(fiber)).toMatchObject({
+        opinion: { effort: "high" },
+        source: { model: "second" },
+        latencyMs: 500,
+      });
+    }),
+  );
+
+  it.effect("is asked instead of a judge whose accounts are out, which alone still tries", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const instant = { first: "0 millis", second: "0 millis" } as const;
+      const withFallback = yield* ask(sources(instant, asked), settings, budget, {
+        firstOut: true,
+      });
+      expect(withFallback).toMatchObject({ source: { model: "second" } });
+      expect(asked).toEqual(["second"]);
+      // Text generation can still find another account or model for a lone judge.
+      const alone = {
+        accountRouting: { roles: { judge: settings!.accountRouting!.roles!.judge! } },
+      };
+      const lone = yield* ask(sources(instant, asked), alone, budget, { firstOut: true });
+      expect(lone).toMatchObject({ _tag: "Opinion", opinion: { effort: "low" } });
+    }),
+  );
+
+  it.effect("is asked beside a slow judge, and the first answer wins", () =>
+    Effect.gen(function* () {
+      const calls: Array<JudgeUsage.JudgeCallRecord> = [];
+      const fiber = yield* ask(
+        sources({ first: "10 seconds", second: "500 millis" }),
+        settings,
+        budget,
+        { calls },
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("2500 millis");
+      expect(yield* Fiber.join(fiber)).toMatchObject({
+        opinion: { effort: "high" },
+        latencyMs: 2500,
+      });
+      // Both calls spent allowance, so usage counts both.
+      expect(calls.map(({ model, outcome }) => [model, outcome]).toSorted()).toEqual([
+        ["first", "late"],
+        ["second", "opinion"],
+      ]);
+
+      const slowFirst = yield* ask(
+        sources({ first: "3 seconds", second: "10 seconds" }),
+        settings,
+        budget,
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("3 seconds");
+      expect(yield* Fiber.join(slowFirst)).toMatchObject({ opinion: { effort: "low" } });
+    }),
+  );
+
+  it.effect("never makes a turn wait past the budget", () =>
+    Effect.gen(function* () {
+      const fiber = yield* ask(
+        sources({ first: "10 seconds", second: "10 seconds" }),
+        settings,
+        budget,
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("4 seconds");
+      expect(yield* Fiber.join(fiber)).toMatchObject({
+        _tag: "NoOpinion",
+        reason: "late",
+        latencyMs: 4000,
+      });
+    }),
+  );
+});

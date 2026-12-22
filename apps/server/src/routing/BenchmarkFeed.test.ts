@@ -92,10 +92,8 @@ describe("BenchmarkFeed", () => {
         return { snapshot, checkedAt: yield* (yield* BenchmarkFeed.BenchmarkFeed).checkedAt };
       }).pipe(Effect.provide(BenchmarkFeed.layer.pipe(provide(baseDir))));
       expect(loaded.snapshot.snapshotId).toBe(provenance.snapshot_id);
-      expect(loaded.snapshot.records.length + loaded.snapshot.exclusions.length).toBe(
-        provenance.records,
-      );
-      expect(loaded.snapshot.records.length).toBeGreaterThan(0);
+      expect(loaded.snapshot.rowCount).toBe(provenance.records);
+      expect(loaded.snapshot.prices.length).toBeGreaterThan(0);
       expect(loaded.checkedAt).toBeUndefined();
       expect(NodeFS.existsSync(savedPath(baseDir))).toBe(false);
     }),

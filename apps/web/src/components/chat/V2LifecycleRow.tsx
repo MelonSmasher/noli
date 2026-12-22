@@ -31,7 +31,6 @@ import {
 import {
   ProviderDriverKind,
   type ModelSelection,
-  type OrchestrationV2AutoModelChoice,
   type OrchestrationV2ModelSwitch,
   type OrchestrationV2Notification,
   type OrchestrationV2RunFallback,
@@ -57,7 +56,6 @@ import {
   GitForkIcon,
   ListChecksIcon,
   MessageSquareIcon,
-  WandIcon,
 } from "lucide-react";
 import { GhostIcon } from "../brand/GhostIcon";
 
@@ -784,49 +782,6 @@ function selectionModelName(selection: ModelSelection, providers: ReadonlyArray<
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
   const model = provider?.models.find((candidate) => candidate.slug === selection.model);
   return model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
-}
-
-/** The model Auto chose for a thread's first turn and why, or why it used the default. Read-only. */
-export function AutoModelRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly autoModel: OrchestrationV2AutoModelChoice;
-}) {
-  const gt = useGT();
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ??
-    EMPTY_SERVER_PROVIDERS;
-  const model = selectionModelName(props.autoModel.selection, providers);
-  const fallbackReason = props.autoModel.fallbackReason;
-  if (props.autoModel.outcome === "selected") {
-    return (
-      <TimelineSystemDivider
-        label={gt`Auto chose ${{ model }}`}
-        icon={WandIcon}
-        detail={props.autoModel.reason ?? null}
-      />
-    );
-  }
-  return (
-    <TimelineSystemDivider
-      label={gt`Auto used the default, ${{ model }}`}
-      icon={WandIcon}
-      detail={
-        fallbackReason === undefined
-          ? null
-          : gt`${select(
-              { fallbackReason },
-              {
-                no_benchmark_data: "No benchmark data in this build",
-                no_candidates: "No measured model is available",
-                judge_no_opinion: "The judge's answer did not arrive or could not be read",
-                judge_invalid: "The judge gave an unusable answer",
-                choice_unavailable: "The chosen model became unavailable",
-                already_started: "The thread had already started",
-              },
-            )}`
-      }
-    />
-  );
 }
 
 /**

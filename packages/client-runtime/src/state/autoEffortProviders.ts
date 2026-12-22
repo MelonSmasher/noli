@@ -3,10 +3,7 @@ import { Atom } from "effect/reactivity";
 
 type ServerProviderEntry = ServerConfig["providers"][number];
 
-/**
- * Drops the Auto effort choice. While auto effort is off for a harness, Auto only sends the
- * model's default level, so it is not offered.
- */
+/** Drops the Auto effort choice, which only sends the model's default level while the setting is off. */
 function withoutAutoEffortChoice(provider: ServerProviderEntry): ServerProviderEntry {
   const models = modelsWithoutAuto(provider.models);
   // A folder's own models replace the machine's in its threads.
@@ -56,34 +53,22 @@ function modelsWithoutAuto(models: ServerProviderEntry["models"]): ServerProvide
   return changed ? stripped : models;
 }
 
-/** The environment's providers with the Auto effort choice dropped for harnesses that have auto effort off. */
+/** The environment's providers, without the Auto effort choice while its Labs setting is off. */
 export function autoEffortProvidersAtom(
   rawProvidersAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig["providers"] | null>,
   settingsValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig["settings"] | null>,
 ) {
-  const autoEffortEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make(
-      (get) => get(settingsValueAtom(environmentId))?.accountRouting.autoEffort.enabled ?? null,
-    ).pipe(
-      Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)),
-      Atom.withLabel(`environment-data:server:auto-effort-enabled:${environmentId}`),
-    ),
-  );
   return Atom.family((environmentId: EnvironmentId) => {
-    // Keeps each provider's identity while neither it nor the auto effort switches change.
-    let stripped = new WeakMap<ServerProviderEntry, ServerProviderEntry>();
-    let strippedFor: Readonly<Record<string, boolean>> | null = null;
+    // Keeps each provider's identity while it does not change.
+    const stripped = new WeakMap<ServerProviderEntry, ServerProviderEntry>();
+    const enabledAtom = Atom.make(
+      (get) => get(settingsValueAtom(environmentId))?.autoEffortEnabled === true,
+    ).pipe(Atom.withLabel(`environment-data:server:auto-effort-enabled:${environmentId}`));
     return Atom.make((get) => {
       const providers = get(rawProvidersAtom(environmentId));
-      const enabled = get(autoEffortEnabledAtom(environmentId));
-      if (providers === null) return null;
-      if (enabled !== strippedFor) {
-        stripped = new WeakMap();
-        strippedFor = enabled;
-      }
+      if (providers === null || get(enabledAtom)) return providers;
       let changed = false;
       const next = providers.map((provider) => {
-        if (enabled?.[provider.driver] === true) return provider;
         let shown = stripped.get(provider);
         if (shown === undefined) {
           shown = withoutAutoEffortChoice(provider);

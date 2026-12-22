@@ -78,7 +78,7 @@ What follows from this:
 | AR  | Account replication                                                                                     | L    | FJ, AC                                                  | 6.2            |
 | FB  | Fallback routing                                                                                        | M    | AC                                                      | 6.3            |
 | AE  | Auto effort                                                                                             | S    | JD                                                      | 6.4            |
-| AM  | Auto model selection                                                                                    | M    | AC, JD                                                  | 6.5            |
+| AM  | Auto model selection (removed 2026-12-22, section 6.5)                                                  | M    | AC, JD                                                  | 6.5            |
 | PW  | Prewalk                                                                                                 | M    | FB (shares the handoff path); JD for the automatic kind | 6.6            |
 | FG  | Forge on managed `gh` and `glab`                                                                        | L    | MT, AR                                                  | 7              |
 | RA  | Radio                                                                                                   | S    | B                                                       | 11.1           |
@@ -481,7 +481,7 @@ RoutingPolicy {
   switchBack: next_turn | when_available | never
   patience { maxWaitSeconds }
   chains: role -> { primary, effort, fallbacks[] }
-  autoEffort, autoModel, prewalk          (sections 6.4 to 6.6)
+  autoEffort, prewalk                     (sections 6.4 and 6.6)
 }
 ```
 
@@ -537,29 +537,19 @@ In Noli, `SwitchBack` and `RouterConfig::fallbacks` have no effect inside the ga
 - New `apps/server/src/routing/AutoEffort.ts`. For each new user turn it asks the `judge` role for `{effort, confidence}` through `TextGeneration.generate` (`TextGeneration.ts:80`), whose runner accepts an `outputSchema`.
 - Choices are the model's own levels, capped by a "highest automatic effort" setting.
 - Run it in the resolver of section 6.1, in parallel with the rest of turn setup. Record the resolved level on the run; the adapters already translate a level (`CodexAdapterV2.ts:984`, `ClaudeAdapterV2.ts:2723`).
-- Classify only new user-written tasks. Skip steering, acknowledgements and automatic continuations (OMP's rules).
-- Fail open: a timeout (4 s), an error or a malformed answer leaves the model's default level.
+- Classify only new user-written tasks. Skip steering and automatic continuations (OMP's rules).
+- Fail open: a late, failed or unsure answer keeps the thread's last automatic level, or the model's default on a first turn. A late or failed answer to a new task uses the higher of the two, so an outage cannot hold a thread on a low level. The judge reads only the new message, so "yes, go ahead" after a hard plan is unsure, and the hard plan's level is the right one.
+- **A Labs setting, off by default (owner, 2026-12-22).** `autoEffortEnabled` turns on everything the effort judge does: Auto effort as a level in the effort list, "Use as default effort" for new threads, the highest automatic level, the judge model and its fallback, and automatic prewalk (section 6.6). Off asks no judge. One switch covers every harness.
+- **Judge fallback (owner, 2026-12-22).** A second judge model is asked at once when the first cannot answer, and beside it after 2 s. A turn never waits more than 4 s in all.
+- A usage fallback to another model keeps Auto effort on the thread when that model offers it.
 
-**Risk.** Changing effort between turns must not restart the native session or discard the provider's prompt cache. Check what each adapter's `planSelectionTransition` returns for an effort-only change before shipping.
+**Checked 2026-12-22.** An effort change between turns keeps the whole prompt cache on Codex and on Claude, in every such change found in recorded sessions. A raised effort reaches a loaded Codex thread. Antigravity was not measured.
 
-### 6.5 Auto model selection (workstream AM)
+### 6.5 Auto model selection (workstream AM): removed
 
-Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark snapshot `noli:crates/noli-gateway/src/benchmarks/bundled/{models.json,provenance.json}` (464 KB) with `benchmarks/schema.rs`.
+**Removed 2026-12-22 (owner).** Noli shipped a port of Noli's auto model: a judge chose a model and an effort once per thread from the Pareto frontier of benchmark intelligence against task cost. The frontier was almost all small OpenAI models and the judge preferred the cheaper pair, so threads started on models the owner would not have chosen. The user picks the model; Auto effort (section 6.4) picks the level. An older client or thread that still names Auto runs on the default model.
 
-**What it does.** Once, before a thread's first launch, it chooses a model and an effort together:
-
-1. Candidates are models on signed-in accounts that have quota left and fit the task (context size, images). Claude Code's own shortcuts (`default`, `opus`) are not candidates (`auto_model.rs:123,300`).
-2. Build the Pareto frontier of intelligence against cost per task from the snapshot, at most 24 entries. Token prices are deliberately not used.
-3. A judge picks `{candidate, reason}` from the frontier, given at most 12 KiB of the task. Timeout 20 s.
-4. On any failure the thread uses the default selection.
-
-**In the fork.**
-
-- New `apps/server/src/routing/AutoModel.ts`, called by the resolver when a thread's selection is "Auto" and the thread has no run.
-- The result is stored as the thread's concrete selection, with the reason shown as a read-only timeline row. Later turns do not re-choose.
-- Add "Auto" to the model picker and a "use Auto for new threads" setting (Noli: `AutoModelPolicy{enabled, default_for_new_threads}`).
-- When Auto chose the effort, auto effort does not run on that first turn. Prewalk is off while a thread is on Auto (Noli's rule, `noli:app/src/lib/chat-defaults.ts:79`).
-- **The snapshot, as Noli does it (owner, 2026-12-12).** The fork commits Noli's bundled `models.json` and `provenance.json` byte for byte. It refreshes from `MelonSmasher/model-data` every 8 hours, checking the Ed25519 signature against the pinned key, and keeps the last good copy under the state directory (`noli:crates/noli-gateway/src/benchmarks/mod.rs`). A release build bundles the newest signed snapshot (`noli:app/scripts/benchmarks/prepare.ts`). That is one call-out, to `raw.githubusercontent.com`, on the outbound allowlist.
+- **The snapshot, as Noli does it (owner, 2026-12-12).** The fork commits Noli's bundled `models.json` and `provenance.json` byte for byte. It refreshes from `MelonSmasher/model-data` every 8 hours, checking the Ed25519 signature against the pinned key, and keeps the last good copy under the state directory (`noli:crates/noli-gateway/src/benchmarks/mod.rs`). A release build bundles the newest signed snapshot (`noli:app/scripts/benchmarks/prepare.ts`). That is one call-out, to `raw.githubusercontent.com`, on the outbound allowlist. Usage reads model prices from it, so it stays.
 
 ### 6.6 Prewalk (workstream PW)
 
@@ -574,7 +564,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
   2. When it ends with a proposed plan, the server dispatches the implementation turn on the target model with `sourcePlanRef` and an implementation checklist (`packages/provider-core/src/server/runtimeInstructions.ts`).
   3. Within one driver this is a model switch inside the session. Across drivers it is a transcript handoff, which costs a replay; default the target to the same driver.
 - **Settings:** `prewalk{enabled, from, into, auto: off | suggest | on}`. Noli's default target is `@smol`.
-- **Auto-prewalk:** the same judge call as auto effort, with OMP's three routes (`prewalk`, `primary`, `direct`), the 0.70 threshold, and fail open.
+- **Auto-prewalk:** set in Labs under Auto effort, and off with it: the same judge call as auto effort, with OMP's three routes (`prewalk`, `primary`, `direct`), the 0.70 threshold, and fail open.
 - **Manual selections win.** Choosing a model or effort during the handoff cancels it.
 - **Later, for Claude only:** switch model inside a running turn at the first edit, if the Agent SDK allows a model change on a live query `[INFERENCE]`. Spike S5.
 
@@ -582,7 +572,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
 
 ### 6.7 Judge calls (workstream JD)
 
-**The problem.** Auto effort, auto model selection, automatic prewalk, thread titles, commit messages and transcript clean-up each need one small model call. Through a vendor client, T3 starts a new client process for every call, with a 180 s timeout (`apps/server/src/textGeneration/ClaudeTextGeneration.ts:45,335-380`, `CodexTextGeneration.ts:41,341-377`). A judge that slow either delays every turn or always misses its deadline.
+**The problem.** Auto effort, automatic prewalk, thread titles, commit messages and transcript clean-up each need one small model call. Through a vendor client, T3 starts a new client process for every call, with a 180 s timeout (`apps/server/src/textGeneration/ClaudeTextGeneration.ts:45,335-380`, `CodexTextGeneration.ts:41,341-377`). A judge that slow either delays every turn or always misses its deadline.
 
 **Design.**
 
@@ -590,7 +580,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
 2. **One judge service**, `apps/server/src/routing/Judge.ts`, in front of `TextGeneration`. Every caller gives a deadline. A late or failed answer returns "no opinion", and the caller proceeds with its default.
 3. **A warm session per harness.** Keep one idle client session alive for judging and close it after a quiet period. A session that grows history is replaced after a fixed number of calls.
 4. **A second source: a managed API key.** T3 can generate text through a plain model API (`openaiCompatible`, `anthropic`: `apps/server/src/textGeneration/textGeneratorDrivers.ts:266-269`). Give the judge an API-key account from the vault, replicated like any other account. The routing policy's `judge` role says which source leads.
-5. **Deadlines come from the measurement.** The fixed 4 s in section 6.4 is replaced by what S14 finds: 1 s for a Claude source, 2.5 s for Codex, 4 s for Antigravity, keyed by the source that answers. The judge starts with the turn and runs while its session opens. The turn waits for the answer only until the source's deadline; past it, the turn proceeds at the default level. A session that is already open would otherwise drop nearly every answer, and auto effort is opt-in per harness, so this bounded wait is its accepted cost.
+5. **Deadlines come from the measurement.** The fixed 4 s in section 6.4 is replaced by what was measured: 2.5 s for a Claude source (`evals/auto-effort`, 2026-12-22; S14's 1 s dropped nearly half of its answers in use), and S14's 2.5 s for Codex and 4 s for Antigravity, keyed by the source that answers. The judge starts with the turn and runs while its session opens. The turn waits for the answer only until the source's deadline; past it, the turn proceeds at the level section 6.4 names. A session that is already open would otherwise drop nearly every answer, and Auto effort is opt-in, so this bounded wait is its accepted cost.
 6. **Cost is visible.** Judge calls spend subscription allowance. Record them under their own purpose in usage.
 
 If a harness cannot answer fast enough by either route, its automatic features stay off and Settings says why.

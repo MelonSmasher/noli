@@ -164,14 +164,12 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     reason: Schema.optional(Schema.String),
   }),
   /**
-   * A message accepted on Auto, held until Auto chooses. Every later message to the thread waits
-   * in one of these too, so the thread's effect order keeps them in send order.
+   * No longer written: a message held while Auto chose its model. One left by an older version is
+   * sent on the default model.
    */
   Schema.Struct({
     type: Schema.Literal("auto-model.dispatch"),
     command: Schema.toCodecJson(OrchestrationV2Command),
-    /** The thread's pick when the message was held; a different one later is the user's. */
-    threadSelection: Schema.optional(ModelSelection),
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
@@ -272,9 +270,6 @@ export interface EffectOutboxV2Shape {
   readonly listUnsettledSteerEffectIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
-  readonly listUnsettledAutoModelEffectIds: (
-    threadId: ThreadId,
-  ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
@@ -301,10 +296,10 @@ export interface EffectOutboxV2Shape {
   readonly claimNext: (input: {
     readonly workerId: string;
     readonly excludeRestartContinuations?: boolean;
-    readonly maxRunningModelCalls?: number;
+    readonly maxRunningTitleGenerations?: number;
   }) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
   readonly nextClaimableAt: (input?: {
-    readonly maxRunningModelCalls?: number;
+    readonly maxRunningTitleGenerations?: number;
   }) => Effect.Effect<Option.Option<DateTime.Utc>, EffectOutboxError>;
   readonly succeed: (input: {
     readonly effectId: string;
@@ -394,7 +389,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
     const claimableCandidatePredicate = (
       availableBefore?: string,
       excludeRestartContinuations = false,
-      maxRunningModelCalls?: number,
+      maxRunningTitleGenerations?: number,
     ) =>
       sql`
         ${
@@ -445,29 +440,16 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             )
         )
         AND ${
-          maxRunningModelCalls === undefined
+          maxRunningTitleGenerations === undefined
             ? sql`1 = 1`
             : sql`(
-                candidate.effect_type NOT IN ('thread-title.generate', 'auto-model.dispatch')
+                candidate.effect_type != 'thread-title.generate'
                 OR (
-                  (
-                    SELECT COUNT(*)
-                    FROM orchestration_v2_effect_outbox AS running_model_call
-                    WHERE running_model_call.status = 'running'
-                      AND running_model_call.effect_type IN
-                        ('thread-title.generate', 'auto-model.dispatch')
-                  ) < ${maxRunningModelCalls}
-                  -- Titles leave one of those slots to Auto's choice, which a new turn waits on.
-                  AND (
-                    candidate.effect_type != 'thread-title.generate'
-                    OR (
-                      SELECT COUNT(*)
-                      FROM orchestration_v2_effect_outbox AS running_title
-                      WHERE running_title.status = 'running'
-                        AND running_title.effect_type = 'thread-title.generate'
-                    ) < ${Math.max(1, maxRunningModelCalls - 1)}
-                  )
-                )
+                  SELECT COUNT(*)
+                  FROM orchestration_v2_effect_outbox AS running_title
+                  WHERE running_title.status = 'running'
+                    AND running_title.effect_type = 'thread-title.generate'
+                ) < ${maxRunningTitleGenerations}
               )`
         }
       `;
@@ -575,25 +557,6 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             Effect.map((rows) => rows.map(({ effect_id }) => effect_id)),
             Effect.mapError(
               (cause) => new EffectOutboxError({ operation: "list-unsettled-steers", cause }),
-            ),
-          ),
-      ),
-      listUnsettledAutoModelEffectIds: Effect.fn("EffectOutbox.listUnsettledAutoModelEffectIds")(
-        (threadId) =>
-          sql<{ readonly effect_id: string }>`
-            SELECT effect_id
-            FROM orchestration_v2_effect_outbox
-            WHERE thread_id = ${threadId}
-              AND status IN ('pending', 'running')
-              AND effect_type = 'auto-model.dispatch'
-            ORDER BY rowid ASC
-          `,
-        (effect) =>
-          effect.pipe(
-            NodeSqliteClient.readOnly,
-            Effect.map((rows) => rows.map(({ effect_id }) => effect_id)),
-            Effect.mapError(
-              (cause) => new EffectOutboxError({ operation: "list-unsettled-auto-model", cause }),
             ),
           ),
       ),
@@ -717,7 +680,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       ),
       // The worker polls for the next effect even when there is no work to claim.
       claimNext: Effect.fnUntraced(
-        function* ({ workerId, excludeRestartContinuations = false, maxRunningModelCalls }) {
+        function* ({ workerId, excludeRestartContinuations = false, maxRunningTitleGenerations }) {
           const now = yield* DateTime.now;
           const nowIso = DateTime.formatIso(now);
           // Idle claims return empty; tracing their full SQL on every poll overwhelms useful traces.
@@ -735,7 +698,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               WHERE ${claimableCandidatePredicate(
                 nowIso,
                 excludeRestartContinuations,
-                maxRunningModelCalls,
+                maxRunningTitleGenerations,
               )}
                 AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
               ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
@@ -770,11 +733,13 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         ),
       ),
       nextClaimableAt: Effect.fnUntraced(
-        function* ({ maxRunningModelCalls }: { readonly maxRunningModelCalls?: number } = {}) {
+        function* ({
+          maxRunningTitleGenerations,
+        }: { readonly maxRunningTitleGenerations?: number } = {}) {
           const rows = yield* sql<{ readonly available_at: string | null }>`
             SELECT MIN(candidate.available_at) AS available_at
             FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(undefined, false, maxRunningModelCalls)}
+            WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations)}
           `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
           const availableAt = rows[0]?.available_at;
           if (availableAt === undefined || availableAt === null) return Option.none();

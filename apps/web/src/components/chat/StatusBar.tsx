@@ -96,7 +96,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
   const gt = useGT();
   const glyph = resolveEffortGlyph(effort.descriptor, effort.current);
   const tooltip = effort.auto
-    ? gt`Effort: ${{ level: effort.label }}, chosen by Auto`
+    ? gt`Effort: ${{ level: effort.label }}, chosen by Auto effort`
     : gt`Effort: ${{ level: effort.label }}`;
   return (
     <SharedTooltipTrigger

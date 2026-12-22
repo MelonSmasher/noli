@@ -8,6 +8,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Switch } from "../ui/switch";
+import { AutoEffortRow } from "./AutoEffortSettings";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
 import {
@@ -37,6 +38,7 @@ export function LabsSettingsPanel() {
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
+        <AutoEffortRow />
         <BackgroundCompactionRow />
         <McpGatewayRow />
         <SimlockHostsRow />

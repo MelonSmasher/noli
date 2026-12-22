@@ -152,6 +152,7 @@ describe("policy field registry", () => {
       "hiddenThreadTags",
       "hideTaggedThreads",
       "threadGroupsEnabled",
+      "autoEffortEnabled",
       "workflowsEnabled",
       "workflowSkippedRunsKept",
       "promptSuggestionsEnabled",

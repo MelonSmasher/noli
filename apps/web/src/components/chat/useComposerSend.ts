@@ -16,7 +16,6 @@ import {
   planningEdits,
   readPlanFirstArm,
 } from "./planFirstArms";
-import { clearAutoModel, readAutoModelPick } from "./autoModelPicks";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -35,7 +34,6 @@ import {
 import { isUsageLimitsCommand } from "@noli/shared/usageLimits";
 import { isSkillReloadCommand } from "@noli/client-runtime/providerSkills";
 import {
-  AUTO_MODEL_SELECTION,
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
   DEFAULT_MODEL,
@@ -1017,17 +1015,10 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
-    // Auto chooses a new thread's model on the server, from data only some builds carry.
     const sendConfig = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
-    const autoModel =
-      isLocalDraftThread &&
-      multipleModelSelections === null &&
-      readAutoModelPick(routeThreadKey) &&
-      sendConfig?.autoModel === true;
     const arm = readPlanFirstArm(routeThreadKey);
     const planFirstArm =
       arm !== undefined &&
-      !autoModel &&
       multipleModelSelections === null &&
       canSendPlanFirst(
         ctxSelectedModelSelection.instanceId,
@@ -1653,7 +1644,7 @@ export function useComposerSend(input: ComposerSendInput) {
                     createThread: {
                       projectId: activeProject.id,
                       title,
-                      modelSelection: autoModel ? AUTO_MODEL_SELECTION : threadCreateModelSelection,
+                      modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
                       branch: activeThreadBranch,
@@ -1709,7 +1700,7 @@ export function useComposerSend(input: ComposerSendInput) {
               ),
             }),
           },
-          modelSelection: autoModel ? AUTO_MODEL_SELECTION : ctxSelectedModelSelection,
+          modelSelection: ctxSelectedModelSelection,
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
@@ -1767,7 +1758,6 @@ export function useComposerSend(input: ComposerSendInput) {
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
         if (planFirstArm !== undefined) disarmPlanFirst(routeThreadKey, planFirstArm);
-        if (autoModel) clearAutoModel(routeThreadKey);
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);

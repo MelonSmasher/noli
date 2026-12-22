@@ -384,9 +384,9 @@ describe("ServerSettings.accountRouting, the routing policy", () => {
       switchBack: "when_available",
       roles: {},
       prewalk: { auto: "off" },
-      autoEffort: { enabled: {}, maxEffort: "xhigh" },
-      autoModel: { forNewThreads: false },
+      autoEffort: { forNewThreads: false, maxEffort: "xhigh" },
     });
+    expect(decodeServerSettings({}).autoEffortEnabled).toBe(false);
   });
 
   it("decodes the account routing settings saved before the policy grew", () => {
@@ -402,6 +402,18 @@ describe("ServerSettings.accountRouting, the routing policy", () => {
       roles: {},
     });
     expect(fallbackModelChain(settings)).toEqual([fallback]);
+  });
+
+  it("drops the per-provider switches and Auto model saved before Auto effort moved to Labs", () => {
+    const { accountRouting, autoEffortEnabled } = decodeServerSettings({
+      accountRouting: {
+        autoEffort: { enabled: { codex: true }, maxEffort: "high" },
+        autoModel: { forNewThreads: true },
+      },
+    });
+    expect(autoEffortEnabled).toBe(false);
+    expect(accountRouting.autoEffort).toEqual({ forNewThreads: false, maxEffort: "high" });
+    expect(accountRouting).not.toHaveProperty("autoModel");
   });
 
   it("decodes the Lowest cost schedule", () => {

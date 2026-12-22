@@ -60,6 +60,7 @@ export const FLEET_PORTABLE_SETTINGS = [
   "hiddenThreadTags",
   "hideTaggedThreads",
   "threadGroupsEnabled",
+  "autoEffortEnabled",
   "workflowsEnabled",
   "workflowSkippedRunsKept",
   "promptSuggestionsEnabled",

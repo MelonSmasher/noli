@@ -8,7 +8,6 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@noli/contracts";
 import { T, useGT, plural, part } from "gt-react";
-import { RouteIcon } from "lucide-react";
 import { createContext, memo, type ReactNode, useRef, useState } from "react";
 import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -127,8 +126,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
-  /** Offers Auto above the list, where the server chooses the model; `picked` shows it chosen. */
-  autoModel?: { readonly picked: boolean; readonly onPick: () => void };
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -136,9 +133,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const [planning, setPlanning] = useState(false);
   if (planning && !props.planningFor) setPlanning(false);
   const gt = useGT();
-  const fixedTriggerLabel = props.autoModel?.picked
-    ? gt({ context: "model picker choice where the server chooses the model" })`Auto`
-    : props.triggerLabel;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
@@ -290,7 +284,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt`Choose models`
     : undefined;
   const triggerTooltipContent = [
-    fixedTriggerLabel ?? allModelNames ?? triggerLabel,
+    props.triggerLabel ?? allModelNames ?? triggerLabel,
     props.triggerDetail,
     shortcutLabel,
   ]
@@ -301,7 +295,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     { render: () => runAccountDetail, contentKey: runAccountDetail, side: "top" },
     !isMenuOpen && runAccountDetail !== null,
   );
-  const triggerText = fixedTriggerLabel ?? multipleLabel ?? triggerTitle;
+  const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
   const triggerTextProps = {
     className: cn(
       "min-w-0 flex-1 overflow-hidden truncate",
@@ -356,27 +350,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const contents = (
     <>
-      {props.autoModel ? (
-        <button
-          type="button"
-          data-model-picker-auto
-          aria-pressed={props.autoModel.picked}
-          onClick={() => {
-            if (props.disabled) return;
-            props.autoModel?.onPick();
-            setIsMenuOpen(false);
-          }}
-          className="flex w-full items-baseline gap-2 border-b border-border/70 px-3 py-2 text-start text-sm outline-none hover:bg-accent focus-visible:bg-accent aria-pressed:bg-accent"
-        >
-          <span className="inline-flex shrink-0 items-center gap-1.5 font-medium">
-            <RouteIcon aria-hidden className="size-4" />
-            {gt({ context: "model picker choice where the server chooses the model" })`Auto`}
-          </span>
-          <span className="min-w-0 truncate text-muted-foreground text-xs">
-            {gt`Chooses a model and effort for this task`}
-          </span>
-        </button>
-      ) : null}
       {props.effortColumn ? (
         <DockedPickerContext value={{ modelLabel: triggerTitle }}>
           <div className="flex max-h-(--available-height) flex-col">
@@ -434,7 +407,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             ref={triggerRef}
             {...runAccountTooltip}
             aria-label={[
-              props.triggerAriaLabel ?? fixedTriggerLabel ?? allModelNames ?? triggerLabel,
+              props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
               props.triggerDetail,
               runAccountDetail,
             ]
@@ -472,7 +445,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         <span
           className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
         >
-          {selectedEntries && fixedTriggerLabel === undefined ? (
+          {selectedEntries && props.triggerLabel === undefined ? (
             <span
               data-chat-provider-model-picker-icon
               className="flex shrink-0 items-center -space-x-1"
@@ -500,7 +473,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 </span>
               ) : null}
             </span>
-          ) : iconEntry && (fixedTriggerLabel === undefined || runAccountEntry) ? (
+          ) : iconEntry && (props.triggerLabel === undefined || runAccountEntry) ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
             <span data-chat-provider-model-picker-icon className="contents">
               <ProviderInstanceIcon
@@ -519,8 +492,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 )}
               />
             </span>
-          ) : props.autoModel?.picked ? (
-            <RouteIcon aria-hidden className="size-4 shrink-0" />
           ) : null}
           {props.isComposerOwned ? (
             <span {...triggerTextProps}>{triggerText}</span>
@@ -533,7 +504,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </SharedTooltipTrigger>
           )}
           {props.triggerSuffix}
-          {selectedModel?.isUnavailable && !selectedEntries && fixedTriggerLabel === undefined ? (
+          {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>
             </Badge>

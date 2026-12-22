@@ -2589,8 +2589,6 @@ export const layerWsRpc = (
           secretReferences: true,
           secretRequestReferences: true,
           ...((yield* testDriversEnabled) ? { testDrivers: true } : {}),
-          // Every build bundles a verified benchmark snapshot, so Auto model can always choose.
-          autoModel: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
             tanstackSource: featureFlags.tanstackSource,

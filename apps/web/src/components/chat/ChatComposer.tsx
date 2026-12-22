@@ -3260,7 +3260,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         providerCatalogPending={providerCatalogPending}
         isSendBusy={isSendBusy}
         multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
-        newThread={routeKind === "draft"}
         multipleModelSelections={multipleModelSelections}
         onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
         selectedModelSelection={selectedModelSelection}

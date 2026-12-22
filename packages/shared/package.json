@@ -120,6 +120,10 @@
       "types": "./src/projectMonogram.ts",
       "import": "./src/projectMonogram.ts"
     },
+    "./autoEffort": {
+      "types": "./src/autoEffort.ts",
+      "import": "./src/autoEffort.ts"
+    },
     "./model": {
       "types": "./src/model.ts",
       "import": "./src/model.ts"

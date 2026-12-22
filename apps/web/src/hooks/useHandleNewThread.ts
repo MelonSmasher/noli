@@ -1,7 +1,6 @@
 import {
   scopedProjectKey,
   scopeProjectRef,
-  scopedThreadKey,
   scopeThreadRef,
 } from "@noli/client-runtime/environment";
 import {
@@ -21,7 +20,7 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { newDraftId, newThreadId } from "../lib/utils";
-import { pickAutoModel } from "../components/chat/autoModelPicks";
+import { seedDefaultAutoEffort } from "../lib/seedDraftModelSelection";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -342,6 +341,7 @@ export function createNewThreadHandler(router: AnyRouter) {
               replaceOptions: true,
             });
           }
+          seedDefaultAutoEffort(emptyStoredDraftThread.draftId, projectRef);
         }
         // Remapping physical projects clears workspace context; preserve the branch and worktree.
         setLogicalProjectDraftThreadId(
@@ -435,13 +435,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
       }
-      // "Auto for new threads", where this build can choose a model.
-      if (
-        targetServerSettings.accountRouting.autoModel.forNewThreads &&
-        environmentServerConfigs.get(projectRef.environmentId)?.autoModel === true
-      ) {
-        pickAutoModel(scopedThreadKey(scopeThreadRef(projectRef.environmentId, threadId)));
-      }
+      seedDefaultAutoEffort(draftId, projectRef);
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
       await router.navigate({

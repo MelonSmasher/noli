@@ -1,6 +1,6 @@
 /**
- * Benchmark measurements for Auto model, decoded from the publisher's signed document (port plan
- * §6.5). The build bundles Noli's pinned copy; `BenchmarkFeed.ts` keeps it fresh.
+ * Model list prices from the publisher's signed benchmark document (port plan §6.5), which usage
+ * reads. The build bundles Noli's pinned copy; `BenchmarkFeed.ts` keeps it fresh.
  */
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Ed25519 verification has no Effect API.
 import * as NodeCrypto from "node:crypto";
@@ -20,34 +20,8 @@ export const BENCHMARK_PUBLISHER_KEY_HEX =
 export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 const MAX_RECORDS = 2048;
 
-/** Labs whose first-party models a harness runs. Other labs' rows stay excluded. */
-export type BenchmarkFamily = "anthropic" | "openai" | "gemini";
-const LAB_FAMILIES: Readonly<Record<string, BenchmarkFamily>> = {
-  anthropic: "anthropic",
-  openai: "openai",
-  google: "gemini",
-};
-
-export type BenchmarkEffort = "low" | "medium" | "high" | "xhigh";
-const EFFORTS: ReadonlyArray<string> = ["low", "medium", "high", "xhigh"];
-// OpenAI's `persistent` is its Max. Max is never an Auto candidate, so a row for either is
-// excluded the same way, and a model's `max` and `persistent` rows both stay out.
-const MAX_EFFORTS: ReadonlyArray<string> = ["max", "persistent"];
-
-/** One exact measured configuration. `effort` null is the publisher's nonreasoning `none`. */
-export interface BenchmarkRecord {
-  readonly id: string;
-  readonly family: BenchmarkFamily;
-  /** The publisher's model id, with and without dots for version separators. */
-  readonly upstreamModels: ReadonlyArray<string>;
-  readonly effort: BenchmarkEffort | null;
-  /** Intelligence index points times 1000; higher is better. */
-  readonly intelligenceMilli: number;
-  /** Measured benchmark task cost in USD times 1,000,000; not token prices. */
-  readonly costPerTaskMicros: number;
-  readonly estimated: boolean;
-  readonly deprecated: boolean;
-}
+/** Labs whose first-party models a harness runs; no other lab's price is read. */
+const PRICED_LABS: ReadonlyArray<string> = ["anthropic", "openai", "google"];
 
 /** A first-party model's published list prices in USD per million tokens; null when unpublished. */
 export interface FeedPrice {
@@ -60,9 +34,8 @@ export interface FeedPrice {
 
 export interface BenchmarkSnapshot {
   readonly snapshotId: string;
-  readonly records: ReadonlyArray<BenchmarkRecord>;
-  /** Rows kept out of `records`, and why. */
-  readonly exclusions: ReadonlyArray<{ readonly id: string; readonly reason: string }>;
+  /** Every row in the document, priced or not. */
+  readonly rowCount: number;
   /** Sorted by model; a model whose rows disagree on price is left out. */
   readonly prices: ReadonlyArray<FeedPrice>;
 }
@@ -159,8 +132,6 @@ export function decodeBenchmarkDocument(
     return invalid("benchmark models are empty or exceed bounds");
   }
   const ids = new Set<string>();
-  const records: Array<BenchmarkRecord> = [];
-  const exclusions: Array<{ id: string; reason: string }> = [];
   // null marks a model whose rows disagree on price.
   const prices = new Map<string, FeedPrice | null>();
   for (const raw of rows as ReadonlyArray<Row>) {
@@ -169,26 +140,15 @@ export function decodeBenchmarkDocument(
     ids.add(id);
     const datasetFamily = text(raw, "family", 256);
     const lab = text(raw, "lab", 128);
-    const originalEffort = text(raw, "effort", 64);
-    for (const flag of ["estimated", "deprecated", "open"]) {
-      if (typeof raw[flag] !== "boolean") invalid("benchmark record has invalid flags");
-    }
-    const intelligence = metric(raw, "intelligence", 1000);
-    const cost = metric(raw, "cost", 1_000_000);
-    const estimated = raw.estimated === true;
-    const deprecated = raw.deprecated === true;
-    const effort =
-      originalEffort === "none"
-        ? null
-        : EFFORTS.includes(originalEffort)
-          ? (originalEffort as BenchmarkEffort)
-          : undefined;
-    const family = isIdentifier(datasetFamily, 256) ? LAB_FAMILIES[lab] : undefined;
     const inputPerMillion = price(raw, "inputPrice");
     const outputPerMillion = price(raw, "outputPrice");
     const cacheReadPerMillion = price(raw, "cacheReadPrice");
     const cacheWritePerMillion = price(raw, "cacheWritePrice");
-    if (family !== undefined && (inputPerMillion !== null || outputPerMillion !== null)) {
+    if (
+      PRICED_LABS.includes(lab) &&
+      isIdentifier(datasetFamily, 256) &&
+      (inputPerMillion !== null || outputPerMillion !== null)
+    ) {
       for (const model of upstreamModels(datasetFamily)) {
         const held = prices.get(model);
         prices.set(
@@ -210,44 +170,10 @@ export function decodeBenchmarkDocument(
         );
       }
     }
-    const reason = deprecated
-      ? "deprecated"
-      : estimated
-        ? "estimated_measurement"
-        : intelligence === null || cost === null
-          ? "missing_measurement"
-          : MAX_EFFORTS.includes(originalEffort)
-            ? "max_effort"
-            : effort === undefined
-              ? "unsupported_effort"
-              : family === undefined
-                ? "unmapped_exact_identity"
-                : undefined;
-    if (
-      reason !== undefined ||
-      family === undefined ||
-      effort === undefined ||
-      intelligence === null ||
-      cost === null
-    ) {
-      exclusions.push({ id, reason: reason ?? "unmapped_exact_identity" });
-      continue;
-    }
-    records.push({
-      id,
-      family,
-      upstreamModels: upstreamModels(datasetFamily),
-      effort,
-      intelligenceMilli: Math.round(intelligence * 1000),
-      costPerTaskMicros: Math.round(cost * 1_000_000),
-      estimated,
-      deprecated,
-    });
   }
   return {
     snapshotId: `sha256-${NodeCrypto.createHash("sha256").update(bytes).digest("hex")}`,
-    records: records.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-    exclusions,
+    rowCount: rows.length,
     prices: [...prices.values()]
       .filter((entry): entry is FeedPrice => entry !== null)
       .toSorted((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0)),
@@ -281,7 +207,7 @@ export const benchmarkProvenance = (
   signature_algorithm: "Ed25519",
   canonicalization: "js-sorted-keys-v1",
   published_ms: null,
-  records: snapshot.records.length + snapshot.exclusions.length,
+  records: snapshot.rowCount,
 });
 
 /** Decodes the bundled pair: the signed document, and the provenance that pins its SHA-256. */
