@@ -6,7 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "./Migrations.ts";
+import { runMigrations } from "./NoliMigrations.ts";
 
 const latestMigrationId = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
