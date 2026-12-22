@@ -122,7 +122,6 @@ it("drops a client message's server-only routing records but keeps its Plan firs
       count: 1,
       to: selection,
     },
-    autoModel: { selection, outcome: "selected", reason: "Forged" },
     prewalk: {
       phase: "implement",
       from: selection,
@@ -137,7 +136,6 @@ it("drops a client message's server-only routing records but keeps its Plan firs
   });
   expect(stamped).toMatchObject({ createdBy: "user", creationSource: "web", planFirst: true });
   expect(stamped).not.toHaveProperty("fallback");
-  expect(stamped).not.toHaveProperty("autoModel");
   expect(stamped).not.toHaveProperty("prewalk");
 });
 

@@ -53,7 +53,6 @@ import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import {
   AccountSwitchRow,
-  AutoModelRow,
   FallbackRow,
   FreshSessionRow,
   ModelSwitchRow,
@@ -335,7 +334,6 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   const fallback = item?.type === "user_message" ? item.fallback : undefined;
   const prewalk = item?.type === "user_message" ? item.prewalk : undefined;
-  const autoModel = item?.type === "user_message" ? item.autoModel : undefined;
   const run =
     item === undefined ? undefined : ctx.runs.find((candidate) => candidate.id === item.runId);
   // A moved turn repeats the prompt above it, so only the row saying where it moved shows.
@@ -356,9 +354,6 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
           environmentId={ctx.activeThreadEnvironmentId}
           instanceId={run.providerInstanceId}
         />
-      ) : null}
-      {autoModel ? (
-        <AutoModelRow environmentId={ctx.activeThreadEnvironmentId} autoModel={autoModel} />
       ) : null}
       {prewalk ? (
         <PrewalkRow

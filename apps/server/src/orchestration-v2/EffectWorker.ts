@@ -760,7 +760,7 @@ export const layerExecutor: Layer.Layer<
               );
           case "auto-model.dispatch":
             return threads
-              .runAutoModelDispatch({ effectId: effect.id, request: effect.request })
+              .dispatchHeldMessage({ effectId: effect.id, command: effect.request.command })
               .pipe(
                 Effect.mapError(
                   (cause) =>
@@ -844,11 +844,11 @@ type ClaimFilter = Omit<Parameters<EffectOutbox.EffectOutboxV2Shape["claimNext"]
 export interface OrchestrationEffectWorkerV2Shape {
   readonly awaitWork: Effect.Effect<void>;
   readonly runOnce: (input?: {
-    readonly maxRunningModelCalls?: number;
+    readonly maxRunningTitleGenerations?: number;
   }) => Effect.Effect<boolean, OrchestrationEffectWorkerError>;
   readonly runRecoveryOnce: Effect.Effect<boolean, OrchestrationEffectWorkerError>;
   readonly nextClaimableAt: (input?: {
-    readonly maxRunningModelCalls?: number;
+    readonly maxRunningTitleGenerations?: number;
   }) => Effect.Effect<Option.Option<DateTime.Utc>, OrchestrationEffectWorkerError>;
   readonly drain: (maxEffects?: number) => Effect.Effect<number, OrchestrationEffectWorkerError>;
 }
@@ -1137,9 +1137,8 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
       const livenessPollIntervalMs = Number.isFinite(requestedLivenessPollIntervalMs)
         ? Math.max(1, Math.floor(requestedLivenessPollIntervalMs))
         : DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS;
-      // Model calls (titles for minutes, Auto's choice up to its judge budget) leave a worker for
-      // turn work; titles also leave one of theirs to Auto's choice.
-      const claimLimits = concurrency > 1 ? { maxRunningModelCalls: concurrency - 1 } : {};
+      // Title generation can run for minutes; leave at least one worker free for turn work.
+      const claimLimits = concurrency > 1 ? { maxRunningTitleGenerations: concurrency - 1 } : {};
       // Notifications wake promptly; availableAt persists retry timing, and liveness polling recovers missed wakeups.
       const runWorker = Effect.gen(function* () {
         while (true) {

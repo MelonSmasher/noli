@@ -42,7 +42,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { OrchestrationV2AccountRoute } from "./accountRouting.ts";
-import { OrchestrationV2AutoModelChoice, OrchestrationV2RunAutoEffort } from "./autoSelection.ts";
+import { OrchestrationV2RunAutoEffort } from "./autoSelection.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
@@ -1057,8 +1057,6 @@ export const OrchestrationV2Run = Schema.Struct({
   accountRoute: Schema.optional(OrchestrationV2AccountRoute),
   /** Set when the selection asked for `auto` effort: the level sent, and why. */
   autoEffort: Schema.optional(OrchestrationV2RunAutoEffort),
-  /** Set on a thread's first run when its selection was Auto. */
-  autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
   /** Set on a run that re-sends a failed run's turn elsewhere. */
   fallback: Schema.optional(OrchestrationV2RunFallback),
   /** Set on both runs of a prewalk. */
@@ -2322,8 +2320,6 @@ export const OrchestrationV2TurnItem = Schema.Union([
     modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
     /** The turn moved here from a failed run; clients show a quiet row instead of the prompt again. */
     fallback: Schema.optional(OrchestrationV2RunFallback),
-    /** Auto chose this thread's model before its first turn; clients show a quiet reason row. */
-    autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
     prewalk: Schema.optional(OrchestrationV2RunPrewalk),
   }),
   Schema.Struct({
@@ -3397,7 +3393,6 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     attachments: Schema.Array(ChatAttachment),
     modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
     fallback: Schema.optional(OrchestrationV2RunFallback),
-    autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
     prewalk: Schema.optional(OrchestrationV2RunPrewalk),
   }),
   Schema.Struct({
@@ -3945,8 +3940,6 @@ export const OrchestrationV2Command = Schema.Union([
         senderThreadId: Schema.optional(ThreadId),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
         planFirst: Schema.optional(Schema.Literal(true)),
-        /** What Auto chose for the thread's model, when the thread's selection was Auto. */
-        autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
       }),
     ),
@@ -4237,8 +4230,6 @@ export const OrchestrationV2Command = Schema.Union([
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     /** Server only: re-sends a failed run's turn on the selection the fallback worker chose. */
     fallback: Schema.optional(OrchestrationV2RunFallback),
-    /** Server only: what Auto chose before the thread's first launch. */
-    autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
     /** Plan first: this turn plans in plan mode, then the server sends its implementation. */
     planFirst: Schema.optional(Schema.Literal(true)),
     /** Server only: the implementation turn of a prewalk, or a fallback re-sending its plan turn. */

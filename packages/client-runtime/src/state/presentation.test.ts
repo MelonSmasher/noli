@@ -95,7 +95,7 @@ describe("environment summary subscriptions", () => {
 });
 
 describe("providers by environment", () => {
-  it("offers Auto effort only for harnesses that have it on, as the picker reads this map", () => {
+  it("offers Auto effort only while its setting is on, as the picker reads this map", () => {
     const { configs, full, registry } = harness();
     const levels = [{ id: AUTO_EFFORT_CHOICE_ID }, { id: "high" }];
     const provider = (driver: string) => ({
@@ -106,20 +106,18 @@ describe("providers by environment", () => {
         },
       ],
     });
-    registry.set(configs(FIRST), {
-      ...config(),
-      providers: [provider("codex"), provider("opencode")],
-      settings: { accountRouting: { autoEffort: { enabled: { codex: true } } } },
-    } as unknown as ServerConfig);
-
-    const offered = registry
-      .get(full.providersByEnvironmentAtom)
-      .get(FIRST)
-      ?.map(({ models }) => {
-        const descriptor = models[0]?.capabilities?.optionDescriptors?.[0];
-        return descriptor?.type === "select" ? descriptor.options.map(({ id }) => id) : [];
-      });
-    expect(offered).toEqual([[AUTO_EFFORT_CHOICE_ID, "high"], ["high"]]);
+    const offered = (autoEffortEnabled: boolean) => {
+      registry.set(configs(FIRST), {
+        ...config(),
+        providers: [provider("codex")],
+        settings: { autoEffortEnabled },
+      } as unknown as ServerConfig);
+      const descriptor = registry.get(full.providersByEnvironmentAtom).get(FIRST)?.[0]?.models[0]
+        ?.capabilities?.optionDescriptors?.[0];
+      return descriptor?.type === "select" ? descriptor.options.map(({ id }) => id) : [];
+    };
+    expect(offered(false)).toEqual(["high"]);
+    expect(offered(true)).toEqual([AUTO_EFFORT_CHOICE_ID, "high"]);
   });
 });
 

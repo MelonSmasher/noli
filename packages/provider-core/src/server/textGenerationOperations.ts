@@ -336,8 +336,8 @@ const invalidSelection = (cause: unknown) =>
   new TextGenerationError({ operation: "judge", detail: "Invalid model selection.", cause });
 
 /**
- * A judge on warm sessions, one idle session for one source and account. A session is opened
- * for a model selection; another selection retires it. Opening and each call run in the session's
+ * A judge on warm sessions for one source and account. A session is opened for a model selection;
+ * two can stay open, for a judge and its fallback, and a third ends them. Opening and each call run in the session's
  * own fibers, so a caller's deadline never interrupts them: a missed call still leaves the session
  * warm for the next one. Sessions close with the scope this is made in, or on `close`.
  */
@@ -390,7 +390,10 @@ export const makeWarmJudge = Effect.fn("makeWarmJudge")(function* (
   });
   const ask = Effect.fn("WarmJudge.ask")(function* (key: string, prompt: string) {
     const stale = Array.from(yield* RcMap.keys(sessions)).filter((other) => other !== key);
-    yield* Effect.forEach(stale, (other) => RcMap.invalidate(sessions, other), { discard: true });
+    // A judge and its fallback can be two models of one account; both stay warm.
+    if (stale.length > 1) {
+      yield* Effect.forEach(stale, (other) => RcMap.invalidate(sessions, other), { discard: true });
+    }
     return yield* Effect.gen(function* () {
       const entry = yield* RcMap.get(sessions, key);
       entry.calls += 1;

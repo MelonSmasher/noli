@@ -1,9 +1,4 @@
-import {
-  AUTO_MODEL_SELECTION,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RoutingPolicy,
-} from "@noli/contracts";
+import { ProviderDriverKind, ProviderInstanceId, RoutingPolicy } from "@noli/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -24,12 +19,11 @@ const council = {
 };
 
 describe("roleActionBlocks", () => {
-  it("lets review inherit the main model, but not Auto or nothing", () => {
+  it("lets review inherit the main model, but not nothing", () => {
     const review = (roles: object, defaultModelSelection: typeof main | null) =>
       roleActionBlocks({ policy: decodePolicy({ roles }), defaultModelSelection, providers })
         .review;
     expect(review({}, main)).toBeNull();
-    expect(review({}, AUTO_MODEL_SELECTION)).toBe("review-unset");
     expect(review({}, null)).toBe("review-unset");
     expect(review({ review: main }, null)).toBeNull();
   });

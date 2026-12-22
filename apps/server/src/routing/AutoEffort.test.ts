@@ -111,7 +111,6 @@ const autoSelection = (instanceId: ProviderInstanceId, optionId: string): ModelS
 const input = (overrides: Partial<AutoEffortInput> = {}): AutoEffortInput => ({
   selection: autoSelection(codexInstance, "reasoningEffort"),
   task: { text: "Fix the race in the session cache.", imageCount: 0 },
-  autoModelTurn: false,
   previousLevel: undefined,
   projectId: null,
   ...overrides,
@@ -262,7 +261,7 @@ describe("resolveAutoEffort", () => {
     }),
   );
 
-  it.effect("rates only new user tasks and never Auto model's first turn", () =>
+  it.effect("rates only new user tasks", () =>
     Effect.gen(function* () {
       const { asked, layer } = judging(opinion("xhigh", 1));
       const automatic = yield* resolveAutoEffort(
@@ -270,15 +269,29 @@ describe("resolveAutoEffort", () => {
         providers,
         enabled,
       ).pipe(layer);
-      const firstTurn = yield* resolveAutoEffort(
-        input({ autoModelTurn: true }),
-        providers,
-        enabled,
-      ).pipe(layer);
       expect(asked).toEqual([]);
-      expect(automatic.record?.reason).toBe("not_a_new_task");
-      expect(firstTurn.record?.reason).toBe("auto_model_first_turn");
-      expect(sent(firstTurn.selection, "reasoningEffort")).toBe("medium");
+      expect(automatic.record).toMatchObject({ level: "medium", reason: "not_a_new_task" });
+    }),
+  );
+
+  // regression: "Yes, go ahead." after a hard plan rates low without confidence, and ran at the default.
+  it.effect("keeps the thread's last level when nothing rated the turn", () =>
+    Effect.gen(function* () {
+      const levelAfter = (
+        overrides: Partial<AutoEffortInput>,
+        verdict: Judge.JudgeVerdict<object> | null,
+      ) =>
+        resolveAutoEffort(input({ previousLevel: "xhigh", ...overrides }), providers, enabled).pipe(
+          judging(verdict).layer,
+          Effect.map((result) => sent(result.selection, "reasoningEffort")),
+        );
+      expect(yield* levelAfter({}, opinion("low", 0.3))).toBe("xhigh");
+      expect(yield* levelAfter({}, null)).toBe("xhigh");
+      expect(yield* levelAfter({ task: undefined }, null)).toBe("xhigh");
+      // A rated new task moves down as well as up.
+      expect(yield* levelAfter({}, opinion("low", 0.95))).toBe("low");
+      // A level the model no longer offers is not kept.
+      expect(yield* levelAfter({ previousLevel: "max" }, null)).toBe("medium");
     }),
   );
 
@@ -334,11 +347,9 @@ describe("resolveAutoEffort", () => {
         ]),
       ];
       const selection = autoSelection(instance, "variant");
-      const unsure = yield* resolveAutoEffort(
-        input({ selection, previousLevel: "high" }),
-        openCode,
-        enabled,
-      ).pipe(judging(null).layer);
+      const unsure = yield* resolveAutoEffort(input({ selection }), openCode, enabled).pipe(
+        judging(null).layer,
+      );
       expect(sent(unsure.selection, "variant")).toBe(DEFAULT_VARIANT_CHOICE_ID);
 
       // A folder's config can redefine the model, and the turn offers that folder's levels.
@@ -531,6 +542,11 @@ describe("newUserTask", () => {
       autoEffort: { optionId: "reasoningEffort", level: "high", reason: "judged" },
     });
     expect(previousAutoLevel([previous], run())).toBe("high");
+    // Another account serves the same model.
+    const elsewhere = { ...run().modelSelection, instanceId: claudeInstance };
+    expect(previousAutoLevel([previous], run({ modelSelection: elsewhere }))).toBe("high");
+    const otherModel = { ...run().modelSelection, model: "other" };
+    expect(previousAutoLevel([previous], run({ modelSelection: otherModel }))).toBeUndefined();
     expect(
       previousAutoLevel([{ ...previous, autoEffort: undefined } as OrchestrationV2Run], run()),
     ).toBeUndefined();
@@ -590,7 +606,7 @@ describe("AutoEffort.beginStartingRun", () => {
   };
 
   /**
-   * Auto effort on for Codex, and automatic prewalk in `prewalkAuto`; the real judge asks a
+   * Auto effort on, and automatic prewalk in `prewalkAuto`; the real judge asks a
    * source that gives `answer` after `answerAfter`.
    */
   const layer = (
@@ -600,6 +616,7 @@ describe("AutoEffort.beginStartingRun", () => {
       readonly answer?: string;
       readonly prewalkAuto?: "on" | "suggest";
       readonly prewalkFrom?: ModelSelection;
+      readonly autoEffortEnabled?: boolean;
     } = {},
   ) =>
     layerAutoEffort.pipe(
@@ -653,17 +670,16 @@ describe("AutoEffort.beginStartingRun", () => {
       ),
       Layer.provide(
         ServerSettings.layerTest({
-          accountRouting: {
-            autoEffort: { enabled: { [ProviderDriverKind.make("codex")]: true } },
-            ...(options.prewalkAuto === undefined
+          autoEffortEnabled: options.autoEffortEnabled ?? true,
+          accountRouting:
+            options.prewalkAuto === undefined
               ? {}
               : {
                   prewalk: {
                     auto: options.prewalkAuto,
                     ...(options.prewalkFrom === undefined ? {} : { from: options.prewalkFrom }),
                   },
-                }),
-          },
+                },
         }),
       ),
     );
@@ -769,4 +785,50 @@ describe("AutoEffort.beginStartingRun", () => {
       ),
     );
   });
+
+  it.effect("asks nothing while the Labs setting is off, automatic prewalk included", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("0 millis");
+      expect(settled?.autoEffort).toMatchObject({ level: "medium", reason: "disabled" });
+      expect(settled?.prewalk).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        layer(written, "1 second", {
+          answer: routedAnswer(0.9),
+          prewalkAuto: "on",
+          autoEffortEnabled: false,
+        }),
+      ),
+    );
+  });
+
+  // regression: with switch back "never", a fallback left the thread on one fixed level.
+  it.effect("keeps Auto effort through a fallback to a model that offers it", () =>
+    Effect.gen(function* () {
+      const autoEffort = yield* AutoEffort;
+      const thread = autoSelection(codexInstance, "reasoningEffort");
+      const ranOn = {
+        instanceId: claudeInstance,
+        model: "model",
+        options: [
+          { id: "effort", value: "high" },
+          { id: "fastMode", value: true },
+        ],
+      };
+      expect(yield* autoEffort.keepThroughFallback({ thread, ranOn })).toEqual({
+        record: { optionId: "effort", level: "high", reason: "not_a_new_task" },
+        picked: {
+          ...ranOn,
+          options: [
+            { id: "fastMode", value: true },
+            { id: "effort", value: AUTO_EFFORT_CHOICE_ID },
+          ],
+        },
+      });
+      const without = { ...ranOn, model: "no-levels" };
+      expect(yield* autoEffort.keepThroughFallback({ thread, ranOn: without })).toBeUndefined();
+      expect(yield* autoEffort.keepThroughFallback({ thread: ranOn, ranOn })).toBeUndefined();
+    }).pipe(Effect.provide(layer([], "1 second"))),
+  );
 });

@@ -1,3 +1,4 @@
+import { withDefaultAutoEffort } from "@noli/shared/autoEffort";
 import type { EnvironmentThreadShell } from "@noli/client-runtime/state/shell";
 import type { UnifiedSettings } from "@noli/contracts";
 import { useMessages } from "gt-react";
@@ -6,7 +7,6 @@ import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraf
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { disarmPlanFirst } from "./planFirstArms";
-import { clearAutoModel } from "./autoModelPicks";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
@@ -149,8 +149,6 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   ) => {
     if (!activeThread) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
-    // Picking a model, even the one Auto would fall back to, is a choice Auto no longer makes.
-    clearAutoModel(routeThreadKey);
     const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
     const resolvedDriverKind = entry?.driver ?? null;
     if (
@@ -230,10 +228,14 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
-    const nextModelSelection: ModelSelection =
+    const pickedSelection: ModelSelection =
       pickOptions !== undefined && pickOptions.length > 0
         ? { instanceId, model: resolvedModel, options: [...pickOptions] }
         : { instanceId, model: resolvedModel };
+    // A new thread keeps Auto effort as its default across model picks.
+    const nextModelSelection = isLocalDraftThread
+      ? withDefaultAutoEffort(pickedSelection, settings, providerStatuses)
+      : pickedSelection;
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
       hasStartedSession: activeRuntime !== null,
       supportsProviderSwitchingViaHandoff,
@@ -254,7 +256,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       explicit: true,
       replaceOptions: true,
     });
-    setStickyComposerModelSelection(nextModelSelection);
+    setStickyComposerModelSelection(pickedSelection);
     // A manual pick wins over Plan first: it disarms the next turn and cancels an open handoff.
     disarmPlanFirst(routeThreadKey);
     if (openPrewalkRunId !== null && !isLocalDraftThread) {

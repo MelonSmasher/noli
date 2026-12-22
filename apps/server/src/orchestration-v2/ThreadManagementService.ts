@@ -10,7 +10,6 @@ import type {
   ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
 import {
-  AUTO_MODEL_INSTANCE_ID,
   type ChatAttachment,
   CommandId,
   isDelegatedAppThread,
@@ -40,6 +39,7 @@ import {
   ProviderInstanceId,
   type ProviderSessionId,
   resolveProjectProviderInstanceEnabled,
+  RETIRED_AUTO_MODEL_INSTANCE_ID,
   RunId,
   type ScheduledTaskId,
   ThreadId,
@@ -110,7 +110,7 @@ export function withCreationProvenance(
     }
     case "message.dispatch": {
       // Only the server moves a turn, records what Auto chose, or sends a plan's implementation.
-      const { fallback: _fallback, autoModel: _autoModel, prewalk: _prewalk, ...rest } = command;
+      const { fallback: _fallback, prewalk: _prewalk, ...rest } = command;
       return { ...rest, ...provenance };
     }
     case "runtime-request.respond":
@@ -585,8 +585,7 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
   readonly getThreadEventSequence: Orchestrator.OrchestratorV2["Service"]["getThreadEventSequence"];
-  readonly runAutoModelDispatch: Orchestrator.OrchestratorV2["Service"]["runAutoModelDispatch"];
-  readonly awaitAutoModelDispatch: Orchestrator.OrchestratorV2["Service"]["awaitAutoModelDispatch"];
+  readonly dispatchHeldMessage: Orchestrator.OrchestratorV2["Service"]["dispatchHeldMessage"];
   readonly recoverDelegatedTask: Orchestrator.OrchestratorV2["Service"]["recoverDelegatedTask"];
   readonly cancelDelegatedTask: Orchestrator.OrchestratorV2["Service"]["cancelDelegatedTask"];
   readonly delegatedTaskResultPending: Orchestrator.OrchestratorV2["Service"]["delegatedTaskResultPending"];
@@ -679,8 +678,8 @@ const make = Effect.gen(function* () {
             : serverSettings.getSettings.pipe(
                 Effect.orDie,
                 Effect.flatMap((current) =>
-                  // Auto is no instance of its own; it chooses among the enabled ones.
-                  input.instanceId === AUTO_MODEL_INSTANCE_ID ||
+                  // An older client's Auto is no instance; dispatch replaces it with the default model.
+                  input.instanceId === RETIRED_AUTO_MODEL_INSTANCE_ID ||
                   resolveProjectProviderInstanceEnabled(current, input.projectId, input.instanceId)
                     ? Effect.void
                     : new ThreadManagementProviderInstanceDisabledError({
@@ -1013,19 +1012,6 @@ const make = Effect.gen(function* () {
       createdBy: input.createdBy,
       creationSource: input.creationSource,
     });
-    // A message sent on Auto is accepted before its run exists; this agent-facing call reports
-    // the run, so it waits for Auto's choice. The sender's receipt above did not.
-    if (
-      !dispatched.storedEvents.some(({ event }) => event.type === "run.created") &&
-      dispatched.storedEvents.some(
-        ({ event }) =>
-          event.type === "message.updated" &&
-          event.payload.id === input.messageId &&
-          event.payload.runId === null,
-      )
-    ) {
-      yield* orchestrator.awaitAutoModelDispatch(input.threadId);
-    }
     const projection = yield* getProjectThreadRecords(input, ["runs", "messages", "turnItems"], {
       messageIds: [input.messageId],
       runForMessageId: input.messageId,
@@ -2251,8 +2237,7 @@ const make = Effect.gen(function* () {
     settleThread,
     interruptThread,
     stopDelegatedTasks,
-    runAutoModelDispatch: orchestrator.runAutoModelDispatch,
-    awaitAutoModelDispatch: orchestrator.awaitAutoModelDispatch,
+    dispatchHeldMessage: orchestrator.dispatchHeldMessage,
     stopWorkflow,
     forceStopThread,
     awaitBackgroundTasks,

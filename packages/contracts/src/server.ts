@@ -1124,8 +1124,6 @@ export const ServerConfig = Schema.Struct({
   secretRequestReferences: Schema.optionalKey(Schema.Boolean),
   /** The server builds test-only drivers (Local ACP), so Add provider may offer them. */
   testDrivers: Schema.optionalKey(Schema.Boolean),
-  /** This build has the benchmark data Auto chooses a model from, so clients may offer Auto. */
-  autoModel: Schema.optionalKey(Schema.Boolean),
   scratchWorkspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),
   newProjectsRoot: Schema.optionalKey(TrimmedNonEmptyString),
   /**

@@ -656,6 +656,15 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta workflow durable runs automation steps schedule webhook folder")],
   },
   {
+    id: "auto-effort",
+    title: msg("Auto effort"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta automatic effort reasoning level judge model fallback default prewalk plan first"),
+    ],
+  },
+  {
     id: "workflow-skipped-runs",
     title: msg("Skipped runs kept"),
     to: "/settings/labs",
@@ -1239,7 +1248,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     searchTerms: [
       msg(
-        "accounts schedule your order one at a time balanced expiring soonest api key fallback judge review council role models",
+        "accounts schedule your order one at a time balanced expiring soonest api key fallback review council role models",
       ),
     ],
     providerSettingsOnly: true,

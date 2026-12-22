@@ -1,5 +1,5 @@
 /**
- * The live benchmark snapshot for Auto model (port plan §6.5), after Noli's
+ * The live benchmark snapshot usage prices read (port plan §6.5), after Noli's
  * `noli-gateway/src/benchmarks/mod.rs`. Startup prefers the last good copy saved under the state
  * directory, else the bundled pair. `layerRefresh` checks the publisher every 8 hours plus jitter: a
  * valid document replaces the snapshot and is saved; any failure keeps the current one.
