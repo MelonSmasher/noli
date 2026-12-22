@@ -237,3 +237,31 @@ it.effect.each([
     Effect.provideService(SpawnExecutableResolution, onPath),
   ),
 );
+
+it.effect.each([
+  { answer: "gitlab.com\n", host: "gitlab.com" },
+  // With GITLAB_HOST set, glab repeats it as written, and may add an update notice.
+  { answer: "https://Lab.example.test:8443/\n\nA new version", host: "lab.example.test:8443" },
+  { answer: "", host: "gitlab.com" },
+  { answer: "not a host\n", host: null },
+] as const)("reads glab's default publish server from $answer", ({ answer, host }) =>
+  Effect.gen(function* () {
+    const discovery = yield* GitLabSourceControlProvider.makeDiscovery.pipe(
+      Effect.provide(
+        testSourceControlHost({
+          process: {
+            run: ({ args }) =>
+              args.join(" ") === "config get host"
+                ? Effect.succeed(processOutput(answer))
+                : Effect.die("unexpected glab command"),
+          },
+        }),
+      ),
+    );
+    if (discovery.type !== "managed-cli") return assert.fail("expected a managed CLI");
+    assert.strictEqual(yield* discovery.defaultPublishHost!("/repo"), host);
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provideService(SpawnExecutableResolution, onPath),
+  ),
+);

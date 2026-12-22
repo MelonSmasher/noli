@@ -76,6 +76,8 @@ export type SourceControlManagedCliDiscoverySpec = SourceControlDiscoverySpecBas
   readonly type: "managed-cli";
   readonly probe: (cwd: string) => Effect.Effect<SourceControlProviderDiscoveryItem>;
   readonly publishHosts?: (cwd: string) => Effect.Effect<ReadonlyArray<string>>;
+  /** The server suggested for a checkout whose remotes name none. */
+  readonly defaultPublishHost?: (cwd: string) => Effect.Effect<string | null>;
   /** A hostless CLI probe can report a different login from the one used for a named write. */
   readonly probeHost?: (
     cwd: string,

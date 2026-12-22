@@ -383,6 +383,62 @@ it.effect(
     }),
 );
 
+it.effect("suggests the GitLab server the checkout belongs to, and still offers the others", () =>
+  Effect.gen(function* () {
+    const hosts = ["gitlab.com", "work.example.test", "lab.example.test"];
+    const auth = (host: string) => ({
+      status: "authenticated" as const,
+      account: Option.some("me@" + host),
+      host: Option.some(host),
+      detail: Option.none<string>(),
+    });
+    const offered = Effect.fnUntraced(function* (
+      remotes: ReadonlyArray<string>,
+      defaultHost: string | null,
+    ) {
+      const registry = yield* makeRegistry({
+        remotes: remotes.map((url, index) => ({ name: "remote-" + index, url })),
+        discovery: [
+          {
+            ...managedCli("gitlab", () => Effect.succeed(null)),
+            probe: () =>
+              Effect.succeed({
+                kind: kind("gitlab"),
+                label: "GitLab",
+                installHint: "Install glab",
+                status: "available" as const,
+                version: Option.none(),
+                detail: Option.none(),
+                auth: auth(hosts[0]!),
+              }),
+            publishHosts: () => Effect.succeed(hosts),
+            defaultPublishHost: () => Effect.succeed(defaultHost),
+            probeHost: (_, host) => Effect.succeed({ auth: auth(host) }),
+          },
+        ],
+      });
+      const items = (yield* registry.discover.pipe(
+        Effect.provideService(SourceControlProviderRegistry.publishCheckout, "/work"),
+      )).filter((item) => item.kind === "gitlab");
+      assert.isTrue(items.every((item) => item.publishRevision !== undefined));
+      return items.map((item) => Option.getOrThrow(item.auth.host));
+    });
+    const work = "git@work.example.test:team/app.git";
+    assert.deepEqual(yield* offered([work], "lab.example.test"), [
+      "work.example.test",
+      "lab.example.test",
+      "gitlab.com",
+    ]);
+    // Without remotes, glab's own default; without either, the order is left alone.
+    assert.equal((yield* offered([], "lab.example.test"))[0], "lab.example.test");
+    assert.deepEqual(yield* offered([], null), hosts);
+    // Remotes that disagree, or a server nobody is signed in to, suggest nothing.
+    const other = "https://gitlab.com/team/app.git";
+    assert.deepEqual(yield* offered([work, other], null), hosts);
+    assert.deepEqual(yield* offered(["git@elsewhere.example.test:a/b.git"], null), hosts);
+  }),
+);
+
 it.effect("confirms each Forgejo publish destination with its own account", () =>
   Effect.gen(function* () {
     const hosts = ["forge.example.test", "forge.example.test:8443"];

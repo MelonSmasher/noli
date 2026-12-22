@@ -99,6 +99,15 @@ export class SourceControlProviderRegistry extends Context.Service<
   }
 >()("noli/sourceControl/SourceControlProviderRegistry") {}
 
+/** Puts a host's destinations first: the dialog suggests the first ready one, the user confirms. */
+const suggestHost =
+  (items: ReadonlyArray<SourceControlProviderDiscoveryItem>) => (host: string | null) => {
+    if (host === null) return items;
+    const matches = (item: SourceControlProviderDiscoveryItem) =>
+      Number(Option.contains(item.auth.host, host));
+    return items.toSorted((a, b) => matches(b) - matches(a));
+  };
+
 function unsupportedProvider(
   kind: SourceControlProviderKind,
 ): SourceControlProvider.SourceControlProvider["Service"] {
@@ -452,6 +461,17 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
             ),
         ).pipe(Effect.map(({ provider }) => (provider ? { ...context, provider } : context)));
 
+  /** The one host all of a checkout's remotes name, or null when there is no such host. */
+  const checkoutRemoteHost = Effect.fn("SourceControlProviderRegistry.checkoutRemoteHost")(
+    function* (cwd: string) {
+      const handle = yield* vcsRegistry.resolve({ cwd });
+      const { remotes } = yield* handle.driver.listRemotes(cwd);
+      const hosts = new Set(remotes.map(({ url }) => parseGitRemoteHost(url)?.host ?? null));
+      return hosts.size === 1 ? [...hosts][0]! : null;
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   const detectProviderContext = Effect.fn("SourceControlProviderRegistry.detectProviderContext")(
     (cwd: string) =>
       vcsRegistry.resolve({ cwd }).pipe(
@@ -643,7 +663,14 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
                     { concurrency: 2 },
                   );
                   const ready = additional.flat();
-                  if (ready.length) return primary.publishRevision ? [primary, ...ready] : ready;
+                  if (ready.length) {
+                    const rows = primary.publishRevision ? [primary, ...ready] : ready;
+                    if (rows.length === 1 || !spec.defaultPublishHost) return rows;
+                    return yield* forPublish(spec.kind, cwd, spec.defaultPublishHost(cwd)).pipe(
+                      Effect.provideService(repositoryOwner, owner),
+                      Effect.map(suggestHost(rows)),
+                    );
+                  }
                 }
                 return [primary];
               }),
@@ -651,6 +678,10 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
             ),
           ),
           Effect.map((groups) => groups.flat()),
+          Effect.zipWith(
+            typeof checkout === "string" ? checkoutRemoteHost(checkout) : Effect.succeed(null),
+            (items, host) => suggestHost(items)(host),
+          ),
           // A CLI installed or signed in since the last check may claim a remote no forge claimed.
           Effect.tap((items) => {
             if (profile || checkout) return Effect.void;
