@@ -25,7 +25,6 @@ import { resolveEffortGlyph } from "./runEffort";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { formatStatusBarClock, type StatusBarModel } from "./StatusBar.logic";
 import { StatusBarHostMetrics, useHostMetricsTier } from "./StatusBarHostMetrics";
-import { StatusBarTrace } from "./StatusBarTrace";
 
 /** Context meter width in braille cells: 32 columns, about 3% a column. */
 const CONTEXT_METER_CELLS = 16;
@@ -42,7 +41,6 @@ function ActivitySegment(props: {
   readonly activity: StatusBarModel["activity"];
   readonly workStartedAt: string | null;
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef | null;
   readonly offscreen: boolean;
 }) {
   const gt = useGT();
@@ -89,9 +87,6 @@ function ActivitySegment(props: {
             !hidden && !props.offscreen,
           )}
         />
-      ) : null}
-      {startedAt !== null && props.threadRef !== null ? (
-        <StatusBarTrace threadRef={props.threadRef} live={!hidden && !props.offscreen} />
       ) : null}
     </SharedTooltipTrigger>
   );
@@ -350,7 +345,7 @@ function costFormatter(
   return formatter;
 }
 
-/** The latest response's output rate, beside the turn clock and trace it describes. */
+/** The latest response's output rate, beside the turn clock. */
 function ThroughputSegment({ tokensPerSecond }: { readonly tokensPerSecond: number }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -487,7 +482,7 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
 export function StatusBar(props: {
   readonly model: StatusBarModel;
   readonly environmentId: EnvironmentId;
-  /** The open thread, for the output trace; null for a draft. */
+  /** The open thread, for its rate and cost; null for a draft. */
   readonly threadRef?: ScopedThreadRef | null;
   readonly onCompact: (() => void) | null;
   readonly compactDisabled: boolean;
@@ -514,7 +509,6 @@ export function StatusBar(props: {
         activity={model.activity}
         workStartedAt={model.workStartedAt}
         environmentId={props.environmentId}
-        threadRef={props.threadRef ?? null}
         offscreen={props.offscreen}
       />
       {stats.tokensPerSecond === null ? null : (
