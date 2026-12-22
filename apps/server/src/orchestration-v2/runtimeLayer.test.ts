@@ -27,6 +27,7 @@ import * as PrewalkWorker from "./PrewalkWorker.ts";
 import * as AccountResolverTestkit from "../routing/AccountResolver.testkit.ts";
 import * as AccountCooldowns from "../routing/AccountCooldowns.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
+import { previousAutoLevel } from "../routing/AutoEffort.ts";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -38,6 +39,7 @@ import {
   AccountId,
   type AccountRecord,
   accountInstanceId,
+  AUTO_EFFORT_CHOICE_ID,
   type ApplicationStoredEvent,
   type ServerProvider,
   CheckpointId,
@@ -66,6 +68,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  withAutoEffortChoice,
 } from "@noli/contracts";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -6280,6 +6283,16 @@ const claudeAccountInstance = (id: AccountId) => {
     orchestrationAdapter: { ...claudeProviderInstance.orchestrationAdapter, instanceId },
   } satisfies ProviderInstance;
 };
+const claudeEffort = {
+  optionDescriptors: [
+    withAutoEffortChoice({
+      id: "effort",
+      label: "Effort",
+      type: "select",
+      options: ["low", "medium", "high"].map((id) => ({ id, label: id })),
+    }),
+  ],
+};
 const claudeAccountSnapshot = (id: AccountId) =>
   ({
     instanceId: accountInstanceId(id),
@@ -6291,8 +6304,8 @@ const claudeAccountSnapshot = (id: AccountId) =>
     auth: { status: "authenticated" },
     checkedAt: "2026-12-12T12:00:00.000Z",
     models: [
-      { slug: anyClaude.model, name: "Opus" },
-      { slug: otherClaudeModel, name: "Sonnet" },
+      { slug: anyClaude.model, name: "Opus", capabilities: claudeEffort },
+      { slug: otherClaudeModel, name: "Sonnet", capabilities: claudeEffort },
     ],
     slashCommands: [],
     skills: [],
@@ -7276,6 +7289,59 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       assert.equal(woken.modelSelection.model, picked.model);
       const { thread } = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(thread.modelSelection, picked);
+    }),
+  );
+
+  // regression: the wake ran at the moved run's level as if someone had picked it.
+  it.effect("a wake after a move to another model leaves the thread's automatic effort alone", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
+      yield* settings.updateSettings({
+        fallbackModelSelection: {
+          instanceId: anyClaude.instanceId,
+          model: otherClaudeModel,
+          options: [{ id: "effort", value: "low" }],
+        },
+      });
+      yield* Effect.addFinalizer(() =>
+        settings.updateSettings({ fallbackModelSelection: null }).pipe(Effect.orDie),
+      );
+      const auto = { ...anyClaude, options: [{ id: "effort", value: AUTO_EFFORT_CHOICE_ID }] };
+      const threadId = yield* anyAccountThread("wake-effort");
+      const first = yield* send(threadId, "1", auto);
+      const rated: OrchestrationV2Run = {
+        ...first,
+        modelSelection: { ...first.modelSelection, options: [{ id: "effort", value: "high" }] },
+        autoEffort: { optionId: "effort", level: "high", reason: "judged", confidence: 0.9 },
+      };
+      // The other account still serves the fallback model.
+      const now = yield* DateTime.now;
+      yield* cooldowns.noteFailure({
+        accountId: homeAccount,
+        model: anyClaude.model,
+        failure: { ...usageLimit(now), class: "provider_error", reason: "rate_limited" },
+        now: DateTime.toEpochMillis(now),
+      });
+      yield* Effect.addFinalizer(() => cooldowns.noteSuccess(homeAccount, anyClaude.model));
+
+      const moved = yield* hitLimit(rated);
+      assert.equal(moved.modelSelection.model, otherClaudeModel);
+      yield* complete(moved);
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.deepEqual(woken.modelSelection, moved.modelSelection);
+      assert.deepEqual(woken.autoEffort, {
+        optionId: "effort",
+        level: "low",
+        reason: "not_a_new_task",
+      });
+      yield* complete(woken);
+
+      const next = yield* send(threadId, "2", auto);
+      const { runs, thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(thread.modelSelection, auto);
+      assert.equal(previousAutoLevel(runs, { ...next, modelSelection: { ...auto } }), "high");
     }),
   );
 
