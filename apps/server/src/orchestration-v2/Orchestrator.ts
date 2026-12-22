@@ -9815,13 +9815,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const now = yield* DateTime.now;
     const pickedSelection = AccountResolver.pickedSelectionOf({ modelSelection, accountRoute });
+    const moved = command.fallback;
     const fallbackAutoEffort =
-      command.fallback === undefined
+      moved === undefined
         ? undefined
         : yield* autoEffort.keepThroughFallback({
             thread: projection.thread.modelSelection,
             ranOn: modelSelection,
-            cwd: projection.thread.worktreePath,
+            failed: projection.runs.find((candidate) => candidate.id === moved.ofRunId),
+            cwd:
+              projection.thread.worktreePath ??
+              Option.getOrUndefined(
+                yield* projects
+                  .get(projection.thread.projectId)
+                  .pipe(Effect.orElseSucceed(() => Option.none())),
+              )?.workspaceRoot,
           });
     const threadSelection = leavesThreadPick(command, command)
       ? projection.thread.modelSelection
@@ -19236,6 +19244,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
         return yield* replayCommandReceipt(command, receipt.value);
+      }
+      // A thread with only a message an older version holds has nothing else for Stop to record.
+      if (command.type === "thread.stop" && plan.cancelUnsettledEffects !== undefined) {
+        yield* effectOutbox
+          .cancelUnsettled({ threadId: command.threadId, ...plan.cancelUnsettledEffects })
+          .pipe(Effect.flatMap(effectOutbox.signalCancellations), mapDispatchError(command));
       }
       return {
         sequence: resultSequence,

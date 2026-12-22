@@ -6,6 +6,7 @@
  */
 import {
   AUTO_EFFORT_CHOICE_ID,
+  autoChoseLevel,
   type AutoEffortCap,
   type AutoEffortReason,
   effortRank,
@@ -206,8 +207,8 @@ export interface AutoEffortInput {
   /** The task to rate; absent when the turn is not a new task the user wrote. */
   readonly task: AutoEffortTask | undefined;
   /**
-   * The level `auto` last became on this thread with the same model. A turn nothing rated keeps it:
-   * it continues that work, and Claude restarts its process to clear an effort (C7).
+   * The level Auto effort last chose on this thread for the same model. A turn nothing rated keeps
+   * it: it continues that work, and Claude restarts its process to clear an effort (C7).
    */
   readonly previousLevel: string | undefined;
   readonly projectId: ProjectId | null;
@@ -268,21 +269,24 @@ const planEffort = (
     };
   };
   const levels = descriptor === undefined ? [] : judgeableLevels(descriptor);
-  // The highest automatic level can have come down since that turn.
+  const capped = (level: string) => capLevel(levels, level, policy.maxEffort);
   const keptLevel =
     input.previousLevel === undefined || !levels.includes(input.previousLevel)
       ? undefined
-      : capLevel(levels, input.previousLevel, policy.maxEffort);
+      : capped(input.previousLevel);
+  const standIn = defaultLevel === undefined ? undefined : (capped(defaultLevel) ?? defaultLevel);
   const fallback = (reason: AutoEffortReason, confidence?: number) => {
     const kept =
       keptLevel !== undefined &&
-      // No judge read this new task, so a low level from the last one must not hold it down.
+      // No judge read this new task, so a low level from the last one must not hold it down. A
+      // default the scale does not name counts as medium.
       !(
         reason === "no_opinion" &&
-        defaultLevel !== undefined &&
-        effortRank(defaultLevel) > effortRank(keptLevel)
+        standIn !== undefined &&
+        (effortRank(standIn) < 0 ? effortRank("medium") : effortRank(standIn)) >
+          effortRank(keptLevel)
       );
-    return settle(kept ? keptLevel : defaultLevel, reason, confidence, kept);
+    return settle(kept ? keptLevel : standIn, reason, confidence, kept);
   };
   if (!policy.enabled) return { settled: settle(defaultLevel, "disabled") };
   if (input.task === undefined) return { settled: fallback("not_a_new_task") };
@@ -293,9 +297,9 @@ const planEffort = (
     judged: (level, confidence) => {
       if (!levels.includes(level) || !Number.isFinite(confidence)) return fallback("no_opinion");
       if (confidence < AUTO_EFFORT_MIN_CONFIDENCE) return fallback("low_confidence", confidence);
-      const capped = capLevel(levels, level, policy.maxEffort);
-      if (capped === undefined) return fallback("no_opinion", confidence);
-      return settle(capped, capped === level ? "judged" : "capped", confidence);
+      const allowed = capped(level);
+      if (allowed === undefined) return fallback("no_opinion", confidence);
+      return settle(allowed, allowed === level ? "judged" : "capped", confidence);
     },
   };
 };
@@ -426,7 +430,7 @@ export const newUserTask = (
 };
 
 /**
- * The level `auto` became on the thread's latest earlier run, when that ran the same model. A run
+ * The level Auto effort chose on the thread's latest earlier run of the same model. A run
  * stopped before its level settled, and a usage fallback to another model, say nothing about it.
  */
 export const previousAutoLevel = (
@@ -448,7 +452,9 @@ export const previousAutoLevel = (
     const unsettled =
       autoEffort === undefined &&
       candidate.modelSelection.options?.some((option) => option.value === AUTO_EFFORT_CHOICE_ID);
-    if (sameModel && !unsettled) return autoEffort?.level;
+    if (sameModel && !unsettled) {
+      return autoEffort !== undefined && autoChoseLevel(autoEffort) ? autoEffort.level : undefined;
+    }
     if (candidate.freshContext === true || (!unsettled && candidate.fallback === undefined)) {
       return undefined;
     }
@@ -480,8 +486,10 @@ export class AutoEffort extends Context.Service<
     readonly keepThroughFallback: (input: {
       readonly thread: ModelSelection;
       readonly ranOn: ModelSelection;
+      /** The run the fallback moved, whose level it can carry on. */
+      readonly failed: OrchestrationV2Run | undefined;
       /** The thread's folder, whose own models can offer other levels. */
-      readonly cwd?: string | null;
+      readonly cwd: string | undefined;
     }) => Effect.Effect<
       | {
           /** For the fallback run, whose level nothing rated. */
@@ -622,7 +630,8 @@ const make = Effect.gen(function* () {
   const keepThroughFallback = Effect.fn("AutoEffort.keepThroughFallback")(function* (input: {
     readonly thread: ModelSelection;
     readonly ranOn: ModelSelection;
-    readonly cwd?: string | null;
+    readonly failed: OrchestrationV2Run | undefined;
+    readonly cwd: string | undefined;
   }) {
     // A fallback model set to Auto effort is rated as its run starts, like any other.
     if (!onAutoEffort(input.thread) || onAutoEffort(input.ranOn)) return undefined;
@@ -638,7 +647,12 @@ const make = Effect.gen(function* () {
       optionId,
       ...(typeof level === "string" ? { level } : {}),
       reason: "not_a_new_task",
-      kept: true,
+      // Another model runs at its own configured level, which Auto did not choose.
+      ...(input.failed?.autoEffort !== undefined &&
+      autoChoseLevel(input.failed.autoEffort) &&
+      input.failed.modelSelection.model === input.ranOn.model
+        ? { kept: true as const }
+        : {}),
     };
     return {
       record,

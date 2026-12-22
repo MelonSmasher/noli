@@ -9,11 +9,8 @@ import { readProject } from "../state/entities";
 import { readEnvironment, readEnvironmentProviders } from "../state/environments";
 import { hasExplicitComposerModelSelection } from "./chatThreadActions";
 
-/** Gives a draft that moved project or machine the model a new thread there would start with. */
-export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProjectRef): void {
-  const store = useComposerDraftStore.getState();
-  if (hasExplicitComposerModelSelection(store.getComposerDraft(draftId))) return;
-  store.applyStickyState(draftId);
+/** What a new thread in the project starts on: its default model, or the fallback while that is out. */
+function newThreadModel(projectRef: ScopedProjectRef, hasStickyModel: boolean) {
   const project = readProject(projectRef);
   const settings = readEnvironment(projectRef.environmentId)?.serverConfig?.settings;
   const providers = readEnvironmentProviders(projectRef.environmentId) ?? [];
@@ -24,7 +21,7 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
   const resolution = resolveNewThreadModelSelection({
     defaultSelection:
       defaultSelection ??
-      (useComposerDraftStore.getState().stickyActiveProvider !== null || !settings
+      (hasStickyModel || !settings
         ? null
         : resolveProjectDefaultProviderModelSelection(providers, settings, projectRef.projectId)),
     fallbackSelection: settings?.fallbackModelSelection ?? null,
@@ -33,27 +30,37 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
     projectId: projectRef.projectId,
     now: Date.now(),
   });
+  return { defaultSelection, resolution };
+}
+
+/** Gives a draft that moved project or machine the model a new thread there would start with. */
+export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProjectRef): void {
+  const store = useComposerDraftStore.getState();
+  if (hasExplicitComposerModelSelection(store.getComposerDraft(draftId))) return;
+  store.applyStickyState(draftId);
+  const { defaultSelection, resolution } = newThreadModel(
+    projectRef,
+    useComposerDraftStore.getState().stickyActiveProvider !== null,
+  );
   const selection = resolution.fallback ? resolution.selection : defaultSelection;
   if (selection) store.setModelSelection(draftId, selection, { replaceOptions: true });
   seedDefaultAutoEffort(draftId, projectRef);
 }
 
-/** Puts a new thread's seeded model on Auto effort when that is the default effort on its machine. */
+/** Puts a new thread's model on Auto effort when that is the default effort on its machine. */
 export function seedDefaultAutoEffort(draftId: DraftId, projectRef: ScopedProjectRef): void {
   const store = useComposerDraftStore.getState();
   const settings = readEnvironment(projectRef.environmentId)?.serverConfig?.settings;
-  if (!settings) return;
-  const providers = readEnvironmentProviders(projectRef.environmentId) ?? [];
   const draft = store.getComposerDraft(draftId);
-  if (hasExplicitComposerModelSelection(draft)) return;
+  if (!settings || hasExplicitComposerModelSelection(draft)) return;
   const seeded = draft?.activeProvider
     ? draft.modelSelectionByProvider[draft.activeProvider]
-    : resolveProjectDefaultProviderModelSelection(providers, settings, projectRef.projectId);
+    : newThreadModel(projectRef, false).resolution.selection;
   if (!seeded) return;
   const selection = withDefaultAutoEffort(
     seeded,
     settings,
-    providers,
+    readEnvironmentProviders(projectRef.environmentId) ?? [],
     readProject(projectRef)?.workspaceRoot,
   );
   if (selection !== seeded) store.setModelSelection(draftId, selection, { replaceOptions: true });

@@ -90,6 +90,13 @@ export const OrchestrationV2RunAutoEffort = Schema.Struct({
 });
 export type OrchestrationV2RunAutoEffort = typeof OrchestrationV2RunAutoEffort.Type;
 
+/** Whether Auto effort chose the run's level, on that run or an earlier one; else a default stood in. */
+export const autoChoseLevel = (autoEffort: OrchestrationV2RunAutoEffort): boolean =>
+  autoEffort.kept === true ||
+  autoEffort.reason === "judged" ||
+  autoEffort.reason === "capped" ||
+  autoEffort.reason === "auto_model_first_turn";
+
 /**
  * The selection a run was asked for: its sent selection with the replaced effort back to `auto`.
  * Comparing picks this way keeps a level Auto chose from reading as a model switch.

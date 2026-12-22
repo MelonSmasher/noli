@@ -301,6 +301,12 @@ describe("resolveAutoEffort", () => {
         maxEffort: "medium",
       }).pipe(judging(opinion("low", 0.3)).layer);
       expect(lowered.record).toMatchObject({ level: "medium", kept: true });
+      // Neither does the model's default pass the cap.
+      const belowDefault = yield* resolveAutoEffort(input({ previousLevel: "low" }), providers, {
+        enabled: true,
+        maxEffort: "low",
+      }).pipe(judging(null).layer);
+      expect(sent(belowDefault.selection, "reasoningEffort")).toBe("low");
     }),
   );
 
@@ -562,11 +568,21 @@ describe("newUserTask", () => {
     const stopped = run({ ordinal: 2, status: "cancelled" });
     const fallback = { ofRunId: previous.id } as OrchestrationV2Run["fallback"];
     expect(previousAutoLevel([previous, stopped], later)).toBe("high");
-    const moved = run({ ordinal: 2, modelSelection: otherModel, fallback });
-    expect(previousAutoLevel([previous, moved], later)).toBe("high");
+    const elsewhereRun = run({
+      ordinal: 2,
+      modelSelection: { ...otherModel, options: [{ id: "reasoningEffort", value: "low" }] },
+      autoEffort: { optionId: "reasoningEffort", level: "low", reason: "not_a_new_task" },
+    });
     expect(
-      previousAutoLevel([previous, run({ ordinal: 2, modelSelection: otherModel })], later),
+      previousAutoLevel([previous, { ...elsewhereRun, fallback } as OrchestrationV2Run], later),
     ).toBe("high");
+    expect(previousAutoLevel([previous, elsewhereRun], later)).toBeUndefined();
+    // A default that stood in was not Auto's choice.
+    const stoodIn = {
+      ...previous,
+      autoEffort: { optionId: "reasoningEffort", level: "high", reason: "no_opinion" as const },
+    } as OrchestrationV2Run;
+    expect(previousAutoLevel([stoodIn], run())).toBeUndefined();
     const picked = { ...previous, ordinal: 2, autoEffort: undefined } as OrchestrationV2Run;
     expect(previousAutoLevel([previous, picked], later)).toBeUndefined();
     expect(
@@ -838,7 +854,22 @@ describe("AutoEffort.beginStartingRun", () => {
           { id: "fastMode", value: true },
         ],
       };
-      expect(yield* autoEffort.keepThroughFallback({ thread, ranOn })).toEqual({
+      const failed = {
+        modelSelection: { ...ranOn, instanceId: codexInstance },
+        autoEffort: { optionId: "effort", level: "high", reason: "judged" },
+      } as unknown as OrchestrationV2Run;
+      const otherModel = { ...failed, modelSelection: { ...thread, model: "other" } };
+      expect(
+        (yield* autoEffort.keepThroughFallback({
+          thread,
+          ranOn,
+          failed: otherModel,
+          cwd: undefined,
+        }))?.record,
+      ).not.toHaveProperty("kept");
+      expect(
+        yield* autoEffort.keepThroughFallback({ thread, ranOn, failed, cwd: undefined }),
+      ).toEqual({
         record: { optionId: "effort", level: "high", reason: "not_a_new_task", kept: true },
         picked: {
           ...ranOn,
@@ -849,8 +880,12 @@ describe("AutoEffort.beginStartingRun", () => {
         },
       });
       const without = { ...ranOn, model: "no-levels" };
-      expect(yield* autoEffort.keepThroughFallback({ thread, ranOn: without })).toBeUndefined();
-      expect(yield* autoEffort.keepThroughFallback({ thread: ranOn, ranOn })).toBeUndefined();
+      expect(
+        yield* autoEffort.keepThroughFallback({ thread, ranOn: without, failed, cwd: undefined }),
+      ).toBeUndefined();
+      expect(
+        yield* autoEffort.keepThroughFallback({ thread: ranOn, ranOn, failed, cwd: undefined }),
+      ).toBeUndefined();
     }).pipe(Effect.provide(layer([], "1 second"))),
   );
 });
