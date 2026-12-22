@@ -20,11 +20,6 @@ export const THREAD_DETAILS_ITEMS = [
     label: msg({ context: "thread details item: running dev servers" })`Servers`,
     defaultVisible: true,
   },
-  {
-    id: "docker",
-    label: msg({ context: "thread details item: the thread's Docker containers" })`Docker`,
-    defaultVisible: true,
-  },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
   {
     id: "lineage",
@@ -39,6 +34,11 @@ export const THREAD_DETAILS_ITEMS = [
     id: "machineLoad",
     label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
     defaultVisible: false,
+  },
+  {
+    id: "docker",
+    label: msg({ context: "thread details item: the thread's Docker containers" })`Docker`,
+    defaultVisible: true,
   },
 ] as const;
 
@@ -86,7 +86,8 @@ export function isDefaultThreadDetailsVisibility(visibility: ThreadDetailsVisibi
   return THREAD_DETAILS_ITEMS.every((item) => visibility[item.id] === item.defaultVisible);
 }
 
-// The card's movable blocks. A block in a group shares one section with group neighbors next to it.
+// The card's movable blocks, in default order. Docker is last because its list can grow long.
+// A block in a group shares one section with group neighbors next to it.
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_BLOCKS = [
   { id: "environment", group: "workspace", label: msg("Environment and worktree") },
@@ -100,11 +101,6 @@ export const THREAD_DETAILS_BLOCKS = [
     group: null,
     label: msg({ context: "thread details item: running dev servers" })`Servers`,
   },
-  {
-    id: "docker",
-    group: null,
-    label: msg({ context: "thread details item: the thread's Docker containers" })`Docker`,
-  },
   { id: "automations", group: null, label: msg("Automations") },
   { id: "relationships", group: null, label: msg("Lineage and side chats") },
   { id: "tasks", group: null, label: msg("Agent tasks") },
@@ -114,6 +110,11 @@ export const THREAD_DETAILS_BLOCKS = [
     id: "machineLoad",
     group: null,
     label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
+  },
+  {
+    id: "docker",
+    group: null,
+    label: msg({ context: "thread details item: the thread's Docker containers" })`Docker`,
   },
 ] as const;
 

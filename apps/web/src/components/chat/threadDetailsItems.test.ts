@@ -62,6 +62,7 @@ describe("thread details items", () => {
       "usage",
       "context",
       "machineLoad",
+      "docker",
       "environment",
       "openIn",
       "scripts",
@@ -69,7 +70,6 @@ describe("thread details items", () => {
       "git",
       "repositories",
       "servers",
-      "docker",
       "automations",
     ]);
   });
