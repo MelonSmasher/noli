@@ -1,7 +1,7 @@
 import { type EnvironmentPresentation } from "@noli/client-runtime/connection";
 import type { MeshPresence, MeshStatus } from "@noli/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -66,14 +66,18 @@ vi.mock(import("./settingsLayout"), async (original) => ({
     description?: ReactNode;
     status?: ReactNode;
     control?: ReactNode;
-  }) => (
-    <div role="group" aria-label={typeof title === "string" ? title : undefined}>
-      <h3>{title}</h3>
-      <p>{description}</p>
-      {status}
-      {control}
-    </div>
-  )) as never,
+  }) => {
+    // The title is an icon and a name, so the row is named by its heading.
+    const titleId = useId();
+    return (
+      <div role="group" aria-labelledby={titleId}>
+        <h3 id={titleId}>{title}</h3>
+        <p>{description}</p>
+        {status}
+        {control}
+      </div>
+    );
+  }) as never,
 }));
 
 import { MeshSettings } from "./MeshSettings";
@@ -180,11 +184,11 @@ describe("MeshSettings presence", () => {
   it("shows a phone as controller only and last seen, a laptop as connected now", async () => {
     setup(meshStatus());
     await using _screen = await render(<MeshSettings />);
-    const phone = page.getByRole("group", { name: "Pixel" });
+    const phone = page.getByRole("group", { name: "Phone Pixel" });
     await expect.element(phone.getByText("Controller only")).toBeVisible();
     await expect.element(phone.getByText(/Last seen/)).toBeVisible();
     await expect.element(phone.getByText("Noli 0.2.0")).toBeVisible();
-    const laptop = page.getByRole("group", { name: "Laptop" });
+    const laptop = page.getByRole("group", { name: "Desktop Laptop" });
     await expect.element(laptop.getByText("Connected now")).toBeVisible();
     await expect.element(laptop.getByText("Client", { exact: true })).toBeVisible();
   });

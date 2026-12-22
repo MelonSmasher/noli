@@ -116,17 +116,19 @@ describe("settings scope navigation", () => {
 
   it("opens the Docker tab that holds a search target and keeps it once the target is shown", async () => {
     const router = createSettingsRouter();
-    await router.navigate({
-      to: "/settings/docker",
-      search: checkoutSearch,
-      hash: "docker-access",
-    });
+    // Without a document the router acts as a server and leaves a redirect to its caller.
+    const navigate: typeof router.navigate = async (options) => {
+      await router.navigate(options);
+      const redirected = router.state.redirect;
+      if (redirected) await router.navigate(redirected.options as never);
+    };
+    await navigate({ to: "/settings/docker", search: checkoutSearch, hash: "docker-access" });
     expect(router.state.location.search).toEqual({ ...checkoutSearch, tab: "access" });
     expect(router.state.location.hash).toBe("docker-access");
     // The settings page clears the hash once it has focused the target.
-    await router.navigate({ hash: "", replace: true });
+    await navigate({ hash: "", replace: true });
     expect(router.state.location.search).toEqual({ ...checkoutSearch, tab: "access" });
-    await router.navigate({ to: "/settings/docker", hash: "docker-cleanup" });
+    await navigate({ to: "/settings/docker", hash: "docker-cleanup" });
     expect(router.state.location.search).toEqual({ ...checkoutSearch, tab: "cleanup" });
   });
 

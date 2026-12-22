@@ -105,6 +105,12 @@ const MODE_LABELS = {
 } as const;
 const MODES = ["ask", "allow", "refuse"] as const;
 
+// Out of the component: the React Compiler cannot compile a computed key in a destructuring pattern.
+function withoutKey<T extends object, K extends keyof T>(record: T, key: K): Omit<T, K> {
+  const { [key]: _removed, ...rest } = record;
+  return rest;
+}
+
 const isDefaultProject = (project: DockerProjectPolicy) =>
   Object.keys(project.rules).length === 0 &&
   project.allowedBindRoots.length === 0 &&
@@ -332,7 +338,7 @@ export function DockerAccessSettings({
   const project = projectId === null ? null : (policy.projects[projectId] ?? EMPTY_PROJECT);
   const writeProject = (next: DockerProjectPolicy) => {
     if (projectId === null) return;
-    const { [projectId]: _previous, ...others } = policy.projects;
+    const others = withoutKey(policy.projects, projectId);
     void write({
       ...policy,
       projects: isDefaultProject(next) ? others : { ...others, [projectId]: next },
@@ -343,7 +349,7 @@ export function DockerAccessSettings({
       if (mode !== undefined) void write({ ...policy, rules: { ...policy.rules, [rule]: mode } });
       return;
     }
-    const { [rule]: _previous, ...rules } = project.rules;
+    const rules = withoutKey(project.rules, rule);
     writeProject({ ...project, rules: mode === undefined ? rules : { ...rules, [rule]: mode } });
   };
 
