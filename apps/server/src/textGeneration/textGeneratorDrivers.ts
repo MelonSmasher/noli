@@ -23,7 +23,7 @@ export class TextGeneratorRequestError extends Schema.TaggedError<TextGeneratorR
 ) {}
 
 /** A listed model with what its listing states beyond the wire's id and name. */
-export interface ListedTextGeneratorModel extends TextGeneratorModel {
+interface ListedTextGeneratorModel extends TextGeneratorModel {
   readonly contextWindow?: number;
 }
 
