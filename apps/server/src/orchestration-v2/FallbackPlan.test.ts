@@ -227,10 +227,7 @@ describe("fallback triggers", () => {
     outcome: "failed" as const,
     summary: "/review failed",
   };
-  const moved = (
-    message: Partial<OrchestrationV2ConversationMessage>,
-    step: "account" | "driver",
-  ) => {
+  const moved = (message: Partial<OrchestrationV2ConversationMessage>) => {
     const failed = run(1);
     const source = fallbackSource(
       projection([failed], "usage_limit", { messages: [prompt(failed, message)] }),
@@ -240,15 +237,15 @@ describe("fallback triggers", () => {
     const command = fallbackCommand(
       failed.threadId,
       source,
-      { step, selection: selection(accountB) },
-      0,
+      { step: "account", selection: selection(accountB) },
+      "0",
     );
     return { text: command.text, notification: command.notification, stalled: source.stalled };
   };
 
   it("a command and a compaction are not re-sent", () => {
-    expect(moved({ text: "/compact" }, "account")).toBe(null);
-    expect(moved({ text: "Compact.", idleCompaction: "onReturn" }, "account")).toBe(null);
+    expect(moved({ text: "/compact" })).toBe(null);
+    expect(moved({ text: "Compact.", idleCompaction: "onReturn" })).toBe(null);
   });
 
   it("a resume and a delegated result re-send their own text, however it starts", () => {
@@ -262,9 +259,7 @@ describe("fallback triggers", () => {
       { text, notification },
       { text, delegatedCompletion },
     ]) {
-      expect(
-        moved({ createdBy: "agent", creationSource: "server", ...message }, "account"),
-      ).toEqual({
+      expect(moved({ createdBy: "agent", creationSource: "server", ...message })).toEqual({
         text,
         notification: undefined,
         stalled: 1,
@@ -272,15 +267,14 @@ describe("fallback triggers", () => {
     }
   });
 
-  it("a buffered wake continues, and only another harness needs to be told what woke it", () => {
+  it("a buffered wake continues, told what woke it", () => {
     const wake = {
       createdBy: "agent",
       creationSource: "provider",
       text: "/review failed",
       notification,
     } as const;
-    expect(moved(wake, "account")?.text).toBe("Continue where you left off.");
-    expect(moved(wake, "driver")?.text).toBe("/review failed\n\nContinue where you left off.");
+    expect(moved(wake)?.text).toBe("/review failed\n\nContinue where you left off.");
   });
 
   it("a prompt this chain already re-sent moves again, although it now looks like a command", () => {
@@ -634,7 +628,7 @@ describe("fallback continuation", () => {
         step: "account",
         selection: selection(accountB),
       },
-      0,
+      "0",
     );
     expect(command).toMatchObject({
       type: "message.dispatch",
@@ -676,7 +670,7 @@ describe("fallback continuation", () => {
       threadId,
       source,
       { step: "account", selection: selection(accountB) },
-      0,
+      "0",
     );
     expect(command).toMatchObject({
       text: FALLBACK_CONTINUE_TEXT,

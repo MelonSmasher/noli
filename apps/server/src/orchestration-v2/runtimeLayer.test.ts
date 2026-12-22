@@ -5750,7 +5750,7 @@ it.layer(layerTest)("account fallback", (it) => {
         (yield* orchestrator.getThreadProjection(threadId)).thread.rollover?.status,
         "accepted",
       );
-      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 0));
+      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, "0"));
 
       const moved = yield* orchestrator.getThreadProjection(threadId);
       const fallbackRun = moved.runs.find((run) => run.fallback?.ofRunId === failed.id);
@@ -5794,7 +5794,7 @@ it.layer(layerTest)("account fallback", (it) => {
       assert.isNull(shell?.lastErrorClass);
 
       // A second try for the same failed run is refused without another run.
-      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 1));
+      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, "1"));
       assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 3);
       assert.isNull(FallbackPlan.fallbackSource(moved, switchWhen));
     }),
@@ -7143,7 +7143,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       );
       assert.equal(
         after.messages.find((message) => message.id === moved.userMessageId)?.text,
-        "Continue where you left off.",
+        `${wake.summary}\n\nContinue where you left off.`,
       );
       assert.equal(after.thread.modelSelection.instanceId, anyClaude.instanceId);
     }),
@@ -7184,6 +7184,133 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       assert.equal(woken.modelSelection.model, picked.model);
       const { thread } = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(thread.modelSelection, picked);
+    }),
+  );
+
+  it.effect("work left running on another account does not hold a move back", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("other-account-busy");
+      const run = yield* send(threadId, "1");
+      const now = yield* DateTime.now;
+      const own = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+        (row) => row.id === run.providerThreadId,
+      )!;
+      const left = {
+        ...own,
+        id: ProviderThreadId.make(`${threadId}:left`),
+        providerInstanceId: accountInstanceId(homeAccount),
+        pendingBackgroundTasks: [{ taskId: "server", kind: "command" as const }],
+      };
+      // The account the thread is on comes last, as the latest update is the active one.
+      yield* eventSink.write({
+        events: [left, own].map((payload) => ({
+          id: EventId.make(`${threadId}:${payload.id}`),
+          type: "provider-thread.updated" as const,
+          threadId,
+          providerInstanceId: payload.providerInstanceId,
+          occurredAt: now,
+          payload,
+        })),
+      });
+      const moved = yield* hitLimit(run);
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
+    }),
+  );
+
+  // The turn answered a sub-thread's question and went on working, so that answer ends nothing.
+  it.effect("a turn that answered a question and then hit a usage limit still moves", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("answered-then-limited");
+      const first = yield* send(threadId, "1");
+      yield* complete(first);
+      const taskId = NodeId.make(`${threadId}:task`);
+      const messageId = MessageId.make(`${threadId}:question`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "agent",
+        creationSource: "server",
+        commandId: CommandId.make(messageId),
+        threadId,
+        messageId,
+        text: "A sub-thread asks: which port?",
+        notification: {
+          source: { kind: "delegated_task", taskIds: [taskId] },
+          outcome: "updated",
+          summary: "A sub-thread asked a question",
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (candidate) => candidate.userMessageId === messageId,
+      )!;
+      const now = yield* DateTime.now;
+      const shared = {
+        threadId,
+        runId: run.id,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        status: "completed" as const,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:answer`),
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              ...shared,
+              id: TurnItemId.make(`${threadId}:answer`),
+              type: "dynamic_tool",
+              nodeId: run.rootNodeId,
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 10,
+              title: null,
+              toolName: "noli_pending_request",
+              input: {},
+              output: {},
+            },
+          },
+          {
+            id: EventId.make(`${threadId}:task`),
+            type: "subagent.updated",
+            threadId,
+            runId: first.id,
+            nodeId: taskId,
+            occurredAt: now,
+            payload: {
+              ...shared,
+              id: taskId,
+              runId: first.id,
+              parentNodeId: first.rootNodeId!,
+              origin: "app_owned",
+              createdBy: "agent",
+              driver: claudeDriver,
+              providerInstanceId: first.providerInstanceId,
+              providerThreadId: null,
+              childThreadId: null,
+              nativeTaskRef: null,
+              prompt: "Start the server.",
+              title: "Server",
+              model: null,
+              result: "done",
+            },
+          },
+        ],
+      });
+      const moved = yield* hitLimit(run);
+      assert.equal(moved.fallback?.mode, "continue");
+      assert.equal(moved.providerInstanceId, accountInstanceId(homeAccount));
     }),
   );
 

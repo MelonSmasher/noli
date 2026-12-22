@@ -2114,8 +2114,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         run.providerThreadId === own.id &&
         run.providerInstanceId === own.providerInstanceId,
     );
-    const moved = ran.findLast(
-      (run) => run.fallback?.step === "model" || run.fallback?.step === "driver",
+    const moved = ran.findLast((run) =>
+      fallbackChain(run, projection.runs).some(
+        ({ fallback }) => fallback?.step === "model" || fallback?.step === "driver",
+      ),
     );
     if (moved !== undefined) {
       const later = ran.filter((run) => run.ordinal > moved.ordinal);
@@ -8618,19 +8620,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A Stop that reached the run before its failure landed keeps it stopped, as recovery does.
       const stopped =
         source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
-      const [firstMessage] =
-        source === undefined
-          ? []
-          : (yield* projectionStore
-              .getThreadRecords(command.threadId, ["messages"], {
-                messageIds: fallbackChain(source, projection.runs)
-                  .slice(-1)
-                  .map((run) => run.userMessageId),
-              })
-              .pipe(mapDispatchError(command))).messages;
+      const chain = source === undefined ? [] : fallbackChain(source, projection.runs);
+      const didWork =
+        fallback.mode === "continue" || chain.some((run) => run.fallback?.mode === "continue");
+      const [firstMessage] = didWork
+        ? []
+        : (yield* projectionStore
+            .getThreadRecords(command.threadId, ["messages"], {
+              messageIds: chain.slice(-1).map((run) => run.userMessageId),
+            })
+            .pipe(mapDispatchError(command))).messages;
       if (
         stopped ||
-        // The question this turn was to pass on may have been answered since.
+        // The question it was to pass on may have been answered since, unless this turn did that.
         (firstMessage !== undefined &&
           (yield* isStaleQuestionWake(projection, firstMessage.id, firstMessage.notification))) ||
         command.createdBy !== "agent" ||
@@ -19322,13 +19324,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes, an open question or background work, which can change; a
-          // recorded rejection would block the retry.
+          // Refusals depend on modes or an open question the user can change; a recorded rejection
+          // would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
-            (cause._tag === "OrchestratorDispatchError" && cause.busy === true)
+            cause._tag === "OrchestratorSteerBlockedByQuestionError"
           ) {
             return yield* cause;
           }

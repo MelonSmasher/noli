@@ -12478,6 +12478,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             detail: buffered?.detail ?? null,
             ...(notification === null ? {} : { notification }),
             clearIfCurrent: retire,
+            // Offered before a usage limit and sent after it, this would take the failed turn's place.
+            dispatchIfCurrent: (dispatch) =>
+              Effect.flatMap(
+                standingLimitHold(resolveAdoptedNativeThreadId(nativeThreadId)),
+                (held) =>
+                  held === undefined ? Effect.asSome(dispatch) : Effect.as(retire(), Option.none()),
+              ),
             onRunEndedWithoutStarting: retire,
           });
         });

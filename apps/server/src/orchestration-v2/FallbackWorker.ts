@@ -13,6 +13,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Rollover,
+  type OrchestrationV2Run,
   type RunId,
   type ThreadId,
 } from "@noli/contracts";
@@ -135,17 +136,16 @@ export const layer = Layer.effectDiscard(
           event.type.startsWith("provider-session.")));
 
     // Each write needs its own command id: a repeated id returns the first result and does nothing.
-    let records = 0;
+    let ids = 0;
+    const nextId = Effect.map(DateTime.now, (at) => `${DateTime.toEpochMillis(at)}:${(ids += 1)}`);
     const record = Effect.fnUntraced(function* (
       thread: Pick<OrchestrationV2AppThread, "id" | "rollover">,
       rollover: OrchestrationV2Rollover | null,
     ) {
       if (sameRollover(thread.rollover, rollover)) return;
-      const at = DateTime.toEpochMillis(yield* DateTime.now);
-      records += 1;
       yield* threads.dispatch({
         type: "thread.rollover.record",
-        commandId: CommandId.make(`rollover:${thread.id}:${at}:${records}`),
+        commandId: CommandId.make(`rollover:${thread.id}:${yield* nextId}`),
         threadId: thread.id,
         rollover,
       });
@@ -196,7 +196,9 @@ export const layer = Layer.effectDiscard(
         return;
       }
       // Moving would end the failed run's background agents or commands; their end wakes this.
-      if (detail.providerThreads.length > 0) return;
+      const onFailedAccount = (row: Pick<OrchestrationV2Run, "providerInstanceId">) =>
+        row.providerInstanceId === failed.providerInstanceId;
+      if (detail.providerThreads.some(onFailedAccount)) return;
       const work = yield* projections.getThreadRecords(
         threadId,
         ["turnItems", "providerSessions"],
@@ -207,15 +209,11 @@ export const layer = Layer.effectDiscard(
       );
       const sessionLives = work.providerSessions.some(
         (session) =>
-          session.providerInstanceId === failed.providerInstanceId &&
-          session.status !== "stopped" &&
-          session.status !== "error",
+          onFailedAccount(session) && session.status !== "stopped" && session.status !== "error",
       );
       const runsSubagents = work.turnItems.some(
         (item) =>
-          item.type === "subagent" &&
-          item.origin === "provider_native" &&
-          item.providerInstanceId === failed.providerInstanceId,
+          item.type === "subagent" && item.origin === "provider_native" && onFailedAccount(item),
       );
       if (sessionLives && runsSubagents) return;
       if (retryAtMs !== undefined && retryAtMs > DateTime.toEpochMillis(yield* DateTime.now))
@@ -331,7 +329,7 @@ export const layer = Layer.effectDiscard(
       const spent = attempts + 1;
       waiting.set(threadId, { runId: source.run.id, attempts: spent });
       const busy = yield* threads
-        .dispatch(fallbackCommand(threadId, source, target, attempts))
+        .dispatch(fallbackCommand(threadId, source, target, yield* nextId))
         .pipe(
           Effect.as(false),
           Effect.catchIf(

@@ -15787,10 +15787,19 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* offer(
         subagentStarted("earlier-a"),
         subagentStarted("earlier-b"),
-        roster("earlier-a", "earlier-b"),
+        subagentStarted("earlier-c"),
+        roster("earlier-a", "earlier-b", "earlier-c"),
         makeResultFrame({ uuid: "turn-1", result: "Started two agents." }),
       );
       yield* harness.awaitTerminal(1);
+      // A real wake whose request is still on its way when the next turn hits the limit.
+      yield* offer(
+        ended("earlier-c", "completed"),
+        init(),
+        makeAssistantTextFrame({ uuid: "late", text: "The third agent is done." }),
+        makeResultFrame({ uuid: "late-result", result: "The third agent is done." }),
+      );
+      assert.lengthOf(harness.continuationRequests, 1);
 
       yield* startTurn(2);
       yield* offer(
@@ -15813,6 +15822,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(terminal?.status, "failed");
       assert.isTrue(terminal?.status === "failed" && terminal.childTurnsContinue);
       assert.deepEqual(lastRoster(), ["slow-shell"]);
+      const dispatched = harness.continuationRequests[0]!.dispatchIfCurrent!(Effect.void);
+      assert.isTrue(Option.isNone(yield* dispatched));
 
       // The wakes come in both forms Claude sends once the limit is reached.
       yield* offer(ended("earlier-a", "failed"), roster("earlier-b", "own", "slow-shell"));
@@ -15838,11 +15849,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }
       assert.deepEqual(lastRoster(), []);
       assert.isFalse(yield* harness.hasPendingBackgroundWork);
-      assert.lengthOf(harness.continuationRequests, 0);
+      assert.lengthOf(harness.continuationRequests, 1);
 
       // The account answers again before the reset it named: that wake is real.
       yield* offer(init(), makeAssistantTextFrame({ uuid: "answer", text: "Back to work." }));
-      assert.lengthOf(harness.continuationRequests, 1);
+      assert.lengthOf(harness.continuationRequests, 2);
+      const current = harness.continuationRequests[1]!.dispatchIfCurrent!(Effect.void);
+      assert.isTrue(Option.isSome(yield* current));
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

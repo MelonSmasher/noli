@@ -334,36 +334,31 @@ export const FALLBACK_CONTINUE_TEXT = "Continue where you left off.";
 
 /**
  * A buffered wake prompted nothing: its text only labels what the provider's own transcript holds.
- * Another harness has no such transcript, so it gets the label too.
+ * The label goes along, since this turn may yet move to a harness without that transcript.
  */
-const resentText = (
-  message: OrchestrationV2ConversationMessage,
-  step: FallbackTarget["step"],
-): string =>
-  !isBufferedProviderNotification(message)
-    ? message.text
-    : step === "driver"
-      ? `${message.text}\n\n${FALLBACK_CONTINUE_TEXT}`
-      : FALLBACK_CONTINUE_TEXT;
+const resentText = (message: OrchestrationV2ConversationMessage): string =>
+  isBufferedProviderNotification(message)
+    ? `${message.text}\n\n${FALLBACK_CONTINUE_TEXT}`
+    : message.text;
 
 /**
- * Re-sends the failed turn's prompt on the target, or continues a turn that did work. Each try has
- * its own command id; the orchestrator's guard refuses a second fallback of the same run.
+ * Re-sends the failed turn's prompt on the target, or continues a turn that did work. Each try needs
+ * its own `tryId`, or a stored refusal answers it; the orchestrator refuses a second move of a run.
  */
 export const fallbackCommand = (
   threadId: OrchestrationV2Run["threadId"],
   source: FallbackSource,
   target: FallbackTarget,
-  attempt: number,
+  tryId: string,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> => ({
   type: "message.dispatch",
-  commandId: CommandId.make(`fallback:${source.run.id}:${attempt}`),
+  commandId: CommandId.make(`fallback:${source.run.id}:${tryId}`),
   messageId: MessageId.make(`fallback:${source.run.id}`),
   threadId,
   ...(source.mode === "continue"
     ? { text: FALLBACK_CONTINUE_TEXT, attachments: [] }
     : {
-        text: resentText(source.message, target.step),
+        text: resentText(source.message),
         ...(source.message.context === undefined ? {} : { context: source.message.context }),
         attachments: source.message.attachments,
       }),
