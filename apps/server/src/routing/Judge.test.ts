@@ -11,6 +11,7 @@ import {
 } from "@noli/contracts";
 import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -369,11 +370,18 @@ describe("the fallback judge", () => {
 
   it.effect("is asked at once when the judge cannot answer", () =>
     Effect.gen(function* () {
+      const secondAsked = yield* Deferred.make<void>();
+      const answers = sources({ first: "fails", second: "500 millis" });
       const fiber = yield* ask(
-        sources({ first: "fails", second: "500 millis" }),
+        (request) =>
+          request.modelSelection.model === "second"
+            ? Deferred.succeed(secondAsked, undefined).pipe(Effect.andThen(answers(request)))
+            : answers(request),
         settings,
         budget,
       ).pipe(Effect.forkChild);
+      // The clock moves only once the fallback is asked, or its answer would never come due.
+      yield* Deferred.await(secondAsked);
       yield* TestClock.adjust("500 millis");
       expect(yield* Fiber.join(fiber)).toMatchObject({
         opinion: { effort: "high" },

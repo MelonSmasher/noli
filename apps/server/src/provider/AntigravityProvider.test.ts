@@ -571,7 +571,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
             type: "select",
             role: "reasoning",
             options: [
-              { id: "auto", label: "Auto", description: "Picks a level for each new task" },
+              { id: "auto", label: "Auto effort", description: "Picks a level for each new task" },
               { id: "low", label: "low" },
               { id: "medium", label: "medium" },
               { id: "high", label: "high" },
