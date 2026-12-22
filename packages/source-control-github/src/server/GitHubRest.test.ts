@@ -566,7 +566,7 @@ describe("GitHubCredentials", () => {
   it.effect("fails with GitHubNotSignedInError when gh prints no token", () =>
     Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      const error = yield* Effect.flip(credentials.get("git.acme.internal"));
+      const error = yield* Effect.flip(credentials.get("git.acme.internal", null));
       expect(error._tag).toBe("GitHubNotSignedInError");
     }).pipe(
       Effect.provide(

@@ -1,4 +1,6 @@
+import * as ClientState from "@noli/client-runtime/state/client-state";
 import { Connection, type ConnectionTarget } from "@noli/client-runtime/connection";
+import { ClientCapabilities } from "@noli/client-runtime/platform";
 import type { ServerConfigSubscriptionOptions } from "@noli/client-runtime/state/server";
 import { ShellSnapshotLoader } from "@noli/client-runtime/state/shell";
 import {
@@ -39,9 +41,13 @@ const layerSnapshotLoader = Layer.mergeAll(
   ShellSnapshotLoader.layer,
   ThreadHistoryController.layer,
   PullRequestDiffLoader.layer,
+  Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
 );
 
+const layerClientState = ClientState.layer();
+
 type ConnectionLayerSource =
+  | typeof layerClientState
   | typeof Connection.layer
   | typeof layerSnapshotLoader
   | typeof Runtime.layer
@@ -50,7 +56,8 @@ type ConnectionLayerSource =
   | typeof BackgroundActivityReporter.layer
   | typeof SecureRandom.layerWebCrypto;
 
-const layerProvidedClientConnection = layerSnapshotLoader.pipe(
+const layerProvidedClientConnection = layerClientState.pipe(
+  Layer.provideMerge(layerSnapshotLoader),
   Layer.provideMerge(
     Connection.layerWithOptions({
       ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,

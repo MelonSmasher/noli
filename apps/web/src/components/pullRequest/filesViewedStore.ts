@@ -5,9 +5,8 @@ import {
 } from "@noli/client-runtime/state/runtime";
 import type { EnvironmentId, PullRequestFilesViewedResult, PullRequestRef } from "@noli/contracts";
 
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
-import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   pullRequestEnvironment,
@@ -243,7 +242,9 @@ const filesViewedStore = createFilesViewedStore({
     ),
   refresh: (target) => appAtomRegistry.refresh(filesViewedAtom(target)),
   reportFailure: () =>
-    toastManager.add({ type: "error", title: m(msg("Could not update viewed files")) }),
+    void getMessages().then((m) =>
+      toastManager.add({ type: "error", title: m(msg("Could not update viewed files")) }),
+    ),
 });
 
 export function filesViewedScope(target: FilesViewedTarget): FilesViewedScopeHandle {

@@ -16,7 +16,7 @@ import {
 import { meshInstanceId } from "./connection/mesh.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { connectionRoutes } from "./connection/routes.ts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
@@ -80,7 +80,7 @@ export const linkDestination = (address: string): string => originOf(address) ??
 /** What the card calls the other environment: where the address asked for leads, never a name it answers with. */
 export const linkRequestTargetName = (
   item: Pick<LinkRequestItem, "url">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string => (item.url === undefined ? resolve(msg("a machine")) : linkDestination(item.url));
 
 /** A machine the user could link a thread's environment to. */
@@ -254,7 +254,7 @@ export function linkRequestTarget(
   item: Pick<LinkRequestItem, "environmentId" | "url">,
   machines: ReadonlyArray<LinkableMachine>,
   choice: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): LinkRequestTarget {
   const asked = item.url === undefined ? undefined : originOf(item.url);
   // Two machines on separate networks can share a private address.
@@ -299,7 +299,7 @@ export function linkRequestDisplay(
   item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): LinkRequestDisplay {
   switch (item.linkStatus) {
     case "pending":
@@ -442,7 +442,7 @@ const controllerRefusal = (
  */
 export function linkRequestFailureMessage(
   failure: unknown,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   environment?: string,
 ): string {
   const refusal =

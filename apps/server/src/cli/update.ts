@@ -1,4 +1,5 @@
 import * as Console from "effect/Console";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
@@ -41,7 +42,7 @@ const stepText = (version: string): Record<HeadlessUpdate.UpdateStep, string> =>
   unpack: "Unpacking and checking it...",
   switch: `Switching ~/.local/lib/noli/current to ${version}...`,
   restart: "Restarting the Noli service...",
-  health: `Waiting for the server to report ${version} (up to 3 minutes)...`,
+  health: `Waiting for the server to report ${version} (up to ${Duration.toMinutes(HeadlessUpdate.HEALTH_TIMEOUT)} minutes; a first start may migrate the database)...`,
 });
 
 /** Asks in a terminal; elsewhere only `--yes` answers. */

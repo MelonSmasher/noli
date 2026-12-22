@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `codes.noli.dev.${devBundleIdSuffix || "local"}`
   : "codes.noli";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["noli-dev"] : ["noli"];
-const LAUNCHER_VERSION = 21;
+const LAUNCHER_VERSION = 23;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",

@@ -1,4 +1,11 @@
 import type { EnvironmentConnectionPhase } from "@noli/client-runtime/connection";
+import {
+  pullRequestProjectRefKey,
+  type EnvironmentPullRequestEntry,
+  type MergedPullRequestList,
+  pullRequestProjectQueries,
+  type PullRequestHostAvailability,
+} from "@noli/client-runtime/pull-request-list-merge";
 import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
 import {
   boundPullRequestFilters,
@@ -27,25 +34,18 @@ import {
   pullRequestEntryViewer,
   pullRequestEnvironmentSetKey,
   pullRequestHostActions,
-  pullRequestProjectRefKey,
   resolveProjectScope,
   resolveQueryEnvironmentIds,
   resolveSelectedEnvironmentId,
   sortPullRequestGroups,
   withDiffStat,
-  type EnvironmentPullRequestEntry,
-  type MergedPullRequestList,
   type PullRequestDiffStats,
   type PullRequestGroup,
   type PullRequestListOverride,
 } from "./pullRequestList.logic";
 import type { PullRequestExpectedHost } from "./PullRequestListFilters";
 import type { PullRequestListPreferences, PullRequestListSort } from "./pullRequestListPreferences";
-import {
-  pullRequestProjectQueries,
-  sharedPullRequestAccount,
-  type PullRequestHostAvailability,
-} from "./pullRequestProjectAssignment.logic";
+import { sharedPullRequestAccount } from "./pullRequestProjectAssignment.logic";
 import { pullRequestFilterProjects } from "@noli/client-runtime/pull-request-project-filter";
 import { pullRequestListEntryId } from "./pullRequestListGroups.logic";
 

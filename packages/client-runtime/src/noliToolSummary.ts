@@ -1,4 +1,4 @@
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { NoliMcpToolSummaryAction } from "@noli/shared/noliMcpToolPresentation";
 
@@ -74,7 +74,7 @@ export function noliToolResultIndicatesFailure(output: unknown): boolean {
 export function noliToolOutcomeLabel(
   action: NoliMcpToolSummaryAction,
   call: NoliToolSummaryCall,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | undefined {
   if (
     action !== "create-pr" &&
@@ -130,7 +130,7 @@ function pullRequestCount(
 export function summarizeNoliToolCalls(
   action: NoliMcpToolSummaryAction,
   calls: ReadonlyArray<NoliToolSummaryCall>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { label: string; failedCount: number } {
   const results = calls.map((call) => {
     const result = readResult(call.output);
@@ -1154,6 +1154,29 @@ export function summarizeNoliToolCalls(
               {
                 one: part`Tried to send ${{ count }} message`,
                 other: part`Tried to send ${{ count }} messages`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "tool-search": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Searched Noli tools ${{ count }} time`,
+                other: part`Searched Noli tools ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to search Noli tools ${{ count }} time`,
+                other: part`Tried to search Noli tools ${{ count }} times`,
               },
             )}`,
           );

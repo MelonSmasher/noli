@@ -1,3 +1,4 @@
+import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import type { CodexSettings } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
@@ -565,6 +566,16 @@ export const codexUsageReader: ProviderUsageReader<
     const path = yield* Path.Path;
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const layout = yield* resolveCodexHomeLayout(stateDir, instanceId);
-    return [{ dir: path.join(layout.sharedHomePath, "sessions") }];
+    const sessionsDir = path.join(layout.sharedHomePath, "sessions");
+    return [
+      {
+        dir: sessionsDir,
+        transcriptDirs: [
+          sessionsDir,
+          path.join(layout.sharedHomePath, "archived_sessions"),
+          CodexSampleUsage.instanceDirectory(path, stateDir, instanceId),
+        ],
+      },
+    ];
   }),
 };

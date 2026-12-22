@@ -1,3 +1,4 @@
+import type { WorkEntryIconName } from "@noli/client-runtime/work-log/entry-icon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { type RunId, type ToolActivityIcon } from "@noli/contracts";
 import { getProjectFaviconCacheKey } from "@noli/shared/projectFavicon";
@@ -30,29 +31,6 @@ export const failedToolIconClassName = "text-tool-error-icon/40";
 export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boolean {
   return toolIcon === undefined;
 }
-
-export type WorkEntryIconName =
-  | "bot"
-  | "brain"
-  | "browser"
-  | "check"
-  | "list-todo"
-  | "circle-alert"
-  | "computer"
-  | "code"
-  | "device"
-  | "eye"
-  | "globe"
-  | "hammer"
-  | "message-circle"
-  | "search"
-  | "square-pen"
-  | "terminal"
-  | "pull-request"
-  | "noli-code"
-  | "wrench"
-  | "x"
-  | "zap";
 
 function BrowserAppIcon({ className }: { className: string }) {
   return (

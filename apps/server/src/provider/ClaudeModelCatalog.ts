@@ -262,6 +262,15 @@ export function claudeReportedModels(
     ),
   );
   const known = new Set([...catalogIds, ...customIds]);
+  // A family row's target can also be listed on its own with a modelPicker label.
+  const labels = new Map<string, string>();
+  for (const info of reported) {
+    const value = info.value.trim();
+    const id = stripClaudeContextWindowSuffix(value).toLowerCase();
+    const label = info.displayName?.trim();
+    if (CLAUDE_CODE_FAMILY_ALIASES.has(id) || !label || label === value || labels.has(id)) continue;
+    labels.set(id, label);
+  }
   let hasNonCatalogModels = false;
   const models: Array<ServerProviderModel> = [];
   for (const info of reported) {
@@ -297,7 +306,9 @@ export function claudeReportedModels(
     const modelSlug = routedModel ?? slug;
     models.push({
       slug: modelSlug,
-      name: routedModel ?? (info.displayName?.trim() || slug),
+      name: routedModel
+        ? (labels.get(resolvedId) ?? routedModel)
+        : info.displayName?.trim() || slug,
       isCustom: false,
       capabilities: claudeReportedCapabilities(modelSlug, info),
     });

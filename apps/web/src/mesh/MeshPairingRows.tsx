@@ -1,10 +1,11 @@
 import { useAtomSet } from "@effect/atom-react";
+import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import type { MeshCommand, MeshPairing, MeshStatus } from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { T, useGT, Var } from "gt-react";
+import { getMessages, msg, T, useGT, Var } from "gt-react";
 import { type ComponentType, type ReactNode, useState } from "react";
 
 import { Button, type ButtonSize } from "~/components/ui/button";
@@ -26,7 +27,6 @@ type MeshAction = (label: string, command: MeshCommand, destructive?: boolean) =
 
 /** Runs Mesh commands one at a time and keeps the last failure to show. */
 export function useMeshCommand() {
-  const gt = useGT();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const run = async (command: MeshCommand, onSuccess?: () => void) => {
@@ -34,8 +34,10 @@ export function useMeshCommand() {
     setFailure(null);
     const exit = await Effect.runPromiseExit(MeshApi.run(command));
     if (Exit.isFailure(exit)) {
-      const error = Cause.squash(exit.cause);
-      setFailure(error instanceof Error ? error.message : gt`Noli Mesh did not answer.`);
+      const m = await getMessages();
+      setFailure(
+        thrownErrorMessage(Cause.squash(exit.cause), m) ?? m(msg("Noli Mesh did not answer.")),
+      );
     }
     setPending(false);
     if (Exit.isSuccess(exit)) onSuccess?.();

@@ -33,12 +33,12 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 export const RENEWAL_WAIT = Duration.minutes(2);
 
 export interface RoutedProviderEvent {
-  readonly event: ProviderAdapter.ProviderAdapterV2Event;
+  readonly event: ProviderAdapter.ProviderAdapterEvent;
   readonly accepted: boolean;
 }
 
 type ProviderTerminalEvent = Extract<
-  ProviderAdapter.ProviderAdapterV2Event,
+  ProviderAdapter.ProviderAdapterEvent,
   { readonly type: "turn.terminal" }
 >;
 
@@ -48,7 +48,7 @@ export type RenewalRun = Pick<
 >;
 
 export type RenewalSession = Pick<
-  ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  ProviderAdapter.ProviderAdapterSessionRuntime,
   "providerSessionId" | "credentialChanged"
 >;
 

@@ -32,9 +32,9 @@ import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
-import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { getMessages, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 const SUGGESTED_SEARCHES = ["Dracula", "Catppuccin", "Nord", "Tokyo Night"];
 const SORT_OPTIONS: ReadonlyArray<{ value: OpenVsxThemeSort; label: string }> = [
@@ -99,9 +99,9 @@ export interface ThemeSearchView {
 
 type SearchThemes = OpenVsxSession["search"];
 
-function errorText(cause: unknown, fallback: string): string {
+function errorText(cause: unknown, fallback: string, m: MessageResolver): string {
   return (
-    openVsxErrorMessage(cause) ??
+    openVsxErrorMessage(cause, m) ??
     (cause instanceof Error ? (thrownErrorMessage(cause, m) ?? cause.message) : fallback)
   );
 }
@@ -150,11 +150,12 @@ export function createThemeSearch(
           view.setResults(results);
           shownKey = key;
         },
-        (cause: unknown) => {
+        async (cause: unknown) => {
+          const m = await getMessages();
           if (controller.signal.aborted) return;
           view.setResults(null);
           shownKey = null;
-          view.setError(errorText(cause, m(msg("Open VSX search failed."))));
+          view.setError(errorText(cause, m(msg("Open VSX search failed.")), m));
         },
       )
       .then(() => {
@@ -321,7 +322,10 @@ export function ThemeSearchSection({
         });
       }
     } catch (cause) {
-      if (!installSignal.aborted) setError(errorText(cause, gt`That theme could not be added.`));
+      const m = await getMessages();
+      if (!installSignal.aborted) {
+        setError(errorText(cause, m(msg("That theme could not be added.")), m));
+      }
     }
     if (themeSearch.endInstall(installSignal)) setBusyId(null);
   };
@@ -352,7 +356,10 @@ export function ThemeSearchSection({
         };
       }
     } catch (cause) {
-      if (!installSignal.aborted) setError(errorText(cause, gt`That theme could not be added.`));
+      const m = await getMessages();
+      if (!installSignal.aborted) {
+        setError(errorText(cause, m(msg("That theme could not be added.")), m));
+      }
     }
     if (next && next.snapshot.length === 0) {
       await install(next.extension, next.license, next.snapshot, installSignal);
@@ -370,7 +377,7 @@ export function ThemeSearchSection({
     try {
       current = getStoredCustomThemeCollection(pending.extension.collectionId);
     } catch (cause) {
-      setError(errorText(cause, gt`Installed themes could not be read.`));
+      setError(errorText(cause, gt`Installed themes could not be read.`, messages));
       return;
     }
     if (JSON.stringify(current) !== JSON.stringify(pending.snapshot)) {

@@ -43,6 +43,12 @@ function buildStartupRecoveryHtml(input: {
   readonly logDir: string;
 }): string {
   const output = input.failure.output.trim();
+  const footer =
+    input.failure.kind === "incompatible-database"
+      ? m(msg`Version ${{ version: input.appVersion }}. Logs: ${{ logDir: input.logDir }}`)
+      : m(
+          msg`Version ${{ version: input.appVersion }}. Noli tries again in the background. Logs: ${{ logDir: input.logDir }}`,
+        );
   const title = escapeHtml(m(msg("Noli could not start")));
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${title}</title><style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--code:#f4f4f4}
@@ -56,10 +62,10 @@ pre{flex:1;min-height:60px;margin:0;overflow:auto;background:var(--code);border:
 </style></head><body>
 <h1>${title}</h1>
 <p>${escapeHtml(input.failure.reason)}</p>
-${input.failure.managedPolicy ? `<p>${escapeHtml(m(msg("Your organization’s managed policy stopped Noli from starting. Send the details below to your IT administrator.")))}</p>` : ""}
+${input.failure.kind === "managed-policy" ? `<p>${escapeHtml(m(msg("Your organization’s managed policy stopped Noli from starting. Send the details below to your IT administrator.")))}</p>` : ""}
 <div class="actions">${actionLink("copy", m(msg("Copy details")))}${actionLink("quit", m(msg({ context: "button, quits the app" })`Quit`))}</div>
 <pre>${escapeHtml(output.length > 0 ? output : m(msg("The server wrote no output.")))}</pre>
-<p class="muted">${escapeHtml(m(msg`Version ${{ version: input.appVersion }}. Noli tries again in the background. Logs: ${{ logDir: input.logDir }}`))}</p>
+<p class="muted">${escapeHtml(footer)}</p>
 </body></html>`;
 }
 
@@ -84,10 +90,10 @@ export const listen: Effect.Effect<
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
 
   const windowRef = yield* Ref.make(Option.none<Electron.BrowserWindow>());
-  // The failure that opened the window; later restarts do not reload its details.
   const failureRef = yield* Ref.make(Option.none<BackendStartupFailure>());
   const renderedHtmlRef = yield* Ref.make("");
   let backendHasStarted = false;
+
   const render = Effect.gen(function* () {
     const window = yield* Ref.get(windowRef);
     const failure = yield* Ref.get(failureRef);
@@ -127,6 +133,10 @@ export const listen: Effect.Effect<
       const main = yield* electronWindow.main;
       if (
         backendHasStarted &&
+        !Option.exists(
+          yield* Ref.get(failureRef),
+          (failure) => failure.kind === "incompatible-database",
+        ) &&
         Option.isSome(main) &&
         !main.value.isDestroyed() &&
         main.value.isVisible()
@@ -134,6 +144,7 @@ export const listen: Effect.Effect<
         return;
       const existing = yield* Ref.get(windowRef);
       if (Option.isSome(existing) && !existing.value.isDestroyed()) {
+        yield* render;
         yield* electronWindow.reveal(existing.value);
         return;
       }
@@ -208,7 +219,13 @@ export const listen: Effect.Effect<
           return;
         }
         if (startup._tag !== "Failing") return;
-        if (Option.isSome(yield* Ref.get(failureRef))) return;
+        // Keep the first crash details, but replace them if a retry found a specific refusal.
+        const previous = yield* Ref.get(failureRef);
+        if (
+          Option.isSome(previous) &&
+          (startup.kind === "generic" || previous.value.kind === startup.kind)
+        )
+          return;
         const { _tag, ...failure } = startup;
         yield* Ref.set(failureRef, Option.some(failure));
         // The backend manager already logs each failure's reason.

@@ -54,6 +54,15 @@ export const HostPressure = Schema.Struct({
   diskFreeBytes: Schema.NullOr(NonNegativeInt),
   /** The largest agents by the resource under pressure; empty while memory and CPU are calm. */
   heaviestAgents: Schema.Array(HostPressureAgent),
+  /** Null when macOS reports pressure but Noli is below the alert threshold or cannot be measured. */
+  macOSMemory: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        since: NonNegativeInt,
+        agentBytes: Schema.NullOr(NonNegativeInt),
+      }),
+    ),
+  ),
   /** Older servers omit it. */
   severeSince: Schema.optionalKey(HostPressureSevereSince),
 });
@@ -81,17 +90,30 @@ export function severeHostPressureKinds(pressure: HostPressure): ReadonlyArray<H
   return HOST_PRESSURE_KINDS.filter((kind) => pressure[kind] === "severe");
 }
 
-/** What `heaviestAgents` is ranked by: the more pressured of memory and CPU, memory on a tie. */
-export function hostPressureRanking(pressure: HostPressure): "memory" | "cpu" {
+/** macOS only measures agent memory. Linux ranks by the higher pressure, memory on a tie. */
+export function hostPressureRanking(
+  pressure: Pick<HostPressure, "cpu" | "memory" | "macOSMemory">,
+): "memory" | "cpu" {
+  if (pressure.macOSMemory) return "memory";
   return HOST_PRESSURE_RANK[pressure.cpu] > HOST_PRESSURE_RANK[pressure.memory] ? "cpu" : "memory";
 }
 
-/** The thread's agent when it is among the heaviest while memory or CPU is severe. */
+/** macOS warns before critical pressure can suspend the whole app. */
+export function hostPressureWarningKinds(pressure: HostPressure): ReadonlyArray<HostPressureKind> {
+  const severe = severeHostPressureKinds(pressure);
+  if (pressure.macOSMemory === null) return severe.filter((kind) => kind !== "memory");
+  return pressure.macOSMemory && pressure.memory === "elevated" ? ["memory", ...severe] : severe;
+}
+
+/** The thread's agent when it is among the heaviest during a warning. */
 export function hostPressureCulprit(
   pressure: HostPressure | undefined,
   threadId: ThreadId,
 ): HostPressureAgent | null {
-  if (pressure === undefined || (pressure.memory !== "severe" && pressure.cpu !== "severe")) {
+  if (
+    pressure === undefined ||
+    (!pressure.macOSMemory && pressure.memory !== "severe" && pressure.cpu !== "severe")
+  ) {
     return null;
   }
   return pressure.heaviestAgents.find((agent) => agent.threadId === threadId) ?? null;
@@ -179,6 +201,7 @@ export const ResourceMonitorCapabilities = Schema.Struct({
   processFdMarker: Schema.optionalKey(Schema.Boolean),
   /** Answers `hostCounters` (macOS and Windows; Linux reads `/proc` in the server). */
   hostCounters: Schema.optionalKey(Schema.Boolean),
+  processFootprints: Schema.optionalKey(Schema.Boolean),
 });
 export type ResourceMonitorCapabilities = typeof ResourceMonitorCapabilities.Type;
 
@@ -238,6 +261,7 @@ export const ResourceMonitorProcessTableCommand = Schema.Struct({
   type: Schema.Literal("processTable"),
   identities: Schema.optionalKey(Schema.Boolean),
   fdMarker: Schema.optionalKey(ResourceMonitorFdMarker),
+  footprints: Schema.optionalKey(Schema.Boolean),
   requestId: TrimmedNonEmptyString,
 });
 export type ResourceMonitorProcessTableCommand = typeof ResourceMonitorProcessTableCommand.Type;
@@ -328,6 +352,7 @@ export type ResourceMonitorSnapshotEvent = typeof ResourceMonitorSnapshotEvent.T
 export const ResourceMonitorProcessTableEntry = Schema.Struct({
   pgid: Schema.optionalKey(NonNegativeInt),
   startTimeMicros: Schema.optionalKey(NonNegativeInt),
+  footprintBytes: Schema.optionalKey(NonNegativeInt),
   pid: PositiveInt,
   ppid: NonNegativeInt,
   name: Schema.String,

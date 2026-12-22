@@ -14,12 +14,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as EffectAcpSchema from "effect-acp/compat";
-import * as EffectAcpErrors from "effect-acp/errors";
 
 import { antigravityBucketMeters } from "../antigravityUsageLimits.ts";
 import { antigravityPlannerStepHasToolCalls } from "./AntigravityChildWork.ts";
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
 
+// CORTEX_STEP_TYPE_USER_INPUT in the native trajectory.
+const USER_INPUT_STEP_TYPE = 14;
 // CORTEX_STEP_TYPE_ERROR_MESSAGE in the native trajectory.
 const ERROR_STEP_TYPE = 17;
 // CORTEX_STEP_TYPE_PLANNER_RESPONSE: the model answered within this turn.
@@ -66,6 +67,9 @@ const QUOTA_EXHAUSTED = /\breason"?\s*:\s*"?QUOTA_EXHAUSTED\b/;
 // history, so every later prompt to that session fails the same way.
 const INVALID_THINKING_SIGNATURE =
   /\bmessages\.\d+\.content\.\d+(?:\.thinking\.signature: Field required|: Invalid `signature` in `thinking` block)/;
+// The harness refuses a history whose inline media outgrew its request budget, before any model
+// call. The media sits in the native history, so every later prompt fails the same way.
+const INLINE_MEDIA_BUDGET_EXCEEDED = /\bmediaresolve: request inline media budget exceeded\b/;
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp"?\s*:\s*"?([^\s\]",}]+)/;
 const RESET_DELAY =
   /\bquotaResetDelay"?\s*:\s*"?((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]",}])/;
@@ -144,7 +148,7 @@ const lastStepIndex = (database: NodeSqlite.DatabaseSync) => {
 
 // The final step is the current prompt's own; whether the model answered spans the whole turn.
 const lastStepAfter =
-  (index: number, turnStartIndex: number) =>
+  (index: number, turnStartIndex: number, steered: boolean) =>
   (database: NodeSqlite.DatabaseSync): LastStep | undefined => {
     const columns = new Set(
       database
@@ -166,6 +170,14 @@ const lastStepAfter =
     const status = typeof row.status === "number" ? row.status : null;
     // A DONE planner step with tool calls still expects tool execution, not turn completion.
     let plannerFinal = row.type === PLANNER_RESPONSE_STEP_TYPE && status === DONE_STEP_STATUS;
+    // A steer's reply only counts once agy has read the steer.
+    if (plannerFinal && steered) {
+      plannerFinal =
+        typeof row.idx === "number" &&
+        database
+          .prepare("SELECT 1 FROM steps WHERE idx > ? AND idx < ? AND step_type = ? LIMIT 1")
+          .get(index, row.idx, USER_INPUT_STEP_TYPE) !== undefined;
+    }
     if (plannerFinal && hasFormat) {
       if (row.format !== 0 || typeof row.idx !== "number") {
         plannerFinal = false;
@@ -340,6 +352,20 @@ function turnFailure(
         message:
           "Antigravity's saved conversation can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
         code: "INVALID_THINKING_SIGNATURE",
+        retryable: true,
+      }),
+      threadDisposition: "broken",
+    };
+  }
+  if (INLINE_MEDIA_BUDGET_EXCEEDED.test(text)) {
+    return {
+      failure: makeProviderFailure({
+        class: "provider_error",
+        // The broken saved session refuses the request; the account is fine.
+        reason: "validation",
+        message:
+          "Antigravity's saved conversation holds more images, audio or video than it can send to the model. The next message starts a fresh Antigravity session with this thread's context.",
+        code: "INLINE_MEDIA_BUDGET_EXCEEDED",
         retryable: true,
       }),
       threadDisposition: "broken",
@@ -581,7 +607,10 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
       (before.identity === undefined ||
         (after.info.dev === before.identity.dev && after.info.ino === before.identity.ino));
     const step = sameFile
-      ? yield* readSteps(after.path, lastStepAfter(startIndex, turnStartIndex)).pipe(
+      ? yield* readSteps(
+          after.path,
+          lastStepAfter(startIndex, turnStartIndex, turnStart !== undefined),
+        ).pipe(
           Effect.tapError(() =>
             Effect.logWarning("Could not read the Antigravity session log after the prompt."),
           ),
@@ -607,27 +636,3 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
   });
   return check;
 });
-
-const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
-// `agy acp` answers a prompt with -32000 ("Missing Authentication header") when its access token
-// is missing or expired; Noli's worker maps that code to `auth` (antigravity.mjs:284).
-const UNAUTHENTICATED_PROMPT = /\bUNAUTHENTICATED\b|Missing Authentication header/;
-
-/** An unusable sign-in cools the account; other prompt errors keep the generic failure. */
-export function antigravityPromptFailure(
-  cause: unknown,
-): OrchestrationV2ProviderFailure | undefined {
-  if (
-    !isAcpRequestError(cause) ||
-    (cause.code !== -32000 && !UNAUTHENTICATED_PROMPT.test(cause.errorMessage))
-  ) {
-    return undefined;
-  }
-  return makeProviderFailure({
-    class: "permission_error",
-    reason: "auth",
-    message: "Antigravity's Google sign-in is no longer valid. Retry, or sign in again.",
-    code: "UNAUTHENTICATED",
-    retryable: false,
-  });
-}

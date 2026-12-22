@@ -14,3 +14,4 @@ apps/server/schema/** linguist-generated
 # Benchmark data whose exact bytes a digest and signature pin (port plan §6.5): never converted.
 apps/server/src/routing/benchmarks/bundled/models.json -text
 apps/server/src/routing/benchmarks/bundled/provenance.json -text
+packages/shared/src/htmlRender/assets.generated.ts linguist-generated

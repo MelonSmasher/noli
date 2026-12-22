@@ -6,6 +6,7 @@ import {
   canonicalForgeHosts,
   forgeAuthority,
   type AccountRecord,
+  codexMcpToolApprovalKey,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
@@ -13,12 +14,13 @@ import {
   globalIdleCompaction,
   type IdleCompactionMode,
   isProviderAvailable,
-  isUnconfiguredDefaultInstanceEnabled,
+  isProviderCheckoutInvestigationCapable,
   resolveProjectProviderInstanceEnabled,
-  resolveProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
+  type McpServerName,
+  type McpServerProjectOverride,
   type ModelSelection,
   type ProjectId,
   type ProjectScopedServerSettingKey,
@@ -56,16 +58,7 @@ export function isModelSelectionProviderEnabled(
   settings: ServerSettings,
   selection: ModelSelection,
 ): boolean {
-  const generator = textGeneratorForSelection(settings, selection.instanceId);
-  if (generator !== undefined) return generator.enabled;
-  const instanceConfig = Object.hasOwn(settings.providerInstances, selection.instanceId)
-    ? settings.providerInstances[selection.instanceId]
-    : undefined;
-  if (instanceConfig !== undefined) {
-    return resolveProviderInstanceEnabled(instanceConfig);
-  }
-
-  return isUnconfiguredDefaultInstanceEnabled(selection.instanceId);
+  return resolveTextGenerationSelectionEnabled(settings, null, selection.instanceId);
 }
 
 const TEXT_GENERATION_FALLBACK_DRIVERS = [
@@ -154,17 +147,29 @@ export function resolveSourceControlWriterModelSelection(
     : settings.textGenerationModelSelection;
 }
 
+function isReviewGuideTargetUsable(
+  settings: ServerSettings,
+  providers: ReadonlyArray<ServerProvider> | undefined,
+  instanceId: ProviderInstanceId,
+): boolean {
+  const provider = providers?.find((candidate) => candidate.instanceId === instanceId);
+  return (
+    isTextGenerationTargetUsable(settings, providers, instanceId) &&
+    (provider === undefined || isProviderCheckoutInvestigationCapable(provider))
+  );
+}
+
 export function resolveReviewGuideModelSelection(
   settings: ServerSettings,
   providers: ReadonlyArray<ServerProvider> | undefined,
   projectId: ProjectId | null,
 ): ModelSelection {
   const selection = settings.reviewGuideModelSelection;
-  // Text generators cannot investigate a checkout, so they never write review guides.
+  // Text generators and non-investigating agents cannot investigate a checkout read-only.
   return selection &&
     textGeneratorForSelection(settings, selection.instanceId) === undefined &&
     resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId) &&
-    isTextGenerationTargetUsable(settings, providers, selection.instanceId)
+    isReviewGuideTargetUsable(settings, providers, selection.instanceId)
     ? selection
     : resolveSourceControlWriterModelSelection(settings, providers, projectId);
 }
@@ -398,6 +403,28 @@ function patchedIdleCompaction(
   return globalIdleCompaction(current) === "off" ? "off" : "onReturn";
 }
 
+/** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
+export function setProjectMcpServer(
+  settings: ServerSettings,
+  projectId: ProjectId,
+  name: McpServerName,
+  server: McpServerProjectOverride | null,
+): ServerSettings {
+  const entry = settings.projectSettingsOverrides[projectId];
+  if (server === null && !Object.hasOwn(entry?.mcpServers ?? {}, name)) return settings;
+  const { [name]: _replaced, ...others } = entry?.mcpServers ?? {};
+  return {
+    ...settings,
+    projectSettingsOverrides: {
+      ...settings.projectSettingsOverrides,
+      [projectId]: {
+        ...entry,
+        mcpServers: server === null ? others : { ...others, [name]: server },
+      },
+    },
+  };
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
@@ -436,6 +463,10 @@ export function applyServerSettingsPatch(
     usageModelAliases: usageModelAliasesPatch,
     accountPlanPrices: accountPlanPricesPatch,
     mcpServers: mcpServersPatch,
+    removeProjectMcpServer,
+    rememberCodexMcpToolApproval,
+    revokeCodexMcpToolApprovals,
+    setAgentMcpServerOff,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectReplacements,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -484,6 +515,19 @@ export function applyServerSettingsPatch(
       instances[instanceId] = withProviderUsageAccess(instance, driver, "allowed");
       providerInstances = instances;
     }
+  }
+  let codexMcpToolApprovals = current.codexMcpToolApprovals;
+  if (rememberCodexMcpToolApproval !== undefined) {
+    const key = codexMcpToolApprovalKey(rememberCodexMcpToolApproval);
+    if (!codexMcpToolApprovals.some((approval) => codexMcpToolApprovalKey(approval) === key)) {
+      codexMcpToolApprovals = [...codexMcpToolApprovals, rememberCodexMcpToolApproval];
+    }
+  }
+  if (revokeCodexMcpToolApprovals !== undefined) {
+    const revoked = new Set(revokeCodexMcpToolApprovals.map(codexMcpToolApprovalKey));
+    codexMcpToolApprovals = codexMcpToolApprovals.filter(
+      (approval) => !revoked.has(codexMcpToolApprovalKey(approval)),
+    );
   }
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
   const backgroundActivityPatch =
@@ -573,8 +617,16 @@ export function applyServerSettingsPatch(
     };
   }
   const next = deepMerge(current, patchForMerge);
+  const disabled = next.disabledAgentMcpServers;
   const nextWithReplacementsBase = {
     ...next,
+    disabledAgentMcpServers:
+      !setAgentMcpServerOff ||
+      disabled.includes(setAgentMcpServerOff.name) === setAgentMcpServerOff.off
+        ? disabled
+        : setAgentMcpServerOff.off
+          ? [...disabled, setAgentMcpServerOff.name]
+          : disabled.filter((name) => name !== setAgentMcpServerOff.name),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined
@@ -629,6 +681,10 @@ export function applyServerSettingsPatch(
       ? { backgroundActivity: backgroundActivityPatch }
       : {}),
     ...(providerInstances !== undefined ? { providerInstances } : {}),
+    // A set layout replaces the old one whole, so `{}` restores the stock layout.
+    ...(patch.defaultSidebarRowLayout !== undefined
+      ? { defaultSidebarRowLayout: patch.defaultSidebarRowLayout }
+      : {}),
     ...(patch.worktreesDirectory !== undefined &&
     patch.worktreesDirectory !== current.worktreesDirectory
       ? {
@@ -834,14 +890,23 @@ export function applyServerSettingsPatch(
   const resolvedBackgroundActivity = resolveBackgroundActivitySettings(
     normalizedBackgroundActivity,
   );
-  const nextWithReplacements = {
+  const updated = {
     ...withIdleCompaction(nextWithReplacementsBase, patchedIdleCompaction(current, patch)),
+    codexMcpToolApprovals,
     ...deriveLegacyProjectOverrides(nextWithReplacementsBase),
     backgroundActivity: normalizedBackgroundActivity,
     automaticGitFetchInterval: resolvedBackgroundActivity.automaticGitFetchInterval,
     providerHealthRefreshInterval: resolvedBackgroundActivity.providerHealthRefreshInterval,
     backgroundActivityProfile: resolvedBackgroundActivity.profile,
   };
+  const nextWithReplacements = removeProjectMcpServer
+    ? setProjectMcpServer(
+        updated,
+        removeProjectMcpServer.projectId,
+        removeProjectMcpServer.name,
+        null,
+      )
+    : updated;
   if (!selectionPatch) {
     return nextWithReplacements;
   }

@@ -17,23 +17,40 @@ interface WorktreeBaseTarget {
   readonly remembered: string;
 }
 
-// The picker may fill an empty base while a send is waiting for refs. A manual pick cancels it.
+/**
+ * The picker may fill an empty base while a send is waiting for refs. A manual pick cancels the
+ * send, unless `acceptsPick` says the draft stays on its machine, where the pick is the answer.
+ */
 export function matchesDraftDuringBaseLookup(
   original: DraftSessionState,
   latest: DraftSessionState | null,
+  acceptsPick = false,
 ) {
-  return (
-    latest === original ||
-    (original.envMode === "worktree" &&
-      original.branch === null &&
-      latest?.branch != null &&
-      shallow(latest, {
-        ...original,
-        branch: latest.branch,
+  if (latest === original) return true;
+  if (original.envMode !== "worktree" || original.branch !== null || latest?.branch == null)
+    return false;
+  const isPick = acceptsPick && latest.environmentSelection === "manual";
+  // A pick writes these routing fields; everything else must still be the draft that was sent.
+  const routing = isPick
+    ? {
+        branchAutomatic: latest.branchAutomatic,
+        environmentSelection: latest.environmentSelection,
+        loadBalancedEnvironmentId: latest.loadBalancedEnvironmentId,
+      }
+    : {
         branchAutomatic: true,
         environmentSelection: original.environmentSelection ?? "auto",
         loadBalancedEnvironmentId: original.loadBalancedEnvironmentId ?? null,
-      }))
+      };
+  // A key left out and a key set to undefined mean the same here, but not to `shallow`.
+  const unset = {
+    branchAutomatic: undefined,
+    environmentSelection: undefined,
+    loadBalancedEnvironmentId: undefined,
+  };
+  return shallow<object>(
+    { ...unset, ...latest },
+    { ...unset, ...original, branch: latest.branch, ...routing },
   );
 }
 

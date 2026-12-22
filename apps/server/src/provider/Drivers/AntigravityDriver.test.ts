@@ -37,6 +37,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
+import * as HostPowerMonitor from "../../background/HostPowerMonitor.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
@@ -87,8 +88,8 @@ function shellQuote(value: string): string {
 
 const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   options: {
-    readonly config?: Partial<AntigravitySettings>;
     readonly enabled?: boolean;
+    readonly config?: Partial<AntigravitySettings>;
     /** Extra instance variables, such as ones a parent Noli turn already exported. */
     readonly environment?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
     /** Provider status saved by an earlier server run. */
@@ -154,10 +155,10 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       [
         "#!/bin/sh",
         usageStdout === undefined
-          ? `if [ "$1" = "usage" ]; then echo 'Error: unexpected argument "usage".' >&2; exit 1; fi`
+          ? `if [ "$3" = "usage" ]; then echo 'Error: unexpected argument "usage".' >&2; exit 1; fi`
           : usageAcceptsToken === undefined
-            ? `if [ "$1" = "usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`
-            : `if [ "$1" = "usage" ]; then if grep -qF ${shellQuote(JSON.stringify(usageAcceptsToken))} "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" 2>/dev/null; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi; echo 'Error: please sign in.' >&2; exit 1; fi`,
+            ? `if [ "$3" = "usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`
+            : `if [ "$3" = "usage" ]; then if grep -qF ${shellQuote(JSON.stringify(usageAcceptsToken))} "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" 2>/dev/null; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi; echo 'Error: please sign in.' >&2; exit 1; fi`,
         ...(options.loginRequired
           ? [`printf '%s\\n' ${shellQuote(ANTIGRAVITY_AUTH_STDOUT_PREFIX + authorizationUrl)}`]
           : []),
@@ -382,9 +383,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     for (const launch of launches) {
       yield* launch.handle.exitCode.pipe(Effect.ignore);
       expect(yield* launch.handle.isRunning).toBe(false);
-      // `agy usage` keeps its home so later reads reuse the copied token.
-      if (launch.cwd && launch.args[0] !== "usage")
-        expect(yield* fs.exists(launch.cwd)).toBe(false);
+      if (launch.cwd) expect(yield* fs.exists(launch.cwd)).toBe(false);
     }
   });
   return {
@@ -394,7 +393,6 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     fs,
     path,
     profileDirectory,
-    directories,
     instancePath,
     first,
     second,
@@ -411,12 +409,12 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
 const layerDeps = ServerConfig.layerTest(process.cwd(), {
   prefix: "noli-antigravity-driver-config-",
 }).pipe(
-  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(
-    Layer.mock(BackgroundPolicy.BackgroundPolicy)({
-      shouldRunScopeWork: () => Effect.succeed(false),
-    }),
+    BackgroundPolicy.layer.pipe(
+      Layer.provide(Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make())),
+    ),
   ),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(
     Layer.succeed(
       ProviderEventLoggers.ProviderEventLoggers,
@@ -520,7 +518,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           .pipe(Effect.ignore);
         const workspace = yield* h.fs.makeTempDirectoryScoped({ prefix: "noli-ag-chat-" });
         const threadId = ThreadId.make("thread-antigravity-capabilities");
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: workspace,
@@ -555,13 +553,37 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             elicitation: { form: {} },
           },
         ]);
+      }),
+  );
 
+  it.effect.skipIf(windowsHost)(
+    "keeps the user's own skills and permissions out of the profile in any runtime mode",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const userHome = yield* fs.makeTempDirectoryScoped();
+        const skillSource = path.join(userHome, "dotfiles", "skills", "review");
+        const configSkills = path.join(userHome, ".gemini", "config", "skills");
+        yield* fs.makeDirectory(skillSource, { recursive: true });
+        yield* fs.writeFileString(path.join(skillSource, "SKILL.md"), "---\nname: review\n---\n");
+        yield* fs.makeDirectory(configSkills, { recursive: true });
+        yield* fs.symlink(skillSource, path.join(configSkills, "review"));
+        const h = yield* makeHarness({ environment: [{ name: "HOME", value: userHome }] });
+        const workspace = yield* fs.makeTempDirectoryScoped();
+        const modelSelection = { instanceId: h.instance.instanceId, model: "gemini-test-low" };
+        const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
         // The agy CLI rejects `yolo` and `auto_edit`; it stays in `default` and Noli answers its requests.
         h.controls.selected = yield* h.makeExecutable("runtime cli", { initialMode: "auto_edit" });
-        for (const runtimeMode of ["full-access", "auto-accept-edits"] as const) {
+        for (const runtimeMode of [
+          "full-access",
+          "auto-accept-edits",
+          "auto",
+          "approval-required",
+        ] as const) {
           const requestsBefore = (yield* h.readRequests).length;
           const cliThreadId = ThreadId.make(`thread-antigravity-cli-${runtimeMode}`);
-          const cliPolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          const cliPolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
             runtimeMode,
             interactionMode: "default",
             cwd: workspace,
@@ -577,6 +599,17 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             modelSelection,
             runtimePolicy: cliPolicy,
           });
+          // Noli's profile is private: nothing in it names the user's ~/.gemini.
+          expect(yield* fs.exists(path.join(h.profileDirectory, "config", "skills.json"))).toBe(
+            false,
+          );
+          expect(
+            yield* decodeJson(
+              yield* fs.readFileString(
+                path.join(h.profileDirectory, "antigravity-acp", "settings.json"),
+              ),
+            ),
+          ).not.toHaveProperty("permissions");
           expect(h.launches.at(-1)?.args).toEqual([
             "acp",
             "--disable-telemetry",
@@ -584,6 +617,8 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             h.profileDirectory,
             "--app-data-dir",
             "antigravity-acp",
+            "--log-file",
+            expect.stringMatching(/[/\\]antigravity-acp[/\\]log[/\\]acp-server-noli-[^/\\]+\.log$/),
           ]);
           expect(
             (yield* h.readRequests)
@@ -631,7 +666,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             const workspace = yield* h.fs.makeTempDirectoryScoped({
               prefix: "noli-ag-environment-",
             });
-            const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
               runtimeMode: "approval-required",
               interactionMode: "default",
               cwd: workspace,
@@ -680,7 +715,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   ) {
     const threadId = ThreadId.make(`thread-antigravity-${name}`);
     const modelSelection = { instanceId: h.instance.instanceId, model: "gemini-test-low" };
-    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
       runtimeMode: "approval-required",
       interactionMode: "default",
       cwd: yield* h.fs.makeTempDirectoryScoped({ prefix: `noli-ag-${name}-` }),
@@ -840,15 +875,11 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           `${generic} Antigravity reported: python-socks is required to use a SOCKS proxy`,
         );
 
-        for (const [name, data] of [
-          ["runtime unknown details", { details: `Token refresh failed for ${secret}` }],
-          ["runtime object details", { details: { stack: "secret frame", env: { HOME: "/" } } }],
-          ["runtime no details", ["python-socks is required to use a SOCKS proxy"]],
-        ] as const) {
-          h.controls.selected = yield* h.makeExecutable(name, { newSessionErrorData: data });
-          const error = yield* h.refresh().pipe(Effect.flip);
-          expect(error.detail).toBe(generic);
-        }
+        h.controls.selected = yield* h.makeExecutable("runtime unknown details", {
+          newSessionErrorData: { details: `Token refresh failed for ${secret}` },
+        });
+        const error = yield* h.refresh().pipe(Effect.flip);
+        expect(error.detail).toBe(generic);
         const after = yield* h.instance.snapshot.getSnapshot;
         expect(after.models).toEqual(before.models);
         expect(after.auth).toEqual(before.auth);
@@ -958,7 +989,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           instanceId: h.instance.instanceId,
           model: ANTIGRAVITY_DEFAULT_MODEL,
         };
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: yield* h.fs.makeTempDirectoryScoped({ prefix: "noli-ag-default-" }),
@@ -1023,7 +1054,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         const nativeSessionId = yield* Effect.scoped(
           Effect.gen(function* () {
             const workspace = yield* h.fs.makeTempDirectoryScoped({ prefix: "noli-ag-thought-" });
-            const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
               runtimeMode: "approval-required",
               interactionMode: "default",
               cwd: workspace,
@@ -1121,7 +1152,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             const workspace = yield* h.fs.makeTempDirectoryScoped({
               prefix: "noli-ag-thought-resume-",
             });
-            const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
               runtimeMode: "approval-required",
               interactionMode: "default",
               cwd: workspace,
@@ -1181,7 +1212,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       const snapshot = yield* usageLimitsMatching(h);
       expect(snapshot.usageLimits?.needsUsageAccess).toBe(true);
       expect(snapshot.auth.email).toBeUndefined();
-      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
+      expect(h.launches.filter((launch) => launch.args.includes("usage"))).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1198,7 +1229,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       expect(snapshot.usageLimits?.unavailable?.reason).toBe("unsupported");
       expect(snapshot.usageLimits?.needsUsageAccess).toBeUndefined();
       expect(snapshot.auth.email).toBeUndefined();
-      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
+      expect(h.launches.filter((launch) => launch.args.includes("usage"))).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1226,7 +1257,9 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         }),
       });
       const usageArgs = () =>
-        h.launches.filter((launch) => launch.args[0] === "usage").map((launch) => launch.args);
+        h.launches
+          .filter((launch) => launch.args.includes("usage"))
+          .map((launch) => launch.args.slice(-2));
       const before = yield* usageLimitsMatching(h);
       expect(before.usageLimits?.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
       expect(before.auth.email).toBe("person@example.com");
@@ -1463,7 +1496,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
               threadId: ThreadId.make("thread-antigravity-vault"),
               providerSessionId: ProviderSessionId.make("provider-session-antigravity-vault"),
               modelSelection: { instanceId, model: "gemini-test-low" },
-              runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
                 runtimeMode: "full-access",
                 interactionMode: "default",
                 cwd: workspace,

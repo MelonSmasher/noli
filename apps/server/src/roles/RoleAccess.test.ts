@@ -49,7 +49,7 @@ const layerProjectPolicy = Layer.succeed(
   RuntimePolicy.RuntimePolicyV2.of({
     resolve: () =>
       Effect.succeed(
-        ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "full-access",
           interactionMode: "default",
           cwd: "/repo",

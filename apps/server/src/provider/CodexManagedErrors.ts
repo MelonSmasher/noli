@@ -26,6 +26,11 @@ function knownCode(value: unknown) {
   return isKnownCode(code) ? code : undefined;
 }
 
+/** Codex keeps a rejected audio input in its native thread, so every later turn there fails too. */
+export function isCodexRejectedAudioInput(failure: { code: string | null; message: string }) {
+  return failure.code === "badRequest" && failure.message.includes("The audio input is too long");
+}
+
 /** A Codex service failure Noli explains in its own words, by the code inside Codex's error. */
 export function classifyCodexManagedError(value: unknown) {
   const error = unwrapError(value);

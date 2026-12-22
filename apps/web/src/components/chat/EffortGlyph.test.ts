@@ -16,7 +16,7 @@ describe("resolveEffortGlyph", () => {
     ["ultrathink"],
   );
 
-  const codex = descriptor(["low", "medium", "high", "xhigh", "max", "ultra"]);
+  const codex = descriptor(["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
 
   it("fills the scale up to the current level and leaves max and workflow levels off it", () => {
     for (const model of [claude, codex]) {

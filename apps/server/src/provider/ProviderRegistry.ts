@@ -9,6 +9,7 @@ import {
   type ServerProvider,
   type ServerProviderUpdateState,
 } from "@noli/contracts";
+import type { ProviderDriverError } from "./Errors.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -32,6 +33,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@noli/shared/HostProcess";
 
 import * as ProviderLatestVersions from "@noli/provider-core/server/ProviderLatestVersions";
+import { usageProbeTime } from "@noli/provider-core/server/usageLimits";
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ServerConfig from "../config.ts";
@@ -64,6 +66,7 @@ export class ProviderRegistry extends Context.Service<
   ProviderRegistry,
   {
     readonly getProviders: Effect.Effect<ReadonlyArray<ServerProvider>>;
+    readonly preloadAdapter: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
 
     readonly refresh: (
       provider?: ProviderDriverKind,
@@ -107,6 +110,12 @@ export class ProviderRegistry extends Context.Service<
       readonly scanCwd?: string;
       readonly fresh?: boolean;
     }) => Effect.Effect<ReadonlyArray<ServerProvider>>;
+
+    /**
+     * Queues a rescan of `cwd` for every instance that already scanned it, for when Noli itself
+     * changed its skills (a worktree setup script). Clients refetch when the result differs.
+     */
+    readonly rescanWorkspace: (cwd: string) => Effect.Effect<void>;
 
     /**
      * Modes the instance offers that cannot run in `scanCwd`. Empty for an unknown instance and
@@ -217,14 +226,19 @@ export function upsertProviderWorkspaceSnapshot(
   provider: ServerProvider,
   cwd: string,
   scopedSnapshot: ProviderWorkspaceSnapshot,
+  fallbackCwd?: string,
 ): ServerProvider {
-  const previousSnapshot = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
+  // A scan of another directory has nothing a pending scan of this one may keep.
+  const previousSnapshot = provider.workspaceSnapshots?.find(
+    (snapshot) => snapshot.cwd === cwd && snapshot.fallbackCwd === fallbackCwd,
+  );
   const optionDescriptors = scopedSnapshot.optionDescriptors ?? previousSnapshot?.optionDescriptors;
   const models = scopedSnapshot.workspaceModelsPending
     ? previousSnapshot?.models
     : scopedSnapshot.workspaceModels;
   const workspaceSnapshot = {
     cwd,
+    ...(fallbackCwd === undefined ? {} : { fallbackCwd }),
     checkedAt: scopedSnapshot.checkedAt,
     slashCommands: scopedSnapshot.slashCommandsPending
       ? (previousSnapshot?.slashCommands ?? scopedSnapshot.slashCommands)
@@ -390,7 +404,10 @@ const carrySavedAntigravityAccount = (
   }
   const status =
     nextProvider.installed && nextProvider.status === "warning" ? "ready" : nextProvider.status;
-  return { auth: previousProvider.auth, status };
+  const auth = nextProvider.usageLimits
+    ? { ...previousProvider.auth, email: nextProvider.auth.email }
+    : previousProvider.auth;
+  return { auth, status };
 };
 
 /** One failed check after a ready one is often transient, so its retained catalog stays offered. */
@@ -473,7 +490,11 @@ export const mergeProviderSnapshot = (
 const haveProvidersChanged = (
   previousProviders: ReadonlyArray<ServerProvider>,
   nextProviders: ReadonlyArray<ServerProvider>,
-): boolean => !Equal.equals(previousProviders, nextProviders);
+): boolean =>
+  !Equal.equals(previousProviders, nextProviders) ||
+  nextProviders.some(
+    (provider, index) => usageProbeTime(provider) !== usageProbeTime(previousProviders[index]!),
+  );
 
 const correlateSnapshotWithSource = (
   source: ProviderSnapshotSource,
@@ -1151,8 +1172,14 @@ export const layer = Layer.effect(
         // Subscribe before reading so a probe completing mid-sync is observed by at least one path.
         for (const [, instance] of newlyAdded) {
           const source = buildSnapshotSource(instance);
+          // A replaced instance stays open while its sessions drain; its snapshots are stale.
           yield* Stream.runForEach(source.streamChanges, (provider) =>
-            correlateSnapshotWithSource(source, provider).pipe(Effect.flatMap(syncProvider)),
+            Effect.gen(function* () {
+              if (!(yield* isCurrentInstance(instance))) return;
+              yield* correlateSnapshotWithSource(source, provider).pipe(
+                Effect.flatMap(syncProvider),
+              );
+            }),
           ).pipe(Effect.forkScoped);
           if (instance.workspaceRescans) {
             yield* Stream.runForEach(instance.workspaceRescans, (cwd) =>
@@ -1291,16 +1318,25 @@ export const layer = Layer.effect(
         Effect.map(([, nextProviders]) => nextProviders),
       );
 
-    const refreshWorkspaceSnapshot = Effect.fn("refreshWorkspaceSnapshot")(function* (input: {
+    interface WorkspaceSnapshotRefresh {
       readonly instanceId: ProviderInstanceId;
       readonly cwd: string;
       readonly scanCwd?: string;
       readonly fresh?: boolean;
       // Set by an instance's own report that its workspace skills changed.
       readonly rescan?: ProviderInstance;
-    }) {
+    }
+    const scanWorkspaceSnapshot = (
+      input: WorkspaceSnapshotRefresh,
+    ): Effect.Effect<ReadonlyArray<ServerProvider>, ProviderDriverError> =>
+      refreshWorkspaceSnapshot(input);
+    const refreshWorkspaceSnapshot = Effect.fn("refreshWorkspaceSnapshot")(function* (
+      input: WorkspaceSnapshotRefresh,
+    ) {
       const workspaceSnapshotOf = (candidate: ServerProvider | undefined) =>
         candidate?.workspaceSnapshots?.find((s) => s.cwd === input.cwd);
+      const scanCwd = input.scanCwd ?? input.cwd;
+      const fallbackCwd = scanCwd === input.cwd ? undefined : scanCwd;
       // What clients saw before the awaited scan, which may already have published the change.
       const heldBeforeWait = input.rescan
         ? workspaceSnapshotOf(
@@ -1334,6 +1370,8 @@ export const layer = Layer.effect(
         (!input.fresh &&
           !input.rescan &&
           scannedFrom &&
+          // A folder that is back is scanned at once; its fallback's TTL does not hold it off.
+          (scannedFrom.fallbackCwd === undefined || scannedFrom.fallbackCwd === fallbackCwd) &&
           !isProviderWorkspaceSnapshotPending(scannedFrom) &&
           isProviderWorkspaceSnapshotCurrent(scannedFrom, DateTime.toEpochMillis(now)))
       ) {
@@ -1362,7 +1400,7 @@ export const layer = Layer.effect(
           )
         : Effect.succeed(scannedFrom);
       const runScan = refreshMachineSnapshot.pipe(
-        Effect.zipWith(snapshotForCwd(input.scanCwd ?? input.cwd), (scanBase, scopedSnapshot) => ({
+        Effect.zipWith(snapshotForCwd(scanCwd), (scanBase, scopedSnapshot) => ({
           scanBase,
           scopedSnapshot,
         })),
@@ -1383,13 +1421,18 @@ export const layer = Layer.effect(
                   ) {
                     return candidate;
                   }
-                  const scanned = upsertProviderWorkspaceSnapshot(candidate, input.cwd, {
-                    ...scopedSnapshot,
-                    checkedAt: scannedAt,
-                    // Without driver command discovery, retain previous commands after failed health checks and retry.
-                    slashCommandsPending:
-                      scopedSnapshot.slashCommandsPending ?? scopedSnapshot.status === "error",
-                  });
+                  const scanned = upsertProviderWorkspaceSnapshot(
+                    candidate,
+                    input.cwd,
+                    {
+                      ...scopedSnapshot,
+                      checkedAt: scannedAt,
+                      // Without driver command discovery, retain previous commands after failed health checks and retry.
+                      slashCommandsPending:
+                        scopedSnapshot.slashCommandsPending ?? scopedSnapshot.status === "error",
+                    },
+                    fallbackCwd,
+                  );
                   // Clients keep fetched snapshots, so a changed rescan must tell them to fetch again.
                   const rescanned = workspaceSnapshotOf(scanned);
                   const held = heldBeforeWait ?? scanBase;
@@ -1440,7 +1483,16 @@ export const layer = Layer.effect(
       );
       // Wait for the running scan: on-demand clients get its result only in this reply.
       if ("inFlight" in claim) {
-        return yield* Deferred.await(claim.inFlight).pipe(Effect.andThen(Ref.get(providersRef)));
+        const joined = yield* Deferred.await(claim.inFlight).pipe(
+          Effect.andThen(Ref.get(providersRef)),
+        );
+        const joinedFrom = workspaceSnapshotOf(
+          joined.find((candidate) => candidate.instanceId === input.instanceId),
+        )?.fallbackCwd;
+        // The joined scan read another directory in this cwd's place; this request scans its own.
+        return joinedFrom !== undefined && joinedFrom !== fallbackCwd
+          ? yield* scanWorkspaceSnapshot(input)
+          : joined;
       }
       return yield* Fiber.join(claim.scan);
     });
@@ -1449,12 +1501,30 @@ export const layer = Layer.effect(
         Effect.ignoreCause({ log: true }),
       ),
     ).pipe(Effect.forkScoped);
+    const rescanWorkspace = Effect.fn("ProviderRegistry.rescanWorkspace")(function* (cwd: string) {
+      const instances = yield* instanceRegistry.listInstances;
+      yield* Queue.offerAll(
+        workspaceRescans,
+        instances.map((instance) => ({ instance, cwd })),
+      );
+    });
+
+    const preloadAdapter = Effect.fn("ProviderRegistry.preloadAdapter")(function* (
+      instanceId: ProviderInstanceId,
+    ) {
+      const instance = yield* instanceRegistry.getInstance(instanceId);
+      if (instance?.enabled && instance.orchestrationAdapter.preload) {
+        yield* instance.orchestrationAdapter.preload;
+      }
+      return instance;
+    });
 
     const runtimeModeLimits = Effect.fn("ProviderRegistry.runtimeModeLimits")(function* (input: {
       readonly instanceId: ProviderInstanceId;
       readonly scanCwd: string;
     }) {
-      const instance = yield* instanceRegistry.getInstance(input.instanceId);
+      // Draft threads have no subscription yet. The composer asks for limits on provider selection.
+      const instance = yield* preloadAdapter(input.instanceId);
       return instance?.runtimeModeLimitsForCwd === undefined
         ? []
         : yield* instance.runtimeModeLimitsForCwd(input.scanCwd);
@@ -1611,9 +1681,11 @@ export const layer = Layer.effect(
         ),
       refreshWorkspaceSnapshot: (input) =>
         refreshWorkspaceSnapshot(input).pipe(Effect.catchCause(recoverRefreshFailure), published),
+      rescanWorkspace,
       prepareUpdate,
       refreshAfterUpdate: (provider, selectedInstanceId) =>
         refreshAfterUpdate(provider, selectedInstanceId).pipe(published),
+      preloadAdapter: (instanceId) => preloadAdapter(instanceId).pipe(Effect.asVoid),
       runtimeModeLimits,
       invalidateModelCaches,
       refreshUsageLimits: (instanceId, options) =>
@@ -1635,6 +1707,7 @@ export const layerEmpty: Layer.Layer<ProviderRegistry> = Layer.succeed(
   ProviderRegistry,
   ProviderRegistry.of({
     getProviders: Effect.succeed([]),
+    preloadAdapter: Effect.fn("ProviderRegistry.preloadAdapter")(() => Effect.void),
     refresh: Effect.fn("ProviderRegistry.refresh")(() => Effect.succeed([])),
     refreshInstance: Effect.fn("ProviderRegistry.refreshInstance")(() => Effect.succeed([])),
     reloadSecretsAndRefresh: Effect.fn("ProviderRegistry.reloadSecretsAndRefresh")(() =>
@@ -1649,6 +1722,7 @@ export const layerEmpty: Layer.Layer<ProviderRegistry> = Layer.succeed(
     refreshWorkspaceSnapshot: Effect.fn("ProviderRegistry.refreshWorkspaceSnapshot")(() =>
       Effect.succeed([]),
     ),
+    rescanWorkspace: Effect.fn("ProviderRegistry.rescanWorkspace")(() => Effect.void),
     runtimeModeLimits: Effect.fn("ProviderRegistry.runtimeModeLimits")(() => Effect.succeed([])),
     invalidateModelCaches: Effect.fn("ProviderRegistry.invalidateModelCaches")(() => Effect.void),
     refreshUsageLimits: Effect.fn("ProviderRegistry.refreshUsageLimits")(() => Effect.void),

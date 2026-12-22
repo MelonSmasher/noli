@@ -1,7 +1,5 @@
 import type { EnvironmentId, ServerSettingsPatch, UsageModelPriceOverride } from "@noli/contracts";
-import { msg } from "gt-react";
-
-import { m } from "~/i18n/messages";
+import { getMessages, msg } from "gt-react";
 
 export interface UsagePriceTarget {
   readonly environmentId: EnvironmentId;
@@ -32,6 +30,7 @@ export async function writeUsagePrices(input: {
 }) {
   await Promise.all(
     input.targets.map(async (target) => {
+      const m = await getMessages();
       let result: UsagePriceWriteResult;
       const changes = input.changes.get(target.environmentId) ?? [];
       const prices = changes.flatMap((change) =>

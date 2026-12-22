@@ -38,7 +38,7 @@ test(
     await git(["merge", "--quiet", "feature"], [1]);
     const thread = await noli.thread({ project, title: "Merge", messages: ["merge"] });
 
-    await noli.open(thread);
+    await noli.open(thread, { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit").tap();
     await screen.getByPlaceholder("Leave empty to auto-generate").fill("Finish merge");

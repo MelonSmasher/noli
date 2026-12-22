@@ -82,6 +82,9 @@ enum Command {
         #[cfg(target_os = "macos")]
         #[serde(default)]
         fd_marker: Option<mac_process_identities::FdMarker>,
+        #[cfg(target_os = "macos")]
+        #[serde(default)]
+        footprints: bool,
         version: u32,
         request_id: String,
     },
@@ -138,6 +141,7 @@ struct Capabilities {
     process_identities: bool,
     process_fd_marker: bool,
     host_counters: bool,
+    process_footprints: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -256,10 +260,13 @@ mod mac_process_identities {
         ppid: i32,
         pgid: i32,
         start_time_micros: i64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        footprint_bytes: Option<u64>,
         name: String,
     }
 
     unsafe extern "C" {
+        fn noli_physical_footprint(pid: i32) -> u64;
         fn noli_process_identities(
             context: *mut c_void,
             visit: extern "C" fn(*mut c_void, i32, i32, i32, i64, *const c_char),
@@ -288,16 +295,47 @@ mod mac_process_identities {
             ppid,
             pgid,
             start_time_micros,
+            footprint_bytes: None,
             name: unsafe { CStr::from_ptr(name) }
                 .to_string_lossy()
                 .into_owned(),
         });
     }
 
-    pub fn read() -> Vec<Identity> {
+    pub fn read(footprints: Option<&super::CollectorConfig>) -> Vec<Identity> {
         let mut rows = Vec::<Identity>::new();
         if unsafe { noli_process_identities((&raw mut rows).cast(), visit) } != 0 {
             rows.clear();
+        }
+        if let Some(config) = footprints {
+            // The desktop can be the server's parent. Select their union before measuring.
+            let mut roots = std::collections::HashSet::from([config.root_pid]);
+            for row in &rows {
+                let pid = row.pid as u32;
+                if let Some(expected) = config.external_processes.get(&pid) {
+                    let start_ms = row.start_time_micros as u64 / 1_000_000 * 1_000;
+                    if super::matches_external_identity(start_ms, *expected) {
+                        roots.insert(pid);
+                    }
+                }
+            }
+            let identities = rows
+                .iter()
+                .map(|row| {
+                    (
+                        row.pid as u32,
+                        row.ppid as u32,
+                        row.start_time_micros as u64,
+                    )
+                })
+                .collect::<Vec<_>>();
+            let tracked = super::select_tracked_pids(&identities, &roots);
+            rows.retain(|row| tracked.contains(&(row.pid as u32)));
+            for row in &mut rows {
+                // SAFETY: the kernel validates the PID and the C helper owns the output buffer.
+                let bytes = unsafe { noli_physical_footprint(row.pid) };
+                row.footprint_bytes = (bytes > 0).then_some(bytes);
+            }
         }
         rows
     }
@@ -387,7 +425,7 @@ mod mac_process_identities {
     #[test]
     fn reports_the_same_process_group_and_start_second_as_ps() {
         use std::process::{Command, id};
-        let row = read()
+        let row = read(None)
             .into_iter()
             .find(|row| row.pid == id() as i32)
             .unwrap();
@@ -1336,6 +1374,7 @@ fn main() -> io::Result<()> {
                 process_identities: cfg!(target_os = "macos"),
                 process_fd_marker: cfg!(target_os = "macos"),
                 host_counters: host_counters::SUPPORTED,
+                process_footprints: cfg!(target_os = "macos"),
             },
         },
     )?;
@@ -1480,6 +1519,7 @@ fn main() -> io::Result<()> {
                     Command::ProcessTable {
                         identities: true,
                         fd_marker,
+                        footprints,
                         request_id,
                         ..
                     } => {
@@ -1489,9 +1529,12 @@ fn main() -> io::Result<()> {
                                 version: PROTOCOL_VERSION,
                                 event_type: "processTable",
                                 request_id: &request_id,
-                                processes: match fd_marker {
-                                    Some(marker) => mac_process_identities::holding(&marker),
-                                    None => mac_process_identities::read(),
+                                processes: match (fd_marker, footprints) {
+                                    (Some(marker), _) => mac_process_identities::holding(&marker),
+                                    (None, true) => config.as_ref().map_or_else(Vec::new, |c| {
+                                        mac_process_identities::read(Some(c))
+                                    }),
+                                    (None, false) => mac_process_identities::read(None),
                                 },
                             },
                         )?;

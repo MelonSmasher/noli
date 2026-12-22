@@ -55,6 +55,8 @@ const OFFER_RETRY_MS = 5 * 60 * 1000;
 const VERSION_NAME = /^[0-9A-Za-z+-][0-9A-Za-z.+-]*$/;
 const ARCHIVE_SUFFIX = ".tar.gz";
 const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+// A first start may migrate a large database before the server answers.
+export const HEALTH_TIMEOUT = Duration.minutes(15);
 const PACKAGE_PREFIX_BYTES = 64;
 const RELEASES_URL = `${DEFAULT_FEED_BASES.web}/${UPDATE_REPOSITORY}/releases/latest`;
 
@@ -1154,5 +1156,5 @@ export const layer = (
   options: {
     readonly healthTimeout: Duration.Input;
     readonly healthInterval: Duration.Input;
-  } = { healthTimeout: Duration.seconds(180), healthInterval: Duration.seconds(1) },
+  } = { healthTimeout: HEALTH_TIMEOUT, healthInterval: Duration.seconds(1) },
 ) => Layer.effect(HeadlessUpdate, make(options));

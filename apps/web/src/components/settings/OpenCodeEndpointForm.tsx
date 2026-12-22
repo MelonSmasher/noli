@@ -14,10 +14,9 @@ import {
 } from "@noli/contracts";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { msg, part, plural, T, useGT, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
-import { m as resolveMessage } from "~/i18n/messages";
 import { accounts } from "../../state/accounts";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -54,6 +53,7 @@ const isAccountsRpcError = Schema.is(AccountsRpcError);
 
 function useEndpointAccountErrorText() {
   const gt = useGT();
+  const m = useMessages();
   return (error: unknown): string => {
     if (isAccountsRpcError(error)) {
       switch (error.reason) {
@@ -66,7 +66,7 @@ function useEndpointAccountErrorText() {
       }
     }
     return (
-      (error instanceof Error ? thrownErrorMessage(error, resolveMessage) : null) ??
+      (error instanceof Error ? thrownErrorMessage(error, m) : null) ??
       gt`Couldn't list the endpoint's models.`
     );
   };

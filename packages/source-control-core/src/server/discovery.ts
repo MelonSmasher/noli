@@ -221,6 +221,15 @@ export const isExecutableOnPath = Effect.fnUntraced(function* (executable: strin
   return path !== undefined;
 });
 
+/** A CLI Noli manages runs without being on PATH. */
+const isCliAvailable = (
+  process: SourceControlHost.SourceControlHost["Service"]["process"],
+  executable: string,
+) =>
+  (process.hasManagedCli?.(executable) ?? Effect.succeed(false)).pipe(
+    Effect.flatMap((managed) => (managed ? Effect.succeed(true) : isExecutableOnPath(executable))),
+  );
+
 function probeCli(input: {
   readonly spec: SourceControlCliDiscoverySpec;
   readonly process: SourceControlHost.SourceControlHost["Service"]["process"];
@@ -336,13 +345,9 @@ export function probeSourceControlProvider(input: {
     auth: unknownAuth(item.installHint),
   });
   // A CLI that is not installed is never spawned. Version and auth run together because a slow
-  // version command (`az --version` takes seconds) would otherwise hold the whole answer. A `gt`
-  // on PATH may be Graphite, so its auth waits until the version probe says which CLI it is.
-  const managed = input.process.hasManagedCli?.(spec.executable) ?? Effect.succeed(false);
-  return managed.pipe(
-    Effect.flatMap((installed) =>
-      installed ? Effect.succeed(true) : isExecutableOnPath(spec.executable),
-    ),
+  // version command would otherwise hold the whole answer. A `gt` on PATH may be Graphite, so
+  // its auth waits until the version probe says which CLI it is.
+  return isCliAvailable(input.process, spec.executable).pipe(
     Effect.flatMap((found): Effect.Effect<SourceControlProviderDiscoveryItem> => {
       if (!found) {
         return Effect.succeed(
@@ -488,6 +493,8 @@ function refineWithSpec(input: {
         ? Effect.fail(new UnknownRemoteUnanswered())
         : Effect.succeed(provider);
     }),
+    Effect.when(isCliAvailable(input.process, spec.executable)),
+    Effect.map(Option.getOrNull),
   );
 }
 

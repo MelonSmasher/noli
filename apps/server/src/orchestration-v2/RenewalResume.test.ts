@@ -48,7 +48,7 @@ const run: RenewalResume.RenewalRun = {
   threadId: ThreadId.make("thread:renewal"),
   providerInstanceId: accountInstanceId(ACCOUNT),
 };
-const failed: ProviderAdapter.ProviderAdapterV2Event = {
+const failed: ProviderAdapter.ProviderAdapterEvent = {
   type: "turn.terminal",
   driver: ProviderDriverKind.make("claudeAgent"),
   providerThreadId: ProviderThreadId.make("provider-thread:renewal"),

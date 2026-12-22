@@ -1,5 +1,7 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss";
+/* The terminal surface builds its DOM with utility classes from the shared package. */
+@source "../../../packages/terminal-ghostty/src";
 
 /* Resizing changes this value every frame. Only width consumers opt into inheriting it. */
 @property --resizable-width {
@@ -254,6 +256,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   --animate-step-in: step-in 180ms ease-out;
   --animate-step-ping: step-ping 520ms ease-out;
   --animate-check-draw: check-draw 200ms ease-out;
+  /* The voice level's bars grow in once when its capsule appears. */
+  --animate-voice-level-in: voice-level-in 240ms ease-out;
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -393,6 +397,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
       stroke-dashoffset: 12;
     }
   }
+  @keyframes voice-level-in {
+    from {
+      opacity: 0;
+      scale: 1 0.2;
+    }
+  }
   @keyframes status-ping {
     /* Burst first (immediate feedback for click ripples), then hold
        invisible for the rest of the cycle. Mirrors animate-ping's
@@ -408,6 +418,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
       scale: 2;
     }
   }
+}
+
+/* Nothing blurs what is behind it, so the utility that glass surfaces share is a no-op. */
+@utility glass-backdrop {
+  backdrop-filter: none;
 }
 
 /* Floating cards and controls over the conversation. Glass opacity (85-100%) is the one setting
@@ -832,6 +847,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   }
   body {
     @apply text-foreground relative;
+  }
+}
+
+/* Focus rings are box-shadows, which forced colors removes. Unlayered so it beats layered outline-none. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid;
   }
 }
 
@@ -2431,6 +2453,11 @@ code {
   -webkit-app-region: no-drag;
 }
 
+/* Inert controls are hidden and unclickable, so they must not punch no-drag holes. */
+.drag-region [inert] * {
+  -webkit-app-region: initial;
+}
+
 /* A no-drag scroll strip already covers its own visible box. Resetting its
    descendants stops Electron 44 from inheriting or collecting unclipped no-drag
    rects for scrolled tabs over adjacent drag regions. */
@@ -2498,6 +2525,12 @@ code {
       scrollbar-color: var(--app-scrollbar-thumb) transparent;
     }
   }
+}
+
+/* A fullscreen window cannot move, and drag regions there trigger stray pointermove
+   events on no-drag controls (electron/electron#55100). */
+[data-window-fullscreen] .drag-region {
+  -webkit-app-region: initial;
 }
 
 /* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops: https://webkit.org/b/324485 */
@@ -3239,9 +3272,12 @@ code {
   margin: 0;
 }
 
-.composer-tiptap:focus,
-.composer-tiptap .ProseMirror:focus {
-  outline: none;
+/* Forced colors keeps the shared :focus-visible outline, the editor's only focus cue there. */
+@media (forced-colors: none) {
+  .composer-tiptap:focus,
+  .composer-tiptap .ProseMirror:focus {
+    outline: none;
+  }
 }
 
 .composer-tiptap :not(pre) > code {
@@ -3264,6 +3300,15 @@ code {
 /* Delimiters of source restored by undo or redo, once the caret leaves it. */
 .composer-rich-marker-hidden {
   display: none;
+}
+
+/* Chromium paints the caret before a wrapped chip on the chip's line. An empty
+   inline box keeps it beside the preceding text. Selected chips need a single
+   box for their outline or range highlight. */
+.composer-tiptap
+  span.react-renderer:not(.ProseMirror-selectednode, .composer-chip-range-selected)::before {
+  content: "";
+  display: inline-block;
 }
 
 /* Selected chips (node selection from arrowing into or clicking a chip). */

@@ -184,12 +184,14 @@ export const layer = HttpApiBuilder.group(
         >[1]["anchorThreadId"],
         deferWork: boolean | DeferredWorkMode = false,
         pruneOffWindowMessages = false,
+        detachPrompt = false,
       ) {
         return yield* threadManagement
           .getThreadSnapshotWindow(threadId, {
             rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
             deferWork,
             pruneOffWindowMessages,
+            detachPrompt,
             userTurnLimit:
               anchorItemId === undefined
                 ? THREAD_HISTORY_PAGE_POLICY.maxUserTurns
@@ -306,6 +308,7 @@ export const layer = HttpApiBuilder.group(
             undefined,
             deferWork ? (args.query.deferTurns === "1" ? "turn" : true) : false,
             pruneOffWindowMessages,
+            args.query.historyGap === "1",
           );
           const bounded = buildBoundedThreadProjection({
             projection: DockerApprovalsWire.hideDockerApprovalsInProjection(
@@ -314,6 +317,7 @@ export const layer = HttpApiBuilder.group(
             ),
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
+            detachedPrompt: snapshot.detachedPrompt,
           });
           const payload = {
             snapshotSequence: snapshot.snapshotSequence,
@@ -381,6 +385,7 @@ export const layer = HttpApiBuilder.group(
                     : args.query.deferWork === "1"
                       ? "deferred"
                       : undefined,
+              args.query.throughStart === "1",
             )
             .pipe(
               Effect.map((loaded) => {

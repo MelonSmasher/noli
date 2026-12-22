@@ -1,10 +1,10 @@
 import { checkZipDirectory } from "@noli/client-runtime/zip/directory";
 import { isZipError } from "@noli/client-runtime/zip/error";
+import { isConvertedSelector, tokenRuleSelectors } from "@noli/shared/vscodeSyntaxScopes";
 import { parse, type ParseError } from "jsonc-parser";
 import { SaxesParser } from "saxes";
 
 import { OpenVsxError, isOpenVsxError, type OpenVsxErrorCode } from "./openVsxRegistry";
-import { isConvertedSelector, tokenRuleSelectors } from "./vscodeSyntaxScopes";
 
 // Runs in the package worker: no DOM, no GT, no theme library. It reads only the
 // manifest, the contributed color themes, their includes and their TextMate files.

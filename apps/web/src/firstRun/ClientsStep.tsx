@@ -15,7 +15,6 @@ import { useState } from "react";
 
 import { Button } from "../components/ui/button";
 
-import { m } from "../i18n/messages";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
@@ -82,7 +81,7 @@ export function useClientInstalls({
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
     const cause = squashAtomCommandFailure(result);
     return cause instanceof Error
-      ? (thrownErrorMessage(cause, m) ?? cause.message)
+      ? (thrownErrorMessage(cause, messages) ?? cause.message)
       : gt`Could not install.`;
   };
 

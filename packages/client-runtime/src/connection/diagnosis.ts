@@ -1,6 +1,7 @@
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 import { errorI18nMessage, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionHop, SupervisorConnectionState } from "./model.ts";
+import { presentConnectionState } from "./presentation.ts";
 
 export type ConnectionHopResult = "ok" | "failed" | "unchecked";
 
@@ -12,6 +13,7 @@ export interface ConnectionDiagnosisHop {
 
 export interface ConnectionDiagnosis {
   readonly headline: string;
+  readonly retryAttempt: number | null;
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
@@ -26,7 +28,7 @@ export interface ConnectionDiagnosisInput {
 
 export function presentConnectionDiagnosis(
   input: ConnectionDiagnosisInput,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ConnectionDiagnosis | null {
   const failure = input.state.lastFailure;
   const offline = input.state.phase === "offline";
@@ -52,6 +54,8 @@ export function presentConnectionDiagnosis(
         : text === undefined || text === null
           ? failure!.detail
           : resolveMarkedText(text, resolve),
+    retryAttempt:
+      presentConnectionState(input.state).phase === "reconnecting" ? input.state.attempt : null,
     hops: [
       {
         hop: "device",

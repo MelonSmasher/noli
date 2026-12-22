@@ -5,9 +5,9 @@ import type {
   DesktopUpdatePhase,
   DesktopUpdateView,
 } from "@noli/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 type Recovery = NonNullable<DesktopUpdateView["recovery"]>;
 type Failure = NonNullable<DesktopUpdateView["failure"]>;
@@ -281,7 +281,7 @@ export function installRefusal(result: DesktopUpdateInstallResult): DesktopUpdat
 
 export function desktopUpdatePhaseLabel(
   phase: DesktopUpdatePhase | null,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (phase) {
     case null:
@@ -303,7 +303,7 @@ export function desktopUpdatePhaseLabel(
 
 export function desktopUpdateHeadlineTitle(
   headline: DesktopUpdateHeadline,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (headline.kind) {
     case "recovery":
@@ -327,7 +327,7 @@ export function desktopUpdateHeadlineTitle(
 
 export function desktopUpdatesErrorMessage(
   error: DesktopUpdatesError,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   switch (error.kind) {
     case "check":
@@ -351,7 +351,7 @@ export function desktopUpdatesErrorMessage(
 
 export function offerNoteMessage(
   note: DesktopUpdateOfferNote,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (note.kind === "admin") {
     return resolve(msg("macOS will ask for an administrator password to replace Noli."));
@@ -367,7 +367,7 @@ export function offerNoteMessage(
 /** How this copy of Noli is updated, for Settings. The reason is the desktop's own text. */
 export function installChannelSummary(
   install: DesktopUpdateInstallChannel,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { readonly title: string; readonly detail: string | null } {
   switch (install.kind) {
     case "self":

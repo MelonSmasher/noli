@@ -5,36 +5,47 @@
   "be9c862bf6362cf6": "Saisissez le chemin complet du dossier de compilation contenant index.html.",
   "2fcf62b16083c240": "Impossible d’enregistrer le choix de l’interface",
   "e65bbe9fcd576a10": "OK",
-  "15d2cd3718f98a83": "Noli n’a pas pu démarrer",
-  "2a1bb6d6e945a5e9": "Copier les détails",
-  "36376190a4b2e0fa": "Quitter",
-  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Journaux : ", ["logDir"]],
   "c67bc755527c0a63": [
     "Version ",
     ["version"],
     ". Noli réessaie en arrière-plan. Journaux : ",
     ["logDir"]
   ],
+  "15d2cd3718f98a83": "Noli n’a pas pu démarrer",
+  "2a1bb6d6e945a5e9": "Copier les détails",
+  "36376190a4b2e0fa": "Quitter",
+  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "dd3854ad496a693a": "Cette version de Noli ne prend pas en charge l’historique des migrations de la base de données. Utilisez la version qui a écrit en dernier dans la base ou installez une mise à jour compatible.",
   "4f12f349194f1c68": "Le backend WSL est toujours indisponible",
   "9ef9136fccf9d5ea": "Noli utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
   "ff0eaa82b1fdf443": "Retour au backend Windows pour que Noli puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
   "fda8ae0fbfc49c72": "Un autre serveur Noli, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `noli update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `noli service uninstall` puis, si besoin, réinstallez avec `noli service install` depuis une CLI à jour. Utilisez `npx noli@latest` si `noli` est absent ou obsolète, et passez `--base-dir` avec le home Noli du service à chaque commande. Rouvrez ensuite Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "Un autre serveur Noli, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `noli update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `noli service uninstall` puis, si besoin, réinstallez avec `noli service install` depuis une CLI à jour. Utilisez `npx noli@latest` si `noli` est absent ou obsolète, et passez `",
+    ["flag"],
+    "` à chaque commande. Rouvrez ensuite Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "3530b77cb4d18e38": [
     "Le service en arrière-plan de Noli utilise ce home Noli (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Arrêtez-le avec `noli service uninstall` en passant `--base-dir` avec ce home Noli, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "Le service en arrière-plan de Noli utilise ce home Noli (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Arrêtez-le avec `noli service uninstall` en passant `--base-dir` avec ce home Noli, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Noli. Vous pouvez aussi définir un NOLI_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
   "90ccaf218f2b1927": "Configurer l’enregistrement de l’écran",
   "bec9cd92b8557fb9": "Configurer l’accessibilité",

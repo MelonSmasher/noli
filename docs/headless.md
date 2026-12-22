@@ -61,7 +61,7 @@ noli update --check   # only report whether a newer Noli is published
 noli update           # update, after asking; --yes skips the question
 ```
 
-`noli update` finds the latest stable release the same way the desktop app does, and reads the same signed `noli-updater.json`. A nightly (QA) install finds the newest signed QA build instead. It downloads the archive for this machine and checks its size, SHA-256 and updater signature before unpacking it. Then it runs the new `noli --version`, moves the new version to `~/.local/lib/noli/<version>/`, switches `current` to it in one step, restarts the service and waits up to three minutes for the server to report the new version. The previous version stays installed; older ones are removed.
+`noli update` finds the latest stable release the same way the desktop app does, and reads the same signed `noli-updater.json`. A nightly (QA) install finds the newest signed QA build instead. It downloads the archive for this machine and checks its size, SHA-256 and updater signature before unpacking it. Then it runs the new `noli --version`, moves the new version to `~/.local/lib/noli/<version>/`, switches `current` to it in one step, restarts the service and waits up to 15 minutes for the server to report the new version, since its first start may migrate a large database. The previous version stays installed; older ones are removed.
 
 It updates only an install made by `install.sh`. A `noli` run from anywhere else, or from a version folder that is not `current`, refuses and says why. Only one update runs at a time: while one runs, `~/.local/lib/noli/update.lock` holds its process id, and a second `noli update` stops with "An update is already running". A lock left by a process that has ended is replaced.
 

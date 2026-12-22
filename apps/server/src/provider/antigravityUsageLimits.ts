@@ -35,6 +35,8 @@ import {
 /** The first release with `agy usage`. */
 const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
 
+const PROBE_TIMEOUT_MS = 30_000;
+
 const UPDATE_MESSAGE = `Update Antigravity to ${ANTIGRAVITY_USAGE_MIN_VERSION} or newer to see limits.`;
 const SIGN_IN_MESSAGE = "Sign in with Google to see Antigravity limits.";
 const FAILED_MESSAGE = "Could not read Antigravity limits. Refresh provider status to retry.";
@@ -75,15 +77,12 @@ const UsageOutput = Schema.Struct({
   }),
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
-const decodeTokenEmail = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
-);
 
 const WINDOWS: Record<
   string,
   { kind: ServerProviderUsageWindow["kind"]; label: string; mins: number }
 > = {
-  "5h": { kind: "session", label: "5-hour", mins: 5 * 60 },
+  "5h": { kind: "session", label: "Session", mins: 5 * 60 },
   weekly: { kind: "weekly", label: "Weekly", mins: 7 * 24 * 60 },
 };
 
@@ -118,10 +117,18 @@ export function antigravityUsageOutputToLimits(
   }
   const windows: ServerProviderUsageWindow[] = [];
   for (const group of decoded.value.command.data.groups) {
+    const name = group.name?.trim().replace(/^(gemini|claude and gpt)\s+models$/i, "$1");
     for (const bucket of group.buckets ?? []) {
       const fraction = bucket.remaining_fraction;
       if (fraction === undefined || !Number.isFinite(fraction)) continue;
       const window = WINDOWS[bucket.window ?? ""];
+      const family =
+        name ||
+        (bucket.id.startsWith("gemini-")
+          ? "Gemini"
+          : bucket.id.startsWith("3p-")
+            ? "Claude and GPT"
+            : "Antigravity");
       const reset = DateTime.make(bucket.reset_time ?? "");
       // An untouched bucket reports the Unix epoch: its window has not started.
       const resetsAt =
@@ -132,7 +139,10 @@ export function antigravityUsageOutputToLimits(
       windows.push({
         id: bucket.id,
         kind: window?.kind ?? "other",
-        label: `${group.name?.trim() || "Antigravity"} · ${window?.label ?? (bucket.name?.trim() || "Quota")}`,
+        label:
+          window && family.toLowerCase() === "gemini"
+            ? window.label
+            : `${family} ${window?.kind ?? (bucket.name?.trim() || "quota")}`,
         ...(modelIds ? { modelIds } : {}),
         usedPercent: clampPercent((1 - fraction) * 100),
         ...(resetsAt ? { resetsAt } : {}),
@@ -175,14 +185,21 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     input.environment,
   );
   const tokenPath = antigravityLaunchTokenPath(path, input.profileDirectory);
-  const usageHome = path.join(input.profileDirectory, "usage-home");
-  const usageTokenPath = antigravityHomeTokenPath(path, usageHome);
   const readToken =
     input.readToken ??
     readAntigravityToken(tokenPath).pipe(
       Effect.map((token) => token?.data),
       Effect.provideService(FileSystem.FileSystem, fs),
     );
+  // The CLI can report an address the token file lacks. Keep it only for that exact sign-in.
+  let lastRead: { readonly accessToken: string; readonly email: string | undefined } | undefined;
+
+  // Older builds left a copy in the persistent usage home.
+  const removeOldCopy = fs
+    .remove(antigravityHomeTokenPath(path, path.join(input.profileDirectory, "usage-home")), {
+      force: true,
+    })
+    .pipe(Effect.ignore);
 
   const read = Effect.gen(function* () {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -190,9 +207,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (input.authMethod !== "oauth-personal") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
+    yield* removeOldCopy;
     const token = yield* readToken;
     if (token === undefined) {
-      yield* fs.remove(usageTokenPath, { force: true });
+      lastRead = undefined;
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",
@@ -210,16 +228,17 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         message: UPDATE_MESSAGE,
       });
     }
-    // Written each time so the read follows the instance's current sign-in, not an older account.
+    // A new home each time, so the read follows the instance's current sign-in, not an older one.
+    const usageHome = yield* fs.makeTempDirectoryScoped({ prefix: "noli-agy-usage-" });
+    const logFile = path.join(usageHome, "usage.log");
     // Access-only like the launch file: only the refresher's profile may renew the sign-in.
-    yield* writeAntigravityAccessToken(usageTokenPath, token).pipe(
+    yield* writeAntigravityAccessToken(antigravityHomeTokenPath(path, usageHome), token).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
     const env = antigravityCliEnvironment(path, input.environment, usageHome, caBundlePath);
-    const resolved = yield* resolveSpawnCommand(executable.executablePath, ["usage", "--json"], {
-      env,
-    });
+    const args = ["--log-file", logFile, "usage", "--json"];
+    const resolved = yield* resolveSpawnCommand(executable.executablePath, args, { env });
     const child = yield* spawner.spawn(
       ChildProcess.make(resolved.command, resolved.args, {
         cwd: usageHome,
@@ -237,11 +256,33 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ],
       { concurrency: "unbounded" },
     );
+
+    // The CLI used a private copy. The sign-in may have been replaced while it ran, even when
+    // neither credential carries an email.
+    const accessToken = token.token.access_token;
+    if ((yield* readToken)?.token.access_token !== accessToken) {
+      lastRead = undefined;
+      return yield* Effect.fail("credentialChanged" as const);
+    }
     if (Number(exitCode) === 0) {
       const models = input.models ? yield* input.models : [];
-      return antigravityUsageOutputToLimits(stdout.text, checkedAt, models);
+      const limits = antigravityUsageOutputToLimits(stdout.text, checkedAt, models);
+      if (!limits.windows.length) return limits;
+
+      // The JSON omits identity; prefer this invocation's auth log over a token file without an email.
+      const log = yield* collectUint8StreamText({
+        stream: fs.stream(logFile, { bytesToRead: 256 * 1024 }),
+      }).pipe(Effect.orElseSucceed(() => undefined));
+      const email =
+        log?.text.match(
+          /server_oauth\.go:\d+\] applyAuthResult: email=([^,\s@]+@[^,\s@]+), authMethod=/u,
+        )?.[1] ??
+        (token.id_token_email?.trim() || undefined);
+      lastRead = { accessToken, email };
+      return { ...limits, cliEmail: email };
     }
     if (/please sign in/i.test(stderr.text)) {
+      lastRead = undefined;
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",
@@ -268,7 +309,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   return {
     probe: read.pipe(
       Effect.scoped,
-      Effect.timeout("30 seconds"),
+      Effect.retry({ times: 1, while: (error) => error === "credentialChanged" }),
+      Effect.timeout(PROBE_TIMEOUT_MS),
       Effect.catch(() =>
         Effect.map(DateTime.now, (now) =>
           makeUnavailableUsageLimits({
@@ -279,19 +321,22 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         ),
       ),
     ),
-    // Only the address is decoded, so the same account merges across machines and instances.
+    // A health check can detect a sign-in switch before the next quota read.
     accountEmail:
       input.authMethod === "oauth-personal"
-        ? fs.readFileString(tokenPath).pipe(
-            Effect.map(
-              (text) =>
-                Option.getOrUndefined(decodeTokenEmail(text))?.id_token_email?.trim() || undefined,
+        ? readToken.pipe(
+            Effect.map((token) =>
+              token !== undefined && lastRead?.accessToken === token.token.access_token
+                ? lastRead.email
+                : token?.id_token_email?.trim() || undefined,
             ),
             Effect.orElseSucceed(() => undefined),
           )
         : Effect.undefined,
-    // Sign-out removes the copied credential with the instance's own.
-    clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
+    clear: Effect.suspend(() => {
+      lastRead = undefined;
+      return removeOldCopy;
+    }),
     /** Whether this machine can read at all: a sign-in, and an `agy` new enough to read. */
     canRead: Effect.gen(function* () {
       if (input.authMethod !== "oauth-personal") return true;

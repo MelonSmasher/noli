@@ -1,11 +1,17 @@
-import type { EnvironmentId, UsageModelFilter, UsageSummaryInput } from "@noli/contracts";
+import {
+  UsageProviderKind,
+  type EnvironmentId,
+  type UsageModelFilter,
+  type UsageSummary,
+  type UsageSummaryInput,
+} from "@noli/contracts";
 import * as Cause from "effect/Cause";
-import type { AtomRegistry } from "effect/reactivity";
-import { mFallback, msg } from "gt-i18n";
+import type { Atom, AtomRegistry } from "effect/reactivity";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { errorDisplayMessage } from "../errors/translatable.ts";
-import type { createEnvironmentPresentationAtoms } from "./presentation.ts";
+import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import { executeAtomQuery, squashAtomCommandFailure } from "./runtime.ts";
 import type { createServerEnvironmentAtoms } from "./server.ts";
 
@@ -17,10 +23,44 @@ export function usageSummaryInput(
   return modelFilter === undefined ? input : { ...input, modelFilter };
 }
 
+export function withoutUsageProviders<E extends { readonly summary: UsageSummary | null }>(
+  environments: readonly E[],
+  hiddenProviders: ReadonlySet<UsageProviderKind>,
+): readonly E[] {
+  if (hiddenProviders.size === 0) return environments;
+  return environments.map((environment) =>
+    environment.summary === null
+      ? environment
+      : {
+          ...environment,
+          summary: {
+            ...environment.summary,
+            buckets: environment.summary.buckets.filter(
+              (bucket) => !hiddenProviders.has(bucket.provider),
+            ),
+            sources: environment.summary.sources.filter(
+              (source) => !hiddenProviders.has(source.fingerprint.provider),
+            ),
+          },
+        },
+  );
+}
+
+export function toggleUsageProvider(
+  hidden: ReadonlySet<UsageProviderKind>,
+  provider: UsageProviderKind | null,
+) {
+  if (provider === null) return new Set(hidden.size === 0 ? UsageProviderKind.literals : []);
+  const next = new Set(hidden);
+  if (next.has(provider)) next.delete(provider);
+  else next.add(provider);
+  return next;
+}
+
 /** The server's reason a reset credit could not be used, or a generic line when it gave none. */
 export function resetCreditFailureText(
   result: { readonly cause: Cause.Cause<unknown> },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   // Squashing an interrupt-only cause invents Effect's own "All fibers interrupted" text.
   const failed = Cause.hasFails(result.cause) || Cause.hasDies(result.cause);
@@ -69,6 +109,7 @@ export async function refreshUsageLimits<A>(
   }
 }
 
+/** Rescans the window in each connected environment. */
 export async function refreshUsage({
   registry,
   server,
@@ -81,16 +122,21 @@ export async function refreshUsage({
     ReturnType<typeof createServerEnvironmentAtoms>,
     "usageSummary" | "usageModelFilterAtom"
   >;
-  presentations: Pick<ReturnType<typeof createEnvironmentPresentationAtoms>, "presentationAtom">;
+  presentations: {
+    readonly presentationAtom: (
+      environmentId: EnvironmentId,
+    ) => Atom.Atom<Pick<EnvironmentPresentation, "connection"> | null>;
+  };
   environmentIds: readonly EnvironmentId[];
   input: UsageSummaryInput;
 }): Promise<void> {
   await Promise.all(
     environmentIds.map(async (environmentId) => {
-      const query = server.usageSummary({
+      const target = {
         environmentId,
         input: usageSummaryInput(input, registry.get(server.usageModelFilterAtom(environmentId))),
-      });
+      };
+      const query = server.usageSummary(target);
       const presentation = presentations.presentationAtom(environmentId);
       const controller = new AbortController();
       const abortWhenDisconnected = () => {
