@@ -222,6 +222,9 @@ describe("modelMaker", () => {
     ["openrouter/Qwen/Qwen3-32B", "qwen"],
     ["codeqwen:7b", "qwen"],
     ["qwen.qwen3-coder-480b-v1:0", "qwen"],
+    ["us.deepseek.r1-v1:0", "deepseek"],
+    ["open-qwen3", null],
+    ["labs-deepseek-chat", null],
     ['["opencode-go","deepseek-v4.1-flash"]', "deepseek"],
     // The model's own maker, not the one it was distilled from, nor the provider's name.
     ["deepseek-ai/DeepSeek-R1-Distill-Qwen-32B", "deepseek"],
@@ -246,6 +249,10 @@ describe("resolveSelectableModel", () => {
   it("still finds a model by the bare id its label replaced", () => {
     expect(resolveSelectableModel(provider, "qwen3:32b", options)).toBe("ollama/qwen3:32b");
     expect(resolveSelectableModel(provider, "qwen3-32b", options)).toBeNull();
+    // Offered by two providers, it would pick one, and its bill, by list order.
+    const twice = [...options, { slug: "groq/qwen3:32b", name: "Qwen3 32B" }];
+    expect(resolveSelectableModel(provider, "qwen3:32b", twice)).toBeNull();
+    expect(resolveSelectableModel(provider, "qwen3:32b", twice.toReversed())).toBeNull();
   });
 
   it("never moves an id that names its provider to another one", () => {

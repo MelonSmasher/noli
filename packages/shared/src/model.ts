@@ -427,14 +427,18 @@ const MODEL_DATE = /\d{4}-\d{2}-\d{2}/;
 function parseMakerModel(id: string) {
   const match = MAKER_MODEL.exec(id);
   const family = match && MAKER_FAMILIES[match[2]!.toLowerCase()];
-  return family ? { ...family, lead: match[1] ?? "", rest: id.slice(match[0].length) } : null;
+  // `open-` and `labs-` are Mistral's own; elsewhere they are part of another model's name.
+  if (!family || (match[1] && family.maker !== "mistral")) return null;
+  return { ...family, lead: match[1] ?? "", rest: id.slice(match[0].length) };
 }
 
 /** The maker of the model an id names, however many provider names come before it. */
 export function modelMaker(id: string | null | undefined): ModelMaker | null {
-  // ACP agents write `["provider","model"]`, Bedrock `qwen.qwen3-...`.
+  // ACP agents write `["provider","model"]`, Bedrock `qwen.qwen3-...` or `us.deepseek.r1-...`.
   const last = id?.split(/[/",[\]\s]+/).findLast(Boolean);
-  return last ? (parseMakerModel(last)?.maker ?? null) : null;
+  return last
+    ? (parseMakerModel(last.replace(/^(?:us|eu|apac|global)\./i, ""))?.maker ?? null)
+    : null;
 }
 
 function makerModelWord(word: string): string {
@@ -637,8 +641,9 @@ export function resolveSelectableModel(
   // A label replaced the bare id some harnesses report as the name; links and threads still use it.
   // An id that names its provider never becomes another provider's model.
   if (!trimmed.includes("/")) {
-    const byBareId = options.find((option) => option.slug.endsWith(`/${trimmed}`));
-    if (byBareId) return byBareId.slug;
+    // Two providers of one id leave nothing to tell them apart, so neither is chosen.
+    const byBareId = options.filter((option) => option.slug.endsWith(`/${trimmed}`));
+    if (byBareId.length === 1) return byBareId[0]!.slug;
   }
 
   const normalized = normalizeModelSlug(trimmed, provider);

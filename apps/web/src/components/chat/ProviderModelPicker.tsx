@@ -257,7 +257,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     const entry = pickerEntries.find((candidate) => candidate.instanceId === selection.instanceId);
     const model = resolveModelPickerSelectedModel({
       driverKind: entry?.driverKind,
-      model: formatModelSlugName(selection.model),
+      model: selection.model,
       options: props.modelOptionsByInstance.get(selection.instanceId) ?? [],
     });
     return {
@@ -268,7 +268,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         : formatModelSlugName(selection.model),
       fullLabel: model
         ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
-        : selection.model,
+        : formatModelSlugName(selection.model),
     };
   });
   const multipleLabel = selectedEntries

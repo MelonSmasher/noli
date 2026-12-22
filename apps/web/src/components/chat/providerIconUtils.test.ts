@@ -21,6 +21,9 @@ describe("model names under a sub-provider", () => {
   it("never shortens a model whose maker is also the sub-provider", () => {
     expect(getDisplayModelName(mistral)).toBe("Mistral 5 Nano");
     expect(getTriggerDisplayModelName(mistral, opencode)).toBe("Mistral 5 Nano");
+    expect(getTriggerDisplayModelName({ ...mistral, shortName: "Nano" }, opencode)).toBe(
+      "Mistral 5 Nano",
+    );
     const provider = { driver: opencode, models: [mistral] } as unknown as ServerProvider;
     expect(resolveSubagentMetadata({ model: mistral.slug, provider })).toMatchObject({
       modelLabel: "Mistral 5 Nano",

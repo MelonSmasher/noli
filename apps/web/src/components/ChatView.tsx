@@ -383,7 +383,7 @@ import type {
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
-import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
+import { getTriggerDisplayModelName, modelOnInstance } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { useSideChat } from "./chat/useSideChat";
@@ -4454,7 +4454,13 @@ export default function ChatView(props: ChatViewProps) {
                             {showProviderSubagentBar ? (
                               <ProviderSubagentBar
                                 provider={selectedProviderEntry ?? null}
-                                model={activeThread?.modelSelection.model}
+                                model={
+                                  activeThread &&
+                                  modelOnInstance(
+                                    activeThread.modelSelection,
+                                    selectedProviderEntry?.instanceId,
+                                  )
+                                }
                                 showInstanceBadge={
                                   selectedProviderEntry !== undefined &&
                                   pickerShowsInstanceBadge(

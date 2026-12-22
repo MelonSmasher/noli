@@ -226,6 +226,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       ) : packageIcon ? (
         <ProviderPackageIcon
           icon={packageIcon}
+          data-model-maker={makerIcon ? true : undefined}
           className={cn("size-5 shrink-0", iconClassName)}
           aria-hidden
         />
