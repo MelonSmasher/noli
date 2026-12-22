@@ -14,8 +14,8 @@ export const THREAD_THROUGHPUT_MIN_DURATION_MS = 1_000;
 
 /**
  * Output tokens the provider reported for one model response, reasoning included where it
- * reports it, over the time that response was observed generating. Client tool runs and waits on
- * the user fall between responses; a response with a server-side tool inside is not measured.
+ * reports and streams it, over the time that response was observed generating. Client tool runs
+ * and waits on the user are left out; a response with a server-side tool inside is not measured.
  */
 export const ThreadThroughput = Schema.Struct({
   outputTokens: PositiveInt,

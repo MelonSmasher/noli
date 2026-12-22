@@ -34,9 +34,10 @@ export interface ThreadCostAmount {
 export interface ThreadStatsDisplay {
   /** Output tokens per second of the latest measured response; null until one is measured. */
   readonly tokensPerSecond: number | null;
+  /** Null until some turn has a known cost: an unpriced thread shows none. */
   readonly cost: {
     /** Everything known, settled and provisional, of every kind. */
-    readonly total: ThreadCostAmount;
+    readonly total: { readonly micros: number; readonly partial: boolean };
     /** Some counted work is unpriced, partly counted or uncounted, so the true cost is higher. */
     readonly workPartial: boolean;
     /** Some turns were priced from partial counts or not at all (uncounted turns aside). */
@@ -81,16 +82,16 @@ export function deriveThreadStatsDisplay(stats: ThreadStats | null): ThreadStats
   return {
     tokensPerSecond: stats.throughput === null ? null : threadThroughputRate(stats.throughput),
     cost:
-      total === null && stats.cost.unaccountedTurns === 0
+      total === null || total.micros === null
         ? null
         : {
             total: {
-              micros: total?.micros ?? null,
+              micros: total.micros,
               // Turns before per-thread history may be missing too, so the total is a lower bound.
               partial: workPartial || stats.cost.historyFromMs !== null,
             },
             workPartial,
-            pricePartial: total?.partial ?? false,
+            pricePartial: total.partial,
             apiEstimate: ofKind(stats, "api_estimate"),
             subscriptionValue: ofKind(stats, "subscription_equiv"),
             unclassified: ofKind(stats, null),

@@ -21234,8 +21234,6 @@
     ", geschätzt zu API-Preisen"
   ],
   "cf036791298e4cf9": ["Kosten dieses Threads: ", ["amount"], ", geschätzt zu API-Preisen"],
-  "40a9ec71b5530300": "Die Kosten dieses Threads sind unbekannt: Seine Turns konnten nicht erfasst werden.",
-  "d17acb6d981d93c9": "Die Kosten dieses Threads sind unbekannt: Seine Nutzung oder der Preis seines Modells wurde nicht gemeldet.",
   "cd1795cf6c76d4f3": ["Pro Token bezahlt (API): ", ["amount"]],
   "c45fff0bba4a1444": ["Wert der Abo-Nutzung: ", ["amount"]],
   "7163cd78520f1eb2": ["Konto unbekannt: ", ["amount"]],
@@ -21271,13 +21269,11 @@
       }
     ]
   ],
-  "aa49bb7712aa76f1": ["Zählt Turns seit ", ["date"], "; frühere Turns sind nicht enthalten"],
   "a687d3db666d477c": [
     "Zählt Turns seit ",
     ["date"],
     "; frühere Turns, falls vorhanden, sind nicht enthalten, die tatsächlichen Kosten können also höher sein"
   ],
-  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Statusleiste des Threads",
   "d4181280214434fb": [["amount"], "/s"],
   "65f313168c5434b5": "Auslastung des Rechners dieses Threads",

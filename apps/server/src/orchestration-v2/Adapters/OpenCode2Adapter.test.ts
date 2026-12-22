@@ -95,13 +95,14 @@ const ev = (
   data: Record<string, unknown>,
   label?: string,
   version = 1,
+  created = 1,
 ): ProviderReplayEntry => ({
   type: "emit_inbound",
   frame: {
     type: "sdk.event",
     event: {
       id: `evt_${type.replaceAll(".", "")}0000`,
-      created: 1,
+      created,
       type,
       ...(type.startsWith("rpc.") ? { location: { directory: WORK } } : {}),
       data,
@@ -2249,6 +2250,66 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         assert.deepInclude(usage, { usageStatus: "partial", inputTokens: 100, outputTokens: 10 });
         assert.notProperty(usage, "models");
       }),
+  );
+
+  it.effect.each([
+    {
+      name: "a response before its slow tool, reasoning included",
+      reasoningStreams: true,
+      executed: false,
+      expected: [{ outputTokens: 300, durationMs: 4_000 }],
+    },
+    {
+      name: "only the visible tokens when the reasoning never streamed",
+      reasoningStreams: false,
+      executed: false,
+      expected: [{ outputTokens: 100, durationMs: 3_000 }],
+    },
+    {
+      name: "nothing when the provider ran a tool inside the response",
+      reasoningStreams: true,
+      executed: true,
+      expected: [],
+    },
+  ])("measures the output rate of $name", ({ reasoningStreams, executed, expected }) =>
+    Effect.gen(function* () {
+      const response = { sessionID: SESSION, assistantMessageID: "msg_timed" };
+      const at = (created: number, type: string, data: Record<string, unknown> = {}) =>
+        ev(type, { ...response, ...data }, undefined, 1, created);
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq(),
+        at(10_000, "session.step.started", {
+          agent: "build",
+          model: { id: "big-pickle", providerID: "opencode", variant: "default" },
+          started: 2_000,
+        }),
+        ...(reasoningStreams ? [at(11_000, "session.reasoning.started", { ordinal: 0 })] : []),
+        at(12_000, "session.text.started", { ordinal: 0 }),
+        at(13_000, "session.tool.input.started", { id: "call_1", name: "read" }),
+        at(14_000, "session.tool.called", { id: "call_1", input: {}, executed }),
+        at(15_000, "session.step.streamed"),
+        at(27_000, "session.step.ended", {
+          finish: "tool-calls",
+          cost: 0,
+          tokens: { input: 10, output: 100, reasoning: 200, cache: { read: 0, write: 0 } },
+        }),
+        execOk(),
+      ]);
+      const { turn } = yield* thread.turn("Read the file");
+      const samples = harness.eventsOf("generation_sample.observed");
+      assert.deepEqual(
+        samples,
+        expected.map((sample) => ({
+          type: "generation_sample.observed" as const,
+          driver: OPENCODE_PROVIDER,
+          threadId: turn.threadId,
+          runId: turn.runId,
+          attemptId: turn.attemptId,
+          model: "opencode/big-pickle",
+          ...sample,
+        })),
+      );
+    }),
   );
 
   it.effect.each([200, 503] as const)(

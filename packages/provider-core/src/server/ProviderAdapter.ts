@@ -242,8 +242,9 @@ export const ProviderAdapterEvent = Schema.Union([
   }),
   /**
    * Unpersisted: one main-agent model response closed. `durationMs` is the time it was observed
-   * generating, on a monotonic clock where the adapter first sees provider output, before any
-   * buffering; only adapters that can pair a response's output count with that time emit it.
+   * generating: on a monotonic clock where the adapter first sees provider output, before any
+   * buffering, or between two stamps of the provider's own process. Only adapters that can pair a
+   * response's output count with that time emit it.
    */
   Schema.Struct({
     type: Schema.Literal("generation_sample.observed"),

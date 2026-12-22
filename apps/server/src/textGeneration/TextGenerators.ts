@@ -252,9 +252,10 @@ export const make = Effect.gen(function* () {
         return { models: cached.models };
       }
       const { driver, connection } = yield* connect(config);
-      const models = yield* driver
-        .listModels(connection)
-        .pipe(Effect.provideService(HttpClient.HttpClient, http));
+      const models = yield* driver.listModels(connection).pipe(
+        Effect.map((listed) => listed.map(({ id, name }) => ({ id, name }))),
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
       if (input.test === true) {
         // An explicit test sends one tiny request: some APIs list models without checking the key.
         const model =

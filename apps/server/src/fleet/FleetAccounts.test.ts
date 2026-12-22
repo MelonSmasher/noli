@@ -240,3 +240,39 @@ it.effect("republishes accounts shared before pairing, and the snapshot survives
     }),
   ),
 );
+
+it.effect("leaves context windows out until every member reads them, then keeps them", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b } = yield* pairShared;
+      const endpoint = {
+        api: "openaiCompatible" as const,
+        baseUrl: "https://models.example.com/v1",
+        models: ["big-model"],
+      };
+      const windowed = { ...endpoint, contextWindows: { "big-model": 524_288 } };
+      const endpointFields = fields({ kind: "opencode-api-key", endpoint: windowed });
+      const written = a.journal.frontiers.pipe(
+        Effect.map((frontiers) => frontiers[FLEET_ACCOUNTS_DOMAIN]?.[a.identity.author]),
+      );
+
+      yield* a.policy.advertise(b.transport, ["accounts.endpoint"]);
+      yield* a.accounts.publish(WORK, endpointFields);
+      yield* sync(a, b);
+      assert.deepStrictEqual((yield* shared(b))?.fields?.endpoint, endpoint);
+      const before = yield* written;
+      yield* a.accounts.publish(WORK, endpointFields);
+      assert.strictEqual(yield* written, before);
+
+      yield* a.policy.advertise(b.transport, ["accounts.endpoint", "accounts.endpoint.windows"]);
+      yield* a.accounts.publish(WORK, endpointFields);
+      yield* sync(a, b);
+      assert.deepStrictEqual((yield* shared(b))?.fields?.endpoint, windowed);
+
+      // An older member cannot be reached by leaving them out again; everyone else would lose them.
+      yield* a.policy.advertise(b.transport, ["accounts.endpoint"]);
+      yield* a.accounts.publish(WORK, { ...endpointFields, label: "Renamed" });
+      assert.deepStrictEqual((yield* shared(a))?.fields?.endpoint, windowed);
+    }),
+  ),
+);

@@ -21227,8 +21227,6 @@
     ", estimado a preços de API"
   ],
   "cf036791298e4cf9": ["Custo desta thread: ", ["amount"], ", estimado a preços de API"],
-  "40a9ec71b5530300": "O custo desta thread é desconhecido: seus turnos não puderam ser contados.",
-  "d17acb6d981d93c9": "O custo desta thread é desconhecido: o uso ou o preço do modelo não foi informado.",
   "cd1795cf6c76d4f3": ["Pago por token (API): ", ["amount"]],
   "c45fff0bba4a1444": ["Valor do uso da assinatura: ", ["amount"]],
   "7163cd78520f1eb2": ["Conta desconhecida: ", ["amount"]],
@@ -21261,17 +21259,11 @@
       }
     ]
   ],
-  "aa49bb7712aa76f1": [
-    "Conta os turnos desde ",
-    ["date"],
-    "; turnos anteriores não estão incluídos"
-  ],
   "a687d3db666d477c": [
     "Conta os turnos desde ",
     ["date"],
     "; turnos anteriores, se houver, não estão incluídos, então o custo real pode ser maior"
   ],
-  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barra de status do thread",
   "d4181280214434fb": [["amount"], "/s"],
   "65f313168c5434b5": "Carga da máquina deste thread",

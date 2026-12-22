@@ -53,12 +53,15 @@ describe("deriveThreadStatsDisplay", () => {
     });
   });
 
-  it("marks the total as a lower bound when turns are unpriced or could not be counted", () => {
+  it("shows no cost while none is known, and marks a partly known total as a lower bound", () => {
     expect(
       deriveThreadStatsDisplay(
-        stats({ settled: [{ kind: null, turns: 1, costMicros: null, partial: false }] }),
-      ).cost?.total,
-    ).toEqual({ micros: null, partial: true });
+        stats({
+          settled: [{ kind: null, turns: 1, costMicros: null, partial: false }],
+          unaccountedTurns: 1,
+        }),
+      ).cost,
+    ).toBeNull();
     expect(
       deriveThreadStatsDisplay(
         stats({

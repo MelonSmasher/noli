@@ -22762,8 +22762,6 @@
     ", szacowany według cen API"
   ],
   "cf036791298e4cf9": ["Koszt tego wątku: ", ["amount"], ", szacowany według cen API"],
-  "40a9ec71b5530300": "Koszt tego wątku jest nieznany: nie udało się policzyć jego tur.",
-  "d17acb6d981d93c9": "Koszt tego wątku jest nieznany: nie zgłoszono jego użycia ani ceny modelu.",
   "cd1795cf6c76d4f3": ["Płatne za token (API): ", ["amount"]],
   "c45fff0bba4a1444": ["Wartość użycia subskrypcji: ", ["amount"]],
   "7163cd78520f1eb2": ["Nieznane konto: ", ["amount"]],
@@ -22809,13 +22807,11 @@
       }
     ]
   ],
-  "aa49bb7712aa76f1": ["Liczy tury od ", ["date"], "; wcześniejsze tury nie są uwzględnione"],
   "a687d3db666d477c": [
     "Liczy tury od ",
     ["date"],
     "; ewentualne wcześniejsze tury nie są uwzględnione, więc rzeczywisty koszt może być wyższy"
   ],
-  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Pasek stanu wątku",
   "d4181280214434fb": [["amount"], "/s"],
   "65f313168c5434b5": "Obciążenie maszyny tego wątku",
