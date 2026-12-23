@@ -1,4 +1,4 @@
-import { BearerConnectionTarget } from "@noli/client-runtime/connection";
+import { BearerConnectionTarget, meshConnectionId } from "@noli/client-runtime/connection";
 import { EnvironmentId } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -78,6 +78,20 @@ describe("folderDropTarget", () => {
         connection: savedServer("http://192.168.1.20:3773"),
       },
       "local",
+    ],
+    [
+      "a paired machine's Mesh forward on loopback",
+      {
+        ...thinClient,
+        connection: {
+          target: new BearerConnectionTarget({
+            ...base,
+            connectionId: meshConnectionId("server-1"),
+          }),
+          httpBaseUrl: "http://127.0.0.1:41000",
+        },
+      },
+      "remote",
     ],
   ] as const)("targets %s", (_name, input, expected) => {
     expect(folderDropTarget(input)).toEqual(expected);

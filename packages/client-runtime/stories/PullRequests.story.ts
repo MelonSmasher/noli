@@ -7,9 +7,15 @@ import {
 } from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
+import { meshConnectionId } from "../src/connection/mesh.ts";
+import type { HostRef } from "../testkit/story/Runner.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { PullRequests } = Story;
+
+/** Another machine: loopback like every saved connection, and only its Mesh id says it is remote. */
+const registerPaired = (host: HostRef) =>
+  Story.Client.registerBearer(host, { connectionId: meshConnectionId(host.environmentId) });
 
 const {
   ACTION_REFERENCE,
@@ -39,7 +45,7 @@ const RUN_ACTION_LOST = new PullRequestOperationError({
 
 const connectOrigin = (options: Parameters<typeof PullRequests.setupHost>[1] = {}) => [
   PullRequests.setupHost(ORIGIN_HOST, options),
-  Story.Client.registerBearer(ORIGIN_HOST),
+  registerPaired(ORIGIN_HOST),
   Story.Client.awaitConnected(ORIGIN_HOST),
 ];
 
@@ -59,7 +65,7 @@ const connectRoutingPair = (
     failSummary: RUN_ACTION_LOST,
     ...localOptions,
   }),
-  Story.Client.registerBearer(ORIGIN_HOST),
+  registerPaired(ORIGIN_HOST),
   Story.Client.registerBearer(LOCAL_HOST),
   Story.Client.awaitConnected(ORIGIN_HOST),
   Story.Client.awaitConnected(LOCAL_HOST),
@@ -87,7 +93,7 @@ describe("Spec: Pull Requests Routing, Mutations, Optimistic State, Persistence,
             failSummary: RUN_ACTION_LOST,
           }),
 
-          Story.Client.registerBearer(ORIGIN_HOST),
+          registerPaired(ORIGIN_HOST),
           Story.Client.awaitConnected(ORIGIN_HOST),
           PullRequests.setPermission(ORIGIN_HOST, "read-write"),
           PullRequests.openClient(),
@@ -314,7 +320,7 @@ describe("Spec: Pull Requests Routing, Mutations, Optimistic State, Persistence,
           }),
           PullRequests.setupHost(LOCAL_HOST, { traceLabel: "local", role: "alternate" }),
           PullRequests.setupHost(unsupported, { traceLabel: "unsupported", role: "alternate" }),
-          Story.Client.registerBearer(ORIGIN_HOST),
+          registerPaired(ORIGIN_HOST),
           Story.Client.registerBearer(LOCAL_HOST),
           Story.Client.awaitConnected(ORIGIN_HOST),
           Story.Client.awaitConnected(LOCAL_HOST),
@@ -1628,7 +1634,7 @@ describe("Spec: Pull Requests Routing, Mutations, Optimistic State, Persistence,
             refreshStream: "hub",
             linkedThreadRefreshStream: true,
           }),
-          Story.Client.registerBearer(origin),
+          registerPaired(origin),
           Story.Client.awaitConnected(origin),
           PullRequests.openClient({ awaitCapability: [origin, "linkedThreadRefreshes"] }),
           PullRequests.mount(

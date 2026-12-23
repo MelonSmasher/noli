@@ -378,10 +378,10 @@ describe("layoutFleetGraph", () => {
     const closed = fleetStacks(large, new Set());
     const layout = layoutFleetGraph(large, closed);
     expectNoOverlap(layout, membersOf(closed));
-    // Forty machines cost one node: 6 environments, the client, the Connect machine, 5 targets.
-    expect(layout.nodes.size).toBe(13);
+    // Forty machines cost one node: 6 environments, the client, 5 targets.
+    expect(layout.nodes.size).toBe(12);
     expect(layout.stacks.size).toBe(1);
-    expect(layout.routes.size).toBe(9);
+    expect(layout.routes.size).toBe(8);
     expect(layout.columns.map((column) => column.id)).toEqual([
       "client",
       "environments",

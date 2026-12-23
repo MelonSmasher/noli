@@ -226,7 +226,7 @@ effectIt.effect(
   () => {
     const box = Story.Host.define("env-visits-service", {
       label: "Visits Box",
-      httpBaseUrl: "https://env-visits-service.example.test",
+      httpBaseUrl: "http://127.0.0.1:4101",
     });
     const threadId = ThreadId.make("thread-service");
     const thread = { ...v2ThreadShell, id: threadId };
