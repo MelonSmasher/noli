@@ -771,16 +771,18 @@ function readMcpServerSnippet(entry: unknown): unknown {
         }))
       : values;
   // Other agents' configs write `disabled`; an explicit `enabled` still wins.
-  const enabled =
-    "enabled" in entry
+  const kept = {
+    ...("enabled" in entry
       ? { enabled: entry.enabled }
       : entry.disabled === true
         ? { enabled: false }
-        : {};
+        : {}),
+    ...("machineOnly" in entry && { machineOnly: entry.machineOnly }),
+  };
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    return { ...kept, transport: withoutUndefined(transport) };
   }
   // Google's docs and some editors write `serverUrl`.
   const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;
@@ -795,7 +797,7 @@ function readMcpServerSnippet(entry: unknown): unknown {
           ? { ...oauth, clientSecret: { value: oauth.clientSecret, sensitive: true } }
           : oauth,
     };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    return { ...kept, transport: withoutUndefined(transport) };
   }
   return entry;
 }

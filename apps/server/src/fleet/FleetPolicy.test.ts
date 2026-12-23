@@ -9,6 +9,7 @@ import {
   type FleetDesiredValue,
   type FleetEnvelope,
   type ManagedPolicyDocument,
+  type McpServerConfig,
   type ServerSettings,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
@@ -225,6 +226,73 @@ it.effect("puts an edit where the user chose: this machine, or every machine", (
       assert.strictEqual((yield* policyKeys(a)).length, signed);
     }),
   ),
+);
+
+it.effect(
+  "editing MCP servers keeps the shared ones a machine-only server of that name hides",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const a = yield* start("a", seedOf(1));
+        const author = a.identity.author;
+        const server = (command: string, machineOnly?: boolean): McpServerConfig => ({
+          enabled: true,
+          transport: { type: "stdio", command, args: [], env: [] },
+          ...(machineOnly === undefined ? {} : { machineOnly }),
+        });
+        const commands = (desired: FleetDesiredValue | undefined) =>
+          desired?.mode === "set"
+            ? Object.fromEntries(
+                Object.entries(desired.value as Record<string, McpServerConfig>).map(
+                  ([name, { transport }]) => [
+                    name,
+                    transport.type === "stdio" && transport.command,
+                  ],
+                ),
+              )
+            : undefined;
+        const field = "/mcpServers";
+        let stored: ServerSettings = {
+          ...DEFAULT_SERVER_SETTINGS,
+          mcpServers: { tool: server("here", true) },
+        };
+        const write = (mcpServers: ServerSettings["mcpServers"], scope?: "fleet") =>
+          Effect.gen(function* () {
+            const before = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+            stored = yield* a.policy.recordSettingsEdit({
+              before,
+              after: { ...before, mcpServers },
+              stored,
+              ...(scope === undefined ? {} : { scope, requested: ["mcpServers"] }),
+            });
+          });
+        yield* a.policy.edit({ field, desired: set({ tool: server("theirs") }), scope: "fleet" });
+
+        yield* write({ tool: server("here", true), other: server("other") });
+        assert.deepEqual(commands((yield* a.policy.snapshot).fleet.get(field)), {
+          tool: "theirs",
+          other: "other",
+        });
+
+        // Sharing the hiding server replaces theirs; keeping it here again takes it from the others.
+        yield* write({ tool: server("here"), other: server("other") });
+        assert.deepEqual(commands((yield* a.policy.snapshot).fleet.get(field)), {
+          tool: "here",
+          other: "other",
+        });
+        yield* write({ tool: server("here", true), other: server("other") });
+        assert.deepEqual(commands((yield* a.policy.snapshot).fleet.get(field)), { other: "other" });
+
+        // A machine the fleet's list skips writes both lists; each keeps its own hidden server.
+        yield* a.policy.edit({ field, desired: set({ tool: server("theirs") }), scope: "fleet" });
+        yield* a.policy.edit({ field, desired: set({ tool: server("mine") }), scope: "machine" });
+        yield* a.policy.setTargets({ setting: "mcpServers", except: [author] });
+        yield* write({ tool: server("here", true), new: server("new") }, "fleet");
+        const both = yield* a.policy.snapshot;
+        assert.deepEqual(commands(both.fleet.get(field)), { tool: "theirs", new: "new" });
+        assert.deepEqual(commands(both.machine.get(field)), { tool: "mine", new: "new" });
+      }),
+    ),
 );
 
 it.effect("shares a fractional value and shows it back as the number it was", () =>

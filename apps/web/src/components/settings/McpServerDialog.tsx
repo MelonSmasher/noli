@@ -1,10 +1,15 @@
-import type { EnvironmentId, McpServerConfig } from "@noli/contracts";
+import {
+  type EnvironmentId,
+  isPrivateNetworkMcpServer,
+  type McpServerConfig,
+} from "@noli/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { useServerConfigs } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -19,11 +24,13 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import {
   configOf,
+  draftMachineOnly,
   draftOf,
   draftProblem,
   keepsSavedValue,
@@ -42,6 +49,10 @@ export function useMcpServerDialog(options: {
   readonly environmentId: EnvironmentId;
   /** The environment's server names. */
   readonly names: ReadonlySet<string>;
+  /** The environment shares settings with other machines. */
+  readonly inFleet: boolean;
+  /** Its servers may reach other machines: it is in a fleet, or whether it is isn't known. */
+  readonly mayShare: boolean;
   /** After a server is added. */
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
 }) {
@@ -63,6 +74,8 @@ export function useMcpServerDialog(options: {
             mode={session.mode}
             environmentId={options.environmentId}
             names={options.names}
+            inFleet={options.inFleet}
+            mayShare={options.mayShare}
             {...(options.onAdded === undefined ? {} : { onAdded: options.onAdded })}
             // A save that finishes after this dialog was replaced leaves the new one open.
             onClose={() => setSession((current) => (current?.id === session.id ? null : current))}
@@ -91,12 +104,16 @@ function McpServerForm({
   mode,
   environmentId,
   names,
+  inFleet,
+  mayShare,
   onAdded,
   onClose,
 }: {
   readonly mode: Mode;
   readonly environmentId: EnvironmentId;
   readonly names: ReadonlySet<string>;
+  readonly inFleet: boolean;
+  readonly mayShare: boolean;
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
   readonly onClose: () => void;
 }) {
@@ -116,6 +133,14 @@ function McpServerForm({
   if (!removed && mode.kind === "edit" && !names.has(mode.name)) setRemoved(true);
   const problem = attempted ? draftProblem(draft, taken) : undefined;
 
+  const saved = mode.kind === "edit" ? mode.config : undefined;
+  const canStayHere =
+    useServerConfigs().get(environmentId)?.environment.capabilities.mcpServerMachineOnly === true;
+  // An older server drops the choice and shares the command with every machine.
+  const privateNetwork = isPrivateNetworkMcpServer(configOf(draft, saved));
+  const wouldSpread =
+    mayShare && !canStayHere && !privateNetwork && mode.kind === "add" && draft.kind === "stdio";
+
   const update = (patch: Partial<McpServerDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
   const updateVariable = (id: number, patch: Partial<McpVariableDraft>) =>
@@ -127,9 +152,9 @@ function McpServerForm({
 
   const submit = async () => {
     setAttempted(true);
-    if (removed || draftProblem(draft, taken) !== undefined) return;
+    if (removed || wouldSpread || draftProblem(draft, taken) !== undefined) return;
     const name = draft.name.trim();
-    const config = configOf(draft, mode.kind === "edit" ? mode.config : undefined);
+    const config = configOf(draft, saved);
     setSaving(true);
     setFailure(null);
     // Noli's sign-in belongs to the server's address: a new one would strand the old grant, out of
@@ -385,6 +410,38 @@ function McpServerForm({
               ) : null}
             </div>
           ) : null}
+          {inFleet && canStayHere ? (
+            <label className="flex items-center justify-between gap-4 text-sm">
+              <span className="grid gap-0.5">
+                <span className="font-medium">
+                  <T>This machine only</T>
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {privateNetwork ? (
+                    <T>
+                      It names an address on a private network, so your other machines don't get it.
+                    </T>
+                  ) : (
+                    <T>Your other machines don't get it.</T>
+                  )}
+                </span>
+              </span>
+              <Switch
+                checked={privateNetwork || draftMachineOnly(draft, saved)}
+                disabled={privateNetwork}
+                aria-label={gt`This machine only`}
+                onCheckedChange={(checked) => update({ machineOnly: checked })}
+              />
+            </label>
+          ) : null}
+          {wouldSpread ? (
+            <p role="alert" className="text-sm text-destructive-foreground">
+              <T>
+                Noli is out of date on this machine and would share a command with every machine
+                it's paired with. Update it before adding one.
+              </T>
+            </p>
+          ) : null}
           {removed ? (
             <p role="alert" className="text-sm text-destructive-foreground">
               <T>This MCP server no longer exists.</T>
@@ -401,7 +458,12 @@ function McpServerForm({
         <Button variant="outline" onClick={onClose}>
           <T>Cancel</T>
         </Button>
-        <Button type="submit" form={formId} disabled={saving || removed} aria-busy={saving}>
+        <Button
+          type="submit"
+          form={formId}
+          disabled={saving || removed || wouldSpread}
+          aria-busy={saving}
+        >
           {mode.kind === "edit" ? <T>Save</T> : <T>Add server</T>}
         </Button>
       </DialogFooter>

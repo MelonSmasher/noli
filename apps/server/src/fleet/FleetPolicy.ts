@@ -47,6 +47,7 @@ import {
   overlayLocalParts,
   policyFieldClass,
   policyScopeSettings,
+  withHiddenMcpServers,
 } from "./policyFields.ts";
 import { excludedFields, targetsDesired, targetsField } from "./policyTargets.ts";
 
@@ -568,34 +569,42 @@ const make = Effect.gen(function* () {
           if (value !== undefined && encoded === undefined) {
             return yield* new FleetJournal.FleetInvalidOperationError();
           }
-          const desired: FleetDesiredValue =
-            encoded === undefined
-              ? { mode: "default" }
-              : { mode: "set", value: encoded as Schema.Json };
           const own = snapshot.machine.get(field);
           const ownValue = own !== undefined && own.mode !== "inherit";
           const excluded = snapshot.excluded.has(field);
+          const append = (target: "fleet" | "machine", always = false) => {
+            const layer = target === "fleet" ? snapshot.fleet.get(field) : own;
+            const desired: FleetDesiredValue =
+              encoded === undefined
+                ? { mode: "default" }
+                : {
+                    mode: "set",
+                    value: (field === "/mcpServers"
+                      ? withHiddenMcpServers(before.mcpServers, encoded, layer)
+                      : encoded) as Schema.Json,
+                  };
+            if (!always && holds(layer, desired)) return;
+            appends.push({
+              profile: target === "fleet" ? "fleet" : machineProfile,
+              field,
+              desired,
+            });
+          };
           if (scope === "machine") {
-            if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+            append("machine");
           } else if (scope === "fleet") {
-            if (!holds(snapshot.fleet.get(field), desired)) {
-              appends.push({ profile: "fleet", field, desired });
-            }
+            append("fleet");
             // The fleet's value skips a machine it excludes, so the edit is also this machine's
             // own; otherwise this machine follows the fleet again.
             if (excluded) {
-              if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+              append("machine");
             } else if (ownValue) {
               appends.push({ profile: machineProfile, field, desired: { mode: "inherit" } });
             }
           } else {
             // A field this machine set for itself, or one the fleet's value skips here, is
             // edited here.
-            appends.push({
-              profile: ownValue || excluded ? machineProfile : "fleet",
-              field,
-              desired,
-            });
+            append(ownValue || excluded ? "machine" : "fleet", true);
           }
         }
         // Nothing to write: no transaction, no refresh, nothing published.

@@ -1,7 +1,7 @@
 import type { McpServerConfig } from "@noli/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { configOf, draftOf, draftProblem } from "./mcpServerForm.logic";
+import { configOf, draftMachineOnly, draftOf, draftProblem } from "./mcpServerForm.logic";
 
 const saved: McpServerConfig = {
   enabled: false,
@@ -31,6 +31,17 @@ describe("MCP server form", () => {
         },
       ],
     });
+  });
+
+  it("changes where a server is shared only when chosen", () => {
+    const add = { ...draftOf("notes"), command: "notes-mcp" };
+    expect(draftMachineOnly(add)).toBe(true);
+    // Left out, so the environment decides: a new command stays there even before it pairs.
+    expect(configOf(add)).not.toHaveProperty("machineOnly");
+    const shared = configOf({ ...add, machineOnly: false });
+    expect(draftMachineOnly(draftOf("notes", shared.transport), { ...shared })).toBe(false);
+    const here = { ...shared, machineOnly: true };
+    expect(configOf(draftOf("notes", here.transport), here)).toEqual(here);
   });
 
   it("keeps arguments exactly unless they're edited", () => {

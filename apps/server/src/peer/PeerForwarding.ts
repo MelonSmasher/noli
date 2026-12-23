@@ -271,6 +271,31 @@ const make = Effect.gen(function* () {
       : undefined;
   };
 
+  // An older peer shares every server with its whole fleet, whatever this call says about it.
+  const assertKeepsServerScope = Effect.fn("PeerForwarding.assertKeepsServerScope")(function* (
+    toolName: string,
+    environmentId: EnvironmentId,
+    params: unknown,
+  ) {
+    if (toolName !== "noli_mcp_server_update") return;
+    const { projectId, server, machineOnly } = params as {
+      readonly projectId?: unknown;
+      readonly server: { readonly command?: unknown } | null;
+      readonly machineOnly?: boolean;
+    };
+    // The choice itself always needs a peer that reads it; so does a command, shared by default.
+    const adds = projectId === undefined && server?.command !== undefined;
+    if (machineOnly === undefined && !adds) return;
+    const peer = yield* links
+      .resolve(environmentId)
+      .pipe(Effect.mapError(PeerMcpClient.fromLinkError));
+    if (peer.capabilities.mcpServerMachineOnly === true) return;
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `${peer.link.label} runs a Noli version that shares every MCP server with every machine. Update Noli there first.`,
+    });
+  });
+
   const call: PeerForwarding["Service"]["call"] = (scope, tool, environmentId, params) => {
     const forwardTool = (
       args: unknown,
@@ -292,7 +317,10 @@ const make = Effect.gen(function* () {
       : newest === undefined
         ? forwardTool(params)
         : readNewestOrRetry(forwardTool, newest, params);
-    return Effect.andThen(requireEnabled, forwarded);
+    return requireEnabled.pipe(
+      Effect.andThen(assertKeepsServerScope(tool.name, environmentId, params)),
+      Effect.andThen(forwarded),
+    );
   };
 
   /**

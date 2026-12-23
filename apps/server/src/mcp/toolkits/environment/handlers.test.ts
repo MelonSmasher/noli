@@ -259,6 +259,42 @@ it.effect("noli_mcp_server_update refuses to keep a secret across a change of tr
   );
 });
 
+it.effect("noli_mcp_server_update refuses a scope it can't keep before spending a secret", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const headers = { Authorization: { secretRef: SecretRef.make("secret-ref:linear") } };
+    for (const input of [
+      { projectId, server: { url: "https://mcp.linear.app/mcp", headers }, machineOnly: true },
+      { server: { url: "http://192.168.1.5/mcp", headers }, machineOnly: false },
+      // Read as "remove it here only", it would remove it from every machine that shares it.
+      { server: null, machineOnly: true },
+      {
+        server: {
+          url: "https://mcp.linear.app/mcp",
+          headers,
+          oauth: { clientId: "http://192.168.1.5/client" },
+        },
+        machineOnly: false,
+      },
+    ]) {
+      const result = yield* toolkit
+        .handle("noli_mcp_server_update", { name: "linear", ...input })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(result.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    }
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({
+            consumeSecret: () => Effect.die("must not spend the secret"),
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 it.effect("noli_mcp_server_update with projectId switches the environment's server there", () => {
   const linear = {
     enabled: true,
