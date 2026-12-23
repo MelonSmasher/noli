@@ -749,7 +749,11 @@ function UsageOverview({
                       onClick={() => onSelectModel(key)}
                       className="flex items-center gap-2.5 text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
                     >
-                      <ProviderMark provider={model.provider} className="size-3.5" />
+                      <ProviderMark
+                        provider={model.provider}
+                        model={model.model}
+                        className="size-3.5"
+                      />
                       {model.model}
                     </button>
                   </td>
@@ -1069,9 +1073,11 @@ function UsageOverview({
 
 function ProviderMark({
   provider,
+  model,
   className,
 }: {
   readonly provider: UsageProviderKind;
+  readonly model?: string;
   readonly className: string;
 }) {
   const presentation = PROVIDER_PRESENTATION[provider];
@@ -1079,6 +1085,7 @@ function ProviderMark({
     <ProviderInstanceIcon
       driverKind={presentation.driverKind}
       displayName={presentation.label}
+      model={model}
       iconClassName={className}
     />
   );

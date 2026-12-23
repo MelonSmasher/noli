@@ -80,8 +80,8 @@ export const modelMentionKeysAtom = Atom.family((environmentId: string) =>
   }).pipe(Atom.withLabel("model-mention-keys")),
 );
 
-function logoAccent(driverKind: ProviderDriverKind): string | undefined {
-  const color = providerLogoColor(driverKind);
+function logoAccent(driverKind: ProviderDriverKind, model: string): string | undefined {
+  const color = providerLogoColor(driverKind, model);
   return (color && contextChipAccentWithHueOf("model", color)) || undefined;
 }
 
@@ -98,7 +98,7 @@ export function ModelMentionChip(props: {
     ),
   );
   if (!presentation) return props.source;
-  const accent = logoAccent(presentation.driverKind);
+  const accent = logoAccent(presentation.driverKind, props.model);
   return (
     <ContextChipPopover
       kind="neutral"
@@ -107,6 +107,7 @@ export function ModelMentionChip(props: {
         <ProviderInstanceIcon
           driverKind={presentation.driverKind}
           displayName={presentation.providerDisplayName}
+          model={props.model}
           acpRegistryAgentId={presentation.acpRegistryAgentId}
           acpRegistryIconUrl={presentation.acpRegistryIconUrl}
           className="z-auto"

@@ -1,3 +1,4 @@
+import { withModelLabels } from "@noli/shared/model";
 import { runAtomCommand } from "@noli/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@noli/client-runtime/provider-clients";
@@ -232,7 +233,12 @@ export function useTextGeneratorModels(
 }
 
 function toProviderModel(model: TextGeneratorModel): ServerProviderModel {
-  return { slug: model.id, name: model.name, isCustom: false, capabilities: null };
+  return {
+    slug: model.id,
+    name: model.name,
+    isCustom: false,
+    capabilities: null,
+  };
 }
 
 /** Picker stand-in for a text generator. It never leaves the settings pickers. */
@@ -266,7 +272,7 @@ function textGeneratorSnapshot(
     ...(failure === undefined ? {} : { message: failure }),
     auth: { status: "unknown" },
     checkedAt: new Date(0).toISOString(),
-    models: [...discovered, ...missing],
+    models: withModelLabels([...discovered, ...missing]),
     slashCommands: [],
     skills: [],
   };

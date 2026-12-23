@@ -208,8 +208,13 @@ export function providerModelsFromSettings(
   customModels: ReadonlyArray<CustomModelSetting>,
   customModelCapabilities: ModelCapabilities | null,
 ): ReadonlyArray<ServerProviderModel> {
-  const builtInModels = withModelLabels(reportedModels);
   const entries = readCustomModelEntries(customModels);
+  // An entry that only adds capabilities to a reported model names nothing.
+  const reported = new Set(reportedModels.map((model) => model.slug));
+  const typedNames = entries
+    .filter((entry) => entry.name !== entry.slug || !reported.has(entry.slug))
+    .map((entry) => entry.name);
+  const builtInModels = withModelLabels(reportedModels, typedNames);
   if (entries.length === 0) return builtInModels;
 
   const nameOverrides = new Map(

@@ -1,3 +1,4 @@
+import { formatModelSlugName } from "@noli/shared/model";
 import {
   accountIdOfInstance,
   ANTIGRAVITY_DEFAULT_MODEL,
@@ -172,7 +173,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
     : props.model === ANTIGRAVITY_DEFAULT_MODEL
       ? gt`Choose model`
-      : props.model || gt`Choose model`;
+      : props.model
+        ? formatModelSlugName(props.model)
+        : gt`Choose model`;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
     isUnavailable ? gt`${{ model }} (Unavailable)` : model;
   const triggerLabel = selectedModel
@@ -262,10 +265,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       entry,
       label: model
         ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
-        : selection.model,
+        : formatModelSlugName(selection.model),
       fullLabel: model
         ? withUnavailable(getDisplayModelName(model), model.isUnavailable)
-        : selection.model,
+        : formatModelSlugName(selection.model),
     };
   });
   const multipleLabel = selectedEntries
@@ -470,6 +473,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       key={`${selection.instanceId}:${selection.model}`}
                       driverKind={selection.entry.driverKind}
                       displayName={selection.entry.displayName}
+                      model={selection.model}
                       accentColor={selection.entry.accentColor}
                       acpRegistryAgentId={selection.entry.acpRegistryAgentId}
                       acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
@@ -490,6 +494,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               <ProviderInstanceIcon
                 driverKind={iconEntry.driverKind}
                 displayName={iconEntry.displayName}
+                model={props.model}
                 accentColor={iconEntry.accentColor}
                 acpRegistryAgentId={iconEntry.acpRegistryAgentId}
                 acpRegistryIconUrl={iconEntry.acpRegistryIconUrl}
