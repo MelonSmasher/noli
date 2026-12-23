@@ -476,7 +476,13 @@ import {
   SecretStorePastedInput,
   SecretStorePastedResult,
 } from "./secretRequest.ts";
-import { MeshError, MeshServerInput, MeshStatus, MeshUpdateStatus } from "./mesh.ts";
+import {
+  MeshError,
+  MeshStatus,
+  MeshRequestUpdateInput,
+  MeshUpdateInput,
+  MeshUpdateStatus,
+} from "./mesh.ts";
 import { MeshPresence } from "./meshPresence.ts";
 import {
   ThreadReferenceActivateInput,
@@ -1148,16 +1154,16 @@ const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabas
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
 });
 
-/** Asks a paired server, over Mesh, whether it can update itself and how its update is going. */
+/** Asks this server, or a paired one over Mesh, whether it can update and how that is going. */
 const WsMeshUpdateStatusRpc = Rpc.make(WS_METHODS.meshUpdateStatus, {
-  payload: MeshServerInput,
+  payload: MeshUpdateInput,
   success: MeshUpdateStatus,
   error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
 });
 
-/** Tells a paired server to update itself; answers once its update has started. */
+/** Tells this server, or a paired one, to update itself; answers once its update has started. */
 const WsMeshRequestUpdateRpc = Rpc.make(WS_METHODS.meshRequestUpdate, {
-  payload: MeshServerInput,
+  payload: MeshRequestUpdateInput,
   success: MeshUpdateStatus,
   error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
 });

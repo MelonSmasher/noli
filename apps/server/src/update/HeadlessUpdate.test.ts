@@ -534,8 +534,8 @@ describe("HeadlessUpdate", () => {
       const { lib, detached, provide } = yield* Effect.promise(() => fixture());
       const [first, second, running, ended] = yield* provide((updates) =>
         Effect.gen(function* () {
-          const first = yield* updates.startDetached;
-          const second = yield* updates.startDetached;
+          const first = yield* updates.startDetached();
+          const second = yield* updates.startDetached();
           // The job takes the lock, then gives up before switching versions.
           writeLock(lib, process.ppid);
           const running = yield* updates.meshStatus;
@@ -563,6 +563,8 @@ describe("HeadlessUpdate", () => {
           NodePath.join(lib, "current", "noli"),
           "update",
           "--yes",
+          "--release",
+          "2.0.0",
         ],
       ]);
       expect(running.attempt).toEqual({ phase: "downloading", to: "2.0.0" });
@@ -574,12 +576,22 @@ describe("HeadlessUpdate", () => {
     }),
   );
 
+  it.live("starts nothing for a release that is no longer the one offered", () =>
+    Effect.gen(function* () {
+      const { detached, provide } = yield* Effect.promise(() => fixture());
+      const status = yield* provide((updates) => updates.startDetached("1.9.0"));
+      expect(status.offer).toEqual({ version: "2.0.0" });
+      expect(status).not.toHaveProperty("attempt");
+      expect(detached).toEqual([]);
+    }),
+  );
+
   it.live("starts a requested update on macOS as a one-shot launchd job", () =>
     Effect.gen(function* () {
       const { home, lib, detached, provide } = yield* Effect.promise(() =>
         fixture({ system: "darwin" }),
       );
-      const status = yield* provide((updates) => updates.startDetached);
+      const status = yield* provide((updates) => updates.startDetached());
 
       expect(status.attempt).toEqual({ phase: "starting", to: "2.0.0" });
       expect(detached).toHaveLength(1);
@@ -591,7 +603,7 @@ describe("HeadlessUpdate", () => {
       const plist = NodeFS.readFileSync(plistPath, "utf8");
       expect(plist).toContain(`<string>${label}</string>`);
       expect(plist).toContain(
-        [NodePath.join(lib, "current", "noli"), "update", "--yes"]
+        [NodePath.join(lib, "current", "noli"), "update", "--yes", "--release", "2.0.0"]
           .map((argument) => `    <string>${argument}</string>`)
           .join("\n"),
       );

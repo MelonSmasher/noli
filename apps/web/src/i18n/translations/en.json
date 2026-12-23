@@ -16165,6 +16165,7 @@
   "0f617530b2649b5d": "Cancelling installation",
   "69c610cad71bf4d5": "Starting installation",
   "dd3b83e636657ab8": ["Update ", ["name"]],
+  "fb2e501965e52b84": ["Update ", ["name"], " on ", ["machine"]],
   "94a0ee4100b8c7f5": ["Reinstall ", ["name"]],
   "b262e505f1757e67": ["Install ", ["name"]],
   "b66d68c080ce9070": "Cancel installation",
@@ -20688,6 +20689,32 @@
       "v": "v"
     }
   ],
+  "fe57c0564eb710ec": "An update did not finish",
+  "f517868e2a71526d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Installing an update…",
+        "other": ["Installing ", ["count"], " updates…"]
+      }
+    ]
+  ],
+  "4da553d125503024": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 update available",
+        "other": [["count"], " updates available"]
+      }
+    ]
+  ],
+  "f3f22baf31970dcf": "Updates installed",
+  "4beca993956cc147": "Updated",
+  "f2b2310fde237128": "Update available",
+  "22524338ea705149": ["Try again: ", ["name"]],
+  "398d5661afdcf11f": ["Try again: ", ["name"], " on ", ["machine"]],
   "9153def84dc8aca3": "Starting update…",
   "94642a0702f5276b": "Saving drafts…",
   "51b5a21c59342147": "Confirming the update…",
@@ -20713,6 +20740,10 @@
   "0b637aca1a5a7c0b": "Waiting for running sessions to finish…",
   "f0069d727b1ab87a": "Activating…",
   "f28a71884ef49005": "Rolling back…",
+  "59276bf993db0c3c": "The install did not finish. Try again.",
+  "fd49c8d762c9806f": "The update did not finish. Check Noli on that machine.",
+  "2668fe7996eabfd6": "The update did not finish. Try again.",
+  "9677cf6831437235": "Update Noli",
   "cba77c4627facf1f": "Monthly plan price",
   "0f90fd428e5949d9": "What this plan costs each month. The Ledger compares it with what the account's turns would cost at API prices. Leave empty to skip.",
   "30813c599d67ccde": ["Used ", ["amount"]],
@@ -21985,6 +22016,11 @@
   "f981bbbe8048c0db": "no links",
   "0884cb572e2ae0e6": "That server no longer lets this device in. Pair with it again.",
   "a5e6f7fdded34621": ["Updating to Noli ", ["version"], "…"],
+  "2739c38e0b69a318": [
+    "The update to Noli ",
+    ["version"],
+    " did not finish. Open Noli on that machine to see why."
+  ],
   "fbccdd822aec5d43": [
     "The update to Noli ",
     ["version"],
@@ -21999,6 +22035,8 @@
   "04daf0e89c9c9ad8": "It cannot update itself from here.",
   "48129a6df6d000aa": ["Noli ", ["version"], " is available."],
   "2eb499c63d2792a1": "Update",
+  "deb118623531671e": ["Dismiss the ", ["name"], " notice"],
+  "64b5d5f5f6c00272": ["Dismiss the ", ["name"], " notice for ", ["machine"]],
   "2db632124d3dac19": "Paired servers",
   "500714a5493d315e": "Update every paired server that has a newer Noli.",
   "4b615738deb70c94": "Update all",

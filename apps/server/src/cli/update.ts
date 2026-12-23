@@ -2,6 +2,7 @@ import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -22,6 +23,10 @@ const flags = {
     Flag.withAlias("y"),
     Flag.withDescription("Update or roll back without asking first."),
     Flag.withDefault(false),
+  ),
+  release: Flag.String("release").pipe(
+    Flag.withDescription("Install only this version; do nothing when the latest is another one."),
+    Flag.optional,
   ),
   rollback: Flag.Boolean("rollback").pipe(
     Flag.withDescription(
@@ -90,6 +95,7 @@ const rollBack = Effect.fn("update.rollBack")(function* (yes: boolean) {
 const update = Effect.fn("update.update")(function* (input: {
   readonly check: boolean;
   readonly yes: boolean;
+  readonly release: Option.Option<string>;
 }) {
   const updates = yield* HeadlessUpdate.HeadlessUpdate;
   const status = yield* updates.status;
@@ -105,6 +111,12 @@ const update = Effect.fn("update.update")(function* (input: {
       yield* Console.log("This release has no update package for this machine.");
     }
     return;
+  }
+  if (Option.isSome(input.release) && input.release.value !== offer.version) {
+    return yield* new CliError.UserError({
+      cause: null,
+      userMessage: `Noli ${offer.version} is the latest, not ${input.release.value}. Nothing changed.`,
+    });
   }
   if (offer.payload !== null) {
     const ok = yield* confirmed(input.yes, `Update to Noli ${offer.version} and restart it?`);

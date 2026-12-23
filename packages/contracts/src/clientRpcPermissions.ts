@@ -187,6 +187,12 @@ const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const dockerAnswer = (input: unknown): unknown =>
   typeof input === "object" && input !== null && "answer" in input ? input.answer : undefined;
 
+const namesPairedServer = (input: unknown): boolean =>
+  typeof input === "object" &&
+  input !== null &&
+  "instanceId" in input &&
+  input.instanceId !== undefined;
+
 const linkAnswerType = (input: unknown): unknown =>
   typeof input === "object" &&
   input !== null &&
@@ -228,6 +234,15 @@ export function clientRpcRequiredScopes(
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
+  // Without a paired server to pass it on to, this server restarts itself: maintenance, as an
+  // update asked for over Mesh is.
+  if (
+    (method === WS_METHODS.meshRequestUpdate || method === WS_METHODS.meshUpdateStatus) &&
+    input !== undefined &&
+    !namesPairedServer(input)
+  ) {
+    return [AuthEnvironmentMaintainScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

@@ -811,7 +811,9 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
   Layer.provideMerge(layerExternalLauncher),
   Layer.provideMerge(ServerLifecycleEvents.layer),
-  Layer.provideMerge(NoliServerLayers.layerHeadlessUpdate),
+  Layer.provideMerge(
+    NoliServerLayers.layerHeadlessUpdate.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
+  ),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),

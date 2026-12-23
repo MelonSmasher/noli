@@ -1,4 +1,5 @@
 import {
+  type DesktopAppUpdateStatus,
   DesktopHostTelemetryMessage,
   type DesktopHostTelemetrySnapshot,
   type DesktopTelemetryControlMessage,
@@ -16,6 +17,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
@@ -67,6 +69,10 @@ export class DesktopTelemetryPublisher extends Context.Service<
       message: DesktopTelemetryControlMessage,
     ) => Effect.Effect<void>;
     readonly removeControlSource: (sourceId: string) => Effect.Effect<void>;
+    /** Tells every bundled server where the app's own update stands. */
+    readonly publishAppUpdate: (status: DesktopAppUpdateStatus) => Effect.Effect<void>;
+    /** The releases a bundled server was asked, from a paired machine, to have installed. */
+    readonly appUpdateRequests: Stream.Stream<string>;
   }
 >()("@noli/desktop/telemetry/DesktopTelemetryPublisher") {}
 
@@ -166,6 +172,8 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
   const latest = yield* Ref.make(Option.none<DesktopHostTelemetrySnapshot>());
   const changes = yield* PubSub.sliding<DesktopHostTelemetrySnapshot>(8);
   const sequence = yield* Ref.make(0);
+  const appUpdate = yield* SubscriptionRef.make(Option.none<DesktopAppUpdateStatus>());
+  const appUpdateRequests = yield* PubSub.sliding<string>(1);
 
   const offer = (event: PowerEvent): void => {
     Queue.offerUnsafe(powerEvents, event);
@@ -337,6 +345,8 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
         }).pipe(Effect.andThen(Queue.offer(sampleTriggers, undefined)), Effect.asVoid);
       case "revealItemInFolder":
         return shell.showItemInFolder(message.path);
+      case "installAppUpdate":
+        return PubSub.publish(appUpdateRequests, message.release).pipe(Effect.asVoid);
       case "serverReady":
         return Effect.void;
     }
@@ -376,7 +386,14 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
       type: "desktopTelemetryHello",
       electronPid: process.pid,
     } as const),
-    Stream.merge(snapshots, shellEnvironment.updates),
+    Stream.merge(
+      Stream.merge(snapshots, shellEnvironment.updates),
+      SubscriptionRef.changes(appUpdate).pipe(
+        Stream.flatMap(
+          Option.match({ onNone: () => Stream.empty, onSome: (status) => Stream.make(status) }),
+        ),
+      ),
+    ),
   ).pipe(Stream.map((message) => textEncoder.encode(`${encodeMessage(message)}\n`)));
 
   return DesktopTelemetryPublisher.of({
@@ -385,6 +402,10 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
     encoded,
     handleControlForSource,
     removeControlSource,
+    publishAppUpdate: Effect.fn("DesktopTelemetryPublisher.publishAppUpdate")(function* (status) {
+      yield* SubscriptionRef.set(appUpdate, Option.some(status));
+    }),
+    appUpdateRequests: Stream.fromPubSub(appUpdateRequests),
   });
 });
 

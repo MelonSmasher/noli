@@ -5,6 +5,7 @@ import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -116,6 +117,30 @@ describe("DesktopTelemetryPublisher", () => {
         if (Option.isSome(update))
           assert.include(new TextDecoder().decode(update.value), "/discovered/bin");
         yield* Deferred.await(pollStarted);
+
+        // The app's own update crosses the same pipe, and a paired machine's request comes back.
+        const appUpdate = {
+          version: 1,
+          type: "appUpdate",
+          canInstall: true,
+          offer: "2.0.0",
+          attempt: null,
+        } as const;
+        yield* publisher.publishAppUpdate(appUpdate);
+        const published = yield* publisher.encoded.pipe(
+          Stream.map((bytes) => new TextDecoder().decode(bytes)),
+          Stream.filter((line) => line.includes('"appUpdate"')),
+          Stream.runHead,
+        );
+        assert.deepEqual(JSON.parse(Option.getOrThrow(published)), appUpdate);
+        const asked = yield* publisher.appUpdateRequests.pipe(Stream.runHead, Effect.forkScoped);
+        yield* Effect.yieldNow;
+        yield* publisher.handleControlForSource("primary", {
+          version: 1,
+          type: "installAppUpdate",
+          release: "2.0.0",
+        });
+        assert.deepEqual(yield* Fiber.join(asked), Option.some("2.0.0"));
 
         const closeFiber = yield* Scope.close(scope, Exit.void).pipe(Effect.forkDetach);
         yield* Effect.yieldNow;

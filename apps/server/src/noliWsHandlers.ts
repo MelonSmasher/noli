@@ -3,6 +3,7 @@ import {
   type ManagedToolsState,
   AccountsRpcError,
   FleetRpcError,
+  MeshError,
   WS_METHODS,
   type WsRpcGroup,
 } from "@noli/contracts";
@@ -27,6 +28,7 @@ import * as ServerSettings from "./serverSettings.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as ThreadStats from "./threadStats/ThreadStats.ts";
 import * as HostMetrics from "./resourceTelemetry/HostMetrics.ts";
+import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 
 const legacyTools = (state: ManagedToolsState) => ({
@@ -40,6 +42,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
 ) {
   const mesh = yield* Mesh.Mesh;
+  const headlessUpdate = yield* HeadlessUpdate.HeadlessUpdate;
   const meshPresence = yield* MeshPresence.MeshPresence;
   const fleetSync = yield* FleetSync.FleetSync;
   const fleetPolicy = yield* FleetPolicy.FleetPolicy;
@@ -58,8 +61,18 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   // A grant names the controller that asked for it, so re-pairing that controller revokes it.
   const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
   return {
-    [WS_METHODS.meshUpdateStatus]: ({ instanceId }) => mesh.updateStatus(instanceId),
-    [WS_METHODS.meshRequestUpdate]: ({ instanceId }) => mesh.requestUpdate(instanceId),
+    [WS_METHODS.meshUpdateStatus]: ({ instanceId }) =>
+      instanceId === undefined ? headlessUpdate.meshStatus : mesh.updateStatus(instanceId),
+    [WS_METHODS.meshRequestUpdate]: ({ instanceId, release }) =>
+      instanceId === undefined
+        ? headlessUpdate
+            .startDetached(release)
+            .pipe(
+              Effect.mapError(
+                (error) => new MeshError({ reason: "protocol", detail: error.message }),
+              ),
+            )
+        : mesh.requestUpdate(instanceId, release),
     [WS_METHODS.threadReferencesPrepare]: (input) => threadReferences.prepare(input),
     [WS_METHODS.threadReferencesDelegate]: (input) =>
       threadReferences.delegate(input, controllerId),
