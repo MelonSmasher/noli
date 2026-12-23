@@ -752,6 +752,9 @@ describe("heldEffort", () => {
       modelSelection: autoSelection(codexInstance, optionId),
     } as Run;
     expect(heldAfter(auto("high"), stopped)).toEqual(high);
+    // A queued message removed before it ran sent nothing.
+    const removed = { level: "low", status: "cancelled", startedAt: null } as Run;
+    expect(heldAfter(auto("high"), removed)).toEqual(high);
   });
 
   it("starts a new pick on a fresh context, after a level picked by hand, or after Labs was off", () => {
@@ -1094,18 +1097,46 @@ describe("AutoEffort.beginStartingRun", () => {
             ? { autoEffort: { optionId: "reasoningEffort", level, reason: "judged" } }
             : {}),
         }) as unknown as OrchestrationV2Run;
-      const steered = (...runs: ReadonlyArray<OrchestrationV2Run>) =>
+      const steer = (selected: ModelSelection, ...runs: ReadonlyArray<OrchestrationV2Run>) =>
         autoEffort
-          .resolveSteer({ projection: { runs, turnItems: [] }, selection, targetRun: runs.at(-1) })
-          .pipe(Effect.map((result) => sent(result, "reasoningEffort")));
+          .resolveSteer({
+            projection: { runs, turnItems: [] },
+            selection: selected,
+            targetRun: runs.at(-1),
+          })
+          .pipe(
+            Effect.map((result) => ({
+              level: sent(result.selection, "reasoningEffort"),
+              record: result.record,
+            })),
+          );
+      const judged = { optionId: "reasoningEffort", level: "high", reason: "judged" };
+      const repeated = { optionId: "reasoningEffort", reason: "not_a_new_task" };
       // The run's own level, on any account, picked by hand or not.
-      expect(yield* steered(ran(1, "model", "high", false))).toBe("high");
-      expect(yield* steered(ran(1, "model", undefined, true))).toBeUndefined();
-      // Back to a model this thread already ran.
-      expect(yield* steered(ran(1, "model", "high", true), ran(2, "other", "low", true))).toBe(
-        "high",
-      );
-      expect(yield* steered(ran(1, "other", "low", true))).toBe("medium");
+      expect(yield* steer(selection, ran(1, "model", "high", true))).toEqual({
+        level: "high",
+        record: judged,
+      });
+      expect(yield* steer(selection, ran(1, "model", "high", false))).toEqual({
+        level: "high",
+        record: { ...repeated, level: "high" },
+      });
+      expect((yield* steer(selection, ran(1, "model", undefined, true))).level).toBeUndefined();
+      // Back to a model this thread already ran, else the model's default; the record follows.
+      expect(
+        yield* steer(selection, ran(1, "model", "high", true), ran(2, "other", "low", true)),
+      ).toEqual({ level: "high", record: { ...repeated, level: "high", kept: true } });
+      expect(yield* steer(selection, ran(1, "other", "low", true))).toEqual({
+        level: "medium",
+        record: { ...repeated, level: "medium" },
+      });
+      // A wake repeats its run's level; another level is a pick by hand, which ends the hold.
+      const picked = (level: string) => ({
+        ...selection,
+        options: [{ id: "reasoningEffort", value: level }],
+      });
+      expect((yield* steer(picked("high"), ran(1, "model", "high", true))).record).toEqual(judged);
+      expect((yield* steer(picked("low"), ran(1, "model", "high", true))).record).toBeUndefined();
     }).pipe(Effect.provide(layer([], "1 second"))),
   );
 });

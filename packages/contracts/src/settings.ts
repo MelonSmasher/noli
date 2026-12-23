@@ -1633,8 +1633,8 @@ export const ServerSettings = Schema.Struct({
    */
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
-   * Beta: Auto effort, where a judge picks a level for each new task, and automatic prewalk, which
-   * the same judge call decides. Off hides both and asks no judge.
+   * Beta: Auto effort, where a judge picks a new task's level, and automatic prewalk, which the
+   * same judge call decides. Off hides both and asks no judge.
    */
   autoEffortEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the Noli home. Off runs none of them. */

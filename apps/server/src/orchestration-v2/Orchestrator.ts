@@ -8064,13 +8064,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     // A steer sends the level its run already uses for `auto`; the thread keeps its `auto` pick.
+    const steered = yield* autoEffort.resolveSteer({
+      projection: steer.projection,
+      selection: steer.modelSelection,
+      targetRun,
+    });
     const input = {
       ...steer,
-      modelSelection: yield* autoEffort.resolveSteer({
-        projection: steer.projection,
-        selection: steer.modelSelection,
-        targetRun,
-      }),
+      modelSelection: steered.selection,
       threadModelSelection: steer.threadModelSelection ?? steer.modelSelection,
     };
     yield* ensureSteeringMessage(input.command, input);
@@ -8615,8 +8616,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
+    const { autoEffort: _replaced, ...restartTarget } = targetRun;
     const restartedRun: OrchestrationV2Run = {
-      ...targetRun,
+      ...restartTarget,
+      ...(steered.record === undefined ? {} : { autoEffort: steered.record }),
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       providerThreadId: restartProviderThread.id,
@@ -9364,8 +9367,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           mapDispatchError(command),
         )
       : undefined;
-    const wakeAutoEffort =
-      wake?.ranAs === undefined ? undefined : AutoEffort.carriedAutoEffort(wake.ranAs);
+    // A wake and a restart continuation repeat a run's level, which is not a pick by hand.
+    const repeated =
+      wake?.ranAs ??
+      (command.restartContinuationOfRunId === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === command.restartContinuationOfRunId));
+    const repeatedAutoEffort =
+      repeated === undefined ? undefined : AutoEffort.carriedAutoEffort(repeated);
     const ownSelection =
       wake !== undefined
         ? wake.selection
@@ -9544,7 +9553,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
     ) {
       const { targetRunId } = dispatchMode;
-      const steerSelection = yield* autoEffort.resolveSteer({
+      const { selection: steerSelection } = yield* autoEffort.resolveSteer({
         projection,
         selection: modelSelection,
         targetRun: projection.runs.find((run) => run.id === targetRunId),
@@ -10221,7 +10230,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
-        ...(wakeAutoEffort === undefined ? {} : { autoEffort: wakeAutoEffort }),
+        ...(repeatedAutoEffort === undefined ? {} : { autoEffort: repeatedAutoEffort }),
         ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
@@ -10442,15 +10451,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   .pipe(Effect.orElseSucceed(() => Option.none())),
               )?.workspaceRoot,
           });
-    // A continuation repeats the cut run's level, which is still Auto's and not a pick by hand.
-    const restarted =
-      command.restartContinuationOfRunId === undefined
-        ? undefined
-        : projection.runs.find((run) => run.id === command.restartContinuationOfRunId);
-    const carriedAutoEffort =
-      fallbackAutoEffort?.record ??
-      wakeAutoEffort ??
-      (restarted === undefined ? undefined : AutoEffort.carriedAutoEffort(restarted));
+    const carriedAutoEffort = fallbackAutoEffort?.record ?? repeatedAutoEffort;
     const threadSelection = leavesThreadPick(command, command)
       ? projection.thread.modelSelection
       : command.fallback === undefined
@@ -14616,11 +14617,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !unattendedSteerAllowed(
           projection,
           command.targetRunId,
-          yield* autoEffort.resolveSteer({
+          (yield* autoEffort.resolveSteer({
             projection,
             selection: modelSelection,
             targetRun: target,
-          }),
+          })).selection,
           queuedMessage.attachments.length > 0,
         ))
     ) {

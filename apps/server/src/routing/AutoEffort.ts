@@ -35,6 +35,7 @@ import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
 } from "../orchestration-v2/contextBoundary.ts";
+import { cancelledBeforeStart } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -540,6 +541,7 @@ export const heldEffort = (
         candidate.modelSelection.model === run.modelSelection.model &&
         candidate.status !== "rolled_back" &&
         candidate.status !== "queued" &&
+        !cancelledBeforeStart(candidate) &&
         !onAutoEffort(candidate.modelSelection) &&
         !isScheduledFreshRun(candidate, projection.turnItems),
     )
@@ -551,7 +553,7 @@ export const heldEffort = (
   const record = earlier?.autoEffort;
   if (earlier === undefined || record === undefined) return undefined;
   if (record.reason === "disabled" || record.optionId !== optionId) return undefined;
-  // Read from what was sent: a steering restart replaces the selection and leaves the record.
+  // Read from what was sent: older steering restarts replaced the selection and left the record.
   const level = earlier.modelSelection.options?.find((option) => option.id === optionId)?.value;
   return typeof level === "string"
     ? { level, chosen: level === record.level && autoChoseLevel(record) }
@@ -573,12 +575,15 @@ export class AutoEffort extends Context.Service<
       run: OrchestrationV2Run,
       cwd: string | undefined,
     ) => Effect.Effect<StartingAutoEffort | undefined>;
-    /** A steer keeps what its run already sends; a different model gets its held level or default. */
+    /**
+     * A steer keeps what its run already sends; a different model gets its held level or default.
+     * `record` is the run's if the steer restarts it, absent when it picks a level by hand.
+     */
     readonly resolveSteer: (input: {
       readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">;
       readonly selection: ModelSelection;
       readonly targetRun: OrchestrationV2Run | undefined;
-    }) => Effect.Effect<ModelSelection>;
+    }) => Effect.Effect<Pick<AutoEffortResolution, "selection" | "record">>;
     /**
      * Keeps Auto effort through a fallback, which runs at the concrete level the failed run had.
      * Undefined when the thread is not on Auto effort or the fallback's model does not offer it.
@@ -698,21 +703,40 @@ const make = Effect.gen(function* () {
     readonly targetRun: OrchestrationV2Run | undefined;
   }) {
     const optionId = autoOptionId(input.selection);
-    if (optionId === undefined) return input.selection;
     const target = input.targetRun;
-    if (target !== undefined && target.modelSelection.model === input.selection.model) {
-      const running = target.modelSelection.options?.find((entry) => entry.id === optionId)?.value;
-      const sentNone = running === undefined && target.autoEffort?.optionId === optionId;
-      if (sentNone || (typeof running === "string" && running !== AUTO_EFFORT_CHOICE_ID)) {
+    const sentBy = (selection: ModelSelection | undefined, id: string | undefined) =>
+      selection?.options?.find((entry) => entry.id === id)?.value;
+    const sameModel = target?.modelSelection.model === input.selection.model;
+    if (optionId === undefined) {
+      const record = sameModel ? target?.autoEffort : undefined;
+      // A wake repeats its run's level; any other level was picked by hand.
+      return record !== undefined &&
+        sentBy(input.selection, record.optionId) === sentBy(target?.modelSelection, record.optionId)
+        ? { selection: input.selection, record }
+        : { selection: input.selection };
+    }
+    if (target !== undefined && sameModel) {
+      const running = sentBy(target.modelSelection, optionId);
+      const record = target.autoEffort?.optionId === optionId ? target.autoEffort : undefined;
+      const level =
+        typeof running === "string" && running !== AUTO_EFFORT_CHOICE_ID ? running : undefined;
+      if (level !== undefined || (running === undefined && record !== undefined)) {
         return {
-          ...input.selection,
-          options: (input.selection.options ?? []).flatMap((entry) =>
-            entry.id !== optionId
-              ? [entry]
-              : typeof running === "string"
-                ? [{ id: entry.id, value: running }]
-                : [],
-          ),
+          selection: {
+            ...input.selection,
+            options: (input.selection.options ?? []).flatMap((entry) =>
+              entry.id !== optionId
+                ? [entry]
+                : level === undefined
+                  ? []
+                  : [{ id: entry.id, value: level }],
+            ),
+          },
+          record: record ?? {
+            optionId,
+            ...(level === undefined ? {} : { level }),
+            reason: "not_a_new_task",
+          },
         };
       }
     }
@@ -737,7 +761,7 @@ const make = Effect.gen(function* () {
       // A steer is not a new task, so this never asks the judge.
       { enabled: autoEffortEnabled, maxEffort: accountRouting.autoEffort.maxEffort },
     ).pipe(Effect.provideService(Judge.Judge, judge));
-    return resolution.selection;
+    return resolution;
   });
 
   const keepThroughFallback = Effect.fn("AutoEffort.keepThroughFallback")(function* (input: {

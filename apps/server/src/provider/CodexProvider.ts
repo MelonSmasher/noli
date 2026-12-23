@@ -517,12 +517,16 @@ function appendCustomCodexModels(
   return mapCodexOptionDescriptors(
     providerModelsFromSettings(models, customModels, fallbackCapabilities),
     (descriptors, model) =>
-      !model.isCustom || codexEffortChangeKeepsCache(model.slug)
+      !model.isCustom
         ? descriptors
         : descriptors.map((descriptor) => {
-            if (descriptor.type !== "select") return descriptor;
+            if (descriptor.type !== "select" || descriptor.id !== "reasoningEffort") {
+              return descriptor;
+            }
             const { effortChangeKeepsCache: _borrowed, ...own } = descriptor;
-            return own;
+            return codexEffortChangeKeepsCache(model.slug)
+              ? { ...own, effortChangeKeepsCache: true }
+              : own;
           }),
   );
 }

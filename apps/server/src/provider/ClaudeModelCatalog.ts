@@ -262,7 +262,7 @@ function claudeReportedCapabilities(slug: string, info: ClaudeReportedModel): Mo
                 ],
                 ...(isClaude ? { promptInjectedValues: ["ultrathink"] } : {}),
               },
-              info.resolvedModel ?? slug,
+              info.resolvedModel?.trim() || slug,
             ),
           ]
         : []),

@@ -106,8 +106,8 @@ function composerEffortRank(descriptor: SelectDescriptor, level: string | null) 
 
 /**
  * What the model trigger shows after the model name: a wand for Auto effort, else the effort brain
- * (or the level's name, per the Appearance setting), a bolt for Fast, a workflow icon for Ultracode, and other traits such as a
- * context window.
+ * (or the level's name, per the Appearance setting), a bolt for Fast, a workflow icon for
+ * Ultracode, and other traits such as a context window.
  */
 export function describeComposerEffort(
   traits: TraitsSelectionInput | null,
