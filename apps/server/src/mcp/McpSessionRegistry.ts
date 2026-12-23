@@ -34,6 +34,11 @@ export interface McpSessionRegistryShape {
     rawToken: string,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
+  /** A session that changed accounts keeps its token, which names the account it runs on. */
+  readonly moveProviderSession: (
+    providerSessionId: string,
+    providerInstanceId: ProviderInstanceId,
+  ) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeAll: Effect.Effect<void>;
@@ -212,6 +217,26 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     issue,
     resolve,
     touch,
+    moveProviderSession: Effect.fn("McpSessionRegistry.moveProviderSession")(
+      function* (providerSessionId, providerInstanceId) {
+        yield* SynchronizedRef.update(state, ({ records }) => ({
+          records: new Map(
+            Array.from(records, ([tokenHash, record]) => {
+              const { thread } = record.scope;
+              return thread.providerSessionId === providerSessionId
+                ? [
+                    tokenHash,
+                    {
+                      ...record,
+                      scope: { ...record.scope, thread: { ...thread, providerInstanceId } },
+                    },
+                  ]
+                : [tokenHash, record];
+            }),
+          ),
+        }));
+      },
+    ),
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
       function* (providerSessionId) {
         yield* revokeWhere((record) => record.scope.thread.providerSessionId === providerSessionId);

@@ -2480,6 +2480,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return false;
   });
 
+  const sessionTakesAccounts = (session: OrchestrationV2ProviderSession) =>
+    providerSessions.get(session.id).pipe(
+      Effect.map((live) => Option.isSome(live) && live.value.takeAccount !== undefined),
+      Effect.orElseSucceed(() => false),
+    );
+
   const sessionHasUnrecordedNotices = (
     detaching: OrchestrationV2ThreadProjection["providerSessions"][number],
   ) =>
@@ -11058,7 +11064,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             yield* readProviderThreadsRetiredByCompaction(projection),
           )[0]
         : activeProviderThread;
+    // An account that is spent need not take the work its process still runs with it.
+    const keptSession =
+      command.fallback?.step === "account" && canResumeAcrossInstances
+        ? sessionsToDetach.find((session) => session.id === activeProviderThread.providerSessionId)
+        : undefined;
+    const keptSessionId =
+      keptSession !== undefined &&
+      (yield* sessionTakesAccounts(keptSession)) &&
+      (yield* sessionHasBackgroundWork(keptSession, projection.providerThreads))
+        ? keptSession.id
+        : undefined;
     const providerSessionId =
+      keptSessionId ??
       (canResumeAcrossInstances ? undefined : targetProviderThread?.providerSessionId) ??
       (yield* mapDispatchError(command)(
         providerSessionIdFor({
@@ -12064,18 +12082,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ? "Provider account changed; continuing the native thread."
       : "Provider or model selection changed.";
     for (const session of sessionsToDetach) {
-      yield* emitEvent({
-        type: "provider-session.detached",
-        threadId: command.threadId,
-        driver: session.driver,
-        providerInstanceId: session.providerInstanceId,
-        occurredAt: now,
-        payload: {
-          providerSessionId: session.id,
-          detachedAt: now,
-          reason: detachDetail,
-        },
-      });
+      if (session.id !== keptSessionId) {
+        yield* emitEvent({
+          type: "provider-session.detached",
+          threadId: command.threadId,
+          driver: session.driver,
+          providerInstanceId: session.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            providerSessionId: session.id,
+            detachedAt: now,
+            reason: detachDetail,
+          },
+        });
+      }
       yield* Ref.update(effects, (existing) => [
         ...existing,
         {
@@ -12092,6 +12112,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               runId,
               resumes: canResumeAcrossInstances,
             }),
+            ...(session.id === keptSessionId ? { takeAccount: modelSelection.instanceId } : {}),
           },
         } satisfies PendingOrchestrationEffectV2,
       ]);
@@ -16718,8 +16739,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       providerThread?.providerSessionId == null ||
       providerTurn === undefined ||
-      providerThread.driver !== subagent.driver ||
-      providerThread.providerInstanceId !== subagent.providerInstanceId
+      // Not its account: a session can change accounts while the agents it started go on.
+      providerThread.driver !== subagent.driver
     ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,

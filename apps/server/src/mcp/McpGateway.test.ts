@@ -235,6 +235,7 @@ const registry = Layer.succeed(
     issue: () => Effect.die("unused"),
     resolve: (token) => Effect.succeed(sessions.get(token)),
     touch: () => Effect.void,
+    moveProviderSession: () => Effect.void,
     revokeProviderSession: () => Effect.void,
     revokeThread: () => Effect.void,
     revokeAll: Effect.void,
@@ -459,6 +460,20 @@ const openHeldStream = Effect.fn("openHeldStream")(function* (
   const first = yield* Effect.promise(() => reader.read());
   return { reader, first: new TextDecoder().decode(first.value) };
 });
+
+it.live("keeps a thread's routes when its session changes accounts", () =>
+  Effect.gen(function* () {
+    const { route, gateway } = yield* setup;
+    yield* route();
+    const spare = ProviderInstanceId.make("claude-spare");
+    yield* gateway.moveCredential("credential-of-another-session", spare);
+    assert.isDefined(yield* gateway.signInTarget(threadA, claude, "docs"));
+    yield* gateway.moveCredential("credential-a", spare);
+    assert.isDefined(yield* gateway.signInTarget(threadA, spare, "docs"));
+    assert.isUndefined(yield* gateway.signInTarget(threadA, claude, "docs"));
+    assert.isTrue(yield* gateway.routes(threadA, "logs"));
+  }).pipe(Effect.scoped),
+);
 
 it.live("points every agent at the gateway while Labs is on", () =>
   Effect.gen(function* () {

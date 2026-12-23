@@ -40,6 +40,8 @@ export interface StoryProviderConfig {
   readonly continuationKey?: string;
   readonly planSelectionTransition?: ProviderAdapter.ProviderAdapter["Service"]["planSelectionTransition"];
   readonly needsOwnTurn?: ProviderAdapter.ProviderAdapter["Service"]["needsOwnTurn"];
+  /** Sessions offer to carry on under another account; the effect says whether one could. */
+  readonly takesAccount?: Effect.Effect<boolean>;
   /** Sessions offer background compaction; the stub never expects it to be called. */
   readonly prepareCompaction?: true;
 }
@@ -84,6 +86,7 @@ export const make = (input: {
   readonly turns: Map<ThreadId, StubTurn>;
 }): ProviderAdapter.ProviderAdapter["Service"] => {
   const { calls, turns } = input;
+  const { takesAccount } = input.config;
   const instanceId = ProviderInstanceId.make(input.key);
   const driver = ProviderDriverKind.make(input.config.driver ?? input.key);
   const capabilities = capabilitiesOf(input.config);
@@ -154,8 +157,7 @@ export const make = (input: {
         const replaced = turns.get(turn.threadId);
         turns.set(turn.threadId, {
           threadId: turn.threadId,
-          instanceId,
-          driver,
+          ...base,
           providerSessionId: session.providerSessionId,
           providerThreadId: turn.providerThread.id,
           providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
@@ -173,13 +175,17 @@ export const make = (input: {
       };
 
       return {
-        instanceId,
+        get instanceId() {
+          return base.instanceId;
+        },
         driver,
         providerSessionId: session.providerSessionId,
         providerSession: {
           id: session.providerSessionId,
           driver,
-          providerInstanceId: instanceId,
+          get providerInstanceId() {
+            return base.instanceId;
+          },
           status: "ready",
           cwd: session.runtimePolicy.cwd ?? "/story",
           model: session.modelSelection.model,
@@ -196,6 +202,18 @@ export const make = (input: {
         ...(input.config.hasPendingBackgroundWork === undefined
           ? {}
           : { hasPendingBackgroundWork: input.config.hasPendingBackgroundWork }),
+        ...(takesAccount === undefined
+          ? {}
+          : {
+              takeAccount: (next: ProviderInstanceId) =>
+                takesAccount.pipe(
+                  Effect.tap((taken) =>
+                    Effect.sync(() => {
+                      if (taken) base.instanceId = next;
+                    }),
+                  ),
+                ),
+            }),
         ...(input.config.prepareCompaction === true
           ? { prepareCompaction: () => Effect.die("unexpected prepareCompaction") }
           : {}),

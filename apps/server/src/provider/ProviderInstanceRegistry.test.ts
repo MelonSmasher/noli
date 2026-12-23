@@ -455,6 +455,10 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           .pipe(Effect.scoped);
       const a = yield* open("a").pipe(Effect.forkChild({ startImmediately: true }));
       const b = yield* open("b").pipe(Effect.forkChild({ startImmediately: true }));
+      // One that changed to this account while it ran counts like one opened on it.
+      const adopted = yield* Scope.make();
+      const adopt = first.adoptSession!.pipe(Effect.provideService(Scope.Scope, adopted));
+      expect(yield* adopt).toBe(true);
       const next = { ...entry, config: { customModels: ["new"] } };
       if (reason === "failed swap") {
         failCreate = true;
@@ -471,8 +475,13 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         _tag: "ProviderAdapterOpenSessionError",
         providerSessionId: "stale",
       });
+      expect(yield* adopt).toBe(false);
       if (reason === "removal") yield* mutator.reconcile({});
-      else yield* Fiber.interrupt(b);
+      else {
+        yield* Fiber.interrupt(b);
+        expect(ended.pollUnsafe()).toBeUndefined();
+        yield* Scope.close(adopted, Exit.void);
+      }
       yield* Fiber.join(ended);
     }).pipe(Effect.provide(layerTest)),
   );

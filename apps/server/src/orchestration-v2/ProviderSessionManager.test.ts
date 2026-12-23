@@ -450,6 +450,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly credentialChanged?: Effect.Effect<boolean>;
+    readonly takeAccount?: ProviderAdapter.ProviderAdapterSessionRuntime["takeAccount"];
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
@@ -545,8 +546,11 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
         }
 
         const archivedNativeThreadIds = new Set<string | null | undefined>();
+        const { takeAccount } = options;
         return {
-          instanceId: ProviderInstanceId.make("codex"),
+          get instanceId() {
+            return session.providerInstanceId;
+          },
           driver: CODEX_DRIVER,
           providerSessionId: input.providerSessionId,
           ...(options.normalizeThreadLoadModelSelection === undefined
@@ -595,6 +599,18 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.credentialChanged === undefined
             ? {}
             : { credentialChanged: options.credentialChanged }),
+          ...(takeAccount === undefined
+            ? {}
+            : {
+                takeAccount: (instanceId: ProviderInstanceId) =>
+                  takeAccount(instanceId).pipe(
+                    Effect.tap((taken) =>
+                      Effect.sync(() => {
+                        if (taken) session = { ...session, providerInstanceId: instanceId };
+                      }),
+                    ),
+                  ),
+              }),
           ensureThread: () => unimplemented("ensureThread unused in test"),
           resumeThread: (threadInput) =>
             Ref.update(state, (current) => ({
@@ -702,6 +718,7 @@ function layerTest(input: {
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly credentialChanged?: Effect.Effect<boolean>;
+  readonly takeAccount?: ProviderAdapter.ProviderAdapterSessionRuntime["takeAccount"];
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
@@ -717,6 +734,13 @@ function layerTest(input: {
   readonly scopeCloseGate?: Deferred.Deferred<void>;
   readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
   readonly retired?: Deferred.Deferred<void>;
+  /** A second account of the same harness. */
+  readonly spare?: {
+    readonly instanceId: ProviderInstanceId;
+    readonly retired: Deferred.Deferred<void>;
+    readonly superseded: Deferred.Deferred<void>;
+    readonly adoptSession: Effect.Effect<boolean>;
+  };
   readonly superseded?: Deferred.Deferred<void>;
   readonly releaseRecorded?: Deferred.Deferred<void>;
   readonly pauseReleaseStatusWrite?: {
@@ -768,6 +792,7 @@ function layerTest(input: {
       ...(input.credentialChanged === undefined
         ? {}
         : { credentialChanged: input.credentialChanged }),
+      ...(input.takeAccount === undefined ? {} : { takeAccount: input.takeAccount }),
       ...(input.backgroundTasksEndWithProcess === undefined
         ? {}
         : { backgroundTasksEndWithProcess: input.backgroundTasksEndWithProcess }),
@@ -798,11 +823,24 @@ function layerTest(input: {
         : { eventStreamsEnded: input.eventStreamsEnded }),
     }).pipe(
       Effect.map((adapter) =>
-        ProviderAdapterRegistry.layerSingle({
-          ...adapter,
-          ...(input.retired && { retired: Deferred.await(input.retired) }),
-          ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
-        }),
+        ProviderAdapterRegistry.layerFromAdapters([
+          {
+            ...adapter,
+            ...(input.retired && { retired: Deferred.await(input.retired) }),
+            ...(input.superseded && { superseded: Deferred.await(input.superseded) }),
+          },
+          ...(input.spare === undefined
+            ? []
+            : [
+                {
+                  ...adapter,
+                  instanceId: input.spare.instanceId,
+                  retired: Deferred.await(input.spare.retired),
+                  superseded: Deferred.await(input.spare.superseded),
+                  adoptSession: input.spare.adoptSession,
+                },
+              ]),
+        ]),
       ),
     ),
   );
@@ -2664,6 +2702,103 @@ it.effect.each([
               },
         );
       }).pipe(Effect.provide(layerTest({ state })));
+    }),
+);
+
+it.effect.each(["retired", "superseded", undefined] as const)(
+  "ProviderSessionManagerV2 ties a session to the account it changed to (%s)",
+  (ends) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const spare = ProviderInstanceId.make("codex-spare");
+      const retired = yield* Deferred.make<void>();
+      const superseded = yield* Deferred.make<void>();
+      const spareEnds = {
+        retired: yield* Deferred.make<void>(),
+        superseded: yield* Deferred.make<void>(),
+      };
+      let adoptable = false;
+      const eventStreamsEnded = yield* Queue.unbounded<ProviderSessionId>();
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const threadId = ThreadId.make("thread-provider-session-manager-take-account");
+        const { instanceId } = modelSelection;
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        const issued = (yield* Ref.get(mcpConfigs)).at(-1);
+        const token = issued!.authorizationHeader.replace(/^Bearer\s+/, "");
+        const accounts = Effect.all([
+          Effect.map(registry.resolve(token), (scope) => scope?.thread.providerInstanceId),
+          Effect.map(mcpSessions.read(threadId), (session) => session?.providerInstanceId),
+        ]);
+        const take = (account: ProviderInstanceId) =>
+          manager.takeAccount({ providerSessionId, threadId, instanceId: account });
+
+        assert.isFalse(yield* take(ProviderInstanceId.make("codex-other")));
+        // Nor does an account that is closing take one.
+        assert.isFalse(yield* take(spare));
+        adoptable = true;
+        if (ends === undefined) {
+          // The account it runs on was changed first, so its next turn needs a new process.
+          yield* Deferred.succeed(superseded, undefined);
+          yield* TestClock.adjust("10 millis");
+          assert.isTrue(yield* manager.isLive(providerSessionId));
+          assert.isFalse(yield* take(spare));
+          return;
+        }
+        assert.deepEqual(yield* accounts, [instanceId, instanceId]);
+        // A scheduled run beside this session holds the thread's current credential.
+        const own = (yield* mcpSessions.read(threadId))!;
+        yield* mcpSessions.set({ ...own, providerSessionId: "credential:nightly" });
+        assert.isTrue(yield* take(spare));
+        assert.deepEqual(yield* accounts, [spare, instanceId]);
+        yield* mcpSessions.set(own);
+        assert.isTrue(yield* take(spare));
+        assert.deepEqual(yield* accounts, [spare, spare]);
+        const runtime = Option.getOrThrow(yield* manager.get(providerSessionId));
+        assert.equal(runtime.instanceId, spare);
+        assert.equal(runtime.providerSession.providerInstanceId, spare);
+
+        // Changing or removing the spent account leaves the process that left it alone.
+        yield* Deferred.succeed(superseded, undefined);
+        yield* Deferred.succeed(retired, undefined);
+        yield* TestClock.adjust("10 millis");
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        yield* Deferred.succeed(spareEnds[ends], undefined);
+        assert.equal(yield* Queue.take(eventStreamsEnded), providerSessionId);
+        assert.isFalse(yield* manager.isLive(providerSessionId));
+      });
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            mcpConfigs,
+            retired,
+            superseded,
+            spare: { instanceId: spare, ...spareEnds, adoptSession: Effect.sync(() => adoptable) },
+            hasPendingBackgroundWork: Effect.succeed(ends === undefined),
+            eventStreamsEnded,
+            capabilities: ExclusiveCapabilities,
+            takeAccount: (instanceId) => Effect.succeed(instanceId === spare),
+          }),
+        ),
+      );
     }),
 );
 

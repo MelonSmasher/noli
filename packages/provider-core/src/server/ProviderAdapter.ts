@@ -889,6 +889,11 @@ export interface ProviderAdapterSessionRuntime {
    * it natively with the new credential. A busy session keeps running on its old one.
    */
   readonly credentialChanged?: Effect.Effect<boolean>;
+  /**
+   * Lets the running process, and all it still runs, carry on under another account of its
+   * harness. False when it cannot; everything is then as it was.
+   */
+  readonly takeAccount?: (instanceId: ProviderInstanceId) => Effect.Effect<boolean>;
   /** Hands the running process its account's renewed credential, where it can take one. */
   readonly renewCredential?: Effect.Effect<void>;
   /**
@@ -1133,6 +1138,11 @@ export class ProviderAdapter extends Context.Service<
      * adapter opened finish their running turn, then are released so the next turn uses the new one.
      */
     readonly superseded?: Effect.Effect<void>;
+    /**
+     * Counts a session that another instance opened as one of this instance's until the scope
+     * closes. False when this one takes no new sessions.
+     */
+    readonly adoptSession?: Effect.Effect<boolean, never, Scope.Scope>;
     /** The running process loads helpers from the installation that an update replaces. */
     readonly requiresInstallationWhileRunning?: boolean;
     /** Start importing code in the background without constructing a session or running the CLI. */

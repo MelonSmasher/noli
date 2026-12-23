@@ -1,4 +1,9 @@
-import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@noli/contracts";
+import {
+  ClaudeSettings,
+  ProviderDriverKind,
+  type ProviderInstanceId,
+  type ServerProvider,
+} from "@noli/contracts";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import type * as Cause from "effect/Cause";
@@ -215,6 +220,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       ),
       Effect.mapError((cause) => new ClaudeSignInUnreadableError({ cause })),
     );
+    // Another account's sign-in, for a running process that carries on under it.
+    const launchAccessFor = (account: ProviderInstanceId) =>
+      readClaudeCredential(account).pipe(
+        Effect.provideService(ProviderHost.ProviderHost, host),
+        Effect.map((credential) =>
+          credential === undefined ? undefined : claudeLaunchAccess(credential),
+        ),
+        Effect.mapError((cause) => new ClaudeSignInUnreadableError({ cause })),
+      );
     // Probes, usage reads and text generation start Claude too. There an unreadable vault reads
     // as signed out; a turn fails with its own error instead.
     const readableLaunchAccess = launchAccess.pipe(Effect.orElseSucceed(() => undefined));
@@ -292,7 +306,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             modelCatalog,
             routeModelCatalog: modelRoutes.route,
             apiKey: accountApiKey,
-            ...(accountApiKey === undefined ? { launchAccess } : {}),
+            ...(accountApiKey === undefined ? { launchAccess, launchAccessFor } : {}),
           },
         ),
     });

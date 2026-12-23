@@ -259,6 +259,127 @@ describe("Spec: Provider Switch & Context Handoff", () => {
       );
     });
 
+    it.effect.each([
+      { takes: true, name: "keeps its session, work and all" },
+      { takes: false, name: "restarts when the process cannot take the account" },
+    ])("a spent account's turn moves inside the process: $name", ({ takes }) => {
+      const t1 = Thread.ref(`busy-spent-${takes}`);
+      const agent = Thread.ref(`busy-spent-agent-${takes}`);
+      const keeping = Story.make({
+        name: `provider-switch-in-process-${takes}`,
+        defaultModel: claudeModel,
+        providers: {
+          claude: {
+            driver: "claudeAgent",
+            continuationKey: "claude:shared-home",
+            capabilities: perThread,
+            backgroundTasksEndWithProcess: true,
+            hasPendingBackgroundWork: Effect.succeed(true),
+            takesAccount: Effect.succeed(takes),
+          },
+          claudeWork: {
+            driver: "claudeAgent",
+            continuationKey: "claude:shared-home",
+            capabilities: perThread,
+          },
+        },
+      });
+      const [start, roster] = busyTurn(t1);
+      let before: string | null | undefined;
+      return keeping(
+        start!,
+        roster!,
+        Story.emit(
+          Provider.nativeChild(t1, { child: agent, status: "running", nativeTaskId: "agent" }),
+        ),
+        Story.emit(
+          Provider.turnFailed(t1, {
+            message: "Usage limit reached.",
+            class: "usage_limit",
+            reason: "usage_limit",
+            childTurnsContinue: true,
+          }),
+        ),
+        Story.projection(t1, (p) => {
+          before = p.providerThreads[0]?.providerSessionId;
+        }),
+        Story.when(Thread.fallback(t1, { step: "account", selection: workModel })),
+        Story.turnStarts(t1, takes ? "build and watch" : /npm run build[\s\S]*build and watch/, {
+          provider: keeping.providers.claudeWork,
+        }),
+        Story.projection(t1, (p) => {
+          const [thread] = p.providerThreads;
+          assert.equal(p.providerThreads.length, 1);
+          assert.equal(thread?.providerInstanceId, workModel.instanceId);
+          assert.equal(p.runs.at(-1)?.providerInstanceId, workModel.instanceId);
+          assert.equal(thread?.pendingBackgroundTasks?.length ?? 0, takes ? 3 : 0);
+          assert.equal(thread?.providerSessionId, before);
+          const live = p.providerSessions.filter((session) => session.status !== "stopped");
+          assert.deepEqual(
+            live.map((session) => [session.id, session.providerInstanceId]),
+            [[before, workModel.instanceId]],
+          );
+        }),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["failed", "completed"]),
+        // The agent it started before is still the user's to stop.
+        ...(takes
+          ? [
+              Story.when(Thread.stopSubagent(t1, agent)),
+              Story.call(keeping.providers.claudeWork.stopSubagent, { nativeTaskId: "agent" }),
+              Story.succeed(keeping.providers.claudeWork.stopSubagent, undefined),
+            ]
+          : []),
+      );
+    });
+
+    it.effect("a move Stop cancels ends the session it was to keep, and unlists it", () => {
+      const t1 = Thread.ref("busy-spent-stopped");
+      const keeping = Story.make({
+        name: "provider-switch-in-process-stopped",
+        defaultModel: claudeModel,
+        providers: {
+          claude: {
+            driver: "claudeAgent",
+            continuationKey: "claude:shared-home",
+            capabilities: perThread,
+            backgroundTasksEndWithProcess: true,
+            hasPendingBackgroundWork: Effect.succeed(true),
+            takesAccount: Effect.die("A cancelled move takes no account."),
+          },
+          claudeWork: {
+            driver: "claudeAgent",
+            continuationKey: "claude:shared-home",
+            capabilities: perThread,
+          },
+        },
+      });
+      const [start, roster] = busyTurn(t1);
+      return keeping(
+        start!,
+        roster!,
+        Story.emit(
+          Provider.turnFailed(t1, {
+            message: "Usage limit reached.",
+            class: "usage_limit",
+            reason: "usage_limit",
+          }),
+        ),
+        // Holds the thread's effects, so Stop arrives before the move runs.
+        Story.when(Thread.updateMetadata(t1, { title: "Renamed" })),
+        Story.call(keeping.providers.claude.applyThreadTitle, { threadId: t1 }),
+        Story.when(Thread.fallback(t1, { step: "account", selection: workModel })),
+        Story.when(Thread.stop(t1)),
+        Story.succeed(keeping.providers.claude.applyThreadTitle),
+        Story.projection(t1, (p) => {
+          assert.deepEqual(
+            p.providerSessions.filter((session) => session.status !== "stopped"),
+            [],
+          );
+        }),
+      );
+    });
+
     const stillLoaded = new ProviderAdapter.ProviderAdapterProtocolError({
       driver: ProviderDriverKind.make("codex"),
       detail: "The thread is still loaded.",

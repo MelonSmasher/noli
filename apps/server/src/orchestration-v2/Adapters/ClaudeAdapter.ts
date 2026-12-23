@@ -6371,10 +6371,12 @@ interface ClaudeLiveQueryContext {
   readonly program: string | undefined;
   /** The access token the process uses: the one it started with, or a renewed one pushed since. */
   signInRevision: string | undefined;
+  signInVariables: ReadonlySet<string>;
   signInPushedAt: DateTime.Utc | undefined;
   signInPushProven: boolean;
   signInRefusals: number;
   signInFailedFrom: DateTime.Utc | undefined;
+  leftLimit: { readonly untilMs: number; readonly leftAt: DateTime.Utc } | undefined;
   readonly startedWithApiModelId: string;
   readonly closed: Deferred.Deferred<void, never>;
   lastTurn: ActiveClaudeTurnContext | null;
@@ -6912,6 +6914,10 @@ export interface ClaudeAdapterOptions {
    * API-key account, whose key is already in `environment`.
    */
   readonly launchAccess?: ClaudeLaunch.ReadClaudeLaunchAccess;
+  /** Another account's sign-in, for a running process that carries on under it. */
+  readonly launchAccessFor?: (
+    instanceId: ProviderInstanceId,
+  ) => ClaudeLaunch.ReadClaudeLaunchAccess;
   /**
    * Runs once the adapter has handled an SDK message. Messages are read ahead into a buffer, so
    * the stream's own pull says nothing about handling; tests wait on this instead.
@@ -7178,9 +7184,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     return "";
   });
 
-  const userInvocableSkills = (cwd: string | null) =>
+  const userInvocableSkills = (
+    cwd: string | null,
+    readAccess: ClaudeLaunch.ReadClaudeLaunchAccess,
+  ) =>
     // The account's ids pick the claude.ai skills bucket, as they do in the process.
-    ClaudeLaunch.withReadableClaudeLaunchAccess(readLaunchAccess, adapterOptions.environment).pipe(
+    ClaudeLaunch.withReadableClaudeLaunchAccess(readAccess, adapterOptions.environment).pipe(
       Effect.flatMap((environment) =>
         discoverClaudeSkills(adapterOptions.settings, cwd ?? undefined, environment),
       ),
@@ -7237,9 +7246,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           `session:${input.providerSessionId}`,
         );
         const now = yield* DateTime.now;
-        const session = providerSession({
+        // The account this session runs on: the adapter's, until a move that keeps the process.
+        let account = { instanceId: adapterOptions.instanceId, readLaunchAccess };
+        let changedAccount = false;
+        const readAccountAccess = Effect.suspend(() => account.readLaunchAccess);
+        let session = providerSession({
           providerSessionId: input.providerSessionId,
-          providerInstanceId: adapterOptions.instanceId,
+          providerInstanceId: account.instanceId,
           cwd: input.runtimePolicy.cwd,
           model: input.modelSelection.model,
           now,
@@ -10697,7 +10710,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               if (status.status === "connected")
                 yield* mcpSessions.reportStartup(
                   context.input.threadId,
-                  adapterOptions.instanceId,
+                  account.instanceId,
                   status.name,
                   null,
                 );
@@ -10706,7 +10719,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               const signIn =
                 status.status === "needs-auth" ||
                 (yield* gatewaySignInRequired(threadId, status.name));
-              yield* mcpSessions.reportStartup(threadId, adapterOptions.instanceId, status.name, {
+              yield* mcpSessions.reportStartup(threadId, account.instanceId, status.name, {
                 canDisable: true,
                 ...(signIn
                   ? { signIn: { threadId, providerThreadId: context.input.providerThread.id } }
@@ -11590,7 +11603,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
 
         const signIn = ClaudeLaunch.makeClaudeLiveSignIn(
           Ref.get(queryContext),
-          readLaunchAccess,
+          readAccountAccess,
           signInCli,
         );
 
@@ -11613,10 +11626,38 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         }) {
           // A turn stopped by the retry budget settles as failed with the retry's error.
           const retryBudgetFailure = requested.context.retryBudgetFailure;
-          const input =
+          const ended =
             requested.status === "interrupted" && retryBudgetFailure !== undefined
               ? { ...requested, status: "failed" as const, failure: retryBudgetFailure }
               : requested;
+          // A spent account answers nothing, so a turn with a reply met a limit of its own.
+          const limitResetAt =
+            ended.status === "failed" &&
+            ended.failure?.class === "usage_limit" &&
+            ended.context.rootModels.size === 0
+              ? (ended.failure.resetAt ?? undefined)
+              : undefined;
+          const left = yield* signIn.metLeftLimit({
+            resetAt: limitResetAt,
+            wakeSentAt: ended.context.requestsBeganAt,
+          });
+          const { failure: _failure, modelCooldown: _modelCooldown, ...unfailed } = ended;
+          const input =
+            left === "sent_before"
+              ? // Its notice is in Claude's transcript, and it says nothing about this account.
+                { ...unfailed, status: "completed" as const }
+              : left === "push_ignored"
+                ? {
+                    ...unfailed,
+                    status: "failed" as const,
+                    failure: makeProviderFailure({
+                      cause: undefined,
+                      class: "provider_error",
+                      reason: "auth",
+                      message: "Claude kept using the previous account.",
+                    }),
+                  }
+                : ended;
           input.context.steersClosed = true;
           yield* signIn.turnEnded({
             beganAt: input.context.requestsBeganAt ?? input.context.startedAt,
@@ -13164,7 +13205,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : { overageIncluded: undefined };
             const update = claudeRateLimitEventToUpdate(rateLimitInfo, names);
             const now = yield* DateTime.now;
-            if (update && adapterOptions.onUsageLimits) {
+            // The report names no account, and after a move one may still come from the last.
+            if (update && adapterOptions.onUsageLimits && !changedAccount) {
               yield* adapterOptions.onUsageLimits({
                 ...update,
                 checkedAt: DateTime.formatIso(now),
@@ -13205,7 +13247,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             if (blocked) {
               const limitKey = `${limitType}:${rateLimitInfo.resetsAt ?? "unknown"}`;
-              if (!context.announcedUsageLimits.has(limitKey)) {
+              if (
+                !context.announcedUsageLimits.has(limitKey) &&
+                (context.rootModels.size > 0 ||
+                  !(yield* signIn.isLeftLimit({
+                    resetAt: claudeUsageLimitResetAt(rateLimitInfo.resetsAt),
+                    wakeSentAt: context.requestsBeganAt,
+                  })))
+              ) {
                 context.announcedUsageLimits.add(limitKey);
                 const nativeItemId = `usage-limit:${context.providerTurnId}:${limitKey}`;
                 const notice = describeClaudeUsageLimit(
@@ -15628,9 +15677,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               }
               const idleCompaction = Option.isSome(serverSettings)
                 ? yield* serverSettings.value.getSettings.pipe(
-                    Effect.map((settings) =>
-                      resolveIdleCompaction(settings, adapterOptions.instanceId),
-                    ),
+                    Effect.map((settings) => resolveIdleCompaction(settings, account.instanceId)),
                     Effect.orElseSucceed(() => adapterOptions.settings.idleCompaction),
                   )
                 : adapterOptions.settings.idleCompaction;
@@ -16155,7 +16202,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }),
                 resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
                 resolveClaudeInChrome(mcpSession?.capabilities?.has("preview") === true),
-                readLaunchAccess,
+                readAccountAccess,
               ],
               { concurrency: "unbounded" },
             );
@@ -16294,7 +16341,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const { program, querySession } = yield* (
             adapterOptions.installationGate === undefined
               ? openQueryRuntime
-              : adapterOptions.installationGate.execute(adapterOptions.instanceId, openQueryRuntime)
+              : adapterOptions.installationGate.execute(account.instanceId, openQueryRuntime)
           ).pipe(
             Effect.onError(() =>
               closedExistingNativeThreadId === nativeThreadId
@@ -16313,14 +16360,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             appliedSessionTitles.set(nativeThreadId, turnInput.appThread.title);
           }
           for (const server of querySession.unavailableMcpServers ?? []) {
-            yield* mcpSessions.reportStartup(
-              turnInput.threadId,
-              adapterOptions.instanceId,
-              server,
-              {
-                canDisable: true,
-              },
-            );
+            yield* mcpSessions.reportStartup(turnInput.threadId, account.instanceId, server, {
+              canDisable: true,
+            });
           }
           yield* resetBackgroundTaskStateForNativeThreadProcess(nativeThreadId, {
             status: "active",
@@ -16342,10 +16384,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             pendingSelection: undefined,
             program,
             signInRevision: launchAccess?.revision,
+            signInVariables: new Set(Object.keys(launchAccess?.environment ?? {})),
             signInPushedAt: undefined,
             signInPushProven: false,
             signInRefusals: 0,
             signInFailedFrom: undefined,
+            leftLimit: undefined,
             startedWithApiModelId: compiledSelection.apiModelId,
             closed,
             lastTurn: null,
@@ -16437,7 +16481,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       if (server.status === "connected") {
                         yield* mcpSessions.reportStartup(
                           turnInput.threadId,
-                          adapterOptions.instanceId,
+                          account.instanceId,
                           server.name,
                           null,
                         );
@@ -16631,7 +16675,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             // Plain prompts can launch Claude while skill discovery runs; promotion still needs the
             // installed names cached before the turn begins accepting steers.
-            const loadTurnSkills = userInvocableSkills(turnInput.runtimePolicy.cwd).pipe(
+            const loadTurnSkills = userInvocableSkills(
+              turnInput.runtimePolicy.cwd,
+              readAccountAccess,
+            ).pipe(
               Effect.tap((loaded) =>
                 Effect.sync(() => {
                   runningTurnSkills.set(turnInput.providerThread.id, {
@@ -17010,7 +17057,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     entry.subtype === "task_notification" &&
                     opaqueReplayTombstones.has(entry.task_id),
                 );
-                context.requestsBeganAt = drained[0] && bufferedArrivals.get(drained[0]);
+                // Reports of tasks can lie in the buffer long before the wake they lead to.
+                const replayed =
+                  lastResult === undefined || emptyTurnBeforeNextTurn
+                    ? drained
+                    : drained.slice(0, drained.indexOf(lastResult));
+                // One that has not begun yet has no date of its own.
+                const wakeBegan =
+                  replayed.findLast(isClaudeTurnStartMessage) ??
+                  replayed.find(isClaudeRootTurnFrame) ??
+                  lastResult;
+                context.requestsBeganAt = wakeBegan && bufferedArrivals.get(wakeBegan);
                 for (const entry of drained) {
                   if (
                     !(yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages.includes(entry)
@@ -17247,7 +17304,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             // A skill expands only from a `/name` block, which Claude Code holds for a turn of its own,
             // so a steer naming one would sit unread until this turn ends. Declining runs it next.
             if (hasClaudeSkillMention(turnInput.message.text)) {
-              const skills = yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd);
+              const skills = yield* userInvocableSkills(
+                currentTurn.input.runtimePolicy.cwd,
+                readAccountAccess,
+              );
               if (planClaudeSkillDispatch(turnInput.message.text, skills) !== undefined) {
                 return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
                   driver: CLAUDE_PROVIDER,
@@ -17633,7 +17693,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           } = live.options;
           // The process may run on a newer sign-in than the one it started with.
           const env = yield* ClaudeLaunch.withReadableClaudeLaunchAccess(
-            readLaunchAccess,
+            readAccountAccess,
             shared.env ?? {},
           );
           const query = yield* Effect.acquireRelease(
@@ -17964,7 +18024,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         );
 
         const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
-          instanceId: adapterOptions.instanceId,
+          get instanceId() {
+            return account.instanceId;
+          },
           driver: CLAUDE_PROVIDER,
           providerSessionId: input.providerSessionId,
           get providerSession() {
@@ -17974,6 +18036,42 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           getModelContextWindow: (selection) => claudeContextWindow(selection) ?? undefined,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
+          ...(adapterOptions.launchAccessFor === undefined
+            ? {}
+            : {
+                takeAccount: Effect.fn("ClaudeAdapter.takeAccount")(function* (instanceId) {
+                  const live = yield* Ref.get(queryContext);
+                  const access = adapterOptions.launchAccessFor?.(instanceId);
+                  if (live === null || access === undefined) return false;
+                  const { nativeThreadId } = live;
+                  return yield* signIn.switchTo({
+                    readLaunchAccess: access,
+                    leftLimitUntilMs: limitHolds.get(nativeThreadId)?.hold.untilMs ?? undefined,
+                    commit: Effect.gen(function* () {
+                      account = { instanceId, readLaunchAccess: access };
+                      changedAccount = true;
+                      yield* mcpSessions.showsApprovalRequests(instanceId);
+                      session = {
+                        ...session,
+                        providerInstanceId: instanceId,
+                        updatedAt: yield* DateTime.now,
+                      };
+                      // The hold goes on until the next turn: a wake may still be refused on the
+                      // old sign-in.
+                      yield* Ref.update(
+                        lastProviderThreadByNativeThread,
+                        (current) =>
+                          new Map(
+                            Array.from(current, ([id, row]) => [
+                              id,
+                              { ...row, providerInstanceId: instanceId },
+                            ]),
+                          ),
+                      );
+                    }),
+                  });
+                }),
+              }),
           credentialChanged: signIn.outdated,
           renewCredential: Effect.asVoid(signIn.outdated),
           credentialIgnored: signIn.ignored,
@@ -18029,7 +18127,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               }
               const providerThread = makeProviderThread({
                 idAllocator,
-                providerInstanceId: adapterOptions.instanceId,
+                providerInstanceId: account.instanceId,
                 appThreadId: threadInput.threadId,
                 providerSessionId: input.providerSessionId,
                 nativeThreadId,
@@ -18611,7 +18709,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   providerThread: {
                     ...makeProviderThread({
                       idAllocator,
-                      providerInstanceId: adapterOptions.instanceId,
+                      providerInstanceId: account.instanceId,
                       appThreadId: rollbackInput.providerThread.appThreadId,
                       ...(rollbackInput.providerThread.ownerNodeId === null
                         ? {}
@@ -18709,7 +18807,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 forkInput.sourceProviderThread.nativeMetadata?.claudeAttachmentBudget;
               return makeProviderThread({
                 idAllocator,
-                providerInstanceId: adapterOptions.instanceId,
+                providerInstanceId: account.instanceId,
                 appThreadId: forkInput.targetThreadId,
                 ownerNodeId: forkInput.ownerNodeId ?? null,
                 providerSessionId: input.providerSessionId,
@@ -18778,6 +18876,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
       | "modelCatalog"
       | "routeModelCatalog"
       | "launchAccess"
+      | "launchAccessFor"
     > & {
       /** An API-key account's key, from the vault. */
       readonly apiKey?: string | undefined;
