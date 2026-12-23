@@ -115,6 +115,8 @@ function layerPool(
           encoded: Stream.empty,
           handleControlForSource: () => Effect.void,
           removeControlSource: () => Effect.void,
+          publishAppUpdate: () => Effect.void,
+          appUpdateRequests: Stream.empty,
         }),
         DesktopBrowserHost.layer,
         Layer.mock(NetService.NetService, {}),

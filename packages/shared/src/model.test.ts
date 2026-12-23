@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, type ModelCapabilities } from "@noli/contracts";
+import { ProviderDriverKind, ProviderInstanceId, type ModelCapabilities } from "@noli/contracts";
 
 import {
   applyClaudePromptEffortPrefix,
@@ -13,6 +13,8 @@ import {
   withImplicitFastModeDefault,
   formatModelSlugName,
   formatOptionIdLabel,
+  modelMaker,
+  resolveSelectableModel,
   withModelLabels,
 } from "./model.ts";
 
@@ -212,6 +214,57 @@ describe("withImplicitFastModeDefault", () => {
   });
 });
 
+describe("modelMaker", () => {
+  it.each([
+    ["mistral-5-nano", "mistral"],
+    ["opencode/devstral-2:free", "mistral"],
+    ["labs-devstral-small-2512", "mistral"],
+    ["openrouter/Qwen/Qwen3-32B", "qwen"],
+    ["codeqwen:7b", "qwen"],
+    ["qwen.qwen3-coder-480b-v1:0", "qwen"],
+    ["us.deepseek.r1-v1:0", "deepseek"],
+    ["open-qwen3", null],
+    ["labs-deepseek-chat", null],
+    ['["opencode-go","deepseek-v4.1-flash"]', "deepseek"],
+    // The model's own maker, not the one it was distilled from, nor the provider's name.
+    ["deepseek-ai/DeepSeek-R1-Distill-Qwen-32B", "deepseek"],
+    ["mistral/other-model", null],
+    ["qwenish-2", null],
+    ["mistralproxy", null],
+    ["my-mistral-7b", null],
+    ["claude-opus-5-6", null],
+    ["", null],
+  ])("reads %s as %s", (id, maker) => {
+    expect(modelMaker(id)).toBe(maker);
+  });
+});
+
+describe("resolveSelectableModel", () => {
+  const provider = ProviderDriverKind.make("opencode");
+  const options = [
+    { slug: "ollama/qwen3:32b", name: "Qwen3 32B" },
+    { slug: "opencode/deepseek-v4", name: "DeepSeek V4" },
+  ];
+
+  it("still finds a model by the bare id its label replaced", () => {
+    expect(resolveSelectableModel(provider, "qwen3:32b", options)).toBe("ollama/qwen3:32b");
+    expect(resolveSelectableModel(provider, "qwen3-32b", options)).toBeNull();
+    // Offered by two providers, whose names stay raw because they would read alike.
+    const twice = ["ollama", "groq"].map((id) => ({
+      slug: `${id}/qwen3:32b`,
+      name: "qwen3:32b",
+    }));
+    expect(resolveSelectableModel(provider, "qwen3:32b", twice)).toBeNull();
+    // Names match in any case, so ids must too, or a capital would bring the list order back.
+    expect(resolveSelectableModel(provider, "QWEN3:32B", twice)).toBeNull();
+    expect(resolveSelectableModel(provider, "qwen3:32b", twice.toReversed())).toBeNull();
+  });
+
+  it("never moves an id that names its provider to another one", () => {
+    expect(resolveSelectableModel(provider, "deepseek/deepseek-v4", options)).toBeNull();
+  });
+});
+
 describe("model labels", () => {
   it.each([
     ["ultra-long", "Ultra Long"],
@@ -233,6 +286,31 @@ describe("model labels", () => {
     ["gpt-synthetic-latest", "gpt-synthetic-latest"],
     ["GPT-98 Synthetic-mini", "GPT-98 Synthetic-mini"],
     ["my-proxy-98", "my-proxy-98"],
+    // Makers whose models run through other providers.
+    ["mistral-5-nano", "Mistral 5 Nano"],
+    ["mistral/mistral-large-latest", "Mistral Large Latest"],
+    ["mistralai/Mistral-7B-Instruct-v0.3", "Mistral 7B Instruct V0.3"],
+    ["mistral-small-2503", "Mistral Small 2503"],
+    ["open-mixtral-8x22b", "Open Mixtral 8x22B"],
+    ["Qwen/Qwen3-32B", "Qwen3 32B"],
+    ["qwen3-coder-480b-a35b-instruct", "Qwen3 Coder 480B A35B Instruct"],
+    ["qwen2.5-coder:0.5b", "Qwen2.5 Coder 0.5B"],
+    ["qwen3:8b-instruct-q4_K_M", "Qwen3 8B Instruct Q4_K_M"],
+    ["qwen3", "Qwen3"],
+    ["qwen3-vl-235b", "Qwen3 VL 235B"],
+    ["qwen-max", "Qwen Max"],
+    ["qwen-plus-2025-07-28:thinking", "Qwen Plus 2025-07-28 Thinking"],
+    ["qwq-32b", "QwQ 32B"],
+    ["openrouter/qwen/qwen3-32b", "openrouter/Qwen3 32B"],
+    ["deepseek-v3.2", "DeepSeek V3.2"],
+    ["deepseek-ai/DeepSeek-V3.1", "DeepSeek V3.1"],
+    ["deepseek-r1-0528:free", "DeepSeek R1 0528 Free"],
+    ["deepseek-ocr", "DeepSeek OCR"],
+    ["deepseek-chat", "DeepSeek Chat"],
+    ["proxy-2/mistral-5-nano", "proxy-2/Mistral 5 Nano"],
+    ["qwen.qwen3-coder-480b-v1:0", "qwen.qwen3-coder-480b-v1:0"],
+    ["mistralproxy-2", "mistralproxy-2"],
+    ["my-mistral-7b", "my-mistral-7b"],
   ])("labels %s as %s", (id, label) => {
     expect(formatModelSlugName(id)).toBe(label);
   });
@@ -258,6 +336,16 @@ describe("model labels", () => {
     expect(
       names([model("gpt-98", { subProvider: "A" }), model("gpt-98", { subProvider: "B" })]),
     ).toEqual(["GPT-98", "GPT-98"]);
+    // A date is part of the name, so a dated release never hides the undated one's.
+    expect(names([model("qwen-plus"), model("qwen-plus-2025-07-28")])).toEqual([
+      "Qwen Plus",
+      "Qwen Plus 2025-07-28",
+    ]);
+    const reserved = withModelLabels(
+      [model("qwen3-coder", { subProvider: "A" }), model("qwen3-max")],
+      ["qwen3 Coder"],
+    );
+    expect(reserved.map(({ name }) => name)).toEqual(["qwen3-coder", "Qwen3 Max"]);
     const clean = [model("Claude Synthetic 98")];
     expect(withModelLabels(clean)).toBe(clean);
   });

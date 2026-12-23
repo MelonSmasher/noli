@@ -158,6 +158,7 @@ function ModelSegment({ model }: { readonly model: NonNullable<StatusBarModel["m
         <ProviderInstanceIcon
           driverKind={model.entry.driverKind}
           displayName={model.entry.displayName}
+          model={model.slug}
           accentColor={model.entry.accentColor}
           acpRegistryAgentId={model.entry.acpRegistryAgentId}
           acpRegistryIconUrl={model.entry.acpRegistryIconUrl}

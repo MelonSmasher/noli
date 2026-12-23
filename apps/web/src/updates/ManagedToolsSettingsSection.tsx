@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@noli/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
@@ -30,25 +30,8 @@ import {
   type ManagedToolsMachine,
   type ManagedToolUpdateTarget,
 } from "./managedTools.logic";
-import { managedToolsStateAtom } from "./useManagedTool";
+import { managedToolsMaintainAtom, managedToolsStatesAtom } from "./useManagedTool";
 
-// Each family drops its subscription once the section unmounts (`idleTtlMs: 0`).
-const managedToolsStatesAtom = environmentAtomList("web-managed-tools-states", (environmentId) =>
-  Atom.make((get) =>
-    get(
-      managedToolsStateAtom(
-        environmentId,
-        get(serverEnvironment.configValueAtom(environmentId))?.environment?.capabilities
-          .managedSourceControl === true,
-      ),
-    ),
-  ),
-);
-// Install, rollback and cancel all need `environment:maintain`.
-const managedToolsMaintainAtom = environmentAtomList(
-  "web-managed-tools-maintain",
-  serverEnvironment.installManagedTool.permissionAtom,
-);
 const managedToolsSettingsWriteAtom = environmentAtomList(
   "web-managed-tools-settings-write",
   serverEnvironment.updateSettings.permissionAtom,

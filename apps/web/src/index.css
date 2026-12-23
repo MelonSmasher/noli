@@ -1599,6 +1599,12 @@ html[data-theme-id]:not([data-theme-id=""]) {
     }
   }
 
+  /* A maker's own color can match the lit row, in which it would vanish. */
+  :is([data-highlighted]:not([data-disabled]), [data-slot="command-item"][data-active])
+    [data-model-maker] {
+    fill: currentColor;
+  }
+
   :is([data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"])[data-checked],
   :is([data-slot="select-item"], [data-slot="combobox-item"])[data-selected] {
     box-shadow: inset 2px 0 0 var(--instrument-lit);

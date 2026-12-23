@@ -1307,10 +1307,7 @@ function WorkflowBeatRow({
       ? scopeThreadRef(threadEnvironmentId, ThreadId.make(beat.thread.threadId))
       : null;
   const modelInstanceId = useQuietThreadShellSelector(threadRef, selectShellModelInstanceId);
-  const modelSlug = useQuietThreadShellSelector(
-    under || said === null ? threadRef : null,
-    selectShellModel,
-  );
+  const modelSlug = useQuietThreadShellSelector(threadRef, selectShellModel);
   const liveStatus = useQuietThreadShellSelector(
     under ? threadRef : null,
     selectWorkflowAgentLiveStatus,
@@ -1413,6 +1410,7 @@ function WorkflowBeatRow({
           <ProviderInstanceIcon
             driverKind={provider.driver}
             displayName={provider.displayName ?? provider.instanceId}
+            model={modelSlug ?? undefined}
             accentColor={provider.accentColor}
             size="compact"
           />
@@ -1837,6 +1835,7 @@ function WorkflowAgentCard({
             <ProviderInstanceIcon
               driverKind={provider.driver}
               displayName={provider.displayName ?? provider.instanceId}
+              model={modelSlug ?? undefined}
               accentColor={provider.accentColor}
               size="compact"
             />

@@ -1,5 +1,7 @@
 # Desktop updates
 
+A paired machine can also install this app's update, from its own sidebar: see [Headless servers](./headless.md#can-i-update-it-from-another-machine).
+
 ## Which builds update themselves?
 
 | Installation                                                                     | How to update                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

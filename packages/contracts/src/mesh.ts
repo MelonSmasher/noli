@@ -219,6 +219,25 @@ export type MeshRoute = typeof MeshRoute.Type;
 export const MeshServerInput = Schema.Struct({ instanceId: Schema.String });
 export type MeshServerInput = typeof MeshServerInput.Type;
 
+/** The paired server to update, or without `instanceId` the server asked, which needs no Mesh. */
+export const MeshUpdateInput = Schema.Struct({ instanceId: Schema.optionalKey(Schema.String) });
+export type MeshUpdateInput = typeof MeshUpdateInput.Type;
+
+/**
+ * The version whose Update was clicked. A server that offers another one by then starts nothing
+ * and answers with the new offer. Older controllers name none and get what is offered.
+ */
+export const MeshUpdateRequest = Schema.Struct({
+  release: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+});
+export type MeshUpdateRequest = typeof MeshUpdateRequest.Type;
+
+export const MeshRequestUpdateInput = Schema.Struct({
+  ...MeshUpdateInput.fields,
+  ...MeshUpdateRequest.fields,
+});
+export type MeshRequestUpdateInput = typeof MeshRequestUpdateInput.Type;
+
 /** The OpenSSH alias this machine wrote for a paired server, e.g. `noli-build-box`. */
 export const MeshSshAlias = Schema.Struct({ instanceId: Schema.String, host: Schema.String });
 export type MeshSshAlias = typeof MeshSshAlias.Type;
@@ -282,6 +301,8 @@ export const MeshUpdateStatus = Schema.Struct({
    * `health_failed` and `interrupted` (both resolved on that machine).
    */
   attempt: Schema.optionalKey(Schema.Struct({ phase: Schema.String, to: Schema.String })),
+  /** The desktop app runs this server and updates it, so `noli update` does not apply there. */
+  desktop: Schema.optionalKey(Schema.Boolean),
 });
 export type MeshUpdateStatus = typeof MeshUpdateStatus.Type;
 
@@ -412,10 +433,9 @@ export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshP
 
 export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
   /**
-   * `denied`: the paired server no longer holds a grant for this device; only pairing again helps.
-   * `chat_only`: its grant for this device is chat only, so it refuses SSH.
-   * `ssh_config_consent`: the aliases need Noli's block in `~/.ssh/config`, which the user has
-   * not agreed to add yet.
+   * `denied`: that server dropped its grant for this device, so pair again. `chat_only`: the grant
+   * allows no SSH or updates. `rejected`: any other helper refusal, even an unreachable server.
+   * `ssh_config_consent`: the user has not agreed to Noli's block in `~/.ssh/config` yet.
    */
   reason: Schema.Literals([
     "unavailable",

@@ -45,6 +45,7 @@ import {
   ThreadSearchPullRequestNumber,
 } from "./ThreadStatusIndicators";
 import { threadOpens } from "~/state/threadOpens";
+import { modelOnInstance } from "./chat/providerIconUtils";
 
 type PaletteProviderEntry = Pick<
   ProviderInstanceEntry,
@@ -201,6 +202,7 @@ function useThreadActionItems(input: {
               thread.id === activeThread?.id && thread.environmentId === activeThread.environmentId
             }
             driverKind={providerEntry?.driverKind ?? null}
+            model={modelOnInstance(thread.modelSelection, modelInstanceId)}
             providerDisplayName={
               thread.runtime?.providerName ?? providerEntry?.displayName ?? modelInstanceId
             }

@@ -16400,6 +16400,7 @@
   "0f617530b2649b5d": "Annulation de l’installation",
   "69c610cad71bf4d5": "Démarrage de l’installation",
   "dd3b83e636657ab8": ["Mettre à jour ", ["name"]],
+  "fb2e501965e52b84": ["Mettre à jour ", ["name"], " sur ", ["machine"]],
   "94a0ee4100b8c7f5": ["Réinstaller ", ["name"]],
   "b262e505f1757e67": ["Installer ", ["name"]],
   "b66d68c080ce9070": "Annuler l’installation",
@@ -21017,6 +21018,32 @@
       "v": "v"
     }
   ],
+  "fe57c0564eb710ec": "Une mise à jour n’a pas abouti",
+  "f517868e2a71526d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Installation d’une mise à jour…",
+        "other": ["Installation de ", ["count"], " mises à jour…"]
+      }
+    ]
+  ],
+  "4da553d125503024": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 mise à jour disponible",
+        "other": [["count"], " mises à jour disponibles"]
+      }
+    ]
+  ],
+  "f3f22baf31970dcf": "Mises à jour installées",
+  "4beca993956cc147": "Mis à jour",
+  "f2b2310fde237128": "Mise à jour disponible",
+  "22524338ea705149": ["Réessayer : ", ["name"]],
+  "398d5661afdcf11f": ["Réessayer : ", ["name"], " sur ", ["machine"]],
   "9153def84dc8aca3": "Démarrage de la mise à jour…",
   "94642a0702f5276b": "Enregistrement des brouillons…",
   "51b5a21c59342147": "Confirmation de la mise à jour…",
@@ -21042,6 +21069,10 @@
   "0b637aca1a5a7c0b": "En attente de la fin des sessions en cours…",
   "f0069d727b1ab87a": "Activation…",
   "f28a71884ef49005": "Retour à la version précédente…",
+  "59276bf993db0c3c": "L’installation n’a pas abouti. Réessayez.",
+  "fd49c8d762c9806f": "La mise à jour n’a pas abouti. Vérifiez Noli sur cette machine.",
+  "2668fe7996eabfd6": "La mise à jour n’a pas abouti. Réessayez.",
+  "9677cf6831437235": "Mettre à jour Noli",
   "cba77c4627facf1f": "Prix mensuel du forfait",
   "0f90fd428e5949d9": "Ce que coûte ce forfait chaque mois. Le registre le compare au coût des tours du compte aux prix de l’API. Laissez vide pour ignorer.",
   "30813c599d67ccde": ["Utilisé ", ["amount"]],
@@ -22327,6 +22358,11 @@
   "f981bbbe8048c0db": "aucun lien",
   "0884cb572e2ae0e6": "Ce serveur n’accepte plus cet appareil. Appairez-le à nouveau.",
   "a5e6f7fdded34621": ["Mise à jour vers Noli ", ["version"], "…"],
+  "2739c38e0b69a318": [
+    "La mise à jour vers Noli ",
+    ["version"],
+    " n’a pas abouti. Ouvrez Noli sur cette machine pour en voir la raison."
+  ],
   "fbccdd822aec5d43": [
     "La mise à jour vers Noli ",
     ["version"],
@@ -22341,6 +22377,8 @@
   "04daf0e89c9c9ad8": "Il ne peut pas se mettre à jour seul depuis ici.",
   "48129a6df6d000aa": ["Noli ", ["version"], " est disponible."],
   "2eb499c63d2792a1": "Mettre à jour",
+  "deb118623531671e": ["Ignorer la notification de ", ["name"]],
+  "64b5d5f5f6c00272": ["Ignorer la notification de ", ["name"], " pour ", ["machine"]],
   "2db632124d3dac19": "Serveurs appairés",
   "500714a5493d315e": "Mettre à jour chaque serveur appairé pour lequel un Noli plus récent existe.",
   "4b615738deb70c94": "Tout mettre à jour",

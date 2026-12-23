@@ -539,8 +539,23 @@ export const DesktopShellEnvironmentSnapshot = Schema.Struct({
 });
 export type DesktopShellEnvironmentSnapshot = typeof DesktopShellEnvironmentSnapshot.Type;
 
+/**
+ * The desktop app's own updater, as the server it bundles answers for it on `/api/mesh/update`:
+ * `offer` and `attempt` mean what they mean in `MeshUpdateStatus`.
+ */
+export const DesktopAppUpdateStatus = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("appUpdate"),
+  /** False where the app cannot replace itself, such as a Flatpak. */
+  canInstall: Schema.Boolean,
+  offer: Schema.NullOr(Schema.String),
+  attempt: Schema.NullOr(Schema.Struct({ phase: Schema.String, to: Schema.String })),
+});
+export type DesktopAppUpdateStatus = typeof DesktopAppUpdateStatus.Type;
+
 export const DesktopHostTelemetryMessage = Schema.Union([
   DesktopHostTelemetryHello,
+  DesktopAppUpdateStatus,
   DesktopShellEnvironmentSnapshot,
   DesktopHostTelemetrySnapshot,
 ]);
@@ -576,7 +591,17 @@ export const DesktopTelemetryRevealItemInFolder = Schema.Struct({
   path: Schema.NonEmptyString,
 });
 
+/** A paired machine's user asked for the app update this server offered. */
+export const DesktopTelemetryInstallAppUpdate = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("installAppUpdate"),
+  /** The release they saw; the app refuses any other. */
+  release: Schema.String,
+});
+export type DesktopTelemetryInstallAppUpdate = typeof DesktopTelemetryInstallAppUpdate.Type;
+
 export const DesktopTelemetryControlMessage = Schema.Union([
+  DesktopTelemetryInstallAppUpdate,
   DesktopTelemetryServerReady,
   DesktopTelemetryRevealItemInFolder,
   DesktopTelemetrySetDiagnosticsDemand,

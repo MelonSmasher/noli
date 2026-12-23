@@ -396,6 +396,7 @@ export default function SideThreadPane(props: {
           leading={
             <ThreadRelationshipIcon
               driver={subagentDriver}
+              model={thread?.modelSelection.model ?? matchedSubagent?.model ?? undefined}
               provider={subagentProvider}
               status={subagentStatus}
             />

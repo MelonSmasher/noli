@@ -17748,6 +17748,7 @@
   "0f617530b2649b5d": "Anulowanie instalacji",
   "69c610cad71bf4d5": "Rozpoczynanie instalacji",
   "dd3b83e636657ab8": ["Zaktualizuj ", ["name"]],
+  "fb2e501965e52b84": ["Zaktualizuj ", ["name"], " na ", ["machine"]],
   "94a0ee4100b8c7f5": ["Zainstaluj ponownie ", ["name"]],
   "b262e505f1757e67": ["Zainstaluj ", ["name"]],
   "b66d68c080ce9070": "Anuluj instalację",
@@ -22487,6 +22488,36 @@
       "v": "v"
     }
   ],
+  "fe57c0564eb710ec": "Jedna z aktualizacji nie została ukończona",
+  "f517868e2a71526d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Instalowanie aktualizacji…",
+        "few": ["Instalowanie ", ["count"], " aktualizacji…"],
+        "many": ["Instalowanie ", ["count"], " aktualizacji…"],
+        "other": ["Instalowanie ", ["count"], " aktualizacji…"]
+      }
+    ]
+  ],
+  "4da553d125503024": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 dostępna aktualizacja",
+        "few": [["count"], " dostępne aktualizacje"],
+        "many": [["count"], " dostępnych aktualizacji"],
+        "other": [["count"], " dostępnej aktualizacji"]
+      }
+    ]
+  ],
+  "f3f22baf31970dcf": "Zainstalowano aktualizacje",
+  "4beca993956cc147": "Zaktualizowano",
+  "f2b2310fde237128": "Dostępna aktualizacja",
+  "22524338ea705149": ["Spróbuj ponownie: ", ["name"]],
+  "398d5661afdcf11f": ["Spróbuj ponownie: ", ["name"], " na ", ["machine"]],
   "9153def84dc8aca3": "Rozpoczynanie aktualizacji…",
   "94642a0702f5276b": "Zapisywanie szkiców…",
   "51b5a21c59342147": "Potwierdzanie aktualizacji…",
@@ -22512,6 +22543,10 @@
   "0b637aca1a5a7c0b": "Oczekiwanie na zakończenie trwających sesji…",
   "f0069d727b1ab87a": "Aktywowanie…",
   "f28a71884ef49005": "Przywracanie…",
+  "59276bf993db0c3c": "Instalacja nie została ukończona. Spróbuj ponownie.",
+  "fd49c8d762c9806f": "Aktualizacja nie została ukończona. Sprawdź Noli na tym komputerze.",
+  "2668fe7996eabfd6": "Aktualizacja nie została ukończona. Spróbuj ponownie.",
+  "9677cf6831437235": "Zaktualizuj Noli",
   "cba77c4627facf1f": "Miesięczna cena planu",
   "0f90fd428e5949d9": "Ile ten plan kosztuje miesięcznie. Rejestr porównuje to z kosztem tur konta według cen API. Pozostaw puste, aby pominąć.",
   "30813c599d67ccde": ["Wykorzystano ", ["amount"]],
@@ -23883,6 +23918,11 @@
   "f981bbbe8048c0db": "brak połączeń",
   "0884cb572e2ae0e6": "Ten serwer nie wpuszcza już tego urządzenia. Sparuj je ponownie.",
   "a5e6f7fdded34621": ["Aktualizowanie do Noli ", ["version"], "…"],
+  "2739c38e0b69a318": [
+    "Aktualizacja do Noli ",
+    ["version"],
+    " nie została ukończona. Otwórz Noli na tym komputerze, aby zobaczyć przyczynę."
+  ],
   "fbccdd822aec5d43": [
     "Aktualizacja do Noli ",
     ["version"],
@@ -23897,6 +23937,8 @@
   "04daf0e89c9c9ad8": "Nie może sam się zaktualizować stąd.",
   "48129a6df6d000aa": ["Noli ", ["version"], " jest dostępny."],
   "2eb499c63d2792a1": "Zaktualizuj",
+  "deb118623531671e": ["Odrzuć powiadomienie o ", ["name"]],
+  "64b5d5f5f6c00272": ["Odrzuć powiadomienie o ", ["name"], " na ", ["machine"]],
   "2db632124d3dac19": "Sparowane serwery",
   "500714a5493d315e": "Zaktualizuj każdy sparowany serwer, dla którego jest nowsze Noli.",
   "4b615738deb70c94": "Zaktualizuj wszystkie",

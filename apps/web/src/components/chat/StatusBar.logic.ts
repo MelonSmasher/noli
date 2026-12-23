@@ -1,7 +1,7 @@
 import { anyAccountDriverOf, type EnvironmentId, type OrchestrationV2Run } from "@noli/contracts";
 import { toServerClock } from "@noli/client-runtime/clock";
 import type { ContextWindowSnapshot } from "@noli/client-runtime/state/context-window";
-import { resolveSelectableModel } from "@noli/shared/model";
+import { formatModelSlugName, resolveSelectableModel } from "@noli/shared/model";
 
 import { type ProviderInstanceEntry, shouldShowInstanceBadge } from "../../providerInstances";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
@@ -35,6 +35,8 @@ export interface StatusBarModel {
   readonly workStartedAt: string | null;
   readonly model: {
     readonly label: string;
+    /** The model that ran, a fallback's included. */
+    readonly slug: string;
     readonly entry: ProviderInstanceEntry | null;
     /** Another account of the same provider exists, so the bar names this one. */
     readonly showAccount: boolean;
@@ -99,7 +101,10 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
       : null;
     const known = entry?.models.find((candidate) => candidate.slug === slug);
     model = {
-      label: known ? getTriggerDisplayModelName(known, entry?.driverKind) : selection.model,
+      label: known
+        ? getTriggerDisplayModelName(known, entry?.driverKind)
+        : formatModelSlugName(selection.model),
+      slug: selection.model,
       entry,
       // The "any account" router is not an account, so it does not count. A run never carries
       // its id: the run records the account it routed to.

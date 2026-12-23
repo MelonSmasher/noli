@@ -11,6 +11,7 @@ import {
   type MeshSessionGrant,
   type MeshSessionRefusal,
   MeshSessionRequest,
+  MeshUpdateRequest,
   meshServedProtocolVersions,
   meshUpdateRunning,
   selectMeshProtocolVersion,
@@ -113,6 +114,7 @@ export const layerIngressGate = HttpRouter.middleware(
   { global: true },
 );
 
+const decodeUpdateRequest = Schema.decodeUnknownOption(Schema.fromJsonString(MeshUpdateRequest));
 const decodeSessionRequest = Schema.decodeUnknownEffect(MeshSessionRequest);
 
 /**
@@ -213,7 +215,14 @@ export const layerUpdateRoutes = Layer.mergeAll(
     Effect.gen(function* () {
       const refused = yield* updateRefusal();
       if (Option.isSome(refused)) return refused.value;
-      return yield* (yield* HeadlessUpdate.HeadlessUpdate).startDetached.pipe(
+      const body = yield* (yield* HttpServerRequest.HttpServerRequest).text.pipe(Effect.option);
+      // An older controller sends no body. One that cannot be read must not install anything.
+      const asked = Option.contains(body, "")
+        ? Option.some<MeshUpdateRequest>({})
+        : Option.flatMap(body, decodeUpdateRequest);
+      if (Option.isNone(asked)) return HttpServerResponse.empty({ status: 400 });
+      const updates = yield* HeadlessUpdate.HeadlessUpdate;
+      return yield* updates.startDetached(asked.value.release).pipe(
         Effect.map((status) =>
           HttpServerResponse.jsonUnsafe(status, {
             status: meshUpdateRunning(status) ? 202 : 409,

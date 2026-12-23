@@ -256,3 +256,43 @@ it("locks background scroll on the owning pop-out window instead of the main win
   expect(wheel(popout.document.body)).toBe(false);
   expect(popout.document.body.style.overflow).toBe("");
 });
+
+it("finds each of several selected models by its id, renamed or unavailable", async () => {
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const options = [
+    { slug: "mistral-5-nano", name: "My Mistral" },
+    { slug: "qwen3-max", name: "Qwen3 Max", isUnavailable: true },
+  ];
+  await using _screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instanceId}
+      model="mistral-5-nano"
+      selectedModels={["mistral-5-nano", "qwen3-max", "deepseek-v3.2"].map((model) => ({
+        instanceId,
+        model,
+      }))}
+      lockedProvider={null}
+      instanceEntries={entries}
+      keybindings={[]}
+      modelOptionsByInstance={new Map([[instanceId, options]])}
+      onInstanceModelChange={() => undefined}
+    />,
+  );
+  const names = "My Mistral.*Qwen3 Max \\(Unavailable\\).*DeepSeek V3\\.2";
+  await expect.element(page.getByRole("button", { name: new RegExp(names) })).toBeVisible();
+});

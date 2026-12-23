@@ -93,6 +93,7 @@ import {
   toSubagentElapsedInput,
   type PanelSubagentStopTarget,
 } from "./threadSubagentsPanel.logic";
+import { subagentModelId } from "./providerIconUtils";
 
 const ROW_CLASS =
   "group/subagent-row relative flex w-full items-center gap-2.5 rounded-md py-1.5 pr-1.5 text-left transition-colors hover:bg-accent/60";
@@ -384,6 +385,7 @@ function RemoteSubagentRow(props: {
             environmentId={ctx.threadRef.environmentId}
             providerInstanceId={subagent.providerInstanceId}
             driver={provider?.driver}
+            model={subagentModelId(subagent)}
             remote={remoteChild}
             status={row.status}
           />
@@ -565,6 +567,7 @@ function SubagentRowItem(props: {
                       environmentId={ctx.threadRef.environmentId}
                       providerInstanceId={providerInstanceId}
                       driver={driver}
+                      model={member.model ?? undefined}
                       status={member.status}
                     />
                   ) : null
@@ -646,12 +649,14 @@ function SubagentRowItem(props: {
               environmentId={ctx.threadRef.environmentId}
               providerInstanceId={providerInstanceId}
               driver={driver}
+              model={metadata.modelSlug ?? undefined}
               status={status}
             />
           ) : (
             <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted">
               <ThreadRelationshipIcon
                 driver={driver}
+                model={metadata.modelSlug ?? undefined}
                 provider={provider}
                 fallbackIcon={GhostIcon}
                 status={status}

@@ -16371,6 +16371,7 @@
   "0f617530b2649b5d": "Installation wird abgebrochen",
   "69c610cad71bf4d5": "Installation wird gestartet",
   "dd3b83e636657ab8": [["name"], " aktualisieren"],
+  "fb2e501965e52b84": [["name"], " auf ", ["machine"], " aktualisieren"],
   "94a0ee4100b8c7f5": [["name"], " neu installieren"],
   "b262e505f1757e67": [["name"], " installieren"],
   "b66d68c080ce9070": "Installation abbrechen",
@@ -20952,6 +20953,32 @@
     },
     " zurücksetzen"
   ],
+  "fe57c0564eb710ec": "Ein Update wurde nicht abgeschlossen",
+  "f517868e2a71526d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Ein Update wird installiert…",
+        "other": [["count"], " Updates werden installiert…"]
+      }
+    ]
+  ],
+  "4da553d125503024": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "1 Update verfügbar",
+        "other": [["count"], " Updates verfügbar"]
+      }
+    ]
+  ],
+  "f3f22baf31970dcf": "Updates installiert",
+  "4beca993956cc147": "Aktualisiert",
+  "f2b2310fde237128": "Update verfügbar",
+  "22524338ea705149": ["Erneut versuchen: ", ["name"]],
+  "398d5661afdcf11f": ["Erneut versuchen: ", ["name"], " auf ", ["machine"]],
   "9153def84dc8aca3": "Update wird gestartet…",
   "94642a0702f5276b": "Entwürfe werden gespeichert…",
   "51b5a21c59342147": "Update wird bestätigt…",
@@ -20977,6 +21004,10 @@
   "0b637aca1a5a7c0b": "Warte, bis laufende Sitzungen beendet sind…",
   "f0069d727b1ab87a": "Wird aktiviert…",
   "f28a71884ef49005": "Wird zurückgesetzt…",
+  "59276bf993db0c3c": "Die Installation wurde nicht abgeschlossen. Versuche es noch einmal.",
+  "fd49c8d762c9806f": "Das Update wurde nicht abgeschlossen. Sieh auf diesem Rechner in Noli nach.",
+  "2668fe7996eabfd6": "Das Update wurde nicht abgeschlossen. Versuche es noch einmal.",
+  "9677cf6831437235": "Noli aktualisieren",
   "cba77c4627facf1f": "Monatlicher Planpreis",
   "0f90fd428e5949d9": "Was dieser Plan im Monat kostet. Das Ledger vergleicht es damit, was die Turns des Kontos zu API-Preisen kosten würden. Leer lassen, um es zu überspringen.",
   "30813c599d67ccde": [["amount"], " verbraucht"],
@@ -22256,6 +22287,11 @@
   "f981bbbe8048c0db": "keine Verbindungen",
   "0884cb572e2ae0e6": "Dieser Server lässt dieses Gerät nicht mehr zu. Koppeln Sie es erneut.",
   "a5e6f7fdded34621": ["Aktualisierung auf Noli ", ["version"], "…"],
+  "2739c38e0b69a318": [
+    "Das Update auf Noli ",
+    ["version"],
+    " wurde nicht abgeschlossen. Öffne Noli auf diesem Rechner, um den Grund zu sehen."
+  ],
   "fbccdd822aec5d43": [
     "Die Aktualisierung auf Noli ",
     ["version"],
@@ -22270,6 +22306,8 @@
   "04daf0e89c9c9ad8": "Er kann sich von hier aus nicht selbst aktualisieren.",
   "48129a6df6d000aa": ["Noli ", ["version"], " ist verfügbar."],
   "2eb499c63d2792a1": "Aktualisieren",
+  "deb118623531671e": ["Hinweis zu ", ["name"], " ausblenden"],
+  "64b5d5f5f6c00272": ["Hinweis zu ", ["name"], " für ", ["machine"], " ausblenden"],
   "2db632124d3dac19": "Gekoppelte Server",
   "500714a5493d315e": "Jeden gekoppelten Server aktualisieren, für den es ein neueres Noli gibt.",
   "4b615738deb70c94": "Alle aktualisieren",
