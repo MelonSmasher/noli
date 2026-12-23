@@ -2,13 +2,16 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type OrchestrationV2Subagent,
   type OrchestrationV2SubagentWorkflow,
+  type OrchestrationV2TurnItem,
 } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  createSubagentWakeMatcher,
   deriveWorkflowGroups,
   isWorkflowScriptMessage,
   projectedSubagentsToRuntime,
@@ -286,5 +289,27 @@ describe("promptTitle", () => {
   it("cuts a long prompt without splitting a flag or joined emoji", () => {
     expect(promptTitle(`${"x".repeat(75)}🇺🇸 and more`)).toBe(`${"x".repeat(75)}...`);
     expect(promptTitle(`${"x".repeat(72)}👨‍👩‍👧 and more`)).toBe(`${"x".repeat(72)}...`);
+  });
+});
+
+describe("createSubagentWakeMatcher", () => {
+  it("joins a wake to the turn that shows its subagent, not to a later one", () => {
+    const [first, second] = [RunId.make("run-1"), RunId.make("run-2")];
+    const matcher = createSubagentWakeMatcher();
+    matcher.record(
+      { type: "subagent", subagentId: "a", childThreadId: "child-a" } as OrchestrationV2TurnItem,
+      first,
+    );
+    const wake = (childThreadId: string, sourceRunId: RunId) =>
+      ({
+        type: "notification",
+        source: { kind: "subagent", childThreadId },
+        outcome: "completed",
+        sourceRunId,
+      }) as OrchestrationV2TurnItem;
+    // It was launched from a wake that the first turn had taken in.
+    expect(matcher.matches(wake("child-a", second), first)).toBe(true);
+    expect(matcher.matches(wake("child-a", second), second)).toBe(false);
+    expect(matcher.matches(wake("unknown", second), second)).toBe(true);
   });
 });

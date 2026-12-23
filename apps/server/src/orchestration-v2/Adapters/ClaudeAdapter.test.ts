@@ -8818,6 +8818,42 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  // regression: the wake's hold outlived a run that never took it, and no later wake was offered.
+  it.effect("offers a wake again, up to three times, when its run failed before taking it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Run the build in the background.");
+      yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+      yield* h.awaitTerminal(1);
+      yield* h.claude.emitAndWait(wakeNotification);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      const first = yield* h.awaitContinuation(1);
+      yield* first.onRunEnded!(true);
+      const second = yield* h.awaitContinuation(2);
+      assert.deepEqual(second.notification, first.notification);
+      // The first request no longer holds the wake.
+      yield* first.onRunEnded!(true);
+      yield* second.onRunEnded!(true);
+      const third = yield* h.awaitContinuation(3);
+      yield* third.onRunEnded!(true);
+      assert.lengthOf(h.continuationRequests, 3);
+
+      // Later output offers it again, and its run shows everything.
+      yield* h.claude.emitAndWait(wakeAssistant);
+      const fourth = yield* h.awaitContinuation(4);
+      yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+      yield* h.claude.emitAndWait(wakeResult);
+      assert.equal((yield* h.awaitTerminal(2)).status, "completed");
+      yield* fourth.onRunEnded!(false);
+      assert.lengthOf(h.continuationRequests, 4);
+      assert.isTrue(
+        h.harness
+          .eventsOf("message.updated")
+          .some((event) => event.message.text === WAKE_ASSISTANT_TEXT),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "does not offer a wake again when cancelled before its first root frame, but offers the next",
     () =>
@@ -8837,7 +8873,7 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
 
         yield* h.claude.emitAndWait(wakeNotification);
         const first = yield* h.awaitContinuation(1);
-        yield* first.onRunEndedWithoutStarting!();
+        yield* first.onRunEnded!(false);
         yield* h.claude.emitAndWait(wakeTurnInit);
         yield* h.claude.emitAndWait(wakeAssistant);
         yield* h.claude.emitAndWait(wakeResult);

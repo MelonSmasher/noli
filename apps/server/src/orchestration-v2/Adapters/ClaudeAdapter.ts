@@ -152,6 +152,7 @@ import {
   OrchestrationV2ProviderGoal,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2PlanStep,
+  type OrchestrationV2Notification,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ProviderRetry,
   type OrchestrationV2ProviderSession,
@@ -507,6 +508,8 @@ const CLAUDE_SUBAGENT_TRANSCRIPT_POLL = "1 second";
 const CLAUDE_SUBAGENT_TRANSCRIPT_LOCATE_ATTEMPTS = 10;
 // Claude Code can take about three seconds to register a shell as a movable task.
 const STEER_TOOL_GRACE_MS = 3_000;
+/** Runs tried for one wake; after that the next background event offers it again. */
+const MAX_WAKE_ATTEMPTS = 3;
 const STEER_MOVE_RETRY_WINDOW = "15 seconds";
 // How long a Stop waits for the CLI to exit before the user is offered Force stop.
 const CLAUDE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
@@ -12454,7 +12457,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
         });
 
-        const offerWakeContinuation = Effect.fnUntraced(function* (nativeThreadId: string) {
+        const offerWakeContinuation: (
+          nativeThreadId: string,
+          retry?: {
+            readonly attempt: number;
+            readonly notification: OrchestrationV2Notification | null;
+          },
+        ) => Effect.Effect<void> = Effect.fnUntraced(function* (nativeThreadId, retry) {
           if ((yield* standingLimitHold(nativeThreadId)) !== undefined) return;
           const route = (yield* Ref.get(lastTurnRouteByNativeThread)).get(nativeThreadId);
           if (route === undefined) {
@@ -12489,11 +12498,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             return;
           }
           const reports = yield* takeWakeReports(nativeThreadId);
-          const notification = backgroundWorkNotification(
-            monitorEvent
-              ? [{ kind: "monitor", outcome: "updated" }]
-              : [...(reports?.values() ?? [])].map((entry) => entry.report),
-          );
+          // The first offer took the reports, so a retry names the same work.
+          const notification =
+            retry !== undefined && (reports?.size ?? 0) === 0
+              ? retry.notification
+              : backgroundWorkNotification(
+                  monitorEvent
+                    ? [{ kind: "monitor", outcome: "updated" }]
+                    : [...(reports?.values() ?? [])].map((entry) => entry.report),
+                );
           yield* Effect.logInfo("orchestration-v2.claude-wake-turn-detected", {
             providerSessionId: input.providerSessionId,
             threadId: route.threadId,
@@ -12505,6 +12518,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           yield* continuationRequests.offer({
             threadId: route.threadId,
             providerThreadId: route.providerThreadId,
+            providerSessionId: input.providerSessionId,
             driver: CLAUDE_PROVIDER,
             detail: buffered?.detail ?? null,
             ...(notification === null ? {} : { notification }),
@@ -12516,7 +12530,23 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 (held) =>
                   held === undefined ? Effect.asSome(dispatch) : Effect.as(retire(), Option.none()),
               ),
-            onRunEndedWithoutStarting: retire,
+            // A held latch hides every later wake. The run's turn releases it when it takes the
+            // buffer, so one still held under this token never got there. A failure is tried
+            // again; a wake somebody cancelled or stopped is final.
+            onRunEnded: (failed) =>
+              failed
+                ? sdkMessageLock.withPermits(1)(
+                    Effect.gen(function* () {
+                      const current = resolveAdoptedNativeThreadId(nativeThreadId);
+                      const latch = (yield* Ref.get(requestedContinuations)).get(current);
+                      if (latch?.token !== token || latch.retired !== null) return;
+                      yield* releaseContinuationLatch(current);
+                      const attempt = (retry?.attempt ?? 1) + 1;
+                      if (attempt <= MAX_WAKE_ATTEMPTS)
+                        yield* offerWakeContinuation(current, { attempt, notification });
+                    }),
+                  )
+                : retire(),
           });
         });
 

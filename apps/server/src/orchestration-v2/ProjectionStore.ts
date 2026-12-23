@@ -7488,9 +7488,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               attempts,
               providerTurns,
             });
-            const messageIds = [run, unsentSource].flatMap((source) =>
-              source === undefined ? [] : [source.userMessageId],
+            // A turn that ended without taking its handoff may have been a wake, which defers it.
+            const undeliveredTo = new Set(
+              contextHandoffs.flatMap((handoff) =>
+                handoff.status === "ready" && handoff.delivery === undefined
+                  ? [handoff.targetRunId]
+                  : [],
+              ),
             );
+            const messageIds = [
+              ...[run, unsentSource].flatMap((source) =>
+                source === undefined ? [] : [source.userMessageId],
+              ),
+              ...runs
+                .filter((source) => undeliveredTo.has(source.id))
+                .map((source) => source.userMessageId),
+            ];
             // Earlier slash command turns defer context too; isSlashCommandMessage narrows the match.
             const messages = yield* sql<PayloadRow>`
               SELECT payload_json FROM (

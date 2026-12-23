@@ -14,6 +14,8 @@ import {
   selectHistory,
 } from "@noli/provider-core/server/handoffBudget";
 
+import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
+
 // A first word with a second slash is a path, not a command.
 const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
 // agy runs a known command found anywhere in the prompt, so a word joiner keeps quoted ones inert.
@@ -25,6 +27,12 @@ export const isSlashCommandMessage = (message: {
   readonly role: string;
   readonly text: string;
 }): boolean => message.role === "user" && SLASH_COMMAND.test(message.text);
+
+/** Its turn carries no history, so the next one does: a command runs as typed, a wake has no prompt. */
+export const carriesNoHistory = (
+  message: Parameters<typeof isSlashCommandMessage>[0] &
+    Parameters<typeof isBufferedProviderNotification>[0],
+): boolean => isSlashCommandMessage(message) || isBufferedProviderNotification(message);
 
 /** The provider prompt for a turn that carries inline context ahead of the user's text. */
 export const withInlineContext = (context: string, userText: string): string =>

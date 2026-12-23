@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
+  ChatFileAttachment,
   ProviderDriverKind,
   ProviderInstanceId,
   ScheduledTaskId,
@@ -471,13 +473,20 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
     "[PR #40670] preserves handoff context on the next turn when the first switched turn fails",
     () => {
       const t1 = Thread.ref("failed-first-handoff");
+      const screenshot = ChatFileAttachment.make({
+        type: "file",
+        id: ChatAttachmentId.make("screenshot-12345678-1234-1234-1234-123456789abc"),
+        name: "xyz.txt",
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      });
       return story(
         Story.runningTurn(t1, "analyze bug"),
         Story.emit(Provider.assistantMessage(t1, "ROOT_CAUSE_XYZ")),
         Story.emit(Provider.turnCompleted(t1)),
 
         Story.when(Thread.switchProvider(t1, claudeModel)),
-        Story.when(Thread.send(t1, "fix xyz")),
+        Story.when(Thread.send(t1, "fix xyz", { attachments: [screenshot] })),
         Story.call(codex.unloadThread, { threadId: t1 }),
         Story.succeed(codex.unloadThread),
 
@@ -489,11 +498,32 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
         ),
         Story.runs(t1, ["completed", "failed"]),
 
-        // Retry on Claude still receives the Codex handoff context.
-        Story.when(Thread.send(t1, "retry fix xyz")),
-        Story.turnStarts(t1, /ROOT_CAUSE_XYZ[\s\S]*retry fix xyz/, { provider: claude }),
+        // A wake sends no prompt, so it leaves the context for the next one that does.
+        Story.when(
+          Thread.queue(t1, "Subagent finished", {
+            createdBy: "agent",
+            creationSource: "provider",
+            notification: {
+              source: { kind: "background_task" },
+              outcome: "completed",
+              summary: "Subagent finished",
+            },
+          }),
+        ),
+        Story.turnStarts(t1, /^(?![\s\S]*ROOT_CAUSE_XYZ)/, { provider: claude }),
         Story.emit(Provider.turnCompleted(t1)),
-        Story.runs(t1, ["completed", "failed", "completed"]),
+
+        // Retry on Claude still receives the Codex handoff context, and what the failed turn attached.
+        Story.when(Thread.send(t1, "retry fix xyz")),
+        Story.call(claude.startTurn, {
+          threadId: t1,
+          text: /ROOT_CAUSE_XYZ[\s\S]*retry fix xyz/,
+          attachments: ["xyz.txt"],
+        }),
+        Story.succeed(claude.startTurn),
+        Story.emit(Provider.turnRunning(t1)),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed", "failed", "completed", "completed"]),
       );
     },
   );

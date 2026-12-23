@@ -6905,6 +6905,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                             exitCode: item.exitCode ?? undefined,
                           },
                         ]),
+                        ...(context.projectionRunId === null
+                          ? {}
+                          : { sourceRunId: context.projectionRunId }),
                         detail: item.command,
                       },
                     });
@@ -8459,14 +8462,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     detail: codexNativeSubagentDetail(task),
                     // The detail is the whole wake; Codex buffers no output for it.
                     delivery: "message_text",
-                    notification: backgroundWorkNotification([
-                      {
-                        kind: "subagent",
-                        label: codexNativeSubagentLabel(task),
-                        outcome: input.status,
-                        childThreadId: input.context.subagent.childThreadId,
-                      },
-                    ]),
+                    notification: {
+                      ...backgroundWorkNotification([
+                        {
+                          kind: "subagent",
+                          label: codexNativeSubagentLabel(task),
+                          outcome: input.status,
+                          childThreadId: input.context.subagent.childThreadId,
+                        },
+                      ]),
+                      ...(parent.projectionRunId === null
+                        ? {}
+                        : { sourceRunId: parent.projectionRunId }),
+                    },
                   });
                 }
               }
