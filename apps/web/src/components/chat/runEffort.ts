@@ -17,7 +17,7 @@ import {
 } from "@noli/shared/model";
 
 import {
-  EFFORT_SPARKLE_MIN_RANK,
+  EFFORT_RAINBOW_RANK,
   type EffortRank,
   effortRankForLevels,
   effortRankForName,
@@ -46,7 +46,7 @@ const MAX_BARS = 7;
 /**
  * Maps a reasoning select to a scale: one step per ordinary level, filled up to the current one,
  * with an off level as none filled. Max, Default, Ultra, prompt-injected and workflow levels keep
- * their names. The brain's rank comes from the level's name, so every surface and machine draws a
+ * their names. The meter's rank comes from the level's name, so every surface and machine draws a
  * level alike; a scale with names off the table (an ACP agent's own) spreads by position.
  */
 export function resolveEffortGlyph(descriptor: SelectDescriptor, current: string | null) {
@@ -131,7 +131,7 @@ export function resolveRunEffort(run: EffortRun, entry: ProviderInstanceEntry): 
   };
 }
 
-/** How full the brain draws for a run's level; Default and unreadable levels leave it empty. */
+/** How full the meter draws for a run's level; Default and unreadable levels leave it empty. */
 export function runEffortRank(effort: RunEffort | null): EffortRank {
   if (effort === null) return 0;
   // A scale too short or long for the glyph still has its level's name.
@@ -158,8 +158,8 @@ function rankByName(run: EffortRun): EffortRank {
 type RankedRun = EffortRun & Pick<OrchestrationV2Run, "id">;
 
 /**
- * What the timeline's brains read: each run's rank, the run the Thinking row stands for, and the
- * run that is thinking now, whose brains move.
+ * What the timeline's meters read: each run's rank, the run the Thinking row stands for, and the
+ * run that is thinking now, whose meters move.
  */
 export interface TimelineEffort {
   readonly ranks: ReadonlyMap<RunId, EffortRank>;
@@ -271,20 +271,20 @@ export function createTimelineEffortProjector() {
   };
 }
 
-/** A brain's state as one number, rank plus `LIVE`, so a brain re-renders only when it changes. */
+/** A meter's state as one number, rank plus `LIVE`, so a meter re-renders only when it changes. */
 const LIVE = 8;
 
 export interface TimelineEffortStore {
   readonly subscribe: (listener: () => void) => () => void;
-  readonly brain: (runId: RunId | null | undefined) => number;
+  readonly effortState: (runId: RunId | null | undefined) => number;
   readonly activeRunId: () => RunId | null;
 }
 
-export function brainRank(state: number): EffortRank {
+export function effortStateRank(state: number): EffortRank {
   return (state % LIVE) as EffortRank;
 }
 
-export function brainLive(state: number): boolean {
+export function effortStateLive(state: number): boolean {
   return state >= LIVE;
 }
 
@@ -292,7 +292,7 @@ const EMPTY_EFFORT: TimelineEffort = { ranks: new Map(), activeRunId: null, live
 
 /**
  * The timeline's effort state behind a store. `update` runs in render; `publish` runs after commit
- * and wakes only the brains whose rank or live state changed, not every brain in history.
+ * and notifies every meter, but only those whose rank or live state changed render again.
  */
 export function createTimelineEffortStore() {
   const project = createTimelineEffortProjector();
@@ -306,11 +306,11 @@ export function createTimelineEffortStore() {
         listeners.delete(listener);
       };
     },
-    brain: (runId) => {
+    effortState: (runId) => {
       if (!runId) return 0;
       const rank = current.ranks.get(runId) ?? 0;
-      // Only sparkles move, so a lower brain ignores which run is live.
-      return rank >= EFFORT_SPARKLE_MIN_RANK && runId === current.liveRunId ? rank + LIVE : rank;
+      // Only the rainbow moves, so a lower meter ignores which run is live.
+      return rank === EFFORT_RAINBOW_RANK && runId === current.liveRunId ? rank + LIVE : rank;
     },
     activeRunId: () => current.activeRunId,
   };
@@ -329,6 +329,6 @@ export function createTimelineEffortStore() {
 
 export const EMPTY_EFFORT_STORE: TimelineEffortStore = {
   subscribe: () => () => {},
-  brain: () => 0,
+  effortState: () => 0,
   activeRunId: () => null,
 };

@@ -95,7 +95,7 @@ function columnControls(
 
 const NO_LEVEL_CHOICES = new Set(["default", DEFAULT_VARIANT_CHOICE_ID]);
 
-/** A level's brain rank on any scale; Default leaves it empty. Undefined for a name off the table. */
+/** A level's effort rank on any scale; Default leaves it empty. Undefined for a name off the table. */
 function composerEffortRank(descriptor: SelectDescriptor, level: string | null) {
   if (level === null) return undefined;
   return (
@@ -105,7 +105,7 @@ function composerEffortRank(descriptor: SelectDescriptor, level: string | null) 
 }
 
 /**
- * What the model trigger shows after the model name: a wand for Auto effort, else the effort brain
+ * What the model trigger shows after the model name: a wand for Auto effort, else the effort meter
  * (or the level's name, per the Appearance setting), a bolt for Fast, a workflow icon for
  * Ultracode, and other traits such as a context window.
  */

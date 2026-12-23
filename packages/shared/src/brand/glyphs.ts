@@ -29,7 +29,7 @@ export const STATUS_GLYPHS = {
 
 export type StatusGlyphName = keyof typeof STATUS_GLYPHS;
 
-/** Tool letters for the commonest timeline tool kinds, in braille. Thinking keeps the effort brain. */
+/** Tool letters for the commonest timeline tool kinds, in braille. Thinking keeps the effort meter. */
 export const TOOL_GLYPHS = {
   read: "⠗",
   edit: "⠑",

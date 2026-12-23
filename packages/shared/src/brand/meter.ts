@@ -65,12 +65,12 @@ export function diffStatSplit(
 }
 
 /**
- * The effort picker's stepped meter, one cell per level from off to the top: `⠀ ⣀ ⣤ ⣶ ⣿`, filled
+ * The stepped effort meter, one cell per level from off to the top: `⠀ ⣀ ⣤ ⣶ ⣿`, filled
  * from the bottom row up.
  */
 export const EFFORT_METER_PATTERNS = ["⠀", "⣀", "⣤", "⣶", "⣿"] as const;
 
-/** The meter step for a brain rank (0-6): minimal and low share the bottom row, xhigh and max the full cell. */
+/** The meter step for an effort rank (0-6): minimal and low share the bottom row, xhigh and max the full cell. */
 export function effortMeterStep(rank: number): number {
   return [0, 1, 1, 2, 3, 4, 4][Math.max(0, Math.min(6, rank))]!;
 }

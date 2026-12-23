@@ -20,7 +20,7 @@ describe("resolveEffortGlyph", () => {
 
   it("fills the scale up to the current level and leaves max and workflow levels off it", () => {
     for (const model of [claude, codex]) {
-      // Max owns the rainbow, so Xhigh sparkles, as in old Noli.
+      // Max owns the rainbow, so Xhigh stays below it, as in old Noli.
       expect(resolveEffortGlyph(model, "xhigh")).toEqual({
         count: 4,
         filled: 4,

@@ -582,7 +582,7 @@ function LiveActivityRow({
   iconName?: WorkEntryIconName;
   /** Replaces the named icon. */
   iconNode?: ReactNode;
-  /** The run whose effort a brain shows. */
+  /** The run whose effort the meter shows. */
   runId?: RunId | null | undefined;
   toolIcon?: ToolActivityIcon | undefined;
   failed?: boolean;

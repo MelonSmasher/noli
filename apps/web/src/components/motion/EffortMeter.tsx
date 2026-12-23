@@ -16,21 +16,38 @@ import { cn } from "~/lib/utils";
 
 /**
  * An effort level as a stepped braille meter, filled from the bottom row by rank, in the text
- * colour over unlit dots. The top rank takes the brain's rainbow, one colour phase per row.
+ * colour over unlit dots. The top rank takes a rainbow, one colour phase per row. `still` holds
+ * the reduced-motion frame, for meters that mark finished work.
  */
-export function EffortMeter({ rank, className }: { rank: EffortRank; className?: string }) {
+export function EffortMeter({
+  rank,
+  size,
+  still = false,
+  className,
+  style,
+  ...props
+}: Omit<React.ComponentPropsWithoutRef<"svg">, "height" | "width" | "viewBox"> & {
+  rank: EffortRank;
+  /** Side of the square box the cell is centred in, in pixels; omit to size with `className`. */
+  size?: number;
+  still?: boolean;
+}) {
   const rainbow = rank === EFFORT_RAINBOW_RANK;
+  const animated = rainbow && !still;
   const pattern = EFFORT_METER_PATTERNS[effortMeterStep(rank)] ?? EFFORT_METER_PATTERNS[0];
   const lit = new Set(brailleDots(pattern).map((d) => d.dot));
   return (
     <svg
       aria-hidden
+      {...props}
       viewBox={BRAILLE_CELL.viewBox}
       width={BRAILLE_CELL.width}
       height={BRAILLE_CELL.height}
       fill="currentColor"
-      ref={rainbow ? observeVisibleAnimation : undefined}
-      data-effort-meter={rainbow ? "rainbow" : ""}
+      ref={animated ? observeVisibleAnimation : undefined}
+      data-effort-meter={animated ? "rainbow" : ""}
+      // Inline size: the composer control CSS resizes unsized SVGs.
+      style={size === undefined ? style : { ...style, width: size, height: size }}
       className={cn("h-4 w-2.5 shrink-0", className)}
     >
       {BRAILLE_DOTS.map(({ dot, cx, cy }, slot) => {

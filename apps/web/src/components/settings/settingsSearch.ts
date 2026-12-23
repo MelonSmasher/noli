@@ -457,7 +457,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "effort-display",
     title: msg("Effort display"),
     to: "/settings/appearance",
-    searchTerms: [msg("reasoning effort thinking icon brain wand word label level composer")],
+    searchTerms: [msg("reasoning effort thinking icon bars wand word label level composer")],
   },
   {
     id: "math-rendering",
