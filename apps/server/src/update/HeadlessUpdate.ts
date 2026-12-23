@@ -58,6 +58,8 @@ const OFFER_TTL_MS = 30 * 60 * 1000;
 const OFFER_RETRY_MS = 5 * 60 * 1000;
 /** A folder name `install.sh` accepts as a version. */
 const VERSION_NAME = /^[0-9A-Za-z+-][0-9A-Za-z.+-]*$/;
+/** What follows `.pre-migration-v` in a finished copy; one being written adds `.partial` and more. */
+const COPY_MIGRATION_ID = /^\d+$/;
 const ARCHIVE_SUFFIX = ".tar.gz";
 const DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
 // A first start may migrate a large database before the server answers.
@@ -100,6 +102,7 @@ const UpdateRecovery = Schema.Struct({
   platform: Schema.String,
   /** The previous version's own executable, which still runs when the new one does not. */
   previousExecutable: Schema.String,
+  baseDir: Schema.String,
   databasePath: Schema.String,
   /** The copy the new build took before migrating, or null when it took none in this attempt. */
   backupPath: Schema.NullOr(Schema.String),
@@ -112,18 +115,28 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 function recoveryText(attempt: UpdateAttempt, recovery: UpdateRecovery): string {
   const launchd = recovery.platform === "darwin";
   const database = recovery.databasePath;
+  const dropWal = `       rm -f ${shellQuote(`${database}-wal`)} ${shellQuote(`${database}-shm`)}`;
   const steps = [
     `Stop the service: ${launchd ? "launchctl bootout gui/$(id -u)/codes.noli.server" : "systemctl --user stop noli.service"}`,
     ...(recovery.backupPath === null
-      ? []
+      ? [
+          // The copy may finish, and the migration run, between this message and the stop.
+          [
+            `Look for a database copy that finished since, one dated after ${attempt.startedAt} whose name ends in a number:`,
+            `       TZ=UTC ls -l ${shellQuote(`${database}.pre-migration-v`)}*`,
+            `     If there is none, go to the next step. If there is one, restore it, and stop here if that fails:`,
+            `       cp '<that copy>' ${shellQuote(database)} &&`,
+            dropWal,
+          ].join("\n"),
+        ]
       : [
           [
-            `Restore the database copy taken before Noli ${attempt.to} migrated it:`,
-            `       cp ${shellQuote(recovery.backupPath)} ${shellQuote(database)}`,
-            `       rm -f ${shellQuote(`${database}-wal`)} ${shellQuote(`${database}-shm`)}`,
+            `Restore the database copy taken before Noli ${attempt.to} migrated it, and stop here if that fails:`,
+            `       cp ${shellQuote(recovery.backupPath)} ${shellQuote(database)} &&`,
+            dropWal,
           ].join("\n"),
         ]),
-    `Switch back and restart: ${shellQuote(recovery.previousExecutable)} update --rollback`,
+    `Switch back and restart: ${shellQuote(recovery.previousExecutable)} update --rollback --base-dir ${shellQuote(recovery.baseDir)}`,
   ];
   return [
     attempt.phase === "interrupted"
@@ -131,7 +144,7 @@ function recoveryText(attempt: UpdateAttempt, recovery: UpdateRecovery): string 
       : `Noli ${attempt.to} did not come up healthy after the update from ${attempt.from} (attempt ${attempt.attemptId}).`,
     `Noli did not roll back by itself, because ${attempt.to} may already have migrated your data.`,
     ...(recovery.backupPath === null
-      ? ["No database copy was taken during this update, so there is no database to restore."]
+      ? [`No database copy from this update has finished yet.`]
       : []),
     "",
     `To go back to ${attempt.from}:`,
@@ -432,6 +445,8 @@ export class HeadlessUpdate extends Context.Service<
     ) => Effect.Effect<SwitchResult, HeadlessUpdateError>;
     /** Clears the attempt and returns it, or null when there was none. */
     readonly resolve: Effect.Effect<UpdateAttempt | null, HeadlessUpdateError>;
+    /** For a server that is up: ends the attempt that gave up waiting for it. */
+    readonly settleLateStart: Effect.Effect<void>;
     /**
      * What a paired controller sees on `/api/mesh/update`. Never fails: a server that cannot
      * update itself says why.
@@ -655,7 +670,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     });
     let backupPath: string | null = null;
     for (const name of yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))) {
-      if (!name.startsWith(prefix) || name.endsWith(".partial")) continue;
+      if (!name.startsWith(prefix) || !COPY_MIGRATION_ID.test(name.slice(prefix.length))) continue;
       const candidate = path.join(directory, name);
       const modified = (yield* fs.stat(candidate).pipe(Effect.option)).pipe(
         Option.flatMap((info) => info.mtime),
@@ -666,6 +681,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     return {
       platform,
       previousExecutable: path.join(libDir, attempt.from, "noli"),
+      baseDir: config.baseDir,
       databasePath: config.dbPath,
       backupPath,
     };
@@ -737,6 +753,15 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
       while (!(yield* reportsVersion(version))) yield* Effect.sleep(options.healthInterval);
     }).pipe(Effect.timeoutOption(options.healthTimeout));
     return Option.isSome(reported);
+  });
+
+  /**
+   * The unresolved attempt. One whose version is up after all is over; only a holder of the
+   * update lock removes its file, which may be a newer update's by now.
+   */
+  const openAttempt = Effect.gen(function* () {
+    const attempt = yield* readAttempt;
+    return attempt !== null && (yield* reportsVersion(attempt.to)) ? null : attempt;
   });
 
   /** Records `health_failed` and fails with the steps out of it. */
@@ -820,7 +845,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
 
   const status: HeadlessUpdate["Service"]["status"] = Effect.gen(function* () {
     const version = yield* runningVersion;
-    const attempt = yield* readAttempt;
+    const attempt = yield* openAttempt;
     const previous = yield* previousVersion((yield* readCurrent) ?? version, attempt);
     const unresolvedError = attempt === null ? null : yield* unresolved(attempt);
     return { libDir, version, attempt, unresolved: unresolvedError, previous };
@@ -853,11 +878,12 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     onStep: (step: UpdateStep) => Effect.Effect<void>,
   ) {
     // An unresolved attempt comes first: after a failed swap `current` is the new version.
-    const existing = yield* readAttempt;
+    const existing = yield* openAttempt;
     if (existing !== null) {
       const blocked = yield* unresolved(existing);
       return yield* blocked;
     }
+    yield* clearAttempt;
     const current = yield* readCurrent;
     if (current !== from) {
       return yield* new HeadlessUpdateNotCurrentError({ version: from, current });
@@ -977,13 +1003,15 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
   });
 
   const resolve: HeadlessUpdate["Service"]["resolve"] = Effect.gen(function* () {
-    yield* runningVersion;
+    const running = yield* runningVersion;
     // An unreadable attempt is still the user's to clear.
-    const attempt = yield* readAttempt.pipe(
+    const attempt = readAttempt.pipe(
       Effect.catchTags({ HeadlessUpdateFileError: () => Effect.succeed(null) }),
     );
-    yield* clearAttempt;
-    return attempt;
+    return yield* withLock(
+      running,
+      Effect.tap(attempt, () => clearAttempt),
+    );
   }).pipe(Effect.withSpan("HeadlessUpdate.resolve"));
 
   let offerCache: { readonly until: number; readonly offer: UpdateOffer | null } | undefined;
@@ -1013,20 +1041,52 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     Effect.map((offer) => (offer?.payload ? { offer: { version: offer.version } } : {})),
   );
 
+  const storedAttempt = fs
+    .readFileString(attemptPath)
+    .pipe(Effect.option, Effect.map(Option.flatMap(decodeAttemptOption)));
+  const hasEnded = ({ phase, pid }: UpdateAttempt) =>
+    phase === "health_failed" || phase === "interrupted" || !isProcessAlive(pid);
+
   /**
-   * The running or unresolved update, read without rewriting the attempt file. An update this
-   * server started that ended before switching versions reads as `failed`.
+   * Finishes an ended attempt for the version this server runs, as its own updater would have.
+   * Left on disk, it would come back with its database copy, by then old, the next time the
+   * server is down.
    */
-  const progress = Effect.gen(function* () {
-    const text = yield* fs.readFileString(attemptPath).pipe(Effect.option);
-    const attempt = Option.flatMap(text, decodeAttemptOption);
+  const settleLateStart: HeadlessUpdate["Service"]["settleLateStart"] = Effect.gen(function* () {
+    const running = yield* runningVersion;
+    const over = storedAttempt.pipe(
+      Effect.map(Option.filter((attempt) => hasEnded(attempt) && attempt.to === running)),
+    );
+    if (Option.isNone(yield* over)) return;
+    yield* withLock(
+      running,
+      Effect.gen(function* () {
+        const attempt = yield* over;
+        if (Option.isNone(attempt)) return;
+        yield* clearAttempt;
+        // `install.sh` may have switched to another version that waits for a restart.
+        if ((yield* readCurrent) !== running) return;
+        yield* prune([attempt.value.from, attempt.value.to]);
+      }),
+    );
+  }).pipe(Effect.ignore, Effect.withSpan("HeadlessUpdate.settleLateStart"));
+
+  /**
+   * The running or unresolved update. An update this server started that ended before switching
+   * versions reads as `failed`.
+   */
+  const progress = Effect.fnUntraced(function* (running: string) {
+    const attempt = yield* storedAttempt;
     if (Option.isSome(attempt)) {
-      requested = undefined;
-      const { phase, to, pid } = attempt.value;
-      const settled = phase === "health_failed" || phase === "interrupted";
-      return { phase: settled || isProcessAlive(pid) ? phase : "interrupted", to };
+      const { phase, to } = attempt.value;
+      const ended = hasEnded(attempt.value);
+      if (!ended || to !== running) {
+        requested = undefined;
+        return { phase: ended && phase !== "health_failed" ? "interrupted" : phase, to };
+      }
     }
-    const holder = yield* lockHolder;
+    // This server holds the lock only to settle an ended attempt; an update is its own process.
+    const holder = Option.filter(yield* lockHolder, (lock) => lock.pid !== process.pid);
     if (Option.isSome(holder)) {
       if (requested !== undefined) requested.locked = true;
       return { phase: "downloading", to: holder.value.to };
@@ -1108,7 +1168,8 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
           : "not_installed",
       );
     }
-    const attempt = yield* progress;
+    yield* settleLateStart;
+    const attempt = yield* progress(running.success);
     if (attempt !== null && attempt.phase !== "failed") {
       const status: MeshUpdateStatus = { ...base, canUpdate: true, attempt };
       return meshUpdateRunning(status) ? status : { ...(yield* cannot("unresolved")), attempt };
@@ -1132,6 +1193,8 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     release: string,
   ) {
     const noli = path.join(currentLink, "noli");
+    // The job does not inherit a NOLI_HOME set only on the service.
+    const homeArgs = ["--base-dir", config.baseDir];
     if (platform !== "darwin") {
       return {
         command: "systemd-run",
@@ -1146,6 +1209,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
           "--yes",
           "--release",
           release,
+          ...homeArgs,
         ],
       };
     }
@@ -1171,7 +1235,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
           plistPath,
           UserService.renderLaunchdJob({
             label,
-            programArguments: [noli, "update", "--yes", "--release", release],
+            programArguments: [noli, "update", "--yes", "--release", release, ...homeArgs],
             environmentPath: environment.PATH ?? "/usr/bin:/bin",
             logPath: path.join(homeDir, "Library", "Logs", "codes.noli.update.log"),
           }),
@@ -1227,6 +1291,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     install,
     rollback,
     resolve,
+    settleLateStart,
     meshStatus,
     startDetached,
   });
