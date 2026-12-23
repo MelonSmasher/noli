@@ -16,6 +16,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import {
+  cancelledRosterTaskWork,
   cancelledTurnItemWork,
   delegatedDeliveryFailedBeforePrompt,
   delegatedDeliveryStartRetry,
@@ -107,6 +108,48 @@ it("lists each native child once across unfinished restarts, including pre-upgra
   }
   const { work } = restartContinuationNote(runs.at(-1)!, runs, [], []);
   assert.deepEqual(work, [...runs[0]!.restartCancelledBackgroundWork!, shell]);
+});
+
+it("offers to resume a Claude subagent only to the session that can reach it", () => {
+  const item = {
+    type: "subagent",
+    origin: "provider_native",
+    id: TurnItemId.make("item:reviewer"),
+    title: "Reviewer",
+    nativeItemRef: {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      nativeId: "agent-1",
+      strength: "strong",
+    },
+  } as OrchestrationV2TurnItem;
+  assert.equal(
+    cancelledTurnItemWork(item)?.label,
+    "Reviewer (id agent-1; resume it with SendMessage to 'agent-1')",
+  );
+  assert.equal(cancelledTurnItemWork(item, undefined, false)?.label, "Reviewer (id agent-1)");
+});
+
+it("reports a subagent's own task as finished once it ended, not as the subagent's loss", () => {
+  const nested = {
+    taskId: "lint",
+    kind: "command" as const,
+    description: "Lint",
+    parentTaskId: "agent-1",
+  };
+  assert.deepEqual(cancelledRosterTaskWork(nested), {
+    kind: "subagent",
+    label: "Lint (subagent agent-1)",
+    id: "agent-1",
+  });
+  assert.deepEqual(
+    cancelledRosterTaskWork({ ...nested, finished: { outputFile: "/tmp/lint.output" } }),
+    {
+      kind: "shell",
+      label: "Lint (its output is in /tmp/lint.output)",
+      id: "lint",
+      finished: true,
+    },
+  );
 });
 
 it("counts a prompted mid-turn or chained continuation as delivering the note", () => {

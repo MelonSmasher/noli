@@ -11,6 +11,7 @@ import {
   type OrchestrationV2PromptSuggestion,
   type OrchestrationV2RestartCancelledBackgroundWork as Work,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
@@ -182,6 +183,8 @@ const lostWorkItemTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [
   ...releasedToolCallTypes,
   "subagent",
 ];
+/** Whether the turn a conversation moved to resumes the session whose work the move ended. */
+type MovedWork = "session_resumes" | "session_replaced";
 const lostTurnItemStatuses: ReadonlyArray<OrchestrationV2TurnItem["status"]> = [
   "interrupted",
   "failed",
@@ -307,6 +310,13 @@ export interface ProviderSessionManagerV2Shape {
     readonly detail?: string;
     readonly revokeMcpCredential?: boolean;
     readonly handoffProviderThread?: OrchestrationV2ProviderThread;
+    /**
+     * A replacement waits for this detach, so everything the thread runs here ends, and the detach
+     * fails when that cannot be confirmed.
+     */
+    readonly confirmClosed?: true;
+    /** Records what the detach ended for the thread's next turn. */
+    readonly movedWork?: MovedWork;
   }) => Effect.Effect<void, ProviderSessionManagerV2Error>;
   /**
    * Holds the session busy for the run's turn while `effect` runs, so a start still waiting on
@@ -1324,7 +1334,9 @@ export const layerWithOptions = (
         function* (input: {
           readonly entry: LiveSessionEntry;
           readonly reason: ProviderSessionReleaseReason;
-          readonly detachedThreadId?: ThreadId;
+          readonly threadIds: Iterable<ThreadId>;
+          readonly movedWork?: MovedWork | undefined;
+          readonly movedProviderThreadId?: ProviderThreadId | undefined;
         }) {
           if (
             input.reason === "server_shutdown" ||
@@ -1334,29 +1346,33 @@ export const layerWithOptions = (
           }
           const providerSessionId = input.entry.runtime.providerSessionId;
           const released = [];
-          for (const threadId of releasedThreadIds(input)) {
+          const notesLostWork = input.reason === "runtime_error" || input.movedWork !== undefined;
+          for (const threadId of input.threadIds) {
             const projection = yield* projectionStore.getThreadRecords(threadId, [
               "providerThreads",
             ]);
             const sessionThreads = projection.providerThreads.filter(
-              (providerThread) => providerThread.providerSessionId === providerSessionId,
+              (providerThread) =>
+                providerThread.providerSessionId === providerSessionId ||
+                // The move has already bound this row to the next session.
+                providerThread.id === input.movedProviderThreadId,
             );
             // Read before subscribers fail: a run's consumer may end this work first.
             const openItems =
-              input.reason === "runtime_error" && sessionThreads.length > 0
+              notesLostWork && sessionThreads.length > 0
                 ? (yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
                     turnItemTypes: lostWorkItemTypes,
                     turnItemStatuses: activeTurnItemStatuses,
                   })).turnItems
                 : [];
             for (const providerThread of sessionThreads) {
-              const noteLostWork =
-                input.reason === "runtime_error" && providerThread.ownerNodeId === null;
+              const noteLostWork = notesLostWork && providerThread.ownerNodeId === null;
               released.push({
                 threadId,
                 providerSessionId,
                 providerThreadId: providerThread.id,
                 driver: providerThread.driver,
+                movedWork: input.movedWork,
                 taskIds: new Set(
                   (providerThread.pendingBackgroundTasks ?? []).map((task) => task.taskId),
                 ),
@@ -1609,10 +1625,15 @@ export const layerWithOptions = (
         function* (
           released: Pick<
             ReleasedProviderThread,
-            "threadId" | "providerSessionId" | "providerThreadId" | "lostTasks" | "lostItems"
+            | "threadId"
+            | "providerSessionId"
+            | "providerThreadId"
+            | "lostTasks"
+            | "lostItems"
+            | "movedWork"
           >,
         ) {
-          const { threadId, providerSessionId, lostTasks, lostItems } = released;
+          const { threadId, providerSessionId, lostTasks, lostItems, movedWork } = released;
           if (lostTasks.length === 0 && lostItems.length === 0) return;
           const { runs, turnItems } = yield* projectionStore.getThreadRecords(
             threadId,
@@ -1627,7 +1648,9 @@ export const layerWithOptions = (
               work: cancelledRosterTaskWork(task),
             })),
             ...turnItems.flatMap((item) => {
-              const work = lostItemIds.has(item.id) ? cancelledTurnItemWork(item) : undefined;
+              const work = lostItemIds.has(item.id)
+                ? cancelledTurnItemWork(item, undefined, movedWork !== "session_replaced")
+                : undefined;
               const providerThreadId = awaitingProviderThreadId(item, runs);
               return work === undefined || providerThreadId == null
                 ? []
@@ -1639,7 +1662,7 @@ export const layerWithOptions = (
             const run = latestStartedRun(runs, providerThreadId);
             if (run === undefined) continue;
             const entry = workByRun.get(run.id) ?? { run, work: [] };
-            entry.work.push(work);
+            entry.work.push(movedWork === undefined ? work : { ...work, moved: true });
             workByRun.set(run.id, entry);
           }
           if (workByRun.size === 0) return;
@@ -1662,6 +1685,8 @@ export const layerWithOptions = (
                 ),
               },
             });
+            // The turn the conversation moved to tells the agent; nothing else has to wake it.
+            if (movedWork !== undefined) continue;
             effects.push({
               id: `effect:restart-continuation:${run.id}`,
               commandId: CommandId.make(`command:provider-exit-continuation:${run.id}`),
@@ -1756,6 +1781,28 @@ export const layerWithOptions = (
             ),
           );
 
+      // Sessions out of the live map whose process may still run; each tells whether it closed.
+      const closingSessions = new Map<string, Deferred.Deferred<boolean>>();
+      // Another release, such as after a crash, can take the session from the one a replacement
+      // waits for; its process counts until it is gone all the same.
+      const confirmClosedElsewhere = Effect.fn("ProviderSessionManager.confirmClosedElsewhere")(
+        function* (providerSessionId: ProviderSessionId) {
+          const closing = closingSessions.get(sessionKey(providerSessionId));
+          if (closing === undefined) return;
+          const closed = yield* Deferred.await(closing).pipe(
+            Effect.timeoutOption(RELEASE_SCOPE_CLOSE_TIMEOUT_MS),
+          );
+          if (Option.isSome(closed) && closed.value) return;
+          return yield* new ProviderSessionReleaseError({
+            providerSessionId,
+            reason: "manual_shutdown",
+            cause: Option.isNone(closed)
+              ? "The session is still closing."
+              : "The session did not close.",
+          });
+        },
+      );
+
       // A request the event pump is persisting for this runtime lands before
       // the cutoff, and once the entry is gone the pump persists no more for
       // it.
@@ -1804,6 +1851,7 @@ export const layerWithOptions = (
                 }
                 const updated = new Map(current);
                 updated.delete(key);
+                closingSessions.set(key, Deferred.makeUnsafe<boolean>());
                 return ["removed", updated] as const;
               }),
               DateTime.now,
@@ -1825,8 +1873,10 @@ export const layerWithOptions = (
       const closeScopeWithin = Effect.fn("ProviderSessionManager.closeScopeWithin")(function* (
         scope: Scope.Closeable,
         annotations: { readonly providerSessionId?: ProviderSessionId; readonly reason: string },
+        onClosed: (exit: Exit.Exit<void>) => Effect.Effect<void> = () => Effect.void,
       ) {
         const closeFiber = yield* Scope.close(scope, Exit.void).pipe(
+          Effect.onExit(onClosed),
           Effect.exit,
           Effect.forkDetach({ startImmediately: true }),
         );
@@ -1867,14 +1917,23 @@ export const layerWithOptions = (
         readonly keepIf?: Effect.Effect<boolean>;
         readonly gracefulSubscribers?: boolean;
         readonly eventStreamCause?: Cause.Cause<ProviderAdapter.ProviderAdapterError>;
+        /** Fails when the session's process is not confirmed gone in time. */
+        readonly confirmClosed?: boolean;
+        readonly movedWork?: MovedWork | undefined;
+        readonly movedProviderThreadId?: ProviderThreadId | undefined;
       }) =>
         Effect.acquireUseRelease(
           removeLiveEntry(input),
           ([entry, releasedAt]) =>
             Option.match(entry, {
-              onNone: () => Effect.void,
+              onNone: () =>
+                input.confirmClosed === true
+                  ? confirmClosedElsewhere(input.providerSessionId)
+                  : Effect.void,
               onSome: (entry) =>
                 Effect.gen(function* () {
+                  const key = sessionKey(input.providerSessionId);
+                  const closed = closingSessions.get(key);
                   const detachedThread =
                     input.detachedThreadId === undefined
                       ? {}
@@ -1882,7 +1941,9 @@ export const layerWithOptions = (
                   const releasedProviderThreads = yield* readReleasedProviderThreads({
                     entry,
                     reason: input.reason,
-                    ...detachedThread,
+                    threadIds: releasedThreadIds({ entry, ...detachedThread }),
+                    movedWork: input.movedWork,
+                    movedProviderThreadId: input.movedProviderThreadId,
                   });
                   if (input.cancelIdleFiber !== false) {
                     yield* cancelIdleFiber(entry.idleFiber);
@@ -1908,10 +1969,16 @@ export const layerWithOptions = (
                       input.detachedThreadId,
                     );
                   }
-                  const closeExit = yield* closeScopeWithin(entry.scope, {
-                    providerSessionId: input.providerSessionId,
-                    reason: input.reason,
-                  });
+                  const closeExit = yield* closeScopeWithin(
+                    entry.scope,
+                    { providerSessionId: input.providerSessionId, reason: input.reason },
+                    (exit) =>
+                      Effect.suspend(() => {
+                        if (closed === undefined) return Effect.void;
+                        if (closingSessions.get(key) === closed) closingSessions.delete(key);
+                        return Effect.asVoid(Deferred.succeed(closed, Exit.isSuccess(exit)));
+                      }),
+                  );
                   const records = {
                     entry,
                     reason: input.reason,
@@ -1927,6 +1994,13 @@ export const layerWithOptions = (
                   }
                   if (Option.isSome(closeExit) && Exit.isFailure(closeExit.value)) {
                     return yield* Effect.failCause(closeExit.value.cause);
+                  }
+                  if (Option.isNone(closeExit) && input.confirmClosed === true) {
+                    return yield* new ProviderSessionReleaseError({
+                      providerSessionId: input.providerSessionId,
+                      reason: input.reason,
+                      cause: "The session is still closing.",
+                    });
                   }
                 }).pipe(
                   withMetrics({
@@ -2539,6 +2613,17 @@ export const layerWithOptions = (
         (effect) => effect.pipe(Effect.orElseSucceed(() => undefined)),
       );
 
+      // A failed probe cannot confirm that the work ended.
+      const threadRunsWork = (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        providerThread: OrchestrationV2ProviderThread,
+      ) =>
+        runtime.hasPendingBackgroundWorkForThread === undefined
+          ? Effect.succeed(false)
+          : runtime
+              .hasPendingBackgroundWorkForThread(providerThread)
+              .pipe(Effect.catchCause(() => Effect.succeed(true)));
+
       // The projection includes native children owned by other app threads;
       // lock each owner so an attached child stays loaded and later attaches wait.
       const unloadUnattachedProviderThreads = Effect.fn(
@@ -2549,12 +2634,18 @@ export const layerWithOptions = (
         readonly runtime: ProviderAdapter.ProviderAdapterSessionRuntime;
         readonly unloadThread: ProviderAdapter.ProviderAdapterSessionRuntime["unloadThread"];
         readonly providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>;
-        /** Unloading kills background terminals, so a handoff keeps a busy child loaded. */
-        readonly keepWithPendingWork: boolean;
+        /** Unloading kills background terminals, so an idle unload keeps a busy child loaded. */
+        readonly keepBusyChildren?: true;
+        /** Ends this thread's own native threads too, though it is still attached. */
+        readonly includeAttached?: true;
+        /** Threads a replacement waits for: the unload fails when one of them stays loaded. */
+        readonly confirmUnloaded?: ReadonlySet<ProviderThreadId>;
       }) {
         const unloadThread = input.unloadThread;
         if (unloadThread === undefined) return;
         const key = sessionKey(input.providerSessionId);
+        // Every thread gets its unload; one that must end and stays loaded fails the whole at the end.
+        const stillLoaded: Array<Cause.Cause<unknown>> = [];
         for (const providerThread of input.providerThreads) {
           if (providerThread.nativeThreadRef === null) continue;
           const ownerThreadId = providerThread.appThreadId ?? input.threadId;
@@ -2565,27 +2656,31 @@ export const layerWithOptions = (
             }),
             Effect.gen(function* () {
               const entry = (yield* Ref.get(sessions)).get(key);
-              if (entry?.runtime !== input.runtime || entry.attachedThreadIds.has(ownerThreadId)) {
-                return;
-              }
               if (
-                input.keepWithPendingWork &&
-                (providerThread.ownerNodeId !== null || ownerThreadId !== input.threadId) &&
-                entry.runtime.hasPendingBackgroundWorkForThread !== undefined &&
-                (yield* entry.runtime
-                  .hasPendingBackgroundWorkForThread(providerThread)
-                  .pipe(Effect.orElseSucceed(() => true)))
+                entry?.runtime !== input.runtime ||
+                (entry.attachedThreadIds.has(ownerThreadId) &&
+                  !(input.includeAttached === true && ownerThreadId === input.threadId))
               ) {
                 return;
               }
+              if (
+                input.keepBusyChildren === true &&
+                (providerThread.ownerNodeId !== null || ownerThreadId !== input.threadId) &&
+                (yield* threadRunsWork(entry.runtime, providerThread))
+              ) {
+                return;
+              }
+              const mustEnd = input.confirmUnloaded?.has(providerThread.id) === true;
               // An unattached child has no idle unload of its own, so archive a delivered one here.
               const archive = (yield* delegatedChildArchive(ownerThreadId)) === "ready";
               // Every parent detach walks every child it ever had; an archived one is done.
               if (archive && entry.runtime.isThreadArchived?.(providerThread) === true) return;
               const unload = (archiveThread: boolean) =>
-                unloadThread({ providerThread, archive: archiveThread }).pipe(
-                  Effect.timeout(UNLOAD_THREAD_TIMEOUT_MS),
-                );
+                unloadThread({
+                  providerThread,
+                  archive: archiveThread,
+                  ...(mustEnd ? { awaitClosed: true } : {}),
+                }).pipe(Effect.timeout(UNLOAD_THREAD_TIMEOUT_MS));
               yield* unload(archive).pipe(
                 Effect.catch((cause) =>
                   archive
@@ -2597,7 +2692,7 @@ export const layerWithOptions = (
                       }).pipe(Effect.andThen(unload(false)))
                     : Effect.fail(cause),
                 ),
-                Effect.catchCause((cause) =>
+                Effect.tapCause((cause) =>
                   Effect.logWarning("orchestration-v2.driver-session.detach-unload-failed", {
                     providerSessionId: input.providerSessionId,
                     threadId: ownerThreadId,
@@ -2605,9 +2700,50 @@ export const layerWithOptions = (
                     cause,
                   }),
                 ),
+                Effect.catchCause((cause) =>
+                  Effect.sync(() => {
+                    if (mustEnd) stillLoaded.push(cause);
+                  }),
+                ),
               );
             }),
           );
+        }
+        const [cause] = stillLoaded;
+        if (cause !== undefined) {
+          return yield* new ProviderSessionReleaseError({
+            providerSessionId: input.providerSessionId,
+            reason: "manual_shutdown",
+            cause,
+          });
+        }
+      });
+
+      // As Stop does: a settled turn's subagents run on threads of their own, which only the turn
+      // that started them still reaches.
+      const endSettledWork = Effect.fn("ProviderSessionManager.endSettledWork")(function* (input: {
+        readonly runtime: ProviderAdapter.ProviderAdapterSessionRuntime;
+        readonly providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>;
+        readonly providerTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+        readonly busy: ReadonlySet<ProviderThreadId>;
+      }) {
+        const { runtime } = input;
+        for (const providerThread of input.providerThreads) {
+          const turn = input.providerTurns
+            .filter((candidate) => candidate.providerThreadId === providerThread.id)
+            .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+          if (
+            turn === undefined ||
+            turn.status === "running" ||
+            providerThread.ownerNodeId !== null ||
+            !input.busy.has(providerThread.id)
+          )
+            continue;
+          yield* runtime.interruptTurn({
+            providerThread,
+            providerTurnId: turn.id,
+            requestRuntimeRestart: true,
+          });
         }
       });
 
@@ -2771,8 +2907,8 @@ export const layerWithOptions = (
                     providerThread.providerSessionId === input.providerSessionId &&
                     (providerThread.appThreadId ?? input.threadId) !== input.threadId,
                 ),
-                keepWithPendingWork: true,
-              });
+                keepBusyChildren: true,
+              }).pipe(Effect.ignore);
             }
           }
           if (outcome === "retry") return "retry";
@@ -3403,6 +3539,7 @@ export const layerWithOptions = (
                 providerThreadId: nativeEvent.providerThreadId,
                 lostTasks: nativeEvent.tasks,
                 lostItems: [],
+                movedWork: undefined,
               }).pipe(
                 Effect.mapError(
                   (cause) =>
@@ -4117,20 +4254,50 @@ export const layerWithOptions = (
             const key = sessionKey(input.providerSessionId);
             const currentEntry = (yield* Ref.get(sessions)).get(key);
             let detachedProviderThreads: ReadonlyArray<OrchestrationV2ProviderThread> = [];
+            const busyBefore = new Set<ProviderThreadId>();
+            const movedProviderThreadId = input.handoffProviderThread?.id;
+            // The process goes on serving other threads, so nothing else ends this thread's records.
+            const movedFromShared =
+              currentEntry?.supportsMultipleProviderThreads === true && input.confirmClosed === true
+                ? yield* readReleasedProviderThreads({
+                    entry: currentEntry,
+                    reason: "manual_shutdown",
+                    threadIds: [input.threadId],
+                    movedWork: input.movedWork,
+                    movedProviderThreadId,
+                  })
+                : [];
             if (currentEntry?.supportsMultipleProviderThreads === true) {
-              const projection = yield* Effect.option(
-                projectionStore.getThreadRecords(input.threadId, [
-                  "providerThreads",
-                  "providerTurns",
-                ]),
-              );
+              const records = projectionStore.getThreadRecords(input.threadId, [
+                "providerThreads",
+                "providerTurns",
+              ]);
+              // Without them nothing says which subagents a replacement would start beside.
+              const projection =
+                input.confirmClosed === true
+                  ? Option.some(yield* records)
+                  : yield* Effect.option(records);
               if (Option.isSome(projection)) {
+                const handoffThread = input.handoffProviderThread;
                 const providerThreads = new Map(
-                  projection.value.providerThreads
+                  [
+                    ...projection.value.providerThreads.filter(
+                      (thread) => thread.id !== movedProviderThreadId,
+                    ),
+                    // The move has already bound this row to the next session.
+                    ...(handoffThread === undefined ? [] : [handoffThread]),
+                  ]
                     .filter((thread) => thread.providerSessionId === input.providerSessionId)
                     .map((thread) => [thread.id, thread] as const),
                 );
                 detachedProviderThreads = [...providerThreads.values()];
+                // Read first: an interrupt that times out drops a subagent that still runs.
+                for (const providerThread of input.confirmClosed === true
+                  ? detachedProviderThreads
+                  : []) {
+                  if (yield* threadRunsWork(currentEntry.runtime, providerThread))
+                    busyBefore.add(providerThread.id);
+                }
                 const activeTurns = projection.value.providerTurns.filter(
                   (turn) => turn.status === "running" && providerThreads.has(turn.providerThreadId),
                 );
@@ -4157,24 +4324,64 @@ export const layerWithOptions = (
                       ),
                   { concurrency: 1, discard: true },
                 );
+                if (input.confirmClosed === true) {
+                  yield* endSettledWork({
+                    runtime: currentEntry.exposedRuntime,
+                    providerThreads: detachedProviderThreads,
+                    providerTurns: projection.value.providerTurns,
+                    busy: busyBefore,
+                  });
+                }
               }
             }
             const handoff = input.handoffProviderThread;
+            const unloadOthers = (
+              entry: Pick<LiveSessionEntry, "runtime" | "exposedRuntime">,
+              options?: { readonly includeAttached: true },
+            ) =>
+              unloadUnattachedProviderThreads({
+                ...options,
+                providerSessionId: input.providerSessionId,
+                threadId: input.threadId,
+                runtime: entry.runtime,
+                unloadThread: entry.exposedRuntime.unloadThread,
+                providerThreads: detachedProviderThreads.filter(
+                  (providerThread) => providerThread.id !== handoff?.id,
+                ),
+                confirmUnloaded: busyBefore,
+              });
+            const writeEnded = DateTime.now.pipe(
+              Effect.flatMap((now) => writeReleasedBackgroundWorkEvents(movedFromShared, now)),
+            );
             // Keep the source attached until it confirms release so a retry can still find it.
             if (handoff?.nativeThreadRef != null) {
-              yield* threadAttachment.withLock(
-                threadAttachmentKey(input),
-                Effect.gen(function* () {
-                  const entry = (yield* Ref.get(sessions)).get(key);
-                  if (!entry?.supportsMultipleProviderThreads) return;
-                  const unloadThread = entry.exposedRuntime.unloadThread;
-                  if (unloadThread !== undefined) {
-                    yield* unloadThread({ providerThread: handoff, awaitClosed: true }).pipe(
-                      Effect.timeout(UNLOAD_THREAD_TIMEOUT_MS),
-                    );
-                  }
-                }),
-              );
+              yield* threadAttachment
+                .withLock(
+                  threadAttachmentKey(input),
+                  Effect.gen(function* () {
+                    const entry = (yield* Ref.get(sessions)).get(key);
+                    if (!entry?.supportsMultipleProviderThreads) return;
+                    const unloadThread = entry.exposedRuntime.unloadThread;
+                    if (unloadThread !== undefined) {
+                      yield* unloadThread({ providerThread: handoff, awaitClosed: true }).pipe(
+                        Effect.timeout(UNLOAD_THREAD_TIMEOUT_MS),
+                      );
+                    }
+                  }),
+                )
+                .pipe(
+                  Effect.tapCause(() =>
+                    currentEntry === undefined
+                      ? Effect.void
+                      : // The move has failed, and nothing detaches this session again.
+                        unloadOthers(currentEntry, { includeAttached: true }).pipe(
+                          Effect.ignore,
+                          Effect.andThen(
+                            writeEnded.pipe(logReleaseFailure(input.providerSessionId)),
+                          ),
+                        ),
+                  ),
+                );
             }
             // Detaching ends the gateway routes this attachment's credential holds, even when a
             // shared provider keeps it. A detach of an attachment already gone touches nothing, so
@@ -4260,6 +4467,8 @@ export const layerWithOptions = (
               yield* clearMcpSession(input.threadId);
             }
             if (Option.isNone(detachResult)) {
+              if (input.confirmClosed === true)
+                yield* confirmClosedElsewhere(input.providerSessionId);
               return;
             }
             const detached = detachResult.value.entry;
@@ -4272,20 +4481,18 @@ export const layerWithOptions = (
                 reason: "manual_shutdown",
                 ...(input.detail === undefined ? {} : { detail: input.detail }),
                 detachedThreadId: input.threadId,
+                confirmClosed: input.confirmClosed === true,
+                movedWork: input.movedWork,
+                movedProviderThreadId,
               });
               return;
             }
             if (detached.supportsMultipleProviderThreads) {
-              yield* unloadUnattachedProviderThreads({
-                providerSessionId: input.providerSessionId,
-                threadId: input.threadId,
-                runtime: detached.runtime,
-                unloadThread: detached.exposedRuntime.unloadThread,
-                providerThreads: detachedProviderThreads.filter(
-                  (providerThread) => providerThread.id !== handoff?.id,
-                ),
-                keepWithPendingWork: handoff !== undefined,
-              });
+              yield* unloadOthers(detached).pipe(
+                // The thread is detached already, so nobody writes these after a failed unload.
+                Effect.tapCause(() => writeEnded.pipe(logReleaseFailure(input.providerSessionId))),
+              );
+              yield* writeEnded;
             }
             yield* scheduleIdleRelease(input.providerSessionId);
           },

@@ -15,6 +15,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ProviderFailureReason,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2RunFallback,
   type OrchestrationV2ThreadProjection,
@@ -30,6 +31,7 @@ import {
   latestRootProviderFailure,
   movedByFallback,
 } from "@noli/shared/orchestrationV2ThreadError";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { isActiveRun } from "./CommandPolicy.ts";
@@ -186,6 +188,45 @@ export const fallbackSource = (
   const stalled = reason === "auth" ? previous : previous + 1;
   if (stalled > ORCHESTRATION_V2_MAX_STALLED_FALLBACKS || !resendable(message, run)) return null;
   return { run, reason, message, count, mode: "resend", stalled };
+};
+
+/** How long a move waits for a command the agent is waiting for. */
+const AWAITED_COMMAND_GRACE_MS = 2 * 60_000;
+
+/**
+ * How much longer the failed run's move waits, counted from when that run ended. Agents, monitors,
+ * timers and commands nobody waits for hold nothing: they may never end, and the account that runs
+ * them is spent.
+ */
+export const awaitedCommandWaitMs = (input: {
+  readonly failed: Pick<
+    OrchestrationV2Run,
+    "providerInstanceId" | "providerThreadId" | "completedAt"
+  >;
+  readonly providerThreads: ReadonlyArray<
+    Pick<OrchestrationV2ProviderThread, "providerInstanceId" | "pendingBackgroundTasks">
+  >;
+  readonly openItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly nowMs: number;
+}): number => {
+  const { failed, providerThreads, openItems, nowMs } = input;
+  const awaited =
+    providerThreads.some(
+      (row) =>
+        row.providerInstanceId === failed.providerInstanceId &&
+        row.pendingBackgroundTasks?.some(
+          (task) => task.kind === "command" && task.awaited === true && task.finished === undefined,
+        ),
+    ) ||
+    openItems.some(
+      (item) =>
+        item.type === "command_execution" &&
+        item.providerThreadId === failed.providerThreadId &&
+        item.monitor !== true &&
+        item.completionWake === "always",
+    );
+  if (!awaited || failed.completedAt === null) return 0;
+  return Math.max(0, DateTime.toEpochMillis(failed.completedAt) + AWAITED_COMMAND_GRACE_MS - nowMs);
 };
 
 export interface FallbackTarget {

@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind, ProviderInstanceId, ScheduledTaskId } from "@noli/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  type ThreadId,
+} from "@noli/contracts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 
 describe("Spec: Provider Switch & Context Handoff", () => {
@@ -127,6 +133,181 @@ describe("Spec: Provider Switch & Context Handoff", () => {
     },
   );
 
+  describe("moves while the old session still runs background work", () => {
+    const perThread = { sessions: { supportsMultipleProviderThreadsPerSession: false } } as const;
+    const moving = Story.make({
+      name: "provider-switch-busy-session",
+      defaultModel: claudeModel,
+      providers: {
+        claude: {
+          driver: "claudeAgent",
+          continuationKey: "claude:shared-home",
+          capabilities: perThread,
+          backgroundTasksEndWithProcess: true,
+          hasPendingBackgroundWork: Effect.succeed(true),
+        },
+        claudeWork: {
+          driver: "claudeAgent",
+          continuationKey: "claude:shared-home",
+          capabilities: perThread,
+        },
+        codex: { driver: "codex" },
+      },
+    });
+    const workModel = { ...claudeModel, instanceId: ProviderInstanceId.make("claudeWork") };
+    const busyTurn = (threadId: ThreadId) => [
+      Story.runningTurn(threadId, "build and watch"),
+      Story.emit(
+        Provider.backgroundTasks(threadId, [
+          { taskId: "build", kind: "command", description: "npm run build", awaited: true },
+          { taskId: "deploy", kind: "monitor", description: "watch the deploy" },
+          {
+            taskId: "review",
+            kind: "background_task",
+            description: "Review the diff",
+            finished: { outputFile: "/tmp/tasks/review.output" },
+          },
+        ]),
+      ),
+      Story.emit(Provider.turnCompleted(threadId)),
+    ];
+    const told =
+      /moved to another account or model[\s\S]*shell: npm run build[\s\S]*monitor: watch the deploy[\s\S]*had ended by itself[\s\S]*Review the diff \(its output is in \/tmp\/tasks\/review\.output\)[\s\S]*go on/;
+    const nothingListed = (threadId: ThreadId) =>
+      Story.projection(threadId, (p) => {
+        assert.deepEqual(
+          p.providerThreads.flatMap((thread) => thread.pendingBackgroundTasks ?? []),
+          [],
+        );
+        assert.equal(p.thread.activeProviderThreadId, p.runs.at(-1)?.providerThreadId);
+      });
+
+    it.effect.each([
+      { name: "another account", model: workModel, provider: moving.providers.claudeWork },
+      { name: "another provider", model: codexModel, provider: moving.providers.codex },
+    ])("a send to $name starts at once and hears what it cut off", ({ model, provider }) => {
+      const t1 = Thread.ref(`busy-send-${model.instanceId}`);
+      return moving(
+        ...busyTurn(t1),
+        Story.when(Thread.send(t1, "go on", { modelSelection: model })),
+        Story.turnStarts(t1, told, { provider }),
+        nothingListed(t1),
+        Story.emit(Provider.turnCompleted(t1)),
+        // Told once.
+        Story.when(Thread.send(t1, "next")),
+        Story.turnStarts(t1, "next", { provider }),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    });
+
+    it.effect("a queued message moves too, instead of holding the queue", () => {
+      const t1 = Thread.ref("busy-queue");
+      const [start, roster, end] = busyTurn(t1);
+      return moving(
+        start!,
+        Story.when(Thread.queue(t1, "go on", { modelSelection: workModel })),
+        roster!,
+        end!,
+        Story.turnStarts(t1, told, { provider: moving.providers.claudeWork }),
+        nothingListed(t1),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed", "completed"]),
+      );
+    });
+
+    it.effect("a pick alone ends nothing; the send that follows moves", () => {
+      const t1 = Thread.ref("busy-pick");
+      return moving(
+        ...busyTurn(t1),
+        Story.when(Thread.switchProvider(t1, workModel)),
+        Story.projection(t1, (p) => {
+          assert.equal(p.thread.modelSelection.instanceId, workModel.instanceId);
+          assert.equal(p.providerThreads[0]?.pendingBackgroundTasks?.length, 3);
+        }),
+        Story.when(Thread.send(t1, "go on")),
+        Story.turnStarts(t1, told, { provider: moving.providers.claudeWork }),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    });
+
+    it.effect("a move whose first turn fails tells the turn after it", () => {
+      const t1 = Thread.ref("busy-second-move");
+      return moving(
+        ...busyTurn(t1),
+        Story.when(Thread.send(t1, "first try", { modelSelection: workModel })),
+        Story.turnStarts(t1, /npm run build[\s\S]*first try/, {
+          provider: moving.providers.claudeWork,
+        }),
+        Story.emit(Provider.turnFailed(t1, { message: "limit" })),
+        // A side conversation neither hears of it nor counts as told.
+        Story.when(
+          Thread.send(t1, "nightly check", {
+            freshContext: true,
+            scheduledTaskId: ScheduledTaskId.make("task:nightly"),
+            modelSelection: codexModel,
+          }),
+        ),
+        Story.turnStarts(t1, /^(?![\s\S]*npm run build)[\s\S]*nightly check/, {
+          provider: moving.providers.codex,
+        }),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.when(Thread.send(t1, "go on", { modelSelection: codexModel })),
+        Story.turnStarts(t1, told, { provider: moving.providers.codex }),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    });
+
+    const stillLoaded = new ProviderAdapter.ProviderAdapterProtocolError({
+      driver: ProviderDriverKind.make("codex"),
+      detail: "The thread is still loaded.",
+    });
+
+    it.effect("fails the turn when the old session cannot be confirmed gone", () => {
+      const t1 = Thread.ref("unconfirmed-release");
+      return story(
+        Story.runningTurn(t1, "codex turn"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.when(Thread.send(t1, "go on", { modelSelection: claudeModel })),
+        Story.call(codex.unloadThread, { threadId: t1 }),
+        Story.runs(t1, ["completed", "starting"]),
+        Story.fail(codex.unloadThread, stillLoaded),
+        // Claude never starts beside it.
+        Story.runs(t1, ["completed", "failed"]),
+      );
+    });
+
+    it.effect("still ends the old session when Stop cancels the move first", () => {
+      const t1 = Thread.ref("abandoned-move");
+      return story(
+        Story.runningTurn(t1, "codex turn"),
+        Story.emit(Provider.turnCompleted(t1)),
+        // Holds the thread's effects, so Stop arrives before the release runs.
+        Story.when(Thread.updateMetadata(t1, { title: "Renamed" })),
+        Story.call(codex.applyThreadTitle, { threadId: t1 }),
+        Story.when(Thread.send(t1, "go on", { modelSelection: claudeModel })),
+        Story.when(Thread.stop(t1)),
+        Story.succeed(codex.applyThreadTitle),
+        Story.call(codex.unloadThread, { threadId: t1 }),
+        // It failing holds up nothing that comes later.
+        Story.fail(codex.unloadThread, stillLoaded),
+        Story.when(Thread.send(t1, "go on after all", { modelSelection: claudeModel })),
+        Story.turnStarts(t1, /go on after all/, { provider: claude }),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    });
+
+    it.effect("a fresh session never hears of the work it replaced", () => {
+      const t1 = Thread.ref("busy-fresh");
+      return moving(
+        ...busyTurn(t1),
+        Story.when(Thread.send(t1, "clean slate", { freshContext: true })),
+        Story.turnStarts(t1, "clean slate", { provider: moving.providers.claude }),
+        nothingListed(t1),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    });
+  });
+
   it.effect(
     "changes the runtime mode during a run when only another provider's idle session detaches",
     () => {
@@ -151,9 +332,15 @@ describe("Spec: Provider Switch & Context Handoff", () => {
       const t1 = Thread.ref("runtime-mode-other-session");
       return fixedModeClaude(
         Story.runningTurn(t1, "claude turn 1"),
-        Story.when(Thread.queue(t1, "codex turn 2", { modelSelection: codexModel })),
-        // Claude's background work keeps its session bound while the queued handoff runs Codex.
         Story.emit(Provider.turnCompleted(t1)),
+        // A scheduled fresh run leaves Claude's session bound while its background work goes on.
+        Story.when(
+          Thread.send(t1, "codex turn 2", {
+            freshContext: true,
+            scheduledTaskId: ScheduledTaskId.make("task:codex"),
+            modelSelection: codexModel,
+          }),
+        ),
         Story.turnStarts(t1, /codex turn 2/, { provider: fixedModeClaude.providers.codex }),
         Story.projection(t1, () => {
           claudeBusy = false;

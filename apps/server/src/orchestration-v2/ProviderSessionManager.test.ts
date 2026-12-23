@@ -13,7 +13,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ProviderSessionId,
+  ProviderSessionId,
   ThreadId,
   ServerSettingsError,
   type ThreadToolOverrides,
@@ -2348,6 +2348,156 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
 
     yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
   }),
+);
+
+it.effect.each([
+  { name: "a process that will not close", shared: false, stuck: true, confirmClosed: true },
+  { name: "a process nothing waits for", shared: false, stuck: true, confirmClosed: undefined },
+  { name: "a shared process", shared: true, stuck: false, confirmClosed: true },
+  { name: "a shared process that keeps the work", shared: true, stuck: true, confirmClosed: true },
+  {
+    name: "a shared process that keeps the conversation itself",
+    shared: true,
+    stuck: true,
+    confirmClosed: true,
+    movesConversation: true,
+  },
+] as const)(
+  "ProviderSessionManagerV2 confirms a detach a replacement waits for: $name",
+  ({ shared, stuck, confirmClosed, ...options }) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const working = yield* Ref.make(true);
+      let unloads = 0;
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-confirmed-detach");
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+        });
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: providerThread,
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: makeProviderThread({
+                idAllocator,
+                threadId,
+                providerSessionId,
+                now,
+                nativeThreadId: "native-thread-second",
+              }),
+            },
+            // The turn ended; a subagent it started works on.
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-turn.updated",
+              threadId,
+              runId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: {
+                id: idAllocator.derive.providerTurn({
+                  driver: CODEX_DRIVER,
+                  nativeTurnId: "native-turn-confirmed-detach",
+                }),
+                providerThreadId: providerThread.id,
+                nodeId: idAllocator.derive.rootNode({ runId }),
+                runAttemptId: null,
+                nativeTurnRef: null,
+                ordinal: 1,
+                status: "completed",
+                startedAt: now,
+                completedAt: now,
+              },
+            },
+          ],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        // A move to another account binds the conversation to its next session before this one goes.
+        const movesConversation = "movesConversation" in options || !(shared && stuck);
+        yield* eventSink.write({
+          events: !movesConversation
+            ? []
+            : [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId }),
+                  type: "provider-thread.updated",
+                  threadId,
+                  driver: CODEX_DRIVER,
+                  occurredAt: now,
+                  payload: {
+                    ...providerThread,
+                    providerSessionId: ProviderSessionId.make("provider-session:next-account"),
+                  },
+                },
+              ],
+        });
+        const detaching = yield* manager
+          .detach({
+            providerSessionId,
+            threadId,
+            ...(movesConversation ? { handoffProviderThread: providerThread } : {}),
+            ...(confirmClosed === undefined ? {} : { confirmClosed }),
+          })
+          .pipe(Effect.exit, Effect.forkChild);
+        yield* TestClock.adjust("1 minute");
+        assert.equal(Exit.isSuccess(yield* Fiber.join(detaching)), !(stuck && confirmClosed));
+        // A second try finds no live session, but the first one's process may still run.
+        if (!shared && stuck && confirmClosed) {
+          const again = yield* manager
+            .detach({ providerSessionId, threadId, confirmClosed })
+            .pipe(Effect.exit, Effect.forkChild);
+          yield* TestClock.adjust("1 minute");
+          assert.isTrue(Exit.isFailure(yield* Fiber.join(again)));
+        }
+        const ended = yield* Ref.get(state);
+        assert.equal(ended.interruptCount, shared ? 1 : 0);
+        // One that stays loaded does not keep the others from being unloaded.
+        assert.lengthOf(ended.unloadedNativeThreadIds, shared ? (stuck ? 1 : 2) : 0);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            ...(shared ? {} : { capabilities: ExclusiveCapabilities }),
+            hangSessionScopeClose: stuck && !shared,
+            hasPendingBackgroundWorkForThread: Ref.get(working),
+            // Codex drops a subagent whose interrupt times out, though it may still run.
+            interruptTurn: Ref.set(working, false),
+            ...(shared && stuck
+              ? {
+                  beforeUnload: Effect.suspend(() => {
+                    unloads += 1;
+                    return unloads === 1 ? Effect.never : Effect.void;
+                  }),
+                }
+              : {}),
+          }),
+        ),
+      );
+    }),
 );
 
 it.effect.each([

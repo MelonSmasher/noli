@@ -197,8 +197,8 @@ export const layerExecutor: Layer.Layer<
             );
           }
           case "provider-session.detach": {
-            const { handoffRunId } = effect.request;
-            const detach = providerSessions.detach({
+            const { handoffRunId, movedWork } = effect.request;
+            const release = {
               providerSessionId: effect.request.providerSessionId,
               threadId: effect.threadId,
               ...(effect.request.detail === undefined ? {} : { detail: effect.request.detail }),
@@ -208,13 +208,29 @@ export const layerExecutor: Layer.Layer<
               ...(effect.request.handoffProviderThread === undefined
                 ? {}
                 : { handoffProviderThread: effect.request.handoffProviderThread }),
-            });
+              ...(handoffRunId === undefined ? {} : { confirmClosed: true as const }),
+            };
             return Effect.gen(function* () {
-              if (handoffRunId === undefined) return yield* detach;
+              if (handoffRunId === undefined) return yield* providerSessions.detach(release);
               const run = yield* projectionStore.getRun(effect.threadId, handoffRunId);
               const attemptId = run?.activeAttemptId;
               const rootNodeId = run?.rootNodeId;
-              if (run?.status !== "starting" || attemptId == null || rootNodeId == null) return;
+              if (run === undefined || run.startedAt !== null) return;
+              // A stopped start still leaves the session it was to replace, which nothing lists now.
+              // No run waits for it, so a failure here must not hold the thread's later effects.
+              if (run.status !== "starting" || attemptId == null || rootNodeId == null)
+                return yield* providerSessions.detach(release).pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning("An abandoned move could not release the source thread", {
+                      runId: handoffRunId,
+                      cause,
+                    }),
+                  ),
+                );
+              const detach = providerSessions.detach({
+                ...release,
+                ...(movedWork === undefined ? {} : { movedWork }),
+              });
               yield* detach.pipe(
                 Effect.catch((cause) =>
                   Effect.logWarning(

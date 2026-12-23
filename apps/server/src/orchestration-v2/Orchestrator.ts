@@ -20,6 +20,7 @@ import {
 } from "@noli/shared/orchestrationV2ThreadError";
 import {
   accountIdOfInstance,
+  accountScheduleFor,
   anyAccountDriverOf,
   isListedThreadLineage,
   sameThreadGroup,
@@ -1289,6 +1290,21 @@ function leavesThreadPick(
   );
 }
 
+/**
+ * A wake runs on its own session's account. When the thread is on its pick, that is an account
+ * picked while the work ran, which the next message moves to, so the wake must not undo it.
+ */
+function wakeLeavesThreadAccount(
+  thread: Pick<OrchestrationV2AppThread, "providerInstanceId" | "modelSelection">,
+  message: Parameters<typeof isBufferedProviderNotification>[0] | undefined,
+): boolean {
+  return (
+    message !== undefined &&
+    isBufferedProviderNotification(message) &&
+    thread.providerInstanceId === thread.modelSelection.instanceId
+  );
+}
+
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
@@ -1876,6 +1892,26 @@ function sessionsReleasedByFreshContext(
 
 const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";
 
+/** A move's run starts once the session it leaves is confirmed gone, and hears what that ended. */
+function moveDetach(input: {
+  readonly session: OrchestrationV2ProviderSession;
+  readonly conversation: OrchestrationV2ProviderThread | undefined;
+  readonly runId: RunId;
+  readonly resumes: boolean;
+}) {
+  const leavesConversation = input.conversation?.providerSessionId === input.session.id;
+  return {
+    handoffRunId: input.runId,
+    movedWork:
+      input.resumes && leavesConversation
+        ? ("session_resumes" as const)
+        : ("session_replaced" as const),
+    ...(input.conversation !== undefined && leavesConversation
+      ? { handoffProviderThread: input.conversation }
+      : {}),
+  };
+}
+
 function uniqueSessions(
   sessions: ReadonlyArray<OrchestrationV2ProviderSession>,
 ): ReadonlyArray<OrchestrationV2ProviderSession> {
@@ -2109,6 +2145,74 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       action === "move" ||
       (action === "ask" && thread.providerInstanceId !== thread.modelSelection.instanceId)
     );
+  });
+
+  /**
+   * The account that runs the thread's background work keeps the thread while it can serve the
+   * turn. Going back to a pick that can serve again would end that work, and nobody asked for that;
+   * only a changed pick, or an account that is out, moves the thread away from it.
+   */
+  const workingAccountRoute = Effect.fn("Orchestrator.workingAccountRoute")(function* (input: {
+    readonly projection: Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "providerThreads" | "providerSessions"
+    >;
+    readonly conversation: OrchestrationV2ProviderThread | undefined;
+    readonly requested: ModelSelection;
+    readonly routed: ModelSelection;
+  }): Effect.fn.Return<AccountResolver.AccountResolution | undefined> {
+    const { projection, conversation, requested, routed } = input;
+    const accountId =
+      conversation === undefined ? undefined : accountIdOfInstance(conversation.providerInstanceId);
+    if (
+      conversation === undefined ||
+      accountId === undefined ||
+      conversation.providerInstanceId === routed.instanceId ||
+      // The message names an account of its own, or a pick since the last turn did: picking one
+      // puts the thread on it, and rolling over puts the thread on another than its pick.
+      requested.instanceId !== projection.thread.modelSelection.instanceId ||
+      projection.thread.providerInstanceId !== conversation.providerInstanceId
+    )
+      return undefined;
+    const adapter = yield* providerAdapters
+      .get(routed.instanceId)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const session = projection.providerSessions.find(
+      (candidate) => candidate.id === conversation.providerSessionId,
+    );
+    if (
+      adapter?.driver !== conversation.driver ||
+      session === undefined ||
+      !(yield* sessionHasBackgroundWork(session, projection.providerThreads))
+    )
+      return undefined;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    if (
+      instanceDisabledForProject(
+        settings,
+        projection.thread.projectId,
+        conversation.providerInstanceId,
+      )
+    )
+      return undefined;
+    const selection = { ...routed, instanceId: conversation.providerInstanceId };
+    const serves = yield* accountResolver
+      .resolve({ selection, projectId: projection.thread.projectId, refuseOutPin: true })
+      .pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+    if (!serves) return undefined;
+    return {
+      selection,
+      route: {
+        requestedInstanceId: requested.instanceId,
+        accountId,
+        schedule: accountScheduleFor(settings.accountRouting, conversation.driver),
+        reason: "kept_last_account",
+        skipped: [],
+      },
+    };
   });
 
   /** A driver's id names "any account" unless an instance is registered under it. */
@@ -3153,7 +3257,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
       // An account turned off while its run waited holds the queue, as a disabled instance does.
-      const routed = yield* accountResolver
+      const resolved = yield* accountResolver
         .resolve({
           selection: queuedRunModelSelection(projection, storedQueuedRun),
           projectId: projection.thread.projectId,
@@ -3174,6 +3278,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             type: "message.dispatch",
           }),
         );
+      const working =
+        resolved === undefined ||
+        queuedMessage === undefined ||
+        storedQueuedRun.freshContext === true ||
+        isBufferedProviderNotification(queuedMessage)
+          ? undefined
+          : yield* workingAccountRoute({
+              projection,
+              conversation: dispatchProviderThread(projection, queuedMessage, false),
+              requested: queuedRunModelSelection(projection, storedQueuedRun),
+              routed: resolved.selection,
+            });
+      const routed = working ?? resolved;
       const modelSelection = routed?.selection ?? storedQueuedRun.modelSelection;
       const { accountRoute: _storedRoute, ...unroutedRun } = storedQueuedRun;
       const queuedRun = {
@@ -3395,22 +3512,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const activeProviderDiffers =
         activeProviderThread !== undefined &&
         activeProviderThread.providerInstanceId !== queuedRun.providerInstanceId;
-      // "Any account" stays the pick while the router moves the run. The plan may release any
-      // session on the old account, and a busy one would hold the queue, so the run then starts
-      // beside it instead.
-      let routerMoves =
-        activeProviderDiffers && !followsCurrent && !freshContext && !selectionChanged;
-      for (const session of routerMoves ? projection.providerSessions : []) {
-        if (
-          session.providerInstanceId === activeProviderThread?.providerInstanceId &&
-          (yield* sessionHasBackgroundWork(session, projection.providerThreads))
-        ) {
-          routerMoves = false;
-          break;
-        }
-      }
-      // The picker may already have moved ahead of the native conversation.
-      const switchFromActiveProvider = activeProviderDiffers && (followsCurrent || routerMoves);
+      // The picker, or the router under an "any account" pick, may have moved ahead of the
+      // native conversation.
+      const switchFromActiveProvider = activeProviderDiffers && (followsCurrent || !freshContext);
       // Another provider is handed what ran since it last saw the thread, so a provider switch
       // reads the whole history before planning the handoff.
       if (
@@ -3463,44 +3567,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
         ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
       ]);
-      // A busy session left behind by a user's fresh run would wake on its background work and
-      // take turns outside the new conversation, so it ends; its release reports that work.
-      const endsBusySessions = freshContext && queuedMessage.scheduledTaskId === undefined;
-      const busySessionIds = new Set<ProviderSessionId>();
-      for (const session of endsBusySessions ? [] : releasableSessions) {
-        if (yield* sessionHasBackgroundWork(session, projection.providerThreads)) {
-          busySessionIds.add(session.id);
+      // A scheduled fresh run is a side conversation, so the thread's own work goes on beside it.
+      const leavesBusySessions = freshContext && queuedMessage.scheduledTaskId !== undefined;
+      const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
+      for (const session of releasableSessions) {
+        if (
+          !leavesBusySessions ||
+          !(yield* sessionHasBackgroundWork(session, projection.providerThreads))
+        ) {
+          sessionsToDetach.push(session);
         }
       }
-      // Nobody waits on a queued start to refuse it. A handoff runs in its own session, so a
-      // busy one stays up; a restart resumes the busy session's native thread, so wait instead.
-      // A fresh run resumes nothing, so it never waits.
-      if (
-        busySessionIds.size > 0 &&
-        !freshContext &&
-        switchPlan?.transition.type === "restart_and_resume"
-      ) {
-        yield* Effect.logInfo(
-          "Holding the queue: the replaced provider session still runs background work",
-          { threadId, runId: queuedRun.id, providerSessionIds: Array.from(busySessionIds) },
-        );
-        yield* writeSystemEvents(
-          projection.runs
-            .filter((run) => run.status === "queued")
-            .map((run) => ({
-              type: "run.updated" as const,
-              threadId,
-              runId: run.id,
-              providerInstanceId: run.providerInstanceId,
-              occurredAt: now,
-              payload: { ...run, queueHeld: true },
-            })),
-        );
-        return;
-      }
-      const sessionsToDetach = releasableSessions.filter(
-        (session) => !busySessionIds.has(session.id),
-      );
       const canResumeAcrossInstances =
         !freshContext &&
         switchPlan?.instanceChanged === true &&
@@ -3917,8 +3994,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : threadSelection;
       yield* writeSystemEvents(
         [
-          ...(!modelSelectionsEqual(projection.thread.modelSelection, nextThreadSelection) ||
-          queuedRun.providerInstanceId !== projection.thread.providerInstanceId
+          ...(!wakeLeavesThreadAccount(projection.thread, queuedMessage) &&
+          (!modelSelectionsEqual(projection.thread.modelSelection, nextThreadSelection) ||
+            queuedRun.providerInstanceId !== projection.thread.providerInstanceId)
             ? [
                 {
                   type:
@@ -4072,9 +4150,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach" as const,
               providerSessionId: session.id,
               detail: detachReason,
-              ...(canResumeAcrossInstances && activeProviderThread.providerSessionId === session.id
-                ? { handoffProviderThread: activeProviderThread, handoffRunId: queuedRun.id }
-                : {}),
+              ...(freshContext
+                ? { handoffRunId: queuedRun.id }
+                : moveDetach({
+                    session,
+                    conversation: activeProviderThread,
+                    runId: queuedRun.id,
+                    resumes: canResumeAcrossInstances,
+                  })),
             },
           })),
           {
@@ -5833,6 +5916,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? (providerContext?.providerSessions ?? []).map((session) => session.id)
               : (providerSwitchPlan?.releaseProviderSessionIds ?? []),
     );
+    // A pick alone ends no running work; the next send does, when it moves there.
+    let keepsBusySessions = false;
     const liveSessions = (providerContext?.providerSessions ?? []).filter(
       (session) =>
         detachSessionIds.has(session.id) &&
@@ -5881,6 +5966,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .pipe(mapDispatchError(command));
       for (const session of liveSessions) {
         if (yield* sessionHasBackgroundWork(session, providerThreads)) {
+          if (command.type === "thread.model-selection.set" || command.type === "provider.switch") {
+            keepsBusySessions = true;
+            break;
+          }
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
@@ -7010,7 +7099,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* closePendingLinkRequests({ command, events, threadId: command.threadId, now });
     }
 
-    if (liveSessions.length > 0) {
+    if (liveSessions.length > 0 && !keepsBusySessions) {
       yield* Effect.forEach(
         liveSessions,
         (session) =>
@@ -9162,7 +9251,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ownSelection,
           )
         : undefined);
-    const routed =
+    const resolved =
       preRouted ??
       (yield* routeSelection(
         command,
@@ -9176,6 +9265,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (yield* pinRolloverAllowed(projection.thread, command.modelSelection)),
         },
       ));
+    // A fallback names its target, and a wake already runs on its own session's account.
+    const working =
+      preRouted !== undefined ||
+      command.fallback !== undefined ||
+      command.freshContext === true ||
+      wake !== undefined
+        ? undefined
+        : yield* workingAccountRoute({
+            projection,
+            conversation: dispatchProviderThread(projection, command, false),
+            requested: ownSelection,
+            routed: resolved.selection,
+          });
+    const routed = working ?? resolved;
     if (command.planFirst === true && runPrewalk !== undefined) {
       const planner = yield* providerAdapters
         .get(routed.selection.instanceId)
@@ -10210,8 +10313,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               .switchBack,
           });
     if (
-      !modelSelectionsEqual(projection.thread.modelSelection, threadSelection) ||
-      projection.thread.providerInstanceId !== modelSelection.instanceId
+      !wakeLeavesThreadAccount(projection.thread, command) &&
+      (!modelSelectionsEqual(projection.thread.modelSelection, threadSelection) ||
+        projection.thread.providerInstanceId !== modelSelection.instanceId)
     ) {
       yield* emit(
         events,
@@ -10312,28 +10416,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ]);
     const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
     for (const detaching of releasableSessions) {
+      // A scheduled fresh run is a side conversation, so the thread's own work goes on beside it.
       if (
-        (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) ||
-        // An automatic move can wait a moment; a person's message should not.
-        (command.fallback !== undefined && (yield* sessionHasUnrecordedNotices(detaching)))
-      ) {
-        // A schedule has nobody to wait or press Stop; like a queued fresh start, leave it running.
-        if (freshContext && command.scheduledTaskId !== undefined) continue;
-        // A handoff starts its own session, so the busy one stays up, as for a queued handoff.
-        if (!freshContext && providerSwitchPlan?.transition.type !== "restart_and_resume") {
-          continue;
-        }
-        const stopping = yield* effectOutbox
-          .isStoppingSession(command.threadId, detaching.id)
-          .pipe(Effect.orElseSucceed(() => false));
+        freshContext &&
+        command.scheduledTaskId !== undefined &&
+        (yield* sessionHasBackgroundWork(detaching, projection.providerThreads))
+      )
+        continue;
+      // An automatic move can wait a moment; a person's message should not.
+      if (command.fallback !== undefined && (yield* sessionHasUnrecordedNotices(detaching))) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause: stopping
-            ? "The previous session is still stopping. Send the message again in a moment."
-            : freshContext
-              ? "The current session is still running background agents or commands, and a fresh session would end them. Wait for them to finish, or press Stop, then send the message again."
-              : "The previous provider is still running background agents or commands, and switching would end them. Wait for them to finish, or press Stop, then send the message again.",
+          cause: "The previous session is still recording what its background work reported.",
           busy: true,
         });
       }
@@ -10711,6 +10806,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach",
               providerSessionId: session.id,
               detail: FRESH_CONTEXT_DETACH_REASON,
+              handoffRunId: runId,
             },
           } satisfies PendingOrchestrationEffectV2,
         ]);
@@ -11824,9 +11920,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             type: "provider-session.detach",
             providerSessionId: session.id,
             detail: detachDetail,
-            ...(canResumeAcrossInstances && activeProviderThread.providerSessionId === session.id
-              ? { handoffProviderThread: activeProviderThread, handoffRunId: runId }
-              : {}),
+            ...moveDetach({
+              session,
+              conversation: activeProviderThread,
+              runId,
+              resumes: canResumeAcrossInstances,
+            }),
           },
         } satisfies PendingOrchestrationEffectV2,
       ]);
