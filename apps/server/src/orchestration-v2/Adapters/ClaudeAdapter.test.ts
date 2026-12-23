@@ -3761,7 +3761,11 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       const h = yield* makeClaudeHarness({
         environment: { CLAUDE_CONFIG_DIR: configDir },
         backgroundCompaction: true,
-        settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "120000" },
+        settings: {
+          ...DEFAULT_CLAUDE_SETTINGS,
+          homePath: configDir,
+          autoCompactWindow: "120000",
+        },
         runtimePolicy: { cwd: configDir },
         query: {
           sessionId: sourceSessionId,
@@ -9762,14 +9766,6 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
         });
       const emptyWake = (taskId: string) =>
         F.result({ result: "", numTurns: 0, terminalReason: null, ...wakeOf(taskId) });
-      const statusOf = (taskId: string) =>
-        h.harness
-          .events()
-          .findLast(
-            (event) =>
-              event.type === "subagent.updated" &&
-              event.subagent.nativeTaskRef?.nativeId === taskId,
-          );
       const lastRoster = () =>
         h.harness
           .events()
@@ -9837,8 +9833,11 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
       assert.isFalse(yield* unrecorded);
 
       for (const taskId of ["earlier-a", "earlier-b", "own"]) {
-        const event = statusOf(taskId);
-        assert.equal(event?.type === "subagent.updated" && event.subagent.status, "failed");
+        yield* h.harness.awaitEventOf(
+          "subagent.updated",
+          ({ subagent }) =>
+            subagent.nativeTaskRef?.nativeId === taskId && subagent.status === "failed",
+        );
       }
       assert.deepEqual(lastRoster(), []);
       assert.isFalse(yield* h.hasPendingBackgroundWork);

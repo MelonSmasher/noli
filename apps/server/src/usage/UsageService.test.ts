@@ -1873,7 +1873,19 @@ describe("UsageService", () => {
         for (const [index, summary] of overlapping.entries()) {
           assert.strictEqual(totalOutputTokens(summary), 78);
           assert.deepStrictEqual(summary.buckets, sequential[index]!.buckets);
-          assert.deepStrictEqual(summary.sources, sequential[index]!.sources);
+          // Noli's Codex home is in each service's own state directory.
+          assert.deepStrictEqual(
+            summary.sources.map(({ fingerprint: { resolvedHomePath: _, ...rest }, ...source }) => ({
+              ...source,
+              fingerprint: rest,
+            })),
+            sequential[index]!.sources.map(
+              ({ fingerprint: { resolvedHomePath: _, ...rest }, ...source }) => ({
+                ...source,
+                fingerprint: rest,
+              }),
+            ),
+          );
         }
       }).pipe(Effect.scoped),
   );

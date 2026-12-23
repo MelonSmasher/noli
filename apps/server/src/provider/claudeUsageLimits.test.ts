@@ -185,7 +185,7 @@ describe("claudeOauthUsageToLimits", () => {
     const { limits, names } = claudeOauthUsageToLimits({ body, checkedAt });
     expect(limits.windows.map((window) => [window.id, window.label, window.usedPercent])).toEqual([
       ["seven_day", "Weekly", 57],
-      ["seven_day_fable", "Weekly · Fable", 12],
+      ["seven_day_fable", "Fable", 12],
     ]);
     // A null five_hour is an account with no 5-hour window, never an unreadable one.
     expect(limits.unavailable).toBeUndefined();

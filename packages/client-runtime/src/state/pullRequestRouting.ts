@@ -22,6 +22,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { PullRequestRoutingPermissions } from "../connection/pullRequestRoutingPermissions.ts";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import { isMeshConnectionTarget } from "../connection/mesh.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
   requestGuarded as request,
@@ -128,6 +129,8 @@ function shareMetadataRead<A, R>(
 }
 
 function isLocal(entry: ConnectionCatalogEntry): boolean {
+  // A paired machine is reached through its Mesh helper's loopback port, but it is not this one.
+  if (isMeshConnectionTarget(entry.target)) return false;
   const url =
     entry.target._tag === "PrimaryConnectionTarget"
       ? entry.target.httpBaseUrl

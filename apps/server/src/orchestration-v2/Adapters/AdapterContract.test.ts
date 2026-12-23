@@ -115,7 +115,7 @@ const makeTestClaudeAdapter = (queryOptions: FakeClaudeQueryOptions = {}) =>
       random,
       idAllocator,
       queryRunner: fake.runner,
-    });
+    }).pipe(Effect.provide(ForgeAgentReach.layerNone));
     return { adapter, controller: fake.controller };
   });
 

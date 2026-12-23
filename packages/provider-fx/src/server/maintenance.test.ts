@@ -137,7 +137,7 @@ it.layer(maintenanceLayer)("fx maintenance", (it) => {
       });
 
       const enriched = yield* enrichProviderSnapshotWithVersionAdvisory(snapshot, capabilities, {
-        enableProviderUpdateChecks: true,
+        lookupLatest: true,
       }).pipe(
         Effect.provideService(HttpClient.HttpClient, serving(new Response("unused"))),
         Effect.provide(ProviderLatestVersions.layer),
@@ -195,7 +195,7 @@ it.layer(maintenanceLayer)("fx maintenance", (it) => {
             snapshot,
             managed,
             {
-              enableProviderUpdateChecks: true,
+              lookupLatest: true,
             },
           ).pipe(
             Effect.provideService(HttpClient.HttpClient, serving(new Response("unused"))),

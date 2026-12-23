@@ -41,11 +41,11 @@ describe("project favicon URLs", () => {
   it.effect("mints one URL per environment, folder and icon path, shared by its readers", () => {
     const remote = Story.Host.define("remote", {
       label: "Remote",
-      httpBaseUrl: "https://remote.example.test",
+      httpBaseUrl: "http://127.0.0.1:4101",
     });
     const other = Story.Host.define("other", {
       label: "Other",
-      httpBaseUrl: "https://other.example.test",
+      httpBaseUrl: "http://127.0.0.1:4102",
     });
     const mints: Array<string> = [];
     const serveAssets = (box: HostRef) =>
@@ -99,11 +99,11 @@ describe("project favicon URLs", () => {
               read({ ...target, faviconPath: "brand.svg" }),
             ]),
           ).toEqual([
-            Option.some("https://remote.example.test/api/assets/remote-workspace/icon"),
-            Option.some("https://remote.example.test/api/assets/remote-workspace/icon"),
-            Option.some("https://other.example.test/api/assets/other-workspace/icon"),
-            Option.some("https://remote.example.test/api/assets/remote-other/icon"),
-            Option.some("https://remote.example.test/api/assets/remote-workspace/brand.svg"),
+            Option.some("http://127.0.0.1:4101/api/assets/remote-workspace/icon"),
+            Option.some("http://127.0.0.1:4101/api/assets/remote-workspace/icon"),
+            Option.some("http://127.0.0.1:4102/api/assets/other-workspace/icon"),
+            Option.some("http://127.0.0.1:4101/api/assets/remote-other/icon"),
+            Option.some("http://127.0.0.1:4101/api/assets/remote-workspace/brand.svg"),
           ]);
           expect(mints.toSorted()).toEqual([
             "other-workspace/icon",

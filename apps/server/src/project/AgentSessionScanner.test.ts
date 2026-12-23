@@ -1524,7 +1524,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect("ignores scanned sessions after disabling an instance or changing its home", () =>
+    it.effect("ignores scanned sessions while their instance is disabled", () =>
       Effect.gen(function* () {
         const { scanner, settings, codexHomePath, workspace, opens } =
           yield* makeFileIdentityFixture();
@@ -1540,8 +1540,6 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const before = opens();
 
         yield* update(false, codexHomePath);
-        expect.soft(yield* read).toHaveLength(0);
-        yield* update(true, yield* makeTempDir("noli-other-codex-"));
         expect.soft(yield* read).toHaveLength(0);
         expect.soft(opens()).toBe(before);
 

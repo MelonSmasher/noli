@@ -341,7 +341,8 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
           httpBaseUrl: "http://127.0.0.1:4109",
           bearerToken: "revoked",
         }),
-        Connection.stepUntil(dualDirect, { step: "1 second", maxSteps: 6, phase: "blocked" }),
+        // The silent route waits out its own full read: Noli keeps no answer from the check before it.
+        Connection.stepUntil(dualDirect, { step: "1 second", maxSteps: 30, phase: "blocked" }),
         Story.Client.awaitPhase(dualDirect, "blocked"),
         Connection.expectState(dualDirect, {
           failure: { tag: "ConnectionBlockedError", reason: "authentication" },

@@ -158,7 +158,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
           ? `if [ "$3" = "usage" ]; then echo 'Error: unexpected argument "usage".' >&2; exit 1; fi`
           : usageAcceptsToken === undefined
             ? `if [ "$3" = "usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`
-            : `if [ "$3" = "usage" ]; then if grep -qF ${shellQuote(JSON.stringify(usageAcceptsToken))} "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" 2>/dev/null; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi; echo 'Error: please sign in.' >&2; exit 1; fi`,
+            : `if [ "$3" = "usage" ]; then if grep -qF ${shellQuote(JSON.stringify(usageAcceptsToken))} "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" 2>/dev/null && ! grep -q refresh_token "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi; echo 'Error: please sign in.' >&2; exit 1; fi`,
         ...(options.loginRequired
           ? [`printf '%s\\n' ${shellQuote(ANTIGRAVITY_AUTH_STDOUT_PREFIX + authorizationUrl)}`]
           : []),
@@ -1323,7 +1323,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             demands: () => Stream.fromPubSub(demands),
           },
         });
-        const usageRuns = () => h.launches.filter((launch) => launch.args[0] === "usage").length;
+        const usageRuns = () => h.launches.filter((launch) => launch.args.includes("usage")).length;
         // A follower asks the reader instead of reading, and shows the reading it receives
         // without asking again.
         yield* Deferred.await(firstAsk);
@@ -1585,7 +1585,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             demands: () => Stream.fromQueue(demands),
           },
         });
-        const usageRuns = () => h.launches.filter((launch) => launch.args[0] === "usage").length;
+        const usageRuns = () => h.launches.filter((launch) => launch.args.includes("usage")).length;
         const { profile } = yield* resolveAntigravityInstanceDirectories(
           config.stateDir,
           instanceId,
@@ -1617,9 +1617,8 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           expect(renewed.limits.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
         }
         expect(usageRuns()).toBe(2);
-        const copied = yield* fs.readFileString(usageToken);
-        expect(copied).toContain('"access-2"');
-        expect(copied).not.toContain("refresh_token");
+        // The read used its own copy, which holds no refresh token and does not outlive it.
+        expect(yield* fs.exists(usageToken)).toBe(false);
 
         // Signed out: the launch token left behind is never read in its place.
         yield* secrets.remove(vaultKey);
