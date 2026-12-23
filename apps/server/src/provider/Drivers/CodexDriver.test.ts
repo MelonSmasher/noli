@@ -737,7 +737,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-helper-update-" });
-      const skillHelpers: Array<{ closed: boolean }> = [];
+      const skillHelpers: Array<{ closed: boolean; readonly gone: Deferred.Deferred<void> }> = [];
       const spawner = ChildProcessSpawner.make((command) =>
         Effect.gen(function* () {
           if (ChildProcess.isStandardCommand(command) && command.args.includes("--version")) {
@@ -759,10 +759,11 @@ it.layer(layerTest)("CodexDriver", (it) => {
           }
           const output = yield* Queue.unbounded<Uint8Array, Cause.Done>();
           const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
-          const helper = { closed: false };
+          const helper = { closed: false, gone: yield* Deferred.make<void>() };
           const close = Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(
             Effect.andThen(Queue.end(output)),
             Effect.andThen(Effect.sync(() => (helper.closed = true))),
+            Effect.andThen(Deferred.succeed(helper.gone, undefined)),
             Effect.asVoid,
           );
           yield* Effect.addFinalizer(() => close);
@@ -853,6 +854,8 @@ it.layer(layerTest)("CodexDriver", (it) => {
         yield* instance.snapshotForCwd!(workspace);
         expect(skillHelpers.map((helper) => helper.closed)).toEqual([true, false]);
         yield* instance.invalidateCaches ?? Effect.void;
+        // A background limits read may still be on the helper, which closes once that ends.
+        yield* Deferred.await(skillHelpers[1]!.gone);
         expect(skillHelpers.map((helper) => helper.closed)).toEqual([true, true]);
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
     }),
