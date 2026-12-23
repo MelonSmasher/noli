@@ -120,6 +120,7 @@ import {
   type FakeClaudeQueryController,
   type FakeClaudeQueryOptions,
 } from "./ClaudeQueryFake.ts";
+import { makeClaudeLiveSignIn } from "./claudeLaunchAccess.ts";
 import {
   claudeCompactionCutPoint,
   claudePreparedCompactionTail,
@@ -1684,6 +1685,147 @@ describe("ClaudeAdapter follows the account's credential", () => {
         assert.isTrue(yield* credentialChanged);
         assert.isAbove(reads, 1);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  // regression: a renewal revoked the token of a process whose subagents then died one by one.
+  it.effect(
+    "gives the running process a renewed token, and replaces it when that did not take",
+    () =>
+      Effect.gen(function* () {
+        let token = "access-1";
+        const environmentUpdates: Array<Readonly<Record<string, string>>> = [];
+        const h = yield* makeClaudeHarness({
+          launchAccess: Effect.sync(() => ({
+            revision: token,
+            environment: { CLAUDE_CODE_OAUTH_TOKEN: token },
+          })),
+          query: {
+            environmentUpdates,
+            // Renewed while the process starts, before there is one to hand it to.
+            onOpen: () => Effect.sync(() => void (token = "access-2")),
+          },
+        });
+        yield* h.startTurn("First.");
+        assert.deepEqual(environmentUpdates, [{ CLAUDE_CODE_OAUTH_TOKEN: "access-2" }]);
+        // The process is up to date, so the next turn does not replace it.
+        assert.isFalse(yield* h.runtime.credentialChanged!);
+        assert.lengthOf(environmentUpdates, 1);
+
+        // This turn began before the push, so its old token says nothing about the new one.
+        const failAuth = (count: number) =>
+          Effect.gen(function* () {
+            yield* h.claude.emitAll([
+              F.assistantError("authentication_failed"),
+              F.result({
+                result: "API Error: 401 OAuth token revoked.",
+                terminalReason: "api_error",
+              }),
+            ]);
+            const terminal = yield* h.awaitTerminal(count);
+            assert.equal(terminal.status === "failed" ? terminal.failure.reason : null, "auth");
+          });
+        yield* TestClock.adjust("1 second");
+        yield* failAuth(1);
+        assert.isTrue(yield* h.runtime.credentialRenewedInPlace!);
+        assert.isFalse(yield* h.runtime.credentialChanged!);
+
+        yield* h.startTurn("Second.", { providerTurnOrdinal: 2 });
+        yield* failAuth(2);
+        assert.isFalse(yield* h.runtime.credentialRenewedInPlace!);
+        // Another renewal elsewhere may be on its way, so nothing is decided before that was looked for.
+        assert.isFalse(yield* h.runtime.credentialChanged!);
+        assert.isTrue(yield* h.runtime.credentialIgnored!);
+        assert.isTrue(yield* h.runtime.credentialChanged!);
+        token = "access-3";
+        yield* h.runtime.renewCredential!;
+        assert.lengthOf(environmentUpdates, 1);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+});
+
+describe("ClaudeAdapter's pushed sign-ins", () => {
+  it.effect("doubts no CLI that took one, and asks no other session of one that ignores them", () =>
+    Effect.gen(function* () {
+      let token = "access-1";
+      type Cli = Parameters<typeof makeClaudeLiveSignIn>[2];
+      const session = (cli: Cli) => {
+        const pushed: Array<string | undefined> = [];
+        const process = {
+          stopping: false,
+          query: {
+            updateEnvironment: (variables: Readonly<Record<string, string>>) =>
+              Effect.sync(() => void pushed.push(variables.CLAUDE_CODE_OAUTH_TOKEN)),
+          },
+          signInRevision: token as string | undefined,
+          signInPushedAt: undefined as DateTime.Utc | undefined,
+          signInPushProven: false,
+          signInRefusals: 0,
+          signInFailedFrom: undefined as DateTime.Utc | undefined,
+        };
+        const signIn = makeClaudeLiveSignIn(
+          Effect.succeed(process),
+          Effect.sync(() => ({
+            revision: token,
+            environment: { CLAUDE_CODE_OAUTH_TOKEN: token },
+          })),
+          cli,
+        );
+        const renew = (next: string) =>
+          Effect.suspend(() => {
+            token = next;
+            return signIn.outdated;
+          });
+        const turn = (result: "answered" | "refused" | "local") =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust("1 second");
+            yield* signIn.turnEnded({
+              beganAt: yield* DateTime.now,
+              answered: result === "answered",
+              refused: result === "refused",
+            });
+          });
+        return { pushed, renew, turn, ignored: signIn.ignored };
+      };
+      const takes: Cli = { pushes: "untried" };
+      const taking = session(takes);
+      assert.isFalse(yield* taking.renew("access-2"));
+      yield* taking.turn("answered");
+      // Later renewals each cut a turn off before the new token is there, or the person signed out.
+      yield* taking.turn("refused");
+      yield* taking.turn("refused");
+      assert.isFalse(yield* taking.ignored);
+      assert.isFalse(yield* taking.renew("access-3"));
+      assert.deepEqual(taking.pushed, ["access-2", "access-3"]);
+
+      // Nor does a sign-out that another session meets first stop the pushes.
+      const idle = session(takes);
+      assert.isFalse(yield* idle.renew("access-3b"));
+      yield* idle.turn("refused");
+      assert.isTrue(yield* idle.ignored);
+      assert.isFalse(yield* taking.renew("access-3c"));
+
+      const ignores: Cli = { pushes: "untried" };
+      const ignoring = session(ignores);
+      assert.isFalse(yield* ignoring.renew("access-4"));
+      // Nothing asked the model, so this shows nothing.
+      yield* ignoring.turn("local");
+      yield* ignoring.turn("refused");
+      assert.isTrue(yield* ignoring.ignored);
+      const later = session(ignores);
+      assert.isTrue(yield* later.renew("access-5"));
+      assert.lengthOf(later.pushed, 0);
+
+      // A session that was still answering shows that the CLI does take them.
+      const signedOutFirst: Cli = { pushes: "untried" };
+      const answering = session(signedOutFirst);
+      const signedOut = session(signedOutFirst);
+      assert.isFalse(yield* answering.renew("access-6"));
+      assert.isFalse(yield* signedOut.renew("access-6"));
+      yield* signedOut.turn("refused");
+      assert.isTrue(yield* signedOut.ignored);
+      yield* answering.turn("answered");
+      assert.isFalse(yield* answering.renew("access-7"));
+    }),
   );
 });
 
@@ -3397,6 +3539,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
           NodePath.join(configDir, "settings.json"),
           '{"precomputeCompactionEnabled":false}',
         );
+        let token = "launched";
         const h = yield* makeClaudeHarness({
           environment: { CLAUDE_CONFIG_DIR: configDir },
           backgroundCompaction: true,
@@ -3404,6 +3547,10 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
             ...DEFAULT_CLAUDE_SETTINGS,
             launchArgs: `--settings '{"precomputeCompactionEnabled":true}'`,
           },
+          launchAccess: Effect.sync(() => ({
+            revision: token,
+            environment: { CLAUDE_CODE_OAUTH_TOKEN: token },
+          })),
           query: {
             sessionId: sourceSessionId,
             onForkSession: realRunner.forkSession,
@@ -3510,6 +3657,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         yield* h.awaitTerminal(2);
         assert.isNull(yield* Fiber.join(pending));
         yield* fileSystem.writeFileString(sourcePath, `${beforeCut.join("\n")}\n`);
+        token = "renewed";
         const prepared = yield* prepare;
         assert.isNotNull(prepared);
         assert.equal(yield* fileSystem.readFileString(sourcePath), `${beforeCut.join("\n")}\n`);
@@ -3532,6 +3680,8 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         const [mainQuery, compactionQuery] = h.claude.openedInputs();
         assert.equal(compactionQuery?.options.resume, prepared.nativeThreadId);
         assert.equal(compactionQuery?.options.model, mainQuery?.options.model);
+        assert.equal(mainQuery?.options.env?.CLAUDE_CODE_OAUTH_TOKEN, "launched");
+        assert.equal(compactionQuery?.options.env?.CLAUDE_CODE_OAUTH_TOKEN, "renewed");
         assert.deepInclude(compactionQuery?.options.settings, {
           precomputeCompactionEnabled: false,
         });

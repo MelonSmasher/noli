@@ -157,7 +157,8 @@ export const ClaudeSdkFrames = {
     return asFrame({
       type: "assistant",
       message: {
-        model: DEFAULT_MODEL,
+        // As the CLI writes its own notices and API errors.
+        model: "<synthetic>",
         id: `msg_${uuid}`,
         type: "message",
         role: "assistant",
@@ -498,6 +499,8 @@ export interface FakeClaudeQueryOptions {
   readonly allocateSessionId?: Effect.Effect<string, ClaudeAdapter.ClaudeAgentSdkQueryRunnerError>;
   readonly onOpen?: QueryHook<ClaudeAdapter.ClaudeAgentSdkQueryOpenInput>;
   readonly onOffer?: QueryHook<SDKUserMessage>;
+  /** Collects environment updates; without it the CLI takes none. */
+  readonly environmentUpdates?: Array<Readonly<Record<string, string>>>;
   readonly onSetModel?: QueryHook<string>;
   readonly onApplyFlagSettings?: QueryHook<ClaudeFlagSettings>;
   readonly onSetPermissionMode?: QueryHook<PermissionMode>;
@@ -885,6 +888,12 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
             yield* controller.emitResult({ result: `Reply to: ${text}` }, processIndex);
           }
         }),
+        ...(options.environmentUpdates === undefined
+          ? {}
+          : {
+              updateEnvironment: (variables) =>
+                Effect.sync(() => void options.environmentUpdates?.push(variables)),
+            }),
         setModel: (nextModel) =>
           Effect.sync(() => {
             modelWrites.push(nextModel);

@@ -20,6 +20,8 @@ import {
   type McpServerProjectOverrides,
   missingWorkspaceMessage,
   type ServerSettings as ServerSettingsType,
+  NodeId,
+  TurnItemId,
 } from "@noli/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -2348,6 +2350,321 @@ it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP cre
 
     yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 records the work a renewed sign-in ends, and wakes nobody",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-renewed-release");
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+        });
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: {
+                ...providerThread,
+                pendingBackgroundTasks: [
+                  { taskId: "build", kind: "command", description: "npm run build" },
+                ],
+              },
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "run.created",
+              threadId,
+              runId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: {
+                id: runId,
+                threadId,
+                ordinal: 1,
+                providerInstanceId: modelSelection.instanceId,
+                modelSelection,
+                providerThreadId: providerThread.id,
+                userMessageId: yield* idAllocator.allocate.message({ threadId, ordinal: 1 }),
+                rootNodeId: null,
+                activeAttemptId: null,
+                status: "cancelled",
+                requestedAt: now,
+                startedAt: now,
+                completedAt: now,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        const writeAgent = (status: "running" | "cancelled") =>
+          Effect.gen(function* () {
+            yield* eventSink.write({
+              events: [
+                {
+                  id: yield* idAllocator.allocate.event({ threadId }),
+                  type: "turn-item.updated",
+                  threadId,
+                  runId,
+                  driver: CODEX_DRIVER,
+                  occurredAt: now,
+                  payload: {
+                    id: TurnItemId.make("turn-item:renewed-agent"),
+                    type: "subagent",
+                    subagentId: NodeId.make("node:renewed-agent"),
+                    origin: "provider_native",
+                    driver: CODEX_DRIVER,
+                    providerInstanceId: modelSelection.instanceId,
+                    childThreadId: null,
+                    prompt: "Review the diff",
+                    result: null,
+                    threadId,
+                    runId,
+                    nodeId: null,
+                    providerThreadId: providerThread.id,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: 1,
+                    status,
+                    title: null,
+                    startedAt: now,
+                    completedAt: null,
+                    updatedAt: now,
+                  },
+                },
+              ],
+            });
+          });
+        yield* writeAgent("running");
+        const own = { ownProviderThreadIds: [providerThread.id], throughRunOrdinal: 1 };
+        const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        yield* open;
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        const recordEndedWork = yield* manager.retireForRenewal({
+          providerSessionId,
+          threadId,
+          ...own,
+        });
+        // As the run that started it settles.
+        yield* writeAgent("cancelled");
+        yield* recordEndedWork;
+        // The release that follows adds nothing: by then the next turn may be the latest one.
+        const release = manager.releaseUnlessBusy({
+          providerSessionId,
+          ...own,
+          reason: "credential_changed",
+        });
+        const before = yield* eventSink.latestSequence();
+        assert.isTrue(yield* release);
+        const later = yield* eventSink.stream({ threadId, afterSequence: before }).pipe(
+          Stream.takeUntil(({ event }) => event.type === "provider-session.updated"),
+          Stream.runCollect,
+        );
+        assert.isFalse(
+          Array.from(later).some(({ event }) => event.type === "run.background-work-cancelled"),
+        );
+        const { runs } = yield* projectionStore.getThreadProjection(threadId);
+        assert.deepEqual(
+          runs[0]?.restartCancelledBackgroundWork?.map((work) => work.label),
+          ["npm run build (id build)", "Review the diff"],
+        );
+        // A turn that comes before the release gets a new process, though the old one still works.
+        yield* open;
+        const retired = yield* Ref.get(state);
+        yield* yield* manager.retireForRenewal({ providerSessionId, threadId, ...own });
+        yield* open;
+        assert.equal((yield* Ref.get(state)).openCount, retired.openCount + 1);
+        // The release that was still to come leaves the replacement alone.
+        assert.isFalse(yield* release);
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        // Whatever renewed the sign-in starts the turn that hears of it.
+        assert.isTrue(Option.isNone(yield* outbox.get(`effect:restart-continuation:${runId}`)));
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            capabilities: ExclusiveCapabilities,
+            credentialChanged: Effect.succeed(true),
+            hasPendingBackgroundWork: Effect.succeed(true),
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect.each([
+  { name: "idle", busy: false, both: false },
+  { name: "busy", busy: true, both: false },
+  { name: "failed as well", busy: false, both: true },
+])(
+  "ProviderSessionManagerV2 a renewal's release tells the threads that share the process ($name)",
+  ({ busy, both }) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const now = yield* DateTime.now;
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        // A thread whose turn ended while a command it awaits goes on.
+        const seed = Effect.fnUntraced(function* (name: string) {
+          const threadId = ThreadId.make(`thread-renewed-shared-${name}`);
+          const providerThread = makeProviderThread({
+            idAllocator,
+            threadId,
+            providerSessionId,
+            now,
+            nativeThreadId: `native-${name}`,
+          });
+          const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+          yield* eventSink.write({
+            events: [
+              yield* makeThreadCreatedEvent({ idAllocator, threadId, now }),
+              {
+                id: yield* idAllocator.allocate.event({ threadId }),
+                type: "provider-thread.updated",
+                threadId,
+                driver: CODEX_DRIVER,
+                occurredAt: now,
+                payload: {
+                  ...providerThread,
+                  pendingBackgroundTasks: [
+                    { taskId: name, kind: "command", description: name, awaited: true },
+                  ],
+                },
+              },
+              {
+                id: yield* idAllocator.allocate.event({ threadId }),
+                type: "run.created",
+                threadId,
+                runId,
+                driver: CODEX_DRIVER,
+                occurredAt: now,
+                payload: {
+                  id: runId,
+                  threadId,
+                  ordinal: 1,
+                  providerInstanceId: modelSelection.instanceId,
+                  modelSelection,
+                  providerThreadId: providerThread.id,
+                  userMessageId: yield* idAllocator.allocate.message({ threadId, ordinal: 1 }),
+                  rootNodeId: null,
+                  activeAttemptId: null,
+                  status: "completed",
+                  requestedAt: now,
+                  startedAt: now,
+                  completedAt: now,
+                  checkpointId: null,
+                  contextHandoffId: null,
+                },
+              },
+            ],
+          });
+          const runtime = yield* manager.open({
+            threadId,
+            providerSessionId,
+            modelSelection,
+            runtimePolicy,
+          });
+          const lostWork = Effect.map(projectionStore.getThreadProjection(threadId), ({ runs }) =>
+            runs[0]?.restartCancelledBackgroundWork?.map((work) => work.label),
+          );
+          const wake = Effect.map(outbox.get(`effect:restart-continuation:${runId}`), (effect) =>
+            Option.getOrUndefined(Option.map(effect, ({ request }) => request)),
+          );
+          return { threadId, providerThread, runId, runtime, lostWork, wake };
+        });
+        const failed = yield* seed("failed");
+        const sibling = yield* seed("sibling");
+        if (busy) {
+          const runId = idAllocator.derive.run({ threadId: sibling.threadId, ordinal: 2 });
+          yield* sibling.runtime.startTurn({
+            appThread: (yield* projectionStore.getThreadProjection(sibling.threadId)).thread,
+            threadId: sibling.threadId,
+            runId,
+            runOrdinal: 2,
+            providerTurnOrdinal: 2,
+            attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+            rootNodeId: idAllocator.derive.rootNode({ runId }),
+            providerThread: sibling.providerThread,
+            message: {
+              createdBy: "user",
+              creationSource: "web",
+              messageId: yield* idAllocator.allocate.message({
+                threadId: sibling.threadId,
+                ordinal: 2,
+              }),
+              text: "turn",
+              attachments: [],
+            },
+            modelSelection,
+            runtimePolicy,
+          });
+        }
+        const ownOf = ({ providerThread }: typeof failed) => ({
+          ownProviderThreadIds: [providerThread.id],
+          throughRunOrdinal: 1,
+        });
+        for (const thread of both ? [failed, sibling] : [failed]) {
+          yield* yield* manager.retireForRenewal({
+            providerSessionId,
+            threadId: thread.threadId,
+            ...ownOf(thread),
+          });
+        }
+        const own = ownOf(failed);
+        const released = yield* manager.releaseUnlessBusy({
+          providerSessionId,
+          ...own,
+          reason: "credential_changed",
+        });
+        assert.equal(released, !busy);
+        // A process that stays goes on with everybody's work.
+        assert.deepEqual(yield* failed.lostWork, busy ? undefined : ["failed (id failed)"]);
+        assert.deepEqual(yield* sibling.lostWork, busy ? undefined : ["sibling (id sibling)"]);
+        // A renewal continues each turn it failed itself; nobody else would wake an idle thread. A
+        // second record of the same work would wake it too.
+        assert.isUndefined(yield* failed.wake);
+        assert.deepEqual(
+          yield* sibling.wake,
+          busy || both
+            ? undefined
+            : {
+                type: "provider-runtime.continue",
+                sourceRunId: sibling.runId,
+                cause: "credential_renewed",
+              },
+        );
+      }).pipe(Effect.provide(layerTest({ state })));
+    }),
 );
 
 it.effect.each([

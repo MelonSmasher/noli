@@ -289,6 +289,8 @@ export const ProviderAdapterEvent = Schema.Union([
     threadDisposition: Schema.Literals(["reusable", "broken"]),
     /** The provider dropped this turn's request before persisting it to native history. */
     promptDropped: Schema.optional(Schema.Literal(true)),
+    /** As on a failed turn: its children go on, though this root was cut off. */
+    childTurnsContinue: Schema.optional(Schema.Literal(true)),
     retainedRuntimeRequestIds: Schema.optional(Schema.Array(RuntimeRequestId)),
   }),
   Schema.Struct({
@@ -887,6 +889,18 @@ export interface ProviderAdapterSessionRuntime {
    * it natively with the new credential. A busy session keeps running on its old one.
    */
   readonly credentialChanged?: Effect.Effect<boolean>;
+  /** Hands the running process its account's renewed credential, where it can take one. */
+  readonly renewCredential?: Effect.Effect<void>;
+  /**
+   * True when the running process was handed the current credential and failed on it all the same,
+   * so it never took it. The credential then counts as changed.
+   */
+  readonly credentialIgnored?: Effect.Effect<boolean>;
+  /**
+   * True when the last turn that failed its sign-in began before the running process was handed
+   * the renewed one, so only that turn was cut off.
+   */
+  readonly credentialRenewedInPlace?: Effect.Effect<boolean>;
   /** A running session may outlive the login whose allowance it reports. */
   readonly isUsageLoginCurrent?: (retryLogin?: ServerProviderAuth) => boolean;
   readonly events: Stream.Stream<ProviderAdapterEvent, ProviderAdapterError>;

@@ -2652,6 +2652,27 @@ export const makeClaudeQueryRunner = (
             }),
           ),
         ),
+        // The variables are secrets: they reach no log.
+        updateEnvironment: (variables) =>
+          Effect.callback<void, ClaudeAgentSdkQueryRunnerError>((resume) => {
+            const stdin = spawnedProcess?.stdin;
+            if (processExited || stdin === undefined || !stdin.writable) {
+              resume(Effect.fail(queryRunnerError("Claude is not running.", "updateEnvironment")));
+              return;
+            }
+            // One write per line, as the SDK does, so neither lands inside the other's message.
+            stdin.write(claudeEnvironmentUpdateLine(variables), (cause) =>
+              resume(
+                cause ? Effect.fail(queryRunnerError(cause, "updateEnvironment")) : Effect.void,
+              ),
+            );
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: "5 seconds",
+              orElse: () =>
+                Effect.fail(queryRunnerError("Claude reads no input.", "updateEnvironment")),
+            }),
+          ),
         // A job started since the last poll is recorded before the CLI is told to exit.
         close: Effect.suspend(() =>
           processExited || descendants === undefined ? Effect.void : descendants.refresh,
@@ -6153,6 +6174,8 @@ interface ActiveClaudeTurnContext {
   unreadNotices?: Array<string | null>;
   // Set when the prompt starts or a request goes out; cleared by the turn's next frame.
   unansweredRequestSince?: DateTime.Utc | undefined;
+  // When a replayed wake made its requests, which was before its turn started.
+  requestsBeganAt?: DateTime.Utc | undefined;
   // Interrupted once the silence clears, so the session scope stops holding this context.
   unansweredRequestWatch?: Fiber.Fiber<unknown> | undefined;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
@@ -6324,6 +6347,9 @@ interface ActiveClaudeSubagent {
   lastAssistantMessageId: string | null;
 }
 
+const claudeEnvironmentUpdateLine = (variables: Readonly<Record<string, string>>) =>
+  `${JSON.stringify({ type: "update_environment_variables", variables })}\n`;
+
 // A fresh CLI writes its session only after init, so exiting before then leaves nothing to resume.
 const claudeQueryLeftNoSession = (query: ClaudeLiveQueryContext) =>
   !query.resumed && !query.receivedInit;
@@ -6343,8 +6369,12 @@ interface ClaudeLiveQueryContext {
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
   readonly program: string | undefined;
-  /** The access token the process started with; it keeps it for its whole life. */
-  readonly launchRevision: string | undefined;
+  /** The access token the process uses: the one it started with, or a renewed one pushed since. */
+  signInRevision: string | undefined;
+  signInPushedAt: DateTime.Utc | undefined;
+  signInPushProven: boolean;
+  signInRefusals: number;
+  signInFailedFrom: DateTime.Utc | undefined;
   readonly startedWithApiModelId: string;
   readonly closed: Deferred.Deferred<void, never>;
   lastTurn: ActiveClaudeTurnContext | null;
@@ -6944,6 +6974,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   };
   const homePath = adapterOptions.settings.homePath;
   const readLaunchAccess = adapterOptions.launchAccess ?? Effect.undefined;
+  const signInCli: Parameters<typeof ClaudeLaunch.makeClaudeLiveSignIn>[2] = { pushes: "untried" };
   const hostPlatform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostHome = yield* HostProcess.HomeDirectory;
@@ -7492,7 +7523,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           new Map<string, ReadonlyArray<SDKMessage>>(),
         );
         // A gateway's relative reset counts from the result's arrival, not its replay.
-        const bufferedResultArrivals = new WeakMap<SDKMessage, DateTime.Utc>();
+        const bufferedArrivals = new WeakMap<SDKMessage, DateTime.Utc>();
         // A continuation can replay a wake on a later query; only the query that wrote it can finish it.
         const bufferedWakeSources = new WeakMap<SDKMessage, ClaudeAgentSdkQuerySession>();
         const wakeBuffers = yield* Ref.make(
@@ -11557,6 +11588,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
         });
 
+        const signIn = ClaudeLaunch.makeClaudeLiveSignIn(
+          Ref.get(queryContext),
+          readLaunchAccess,
+          signInCli,
+        );
+
         const finalizeActiveTurn = Effect.fnUntraced(function* (requested: {
           readonly context: ActiveClaudeTurnContext;
           readonly status: Extract<
@@ -11581,6 +11618,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? { ...requested, status: "failed" as const, failure: retryBudgetFailure }
               : requested;
           input.context.steersClosed = true;
+          yield* signIn.turnEnded({
+            beganAt: input.context.requestsBeganAt ?? input.context.startedAt,
+            answered: input.context.rootModels.size > 0,
+            refused: input.status === "failed" && input.failure?.reason === "auth",
+          });
           if ((yield* Ref.get(activeTurn))?.providerTurnId === input.context.providerTurnId) {
             yield* reportStartupPhase(undefined);
           }
@@ -12394,9 +12436,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               childThreadId: registered?.childThreadId,
             });
           }
-          if (message.type === "result") {
-            bufferedResultArrivals.set(message, yield* DateTime.now);
-          }
+          bufferedArrivals.set(message, yield* DateTime.now);
           bufferedWakeSources.set(message, wakeInput.source);
           if (isClaudeRootTurnFrame(message)) {
             yield* forgetAbsorbedWake(wakeInput.nativeThreadId);
@@ -14775,7 +14815,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   })
                 : providerFailureFromResult(
                     message,
-                    bufferedResultArrivals.get(message) ?? completedAt,
+                    bufferedArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
                     context.authenticationFailureMessage === undefined
@@ -16301,7 +16341,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             selection: compiledSelection,
             pendingSelection: undefined,
             program,
-            launchRevision: launchAccess?.revision,
+            signInRevision: launchAccess?.revision,
+            signInPushedAt: undefined,
+            signInPushProven: false,
+            signInRefusals: 0,
+            signInFailedFrom: undefined,
             startedWithApiModelId: compiledSelection.apiModelId,
             closed,
             lastTurn: null,
@@ -16343,6 +16387,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             return context;
           });
+          // A renewal while the process started found none to hand the new token to.
+          yield* signIn.outdated;
           if (shouldResume) {
             yield* markOpenedNativeThread(nativeThreadId);
           }
@@ -16964,6 +17010,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     entry.subtype === "task_notification" &&
                     opaqueReplayTombstones.has(entry.task_id),
                 );
+                context.requestsBeganAt = drained[0] && bufferedArrivals.get(drained[0]);
                 for (const entry of drained) {
                   if (
                     !(yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages.includes(entry)
@@ -17584,6 +17631,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             effort: _effort,
             ...shared
           } = live.options;
+          // The process may run on a newer sign-in than the one it started with.
+          const env = yield* ClaudeLaunch.withReadableClaudeLaunchAccess(
+            readLaunchAccess,
+            shared.env ?? {},
+          );
           const query = yield* Effect.acquireRelease(
             queryRunner.open({
               threadId,
@@ -17591,6 +17643,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               untracked: true,
               options: {
                 ...shared,
+                env,
                 settings: {
                   ...(typeof shared.settings === "object" ? shared.settings : {}),
                   precomputeCompactionEnabled: false,
@@ -17921,10 +17974,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           getModelContextWindow: (selection) => claudeContextWindow(selection) ?? undefined,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
-          credentialChanged: ClaudeLaunch.claudeCredentialChanged(
-            Ref.get(queryContext),
-            readLaunchAccess,
-          ),
+          credentialChanged: signIn.outdated,
+          renewCredential: Effect.asVoid(signIn.outdated),
+          credentialIgnored: signIn.ignored,
+          credentialRenewedInPlace: signIn.renewedInPlace,
           hasPendingBackgroundWork: Effect.gen(function* () {
             // A wakeup can be up to an hour out, past the idle timeout, and dies with the process.
             if (

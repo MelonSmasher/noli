@@ -299,6 +299,19 @@ export interface ProviderSessionManagerV2Shape {
   readonly closeInstance: (
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<void, ProviderSessionManagerV2Error>;
+  /**
+   * Gives up a session on a revoked sign-in: from now on no turn but its own opens on it, whatever
+   * it still runs. The effect it returns records that work on the thread's latest run, for the
+   * turn to come. The caller releases the session. Does nothing while it serves another turn.
+   */
+  readonly retireForRenewal: (input: {
+    readonly providerSessionId: ProviderSessionId;
+    readonly threadId: ThreadId;
+    readonly ownProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+    readonly throughRunOrdinal: number;
+  }) => Effect.Effect<Effect.Effect<void>>;
+  /** Hands an instance's renewed credential to every live session that can take it. */
+  readonly renewCredentials: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
   readonly release: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly reason: ProviderSessionReleaseReason;
@@ -1325,6 +1338,18 @@ export const layerWithOptions = (
         }
       });
 
+      // Sessions given up for a renewal whose release may still wait: the turns they had, and the
+      // threads that have their ended work on record already. Two can meet one renewal at once.
+      const retiredForRenewal = new WeakMap<
+        object,
+        OwnBusyTurns & { readonly recordedThreadIds: ReadonlySet<ThreadId> }
+      >();
+      const servesATurn = (
+        entry: LiveSessionEntry,
+        own: OwnBusyTurns | undefined = retiredForRenewal.get(entry.runtime),
+      ) =>
+        [...entry.busyTurns].some((turnKey) => own === undefined || !isOwnBusyTurn(turnKey, own));
+
       // Read the session's provider threads as soon as it leaves the live map, before a
       // replacement reports its own tasks. Keep OpenCode's background work: its background
       // subagents share a server and can outlive the session.
@@ -1337,6 +1362,8 @@ export const layerWithOptions = (
           readonly threadIds: Iterable<ThreadId>;
           readonly movedWork?: MovedWork | undefined;
           readonly movedProviderThreadId?: ProviderThreadId | undefined;
+          /** The release is still to come, and a turn that hears of this work follows by itself. */
+          readonly beforeRenewal?: true;
         }) {
           if (
             input.reason === "server_shutdown" ||
@@ -1346,8 +1373,16 @@ export const layerWithOptions = (
           }
           const providerSessionId = input.entry.runtime.providerSessionId;
           const released = [];
-          const notesLostWork = input.reason === "runtime_error" || input.movedWork !== undefined;
+          const beforeRenewal = input.beforeRenewal === true;
+          const recorded = beforeRenewal
+            ? undefined
+            : retiredForRenewal.get(input.entry.runtime)?.recordedThreadIds;
           for (const threadId of input.threadIds) {
+            // Threads that share the process of the one that met the renewal lose their work too.
+            const notesLostWork =
+              input.reason === "runtime_error" ||
+              input.movedWork !== undefined ||
+              (input.reason === "credential_changed" && recorded?.has(threadId) !== true);
             const projection = yield* projectionStore.getThreadRecords(threadId, [
               "providerThreads",
             ]);
@@ -1373,6 +1408,11 @@ export const layerWithOptions = (
                 providerThreadId: providerThread.id,
                 driver: providerThread.driver,
                 movedWork: input.movedWork,
+                beforeRenewal,
+                cause:
+                  input.reason === "credential_changed"
+                    ? ("credential_renewed" as const)
+                    : ("provider_exit" as const),
                 taskIds: new Set(
                   (providerThread.pendingBackgroundTasks ?? []).map((task) => task.taskId),
                 ),
@@ -1631,6 +1671,8 @@ export const layerWithOptions = (
             | "lostTasks"
             | "lostItems"
             | "movedWork"
+            | "beforeRenewal"
+            | "cause"
           >,
         ) {
           const { threadId, providerSessionId, lostTasks, lostItems, movedWork } = released;
@@ -1638,7 +1680,12 @@ export const layerWithOptions = (
           const { runs, turnItems } = yield* projectionStore.getThreadRecords(
             threadId,
             ["runs", "turnItems"],
-            { turnItemTypes: lostWorkItemTypes, turnItemStatuses: lostTurnItemStatuses },
+            {
+              turnItemTypes: lostWorkItemTypes,
+              turnItemStatuses: released.beforeRenewal
+                ? [...lostTurnItemStatuses, ...activeTurnItemStatuses]
+                : lostTurnItemStatuses,
+            },
           );
           // Either this release or the run's consumer ended it; a late completion means it finished.
           const lostItemIds = new Set(lostItems.map((item) => item.id));
@@ -1685,8 +1732,8 @@ export const layerWithOptions = (
                 ),
               },
             });
-            // The turn the conversation moved to tells the agent; nothing else has to wake it.
-            if (movedWork !== undefined) continue;
+            // What moved or renewed the session also starts the turn that hears of the work.
+            if (movedWork !== undefined || released.beforeRenewal) continue;
             effects.push({
               id: `effect:restart-continuation:${run.id}`,
               commandId: CommandId.make(`command:provider-exit-continuation:${run.id}`),
@@ -1694,7 +1741,7 @@ export const layerWithOptions = (
               request: {
                 type: "provider-runtime.continue",
                 sourceRunId: run.id,
-                cause: "provider_exit",
+                cause: released.cause,
               },
             });
           }
@@ -3540,6 +3587,8 @@ export const layerWithOptions = (
                 lostTasks: nativeEvent.tasks,
                 lostItems: [],
                 movedWork: undefined,
+                beforeRenewal: false,
+                cause: "provider_exit",
               }).pipe(
                 Effect.mapError(
                   (cause) =>
@@ -3827,7 +3876,9 @@ export const layerWithOptions = (
         "ProviderSessionManager.credentialChangedWhileIdle",
       )(function* (entry: LiveSessionEntry) {
         const runtime = entry.runtime;
-        if (runtime.credentialChanged === undefined || entry.busyTurns.size > 0) return false;
+        if (servesATurn(entry)) return false;
+        if (retiredForRenewal.has(runtime)) return true;
+        if (runtime.credentialChanged === undefined) return false;
         if (!(yield* runtime.credentialChanged)) return false;
         if (runtime.hasPendingBackgroundWork === undefined) return true;
         return !(yield* runtime.hasPendingBackgroundWork);
@@ -3868,7 +3919,7 @@ export const layerWithOptions = (
                   keepIf: Ref.get(sessions).pipe(
                     Effect.map((current) => {
                       const latest = current.get(key);
-                      return latest?.runtime !== runtime || latest.busyTurns.size > 0;
+                      return latest?.runtime !== runtime || servesATurn(latest);
                     }),
                   ),
                 }).pipe(
@@ -4145,6 +4196,45 @@ export const layerWithOptions = (
                 }),
             ),
           ),
+        retireForRenewal: Effect.fn("ProviderSessionManager.retireForRenewal")(function* ({
+          providerSessionId,
+          threadId,
+          ownProviderThreadIds,
+          throughRunOrdinal,
+        }) {
+          const entry = (yield* Ref.get(sessions)).get(sessionKey(providerSessionId));
+          if (entry === undefined) return Effect.void;
+          const own = { providerThreadIds: ownProviderThreadIds, throughRunOrdinal };
+          // The release keeps a shared process that serves another thread's turn, and all it runs.
+          if (servesATurn(entry, own)) return Effect.void;
+          const recorded = retiredForRenewal.get(entry.runtime)?.recordedThreadIds ?? [];
+          retiredForRenewal.set(entry.runtime, {
+            ...own,
+            recordedThreadIds: new Set([...recorded, threadId]),
+          });
+          const ending = yield* readReleasedProviderThreads({
+            entry,
+            reason: "credential_changed",
+            threadIds: [threadId],
+            beforeRenewal: true,
+          });
+          return Effect.forEach(ending, writeReleasedWorkNote, { discard: true }).pipe(
+            logReleaseFailure(providerSessionId),
+          );
+        }),
+        renewCredentials: Effect.fn("ProviderSessionManager.renewCredentials")(
+          function* (instanceId) {
+            // Each push can wait on its own process; none may hold up another's.
+            yield* Effect.forEach(
+              [...(yield* Ref.get(sessions)).values()],
+              ({ runtime }) =>
+                runtime.instanceId === instanceId && runtime.renewCredential !== undefined
+                  ? runtime.renewCredential
+                  : Effect.void,
+              { concurrency: "unbounded", discard: true },
+            );
+          },
+        ),
         closeInstance: Effect.fn("ProviderSessionManager.closeInstance")(
           function* (instanceId) {
             const active = [...(yield* Ref.get(sessions)).values()].filter(
@@ -4209,6 +4299,14 @@ export const layerWithOptions = (
         releaseUnlessBusy: Effect.fn("ProviderSessionManager.releaseUnlessBusy")(function* (input) {
           const key = sessionKey(input.providerSessionId);
           const before = (yield* Ref.get(sessions)).get(key);
+          // Another thread may have opened the replacement of the session given up already.
+          const keepIf =
+            input.reason === "credential_changed"
+              ? Effect.map(Ref.get(sessions), (current) => {
+                  const entry = current.get(key);
+                  return entry !== undefined && !retiredForRenewal.has(entry.runtime);
+                })
+              : input.keepIf;
           yield* releaseEntry({
             providerSessionId: input.providerSessionId,
             reason: input.reason,
@@ -4217,7 +4315,7 @@ export const layerWithOptions = (
               providerThreadIds: input.ownProviderThreadIds,
               throughRunOrdinal: input.throughRunOrdinal,
             },
-            ...(input.keepIf === undefined ? {} : { keepIf: input.keepIf }),
+            ...(keepIf === undefined ? {} : { keepIf }),
           });
           // Scope, not presence: open can install a replacement under the same id meanwhile, and
           // a kept entry is rewritten with the same scope.

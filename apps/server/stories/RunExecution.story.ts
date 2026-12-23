@@ -321,11 +321,13 @@ describe("Spec: Run Execution", () => {
     });
 
     it.effect.each([
-      { name: "completed", fails: false },
-      { name: "failed with its children continuing", fails: true },
-    ])("flushes a continuing child's text without reopening a root that $name", ({ fails }) => {
-      const parent = Thread.ref(`idle-child-parent-${fails ? "failed" : "completed"}`);
-      const child = Thread.ref(`idle-child-${fails ? "failed" : "completed"}`);
+      { name: "completed", ends: "completed" as const },
+      { name: "failed with its children continuing", ends: "failed" as const },
+      { name: "was cut off by a renewed sign-in", ends: "cancelled" as const },
+    ])("flushes a continuing child's text without reopening a root that $name", ({ ends }) => {
+      const parent = Thread.ref(`idle-child-parent-${ends}`);
+      const child = Thread.ref(`idle-child-${ends}`);
+      const childTurnsContinue = true;
       return paragraphs(
         Story.runningTurn(parent, "delegate natively"),
         Story.emit(Provider.nativeChild(parent, { child, status: "running" })),
@@ -346,9 +348,11 @@ describe("Spec: Run Execution", () => {
           }),
         ),
         Story.emit(
-          fails
-            ? Provider.turnFailed(parent, { message: "root failed", childTurnsContinue: true })
-            : Provider.turnCompleted(parent),
+          {
+            completed: Provider.turnCompleted(parent),
+            failed: Provider.turnFailed(parent, { message: "root failed", childTurnsContinue }),
+            cancelled: Provider.turnCancelled(parent, { childTurnsContinue }),
+          }[ends],
         ),
         // The child outlives its root either way.
         Story.projection(parent, (p) => assert.equal(p.subagents[0]?.status, "running")),
