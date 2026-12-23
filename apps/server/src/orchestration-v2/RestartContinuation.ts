@@ -358,7 +358,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
           outcome: "updated",
           summary:
             input.cause === "credential_renewed"
-              ? "The account's sign-in was renewed, so this turn resumed"
+              ? note.settled
+                ? "The account's sign-in was renewed, which stopped background work"
+                : "The account's sign-in was renewed, so this turn resumed"
               : input.cause === "provider_exit"
                 ? "The agent runtime exited and stopped background work"
                 : note.settled

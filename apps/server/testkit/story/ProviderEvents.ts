@@ -94,7 +94,7 @@ const providerTurnIs =
     event.payload.status === status;
 
 const runIs =
-  (turn: StubTurn, status: "completed" | "interrupted" | "failed") =>
+  (turn: StubTurn, status: "completed" | "interrupted" | "cancelled" | "failed") =>
   (event: OrchestrationV2DomainEvent) =>
     event.type === "run.updated" &&
     event.threadId === turn.threadId &&
@@ -178,6 +178,40 @@ const childProviderThreadId = (child: ThreadId) =>
 const childSubagentId = (child: ThreadId) => NodeId.make(`node:native:${child}`);
 
 /** Native provider events for `Story.emit`, aimed at the latest turn of a thread. */
+const turnCutOff = (
+  threadId: ThreadId,
+  status: "interrupted" | "cancelled",
+  options: { readonly promptDropped?: true; readonly childTurnsContinue?: true },
+) =>
+  builder(
+    threadId,
+    `turn ${status}`,
+    Effect.fn("Story.Provider.turnInterrupted")(function* (turn, ctx) {
+      const { runs } = yield* projectionOf(ctx.orchestrator, turn.threadId);
+      const run = runs.find((candidate) => candidate.id === turn.runId);
+      return {
+        events: [
+          {
+            type: "turn.terminal",
+            driver: turn.driver,
+            providerThreadId: turn.providerThreadId,
+            providerTurnId: turn.providerTurnId,
+            runOrdinal: turn.runOrdinal,
+            status,
+            ...options,
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        ],
+        // A run this turn no longer owns (restarted, already settled) emits no run update.
+        ingested:
+          run?.status === "running" && run.activeAttemptId === turn.attemptId
+            ? runIs(turn, status)
+            : providerTurnIs(turn, status),
+      };
+    }),
+  );
+
 export const ProviderEvents = {
   turnRunning: (threadId: ThreadId, usedTokens?: number) =>
     builder(threadId, "turn running", (turn) =>
@@ -292,34 +326,11 @@ export const ProviderEvents = {
     ),
 
   turnInterrupted: (threadId: ThreadId, options: { readonly promptDropped?: true } = {}) =>
-    builder(
-      threadId,
-      "turn interrupted",
-      Effect.fn("Story.Provider.turnInterrupted")(function* (turn, ctx) {
-        const { runs } = yield* projectionOf(ctx.orchestrator, turn.threadId);
-        const run = runs.find((candidate) => candidate.id === turn.runId);
-        return {
-          events: [
-            {
-              type: "turn.terminal",
-              driver: turn.driver,
-              providerThreadId: turn.providerThreadId,
-              providerTurnId: turn.providerTurnId,
-              runOrdinal: turn.runOrdinal,
-              status: "interrupted",
-              ...options,
-              failure: null,
-              threadDisposition: "reusable",
-            },
-          ],
-          // A run this turn no longer owns (restarted, already settled) emits no run update.
-          ingested:
-            run?.status === "running" && run.activeAttemptId === turn.attemptId
-              ? runIs(turn, "interrupted")
-              : providerTurnIs(turn, "interrupted"),
-        };
-      }),
-    ),
+    turnCutOff(threadId, "interrupted", options),
+
+  /** Noli cut the turn off, as a renewed sign-in does; its agents may go on. */
+  turnCancelled: (threadId: ThreadId, options: { readonly childTurnsContinue?: true } = {}) =>
+    turnCutOff(threadId, "cancelled", options),
 
   approvalRequest: (
     threadId: ThreadId,

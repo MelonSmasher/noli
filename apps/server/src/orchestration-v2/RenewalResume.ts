@@ -9,6 +9,7 @@ import {
   type AccountKind,
   type AccountRecord,
   accountIdOfInstance,
+  accountInstanceId,
   CommandId,
   type OrchestrationV2Run,
 } from "@noli/contracts";
@@ -49,12 +50,12 @@ export type RenewalRun = Pick<
 
 export type RenewalSession = Pick<
   ProviderAdapter.ProviderAdapterSessionRuntime,
-  "providerSessionId" | "credentialChanged"
+  "providerSessionId" | "credentialChanged" | "credentialRenewedInPlace" | "credentialIgnored"
 >;
 
 /**
- * The account whose renewal may have ended this event's root turn. A continuation never qualifies,
- * so a run chain resumes after a renewal at most once; a dropped prompt never ran, so nothing resumes.
+ * The account whose renewal may have ended this event's root turn. A dropped prompt never ran, so
+ * nothing resumes.
  */
 export function renewalCandidate(
   routed: RoutedProviderEvent,
@@ -66,16 +67,21 @@ export function renewalCandidate(
     event.type !== "turn.terminal" ||
     event.status !== "failed" ||
     event.failure.reason !== "auth" ||
-    event.promptDropped === true ||
-    run.restartContinuationOfRunId !== undefined
+    event.promptDropped === true
   )
     return undefined;
   const accountId = accountIdOfInstance(run.providerInstanceId);
   return accountId === undefined ? undefined : { terminal: event, accountId };
 }
 
-/** The failed terminal as a cancelled one, which leaves no error item and moves nothing. */
-export function asRenewalInterruption(terminal: ProviderTerminalEvent): ProviderTerminalEvent {
+/**
+ * The failed terminal as a cancelled one, which leaves no error item and moves nothing. The agents
+ * of a process that stays go on, and its continuation could not take them over.
+ */
+export function asRenewalInterruption(
+  terminal: ProviderTerminalEvent,
+  processStays: boolean,
+): ProviderTerminalEvent {
   return {
     type: "turn.terminal",
     driver: terminal.driver,
@@ -85,6 +91,7 @@ export function asRenewalInterruption(terminal: ProviderTerminalEvent): Provider
     status: "cancelled",
     failure: null,
     threadDisposition: terminal.threadDisposition,
+    ...(processStays && terminal.childTurnsContinue === true ? { childTurnsContinue: true } : {}),
     ...(terminal.retainedRuntimeRequestIds === undefined
       ? {}
       : { retainedRuntimeRequestIds: terminal.retainedRuntimeRequestIds }),
@@ -173,13 +180,49 @@ export const make = Effect.gen(function* () {
     return Option.isSome(Option.flatten(renewed));
   });
 
+  /** The process has the current sign-in, and only the turn that failed still ran on the last one. */
+  const renewedInPlace = Effect.fnUntraced(function* (session: RenewalSession) {
+    if (session.credentialChanged !== undefined && (yield* session.credentialChanged)) return false;
+    return yield* session.credentialRenewedInPlace ?? Effect.succeed(false);
+  });
+
   const credentialRenewed = Effect.fn("RenewalResume.credentialRenewed")(function* (
     session: RenewalSession,
+    run: RenewalRun,
     accountId: AccountId,
   ) {
+    const ignored = session.credentialIgnored ?? Effect.succeed(false);
+    // A run chain resumes after a renewal at most once. Only a process that ignored its new
+    // sign-in earns another: its replacement launches with it, so that cannot happen twice.
+    if (run.restartContinuationOfRunId !== undefined)
+      return !(yield* renewedInPlace(session)) && (yield* ignored);
     if (session.credentialChanged !== undefined && (yield* session.credentialChanged)) return true;
-    return yield* renewedElsewhereWithin(accountId);
+    if (yield* renewedInPlace(session)) return true;
+    if (yield* renewedElsewhereWithin(accountId)) return true;
+    return yield* ignored;
   });
+
+  // A provider revokes the old token as it renews, so a process that waits for its next turn to
+  // hear of it loses the subagents that make a request before then.
+  const generations = new Map(
+    (yield* accounts.list).map((account) => [account.id, account.credentialGeneration] as const),
+  );
+  yield* accounts.changes.pipe(
+    Stream.runForEach((current) =>
+      Effect.forEach(
+        current,
+        ({ id, credentialGeneration }) => {
+          const before = generations.get(id);
+          generations.set(id, credentialGeneration);
+          return before === undefined || before >= credentialGeneration
+            ? Effect.void
+            : sessions.renewCredentials(accountInstanceId(id));
+        },
+        { discard: true },
+      ),
+    ),
+    Effect.forkIn(scope),
+  );
 
   const ingest = Effect.fnUntraced(function* <E, R>(input: {
     readonly routed: RoutedProviderEvent;
@@ -188,15 +231,30 @@ export const make = Effect.gen(function* () {
     readonly ingest: (routed: RoutedProviderEvent) => Effect.Effect<void, E, R>;
   }) {
     const candidate = renewalCandidate(input.routed, input.run);
-    if (candidate === undefined || !(yield* credentialRenewed(input.session, candidate.accountId)))
+    if (
+      candidate === undefined ||
+      !(yield* credentialRenewed(input.session, input.run, candidate.accountId))
+    )
       return yield* input.ingest(input.routed);
     const { terminal, accountId } = candidate;
+    const processStays = yield* renewedInPlace(input.session);
     yield* Effect.logInfo("orchestration-v2.renewal-resume.interrupted", {
       threadId: input.run.threadId,
       runId: input.run.id,
       accountId,
     });
-    yield* input.ingest({ event: asRenewalInterruption(terminal), accepted: true });
+    // Read first: settling the run ends its agents' records. Recorded before the continuation is
+    // queued, which tells the agent what its latest run lost.
+    const recordEndedWork = processStays
+      ? Effect.void
+      : yield* sessions.retireForRenewal({
+          providerSessionId: input.session.providerSessionId,
+          threadId: input.run.threadId,
+          ownProviderThreadIds: [terminal.providerThreadId],
+          throughRunOrdinal: terminal.runOrdinal,
+        });
+    yield* input.ingest({ event: asRenewalInterruption(terminal, processStays), accepted: true });
+    yield* recordEndedWork;
     // Queued after the run settled, which the continuation requires of its source.
     yield* eventSink
       .writeWithEffects({
@@ -222,6 +280,7 @@ export const make = Effect.gen(function* () {
           }),
         ),
       );
+    if (processStays) return;
     // Releasing fails this run's own event subscription, so it cannot wait inside its ingestion.
     // Background work would otherwise keep the old process, and its revoked token, alive.
     yield* sessions

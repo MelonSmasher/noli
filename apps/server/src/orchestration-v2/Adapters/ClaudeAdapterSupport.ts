@@ -245,6 +245,13 @@ export interface ClaudeAgentSdkQuerySession {
     ClaudeAgentSdkQueryRunnerError
   >;
   readonly interrupt: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
+  /**
+   * Replaces variables in the running CLI, such as a renewed sign-in. The CLI does not document
+   * this and never confirms it; whether it took shows at the next request.
+   */
+  readonly updateEnvironment?: (
+    variables: Readonly<Record<string, string>>,
+  ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly close: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   /** Completes once the CLI process has exited, after its last transcript write. */
   readonly exited?: Effect.Effect<void>;
