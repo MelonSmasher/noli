@@ -243,9 +243,9 @@ export const MeshSshAlias = Schema.Struct({ instanceId: Schema.String, host: Sch
 export type MeshSshAlias = typeof MeshSshAlias.Type;
 
 /**
- * Whether `~/.ssh/config` reads the aliases. `absent`: Noli adds its block only after the user
- * agrees. `moved` (the block is not first) and `linked` (the file is a link): Noli leaves the
- * file alone, and the user puts `includeLines` at its top.
+ * Whether `~/.ssh/config` reads the aliases. `absent` and `moved` (the block is not first, or was
+ * changed): Noli puts its block at the top only after the user agrees. `linked` (the file is a
+ * link): Noli leaves the file alone, and the user puts `includeLines` at its top.
  */
 export const MeshSshConfigState = Schema.Literals(["included", "absent", "moved", "linked"]);
 export type MeshSshConfigState = typeof MeshSshConfigState.Type;
@@ -435,7 +435,8 @@ export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
   /**
    * `denied`: that server dropped its grant for this device, so pair again. `chat_only`: the grant
    * allows no SSH or updates. `rejected`: any other helper refusal, even an unreachable server.
-   * `ssh_config_consent`: the user has not agreed to Noli's block in `~/.ssh/config` yet.
+   * `ssh_config_consent`: the user has to agree to Noli's block at the top of `~/.ssh/config`,
+   * for the first time or because something moved it.
    */
   reason: Schema.Literals([
     "unavailable",
