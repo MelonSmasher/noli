@@ -1401,6 +1401,7 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
             taskIds: [task.id],
             childThreadId: task.childThreadId!,
           },
+          sourceRunId: task.runId!,
           outcome: "updated",
           summary: 'Delegated task "Research the sources" has a question',
         },

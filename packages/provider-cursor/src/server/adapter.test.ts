@@ -1478,6 +1478,7 @@ describe("CursorAdapter", () => {
                 outcome: "completed",
                 summary: 'Command "sleep 6" finished (exit 0)',
                 detail: "sleep 6",
+                sourceRunId: turn.runId,
               },
             },
             {
@@ -1490,6 +1491,7 @@ describe("CursorAdapter", () => {
                 outcome: "failed",
                 summary: 'Command "sleep 8" failed (exit 1)',
                 detail: "sleep 8",
+                sourceRunId: turn.runId,
               },
             },
           ],

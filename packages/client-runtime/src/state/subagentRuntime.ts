@@ -145,7 +145,7 @@ export function createSubagentWakeMatcher() {
       }
       return (
         source.kind === "subagent" &&
-        (item.sourceRunId ?? (source.childThreadId && threads.get(source.childThreadId))) === runId
+        ((source.childThreadId && threads.get(source.childThreadId)) ?? item.sourceRunId) === runId
       );
     },
   };

@@ -55,6 +55,7 @@ import {
   RuntimeRequestId,
   TurnItemId,
   type ModelSelection,
+  type OrchestrationV2Command,
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
@@ -7292,7 +7293,12 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     outcome: "failed" as const,
     summary: 'Subagent "Notifier" failed',
   };
-  const wakeThread = (threadId: ThreadId, name: string) =>
+  const wakeThread = (
+    threadId: ThreadId,
+    name: string,
+    wakes?: ProviderThreadId | null,
+    session?: ProviderSessionId,
+  ) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const messageId = MessageId.make(`${threadId}:${name}`);
@@ -7305,6 +7311,8 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
         messageId,
         text: wake.summary,
         notification: wake,
+        ...(wakes == null ? {} : { wakesProviderThreadId: wakes }),
+        ...(session === undefined ? {} : { wakesProviderSessionId: session }),
         attachments: [],
         dispatchMode: { type: "queue_after_active" },
       });
@@ -7384,6 +7392,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       return yield* move;
     });
 
+  let heldSessions = 0;
   // Gives the run a live Claude session that still has notices to record while `busy` says so, and
   // background work while `working` does.
   const holdSession = (
@@ -7392,6 +7401,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     working?: Effect.Effect<boolean>,
   ) =>
     Effect.gen(function* () {
+      const held = (heldSessions += 1);
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
       const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -7402,7 +7412,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       yield* eventSink.write({
         events: [
           {
-            id: EventId.make(`${threadId}:session`),
+            id: EventId.make(`${threadId}:session:${held}`),
             type: "provider-session.attached",
             threadId,
             providerInstanceId: run.providerInstanceId,
@@ -7421,7 +7431,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
             },
           },
           {
-            id: EventId.make(`${threadId}:native`),
+            id: EventId.make(`${threadId}:native:${held}`),
             type: "provider-thread.updated",
             threadId,
             providerInstanceId: run.providerInstanceId,
@@ -7761,6 +7771,268 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       const { runs, thread } = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(thread.modelSelection, auto);
       assert.equal(previousAutoLevel(runs, { ...next, modelSelection: { ...auto } }), "high");
+    }),
+  );
+
+  // regression: a wake ran on the session that reported last, so its own replies never showed.
+  it.effect("a wake runs where its own output is, and nowhere once that session is gone", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("wake-own-session");
+      const first = yield* send(threadId, "1");
+      yield* holdSession(first, Effect.succeed(false), Effect.succeed(true));
+      yield* complete(first);
+      // A scheduled fresh run leaves the thread's own session running beside it.
+      const sideMessage = MessageId.make(`${threadId}:side`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(sideMessage),
+        threadId,
+        messageId: sideMessage,
+        text: "Nightly check.",
+        attachments: [],
+        freshContext: true,
+        scheduledTaskId: ScheduledTaskId.make("task:nightly"),
+        dispatchMode: { type: "start_immediately" },
+      });
+      const side = (yield* orchestrator.getThreadProjection(threadId)).runs[1]!;
+      yield* complete(side);
+      assert.notEqual(side.providerThreadId, first.providerThreadId);
+
+      const woken = yield* wakeThread(threadId, "wake", first.providerThreadId);
+      assert.equal(woken.providerThreadId, first.providerThreadId);
+      yield* complete(woken);
+
+      const row = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+        (candidate) => candidate.id === first.providerThreadId,
+      )!;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:detached`),
+            type: "provider-session.detached",
+            threadId,
+            occurredAt: now,
+            payload: { providerSessionId: row.providerSessionId!, detachedAt: now },
+          },
+        ],
+      });
+      assert.isUndefined(yield* wakeThread(threadId, "late-wake", first.providerThreadId));
+
+      // A move to another account keeps the provider thread and gives it a live session.
+      yield* holdSession(first, Effect.succeed(false));
+      assert.isUndefined(
+        yield* wakeThread(
+          threadId,
+          "other-account-wake",
+          first.providerThreadId,
+          ProviderSessionId.make(`${threadId}:previous-account`),
+        ),
+      );
+    }),
+  );
+
+  it.effect("a message continues the latest turn, not the session that last reported", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("latest-turn");
+      const first = yield* send(threadId, "1");
+      yield* complete(first);
+      yield* accountOut(workAccount);
+      const second = yield* send(threadId, "2");
+      const onWorkAccount = { ...anyClaude, instanceId: accountInstanceId(workAccount) };
+      // Cancelled before it ran, so it says nothing about where the conversation is.
+      const cancelled = yield* send(threadId, "never", onWorkAccount);
+      assert.equal(cancelled.status, "queued");
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make(`${threadId}:cancel`),
+        threadId,
+        runId: cancelled.id,
+      });
+      yield* complete(second);
+      assert.notEqual(second.providerThreadId, first.providerThreadId);
+
+      // The first session wakes twice more; that shows its output and moves nothing.
+      yield* holdSession(first, Effect.succeed(false));
+      for (const name of ["wake", "wake-again"]) {
+        const woken = yield* wakeThread(threadId, name, first.providerThreadId);
+        assert.equal(woken.providerThreadId, first.providerThreadId);
+        yield* complete(woken);
+      }
+
+      const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:late-report`),
+            type: "provider-thread.updated",
+            threadId,
+            providerInstanceId: first.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: providerThreads.find((row) => row.id === first.providerThreadId)!,
+          },
+        ],
+      });
+      // Back on the first account, it is told what the other one did meanwhile.
+      const third = yield* send(threadId, "3", {
+        ...anyClaude,
+        instanceId: accountInstanceId(workAccount),
+      });
+      assert.equal(third.providerInstanceId, accountInstanceId(workAccount));
+      const handed = yield* orchestrator.getThreadProjection(threadId);
+      const handoff = handed.contextHandoffs.find((row) => row.targetRunId === third.id);
+      assert.deepEqual(handoff?.coveredRunOrdinals, { from: second.ordinal, to: second.ordinal });
+      const transfer = handed.contextTransfers.find((row) => row.targetRunId === third.id);
+      assert.equal(transfer?.sourceProviderInstanceId, second.providerInstanceId);
+
+      // A wake that waited behind that turn sends no prompt, so it is handed nothing.
+      yield* holdSession(second, Effect.succeed(false));
+      const queued = yield* wakeThread(threadId, "queued-wake", second.providerThreadId);
+      assert.equal(queued.status, "queued");
+      yield* complete(third);
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      const started = runs.find((run) => run.id === queued.id)!;
+      assert.equal(started.status, "starting");
+      assert.isNull(started.contextHandoffId);
+      yield* complete(started);
+    }),
+  );
+
+  // regression: what a nightly run left to do prompted the thread's own conversation instead.
+  it.effect("a nightly run's continuation and notices go to its own session", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("nightly-own-session");
+      const main = yield* send(threadId, "1");
+      yield* complete(main);
+      const dispatch = (
+        name: string,
+        options: Pick<
+          Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+          "freshContext" | "scheduledTaskId" | "notification" | "restartContinuationOfRunId"
+        >,
+        cut = false,
+      ) =>
+        Effect.gen(function* () {
+          const messageId = MessageId.make(`${threadId}:${name}`);
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "server",
+            commandId: CommandId.make(messageId),
+            threadId,
+            messageId,
+            text: name,
+            attachments: [],
+            dispatchMode: {
+              type: options.freshContext === true ? "start_immediately" : "queue_after_active",
+            },
+            ...options,
+          });
+          const run = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+            (candidate) => candidate.userMessageId === messageId,
+          )!;
+          if (!cut) {
+            yield* complete(run);
+            return run;
+          }
+          // As a server restart leaves it.
+          const now = yield* DateTime.now;
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${messageId}:cut`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: now,
+                payload: { ...run, status: "cancelled", startedAt: now, completedAt: now },
+              },
+            ],
+          });
+          return run;
+        });
+      const nightly = yield* dispatch("nightly", {
+        freshContext: true,
+        scheduledTaskId: ScheduledTaskId.make("task:nightly"),
+      });
+      assert.notEqual(nightly.providerThreadId, main.providerThreadId);
+      const notice = { ...wake, summary: "A command finished" };
+      const own = yield* dispatch("own", {
+        notification: { ...notice, sourceRunId: nightly.id },
+      });
+      assert.equal(own.providerThreadId, nightly.providerThreadId);
+      const mains = yield* dispatch("main's", {
+        notification: { ...notice, sourceRunId: main.id },
+      });
+      assert.equal(mains.providerThreadId, main.providerThreadId);
+      const unknown = yield* dispatch("unknown", { notification: notice });
+      assert.equal(unknown.providerThreadId, main.providerThreadId);
+
+      const cutShort = yield* dispatch(
+        "next nightly",
+        { freshContext: true, scheduledTaskId: ScheduledTaskId.make("task:nightly") },
+        true,
+      );
+      const continued = yield* dispatch("continue", {
+        restartContinuationOfRunId: cutShort.id,
+        notification: { ...notice, source: { kind: "system" } },
+      });
+      assert.equal(continued.providerThreadId, cutShort.providerThreadId);
+    }),
+  );
+
+  it.effect("a rewind to a session's first turn stays on that session", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = yield* anyAccountThread("rewound-first-turn");
+      const first = yield* send(threadId, "1");
+      yield* complete(first);
+      yield* accountOut(workAccount);
+      const second = yield* send(threadId, "2");
+      yield* complete(second);
+
+      const { providerThreads } = yield* orchestrator.getThreadProjection(threadId);
+      const now = yield* DateTime.now;
+      const written = {
+        threadId,
+        providerInstanceId: second.providerInstanceId,
+        occurredAt: now,
+      };
+      yield* eventSink.write({
+        events: [
+          {
+            ...written,
+            id: EventId.make(`${threadId}:rewound-session`),
+            type: "provider-thread.updated",
+            payload: {
+              ...providerThreads.find((row) => row.id === second.providerThreadId)!,
+              lastRunOrdinal: first.ordinal,
+            },
+          },
+          {
+            ...written,
+            id: EventId.make(`${threadId}:rewound-run`),
+            type: "run.updated",
+            runId: second.id,
+            payload: { ...second, status: "rolled_back", completedAt: now },
+          },
+        ],
+      });
+      // Its handoff is sent again with the next turn, so no second one is prepared.
+      const edited = yield* send(threadId, "edited");
+      assert.equal(edited.providerThreadId, second.providerThreadId);
+      assert.isNull(edited.contextHandoffId);
+      yield* complete(edited);
     }),
   );
 

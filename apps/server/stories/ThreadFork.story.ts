@@ -201,6 +201,21 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
         Story.when(Thread.mergeBack(sibling, parent)),
         Story.rejected("OrchestratorDispatchError", /already has pending context/),
 
+        // A wake sends no prompt, so the delta waits for the next turn that does.
+        Story.when(
+          Thread.queue(parent, "Subagent finished", {
+            createdBy: "agent",
+            creationSource: "provider",
+            notification: {
+              source: { kind: "background_task" },
+              outcome: "completed",
+              summary: "Subagent finished",
+            },
+          }),
+        ),
+        Story.turnStarts(parent, /^(?![\s\S]*FORK_BENCHMARK)/),
+        Story.emit(Provider.turnCompleted(parent)),
+
         // Parent's next turn consumes the merged delta once; subsequent turns do not re-inject it.
         Story.when(Thread.send(parent, "apply merged findings")),
         Story.turnStarts(parent, /FORK_BENCHMARK_2X_FASTER[\s\S]*apply merged findings/),

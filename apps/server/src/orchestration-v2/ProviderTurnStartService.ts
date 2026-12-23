@@ -91,6 +91,7 @@ import {
   latestNativeContextUsage,
 } from "@noli/provider-core/server/handoffBudget";
 import {
+  carriesNoHistory,
   deliverContextHandoffs,
   isSlashCommandMessage,
   scheduledResponseContext,
@@ -1038,8 +1039,8 @@ export const layer: Layer.Layer<
       const deliveredAttemptIds = new Set(
         projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
       );
-      const slashCommandMessageIds = new Set(
-        projection.messages.filter(isSlashCommandMessage).map((candidate) => candidate.id),
+      const deferringMessageIds = new Set(
+        projection.messages.filter(carriesNoHistory).map((candidate) => candidate.id),
       );
       let deliveredRuns: ReadonlySet<RunId> | undefined;
       const deliveredRunIds = () =>
@@ -1090,7 +1091,7 @@ export const layer: Layer.Layer<
         isRewoundBoundaryHandoff &&
         firstHandoff.delivery === undefined &&
         keptAcceptedAfterFirstHandoff.every((source) =>
-          slashCommandMessageIds.has(source.userMessageId),
+          deferringMessageIds.has(source.userMessageId),
         )
           ? firstHandoff
           : undefined;
@@ -1120,8 +1121,8 @@ export const layer: Layer.Layer<
                   )) ||
                   (source.status === "completed" &&
                     handoff.delivery === undefined &&
-                    // Slash command turns defer history to the next turn.
-                    slashCommandMessageIds.has(source.userMessageId))),
+                    // Its turn carried no history, so the next one does.
+                    deferringMessageIds.has(source.userMessageId))),
             )));
       const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
         projection.thread.lineage.sideChat === true &&
@@ -1890,6 +1891,7 @@ export const layer: Layer.Layer<
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
       const slashCommand = isSlashCommandMessage(providerMessage);
+      const defersHistory = slashCommand || carriesNoHistory(message);
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -2258,18 +2260,24 @@ export const layer: Layer.Layer<
                   }),
                 ];
           // History delivery (inline or injected) is text only, so missed images ride on prompts
-          // until a later run's is accepted. Slash command starts carry none. A missed run's
+          // until a later run's is accepted. Slash commands and wakes carry none. A missed run's
           // own accepted attempt predates its unsent steering input, so it does not count.
           const runsById = new Map(projection.runs.map((source) => [source.id, source]));
-          const messagesById = new Map(projection.messages.map((message) => [message.id, message]));
+          const missedImages = missedHistory.some(
+            (item) => item.type === "user_message" && item.attachments.length > 0,
+          );
+          const acceptedRuns = acceptedAttempts.flatMap(({ runId }) => {
+            const source = missedRunIds.has(runId) ? undefined : runsById.get(runId);
+            return source === undefined ? [] : [source];
+          });
           let lastPromptOrdinal = 0;
-          for (const attempt of acceptedAttempts) {
-            if (missedRunIds.has(attempt.runId)) continue;
-            const source = runsById.get(attempt.runId);
-            if (source === undefined) continue;
-            const message = messagesById.get(source.userMessageId);
-            if (message !== undefined && isSlashCommandMessage(message)) continue;
-            lastPromptOrdinal = Math.max(lastPromptOrdinal, source.ordinal);
+          for (const source of missedImages
+            ? acceptedRuns.toSorted((left, right) => right.ordinal - left.ordinal)
+            : []) {
+            const sent = yield* projectionStore.getRunMessage(threadId, source.id);
+            if (sent !== undefined && carriesNoHistory(sent)) continue;
+            lastPromptOrdinal = source.ordinal;
+            break;
           }
           const attachments = missedHistory.flatMap((item) =>
             item.type === "user_message" &&
@@ -2825,7 +2833,7 @@ export const layer: Layer.Layer<
             handoffs: [...handoffs, ...resumedRetryHandoff.handoffs],
             providerThread: { ...resumed.success, id: providerThread.id },
             budget: context.budget,
-            deferInline: slashCommand,
+            deferInline: defersHistory,
             alreadyDeliveredItemIds: context.deliveredItemIds,
             persist: () => Effect.void,
           }).pipe(
@@ -3260,7 +3268,7 @@ export const layer: Layer.Layer<
           const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
-            deferInline: compact || slashCommand,
+            deferInline: compact || defersHistory,
             providerThread: targetThread,
             runId: run.id,
             budget: deliveryTarget.budget,
@@ -3291,7 +3299,7 @@ export const layer: Layer.Layer<
           const redeliveredSideChatHandoff =
             activeSideChatHandoff?.delivery === undefined ? undefined : pendingSideChatHandoff;
           const deferSideChatContext =
-            activeSideChatHandoff !== undefined && (compact || slashCommand);
+            activeSideChatHandoff !== undefined && (compact || defersHistory);
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             activeSideChatHandoff === undefined || deferSideChatContext
@@ -3314,7 +3322,7 @@ export const layer: Layer.Layer<
           const { resume: _resume, ...contextInput } = startInput;
           const { message: resumeMessage, resume: _resumeIntent, ...resumeInput } = startInput;
           const missedAttachments =
-            compact || slashCommand
+            compact || defersHistory
               ? []
               : retryHandoff.attachments.filter(
                   (missed) =>

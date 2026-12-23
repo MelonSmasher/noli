@@ -237,6 +237,7 @@ export const make = (input: {
             model: turn.modelSelection.model,
             cwd: turn.runtimePolicy.cwd,
             providerThreadId: turn.providerThread.id,
+            attachments: turn.message.attachments.map((attachment) => attachment.name),
             raw: turn,
           });
           rememberTurn(turn, startedAt);

@@ -1223,6 +1223,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 },
               ]),
               detail: shell.command,
+              sourceRunId: started.runId,
             },
           });
         });

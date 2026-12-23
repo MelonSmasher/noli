@@ -1870,6 +1870,9 @@ export type OrchestrationV2MessageMediaSizes = typeof OrchestrationV2MessageMedi
 
 export const OrchestrationV2ConversationMessage = Schema.Struct({
   notification: Schema.optional(OrchestrationV2Notification),
+  /** The provider thread whose own output this wake replays, and the session that holds it. */
+  wakesProviderThreadId: Schema.optional(ProviderThreadId),
+  wakesProviderSessionId: Schema.optional(ProviderSessionId),
   ...OrchestrationV2CreationFields,
   scheduledTaskId: Schema.optional(ScheduledTaskId),
   /** A message that named no model; it runs on the thread's selection at start. */
@@ -4079,6 +4082,8 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
     notification: Schema.optional(OrchestrationV2Notification),
+    wakesProviderThreadId: Schema.optional(ProviderThreadId),
+    wakesProviderSessionId: Schema.optional(ProviderSessionId),
     ...OrchestrationV2CreationFields,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
