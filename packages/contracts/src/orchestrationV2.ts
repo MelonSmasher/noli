@@ -1686,6 +1686,17 @@ export function latestProviderTurnForAttempt<
   return latest;
 }
 
+/** Ending a session's leftover work never makes that session the thread's conversation again. */
+export function conversationAfterProviderThreadUpdate(
+  current: ProviderThreadId | null,
+  event: {
+    readonly cleanup?: true | undefined;
+    readonly payload: Pick<OrchestrationV2ProviderThread, "id">;
+  },
+): ProviderThreadId {
+  return event.cleanup === true && current !== null ? current : event.payload.id;
+}
+
 /** A queued provider thread reserves a seat for the next run; it does not own the thread yet. */
 export function isQueuedProviderThreadPlaceholder(
   providerThread: Pick<
@@ -2667,7 +2678,7 @@ const OrchestrationV2EventBase = Schema.Struct({
   providerInstanceId: Schema.optional(ProviderInstanceId),
   rawEventId: Schema.optional(RawEventId),
   // Ends runtime state no work is driving (restart recovery, Stop on something stale): the
-  // records change, the thread's activity time does not.
+  // records change, the thread's activity time and its conversation do not.
   cleanup: Schema.optional(Schema.Literal(true)),
   occurredAt: Schema.DateTimeUtc,
 });

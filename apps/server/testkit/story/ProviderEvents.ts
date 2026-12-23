@@ -42,6 +42,8 @@ export interface BuiltProviderEvents {
   readonly ingested?: (event: OrchestrationV2DomainEvent) => boolean;
   /** Ends the session's event stream after `events`: at EOF, or failed as a process exit does. */
   readonly end?: "eof" | ProviderAdapter.ProviderAdapterError;
+  /** The session that sends `events`, when it is not the latest turn's. */
+  readonly session?: StubTurn["session"] | undefined;
 }
 
 /** `build` receives the latest turn of the (alias-resolved) thread. */
@@ -1124,6 +1126,7 @@ export const ProviderEvents = {
       event.build(turn, ctx).pipe(
         Effect.map((built) => ({
           events: built.events,
+          session: built.session,
           ...(built.end === undefined ? {} : { end: built.end }),
         })),
       ),
@@ -1134,6 +1137,8 @@ export const ProviderEvents = {
     builder(event.threadId, `${event.label} (previous turn)`, (turn, ctx) =>
       turn.previous === undefined
         ? Effect.fail(new StepFailed({ message: `${turn.threadId} has no previous turn` }))
-        : event.build(turn.previous, ctx),
+        : event
+            .build(turn.previous, ctx)
+            .pipe(Effect.map((built) => ({ session: turn.previous?.session, ...built }))),
     ),
 };

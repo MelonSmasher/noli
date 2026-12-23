@@ -72,6 +72,7 @@ import {
   IDLE_COMPACTION_TEXT,
   idleCompactionOf,
   isProviderNativeSubagentThread,
+  conversationAfterProviderThreadUpdate,
   isQueuedProviderThreadPlaceholder,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
   OrchestrationV2CheckpointJson as OrchestrationV2CheckpointJsonSchema,
@@ -1406,6 +1407,26 @@ export function emptyProjection<
   };
 }
 
+/** A session an earlier run left behind: the active one has run since. */
+export function isLeftoverProviderThread(
+  providerThread: Pick<OrchestrationV2ProviderThread, "id" | "lastRunOrdinal">,
+  projection: {
+    readonly thread: Pick<OrchestrationV2AppThread, "activeProviderThreadId">;
+    readonly providerThreads: ReadonlyArray<
+      Pick<OrchestrationV2ProviderThread, "id" | "lastRunOrdinal">
+    >;
+  },
+): boolean {
+  const active = projection.providerThreads.find(
+    (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+  );
+  return (
+    active !== undefined &&
+    active.id !== providerThread.id &&
+    (providerThread.lastRunOrdinal ?? 0) < (active.lastRunOrdinal ?? 0)
+  );
+}
+
 export function applyToProjection(
   projection: OrchestrationV2ThreadProjection,
   event: OrchestrationV2DomainEvent,
@@ -1554,7 +1575,10 @@ export function applyToProjection(
           !isQueuedProviderThreadPlaceholder(event.payload)
             ? {
                 ...base.thread,
-                activeProviderThreadId: event.payload.id,
+                activeProviderThreadId: conversationAfterProviderThreadUpdate(
+                  base.thread.activeProviderThreadId,
+                  event,
+                ),
               }
             : base.thread,
         providerThreads: upsertById(
@@ -3616,14 +3640,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   const thread = yield* decodeThreadPayload(threadRow.payload_json);
                   const updatedThread = {
                     ...thread,
-                    activeProviderThreadId: event.payload.id,
+                    activeProviderThreadId: conversationAfterProviderThreadUpdate(
+                      thread.activeProviderThreadId,
+                      event,
+                    ),
                     updatedAt: event.cleanup === true ? thread.updatedAt : event.payload.updatedAt,
                   };
                   const updatedThreadPayloadJson = yield* encodeThreadPayload(updatedThread);
                   writes.push(sql`
                   UPDATE orchestration_v2_projection_threads
                   SET
-                    active_provider_thread_id = ${event.payload.id},
+                    active_provider_thread_id = ${updatedThread.activeProviderThreadId},
                     updated_at = ${stringField(parseEncodedPayload(updatedThreadPayloadJson), "updatedAt")},
                     payload_json = ${updatedThreadPayloadJson}
                   WHERE thread_id = ${event.payload.appThreadId}
