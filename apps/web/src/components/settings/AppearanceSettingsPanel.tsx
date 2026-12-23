@@ -96,8 +96,8 @@ const INTERFACE_TEXTURE_LABELS: Record<InterfaceTexture, string | Msg> = {
 };
 
 const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
-  label: msg({ context: "show effort as a word" })`Word`,
-  bars: msg({ context: "show effort as bars" })`Bars`,
+  icon: msg({ context: "show effort as an icon" })`Icon`,
+  word: msg({ context: "show effort as a word" })`Word`,
 };
 
 export function AppearanceSettingsPanel() {
@@ -418,13 +418,15 @@ export function AppearanceSettingsPanel() {
         <SidebarRowLayoutRow />
         <SettingsRow
           {...searchableSetting("effort-display")}
-          description={gt`Show reasoning effort in the composer as its name, such as High, or as bars.`}
+          description={gt`Show reasoning effort in the composer as an icon or as its name.`}
           resetAction={
-            settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay ? (
+            settings.composerEffortDisplay !== DEFAULT_UNIFIED_SETTINGS.composerEffortDisplay ? (
               <SettingResetButton
                 ariaLabel={gt`Reset effort display to default`}
                 onClick={() =>
-                  updateSettings({ effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay })
+                  updateSettings({
+                    composerEffortDisplay: DEFAULT_UNIFIED_SETTINGS.composerEffortDisplay,
+                  })
                 }
               />
             ) : null
@@ -432,18 +434,20 @@ export function AppearanceSettingsPanel() {
           control={
             <div className="w-full sm:w-40">
               <Select
-                value={settings.effortDisplay}
+                value={settings.composerEffortDisplay}
                 onValueChange={(value) => {
-                  if (value === "bars" || value === "label")
-                    updateSettings({ effortDisplay: value });
+                  if (value === "icon" || value === "word")
+                    updateSettings({ composerEffortDisplay: value });
                 }}
               >
                 <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Effort display`}>
-                  <SelectValue>{m(EFFORT_DISPLAY_LABELS[settings.effortDisplay])}</SelectValue>
+                  <SelectValue>
+                    {m(EFFORT_DISPLAY_LABELS[settings.composerEffortDisplay])}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="label">{gt`Word (default)`}</SelectItem>
-                  <SelectItem value="bars">{m(EFFORT_DISPLAY_LABELS.bars)}</SelectItem>
+                  <SelectItem value="icon">{gt`Icon (default)`}</SelectItem>
+                  <SelectItem value="word">{m(EFFORT_DISPLAY_LABELS.word)}</SelectItem>
                 </SelectPopup>
               </Select>
             </div>

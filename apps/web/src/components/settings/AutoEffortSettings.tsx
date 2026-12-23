@@ -63,7 +63,7 @@ export function AutoEffortRow() {
       serverScoped
       {...searchableSetting("auto-effort")}
       settingKeys={["autoEffortEnabled"]}
-      description={gt`Adds Auto effort to a model's effort levels. A small judge model reads each new task you write and picks the level. While off, threads on Auto effort use their model's default level.`}
+      description={gt`A small model picks the effort for each new task, or once per thread on Antigravity, OpenCode and older models.`}
       control={
         <ScopedSwitch
           settingKeys={["autoEffortEnabled"]}
@@ -156,7 +156,7 @@ function AutoEffortDetails({ environmentId }: { readonly environmentId: Environm
       <JudgeModelRow
         environmentId={environmentId}
         title={gt`Judge model`}
-        description={gt`Rates each new task. Follows the text generation model until you choose one.`}
+        description={gt`Follows the text generation model until you choose one.`}
         clearLabel={gt`Clear the judge model`}
         selection={policy.roles.judge}
         onChange={(judge) => {

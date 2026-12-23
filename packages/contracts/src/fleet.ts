@@ -99,7 +99,7 @@ export const FLEET_PORTABLE_CLIENT_SETTINGS = [
   "chatWidth",
   "htmlPreviewWidth",
   "usageLimitsShowUsed",
-  "effortDisplay",
+  "composerEffortDisplay",
   "appearanceContrast",
   "panelAnimationDurationMs",
   "glassOpacity",
