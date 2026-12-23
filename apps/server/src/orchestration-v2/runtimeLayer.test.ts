@@ -7164,9 +7164,9 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
   );
 
   it.effect.each([
-    { name: "resumes the conversation there", busy: false },
-    { name: "starts beside a session that still runs background work", busy: true },
-  ])("a queued message the router moves to another account $name", ({ busy }) =>
+    { name: "", busy: false },
+    { name: ", though the old one still runs background work", busy: true },
+  ])("a queued message the router moves resumes the conversation there$name", ({ busy }) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -7237,7 +7237,11 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       assert.deepEqual(
         projection.providerThreads.find((row) => row.id === second.providerThreadId)
           ?.nativeThreadRef ?? null,
-        busy ? null : nativeThreadRef,
+        nativeThreadRef,
+      );
+      assert.notInclude(
+        projection.providerSessions.map((session) => session.id),
+        otherSessionId,
       );
     }),
   );
@@ -7380,8 +7384,13 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       return yield* move;
     });
 
-  // Gives the run a live Claude session that still has notices to record while `busy` says so.
-  const holdSession = (run: OrchestrationV2Run, busy: Effect.Effect<boolean>) =>
+  // Gives the run a live Claude session that still has notices to record while `busy` says so, and
+  // background work while `working` does.
+  const holdSession = (
+    run: OrchestrationV2Run,
+    busy: Effect.Effect<boolean>,
+    working?: Effect.Effect<boolean>,
+  ) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -7430,6 +7439,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
           id === sessionId
             ? Option.some({
                 hasUnrecordedNotices: busy,
+                ...(working === undefined ? {} : { hasPendingBackgroundWork: working }),
               } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime)
             : Option.none(),
         ),
@@ -7558,7 +7568,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
     }),
   );
 
-  it.effect("a wake that hits a usage limit moves once, after the last subagent ended", () =>
+  it.effect("a wake that hits a usage limit moves once, though a subagent still runs", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -7623,12 +7633,10 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
         anyClaude.instanceId,
       );
 
-      let endedAt = 0;
+      const failedAt = DateTime.toEpochMillis(yield* DateTime.now);
       const moved = yield* hitLimit(
         woken,
         Effect.gen(function* () {
-          yield* TestClock.adjust("7 minutes");
-          endedAt = DateTime.toEpochMillis(yield* DateTime.now);
           yield* subagent("failed");
           // Its end brings more events than there are tries.
           const { providerThreads: rows } = yield* orchestrator.getThreadProjection(threadId);
@@ -7651,7 +7659,7 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       );
 
       assert.lengthOf(tries, 4);
-      assert.isAtLeast(tries[0]!, endedAt);
+      assert.isAtMost(tries[0]! - failedAt, 1000);
       for (const [index, waitMs] of [1000, 2000, 4000].entries()) {
         assert.isAtLeast(tries[index + 1]! - tries[index]!, waitMs);
       }
@@ -8046,49 +8054,138 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       }),
   );
 
+  // regression: a night's work stopped because the move waited for agents and gave up beside commands.
   it.effect.each([
-    { name: "goes on beside a command", kind: "command" as const },
-    { name: "goes on beside a monitor", kind: "monitor" as const, awaited: true },
-    { name: "waits for a background subagent", kind: "subagent" as const },
-  ])("the queue behind a limited turn $name", ({ kind, awaited }) =>
+    { name: "at once beside a command nobody waits for", kind: "command" as const },
+    { name: "at once beside a monitor", kind: "monitor" as const, awaited: true },
+    { name: "at once beside a background subagent", kind: "subagent" as const },
+    {
+      name: "two minutes after its limit beside a command the agent waits for",
+      kind: "command" as const,
+      awaited: true,
+      movesAfterSeconds: 120,
+    },
+    {
+      name: "when the command the agent waits for ends",
+      kind: "command" as const,
+      awaited: true,
+      endsAfterSeconds: 30,
+      movesAfterSeconds: 30,
+    },
+  ])(
+    "a limited turn moves $name, before the queue behind it",
+    ({ name, kind, awaited, endsAfterSeconds, movesAfterSeconds = 0 }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = yield* anyAccountThread(`moves-beside ${name}`);
+        const run = yield* send(threadId, "1");
+        const own = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
+          (row) => row.id === run.providerThreadId,
+        )!;
+        const runs = (pendingBackgroundTasks: typeof own.pendingBackgroundTasks) =>
+          Effect.gen(function* () {
+            yield* eventSink.write({
+              events: [
+                {
+                  id: EventId.make(`${threadId}:work:${pendingBackgroundTasks?.length}`),
+                  type: "provider-thread.updated",
+                  threadId,
+                  providerInstanceId: own.providerInstanceId,
+                  occurredAt: yield* DateTime.now,
+                  payload: { ...own, pendingBackgroundTasks },
+                },
+              ],
+            });
+          });
+        yield* runs([{ taskId: "work", kind, ...(awaited ? { awaited } : {}) }]);
+        const behind = yield* queueBehind(threadId);
+        yield* accountOut(workAccount);
+        const failedAt = DateTime.toEpochMillis(yield* DateTime.now);
+        const moved = yield* hitLimit(
+          run,
+          endsAfterSeconds === undefined
+            ? Effect.void
+            : TestClock.adjust(`${endsAfterSeconds} seconds`).pipe(
+                Effect.andThen(runs([])),
+                Effect.orDie,
+              ),
+        );
+        const waited = DateTime.toEpochMillis(moved.requestedAt) - failedAt;
+        assert.isAtLeast(waited, movesAfterSeconds * 1000);
+        assert.isAtMost(waited, movesAfterSeconds * 1000 + 3000);
+        assert.equal(yield* statusOf(threadId, behind), "queued");
+      }),
+  );
+
+  it.effect("a thread stays with its running work instead of going back to its pick", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const threadId = yield* anyAccountThread(`queue-beside-${kind}`);
-      const run = yield* send(threadId, "1");
-      const own = (yield* orchestrator.getThreadProjection(threadId)).providerThreads.find(
-        (row) => row.id === run.providerThreadId,
-      )!;
-      const runs = (pendingBackgroundTasks: typeof own.pendingBackgroundTasks) =>
-        Effect.gen(function* () {
-          yield* eventSink.write({
-            events: [
-              {
-                id: EventId.make(`${threadId}:work:${pendingBackgroundTasks?.length}`),
-                type: "provider-thread.updated",
-                threadId,
-                providerInstanceId: own.providerInstanceId,
-                occurredAt: yield* DateTime.now,
-                payload: { ...own, pendingBackgroundTasks },
-              },
-            ],
-          });
-        });
-      yield* runs([{ taskId: "work", kind, ...(awaited ? { awaited } : {}) }]);
-      const behind = yield* queueBehind(threadId);
-      const next = yield* started(behind);
-      const move = yield* awaitMove(run);
-      yield* accountOut(workAccount);
-      yield* failOnLimit(run);
-      if (kind !== "subagent") {
-        yield* Fiber.join(next);
-        return;
-      }
-      yield* TestClock.adjust("1 hour");
-      yield* runs([]);
-      yield* move;
-      assert.equal(yield* statusOf(threadId, behind), "queued");
+      const cooldowns = yield* AccountCooldowns.AccountCooldowns;
+      const pinned = { ...anyClaude, instanceId: accountInstanceId(homeAccount) };
+      const threadId = yield* anyAccountThread("stays-with-work");
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`${threadId}:pin`),
+        threadId,
+        modelSelection: pinned,
+      });
+      yield* accountOut(homeAccount);
+      const rolled = yield* send(threadId, "1", pinned);
+      assert.equal(rolled.providerInstanceId, accountInstanceId(workAccount));
+      let working = true;
+      yield* holdSession(
+        rolled,
+        Effect.succeed(false),
+        Effect.sync(() => working),
+      );
+      yield* complete(rolled);
+
+      // One of its tasks ends and wakes it there; the others go on.
+      const woken = yield* wakeThread(threadId, "wake");
+      assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
+      yield* complete(woken);
+
+      // The pick can serve again, but going back would end what runs on the other account.
+      yield* cooldowns.noteSuccess(homeAccount, anyClaude.model);
+      const stays = yield* send(threadId, "2", pinned);
+      assert.equal(stays.providerInstanceId, accountInstanceId(workAccount));
+      const { thread } = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(thread.modelSelection, pinned);
+      yield* complete(stays);
+
+      working = false;
+      const back = yield* send(threadId, "3", pinned);
+      assert.equal(back.providerInstanceId, accountInstanceId(homeAccount));
+      yield* complete(back);
     }),
+  );
+
+  it.effect(
+    "an account picked while work runs gets the next message, whatever wakes before it",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = yield* anyAccountThread("pick-then-wake");
+        const first = yield* send(threadId, "1");
+        assert.equal(first.providerInstanceId, accountInstanceId(workAccount));
+        yield* holdSession(first, Effect.succeed(false), Effect.succeed(true));
+        yield* complete(first);
+        const picked = { ...anyClaude, instanceId: accountInstanceId(homeAccount) };
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`${threadId}:pick`),
+          threadId,
+          modelSelection: picked,
+        });
+
+        const woken = yield* wakeThread(threadId, "wake");
+        assert.equal(woken.providerInstanceId, accountInstanceId(workAccount));
+        yield* complete(woken);
+        const next = yield* send(threadId, "2", picked);
+        assert.equal(next.providerInstanceId, accountInstanceId(homeAccount));
+        yield* complete(next);
+      }),
   );
 
   it.effect("the queue goes on when a move that waited for an account stays refused", () =>

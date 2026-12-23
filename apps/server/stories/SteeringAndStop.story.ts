@@ -524,64 +524,47 @@ describe("Spec: Thread Stop & Held Queues", () => {
     { name: "nothing on the thread lists", listed: false, newestBusy: false },
     { name: "runs beside the latest run's own", listed: true, newestBusy: true },
   ])(
-    "ends work left on an account the latest run did not use, which $name, so the thread can move on",
+    "ends work left on a session the latest run did not use, which $name",
     ({ listed, newestBusy }) => {
       let leftoverWork = true;
-      const claudeAccount = {
-        driver: "claudeAgent",
-        continuationKey: "claude:shared-home",
-        capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } },
-      } as const;
       const accounts = Story.make({
-        name: `thread-stop-other-account-${listed}-${newestBusy}`,
+        name: `thread-stop-other-session-${listed}-${newestBusy}`,
         defaultModel: {
           instanceId: ProviderInstanceId.make("claude"),
           model: "claude-sonnet-4-6",
         },
         providers: {
           claude: {
-            ...claudeAccount,
+            driver: "claudeAgent",
+            capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } },
             hasPendingBackgroundWork: Effect.sync(() => leftoverWork),
           },
-          claudeWork: claudeAccount,
           codex: { driver: "codex" },
         },
       });
-      const { claude, claudeWork, codex } = accounts.providers;
-      const t1 = Thread.ref(`stop-other-account-${listed}-${newestBusy}`);
-      const onWorkAccount = {
-        modelSelection: {
-          instanceId: ProviderInstanceId.make("claudeWork"),
-          model: "claude-sonnet-4-6",
-        },
-      };
-      // The older session's own update had already taken the conversation before Stop, so its
-      // native history resumes without the latest turn. Stop must not add to that.
-      const resumesOlder = listed && !newestBusy;
+      const { claude, codex } = accounts.providers;
+      const t1 = Thread.ref(`stop-other-session-${listed}-${newestBusy}`);
       const monitor = { taskId: "trains", kind: "monitor", awaited: true } as const;
       return accounts(
         // The monitor's tool call completes as it starts, so no open turn item names it.
         Story.runningTurn(t1, "watch the trains"),
         Story.emit(Provider.backgroundTasks(t1, [monitor])),
         Story.emit(Provider.turnCompleted(t1)),
+        // A scheduled fresh run leaves the thread's own work running beside it.
         Story.when(
-          Thread.send(t1, "go on elsewhere", {
+          Thread.send(t1, "nightly check", {
+            freshContext: true,
+            scheduledTaskId: ScheduledTaskId.make("task:nightly"),
             modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
           }),
         ),
-        Story.turnStarts(t1, /go on elsewhere/, { provider: codex }),
-        Story.emit(Provider.assistantMessage(t1, "NEWEST_ANSWER")),
+        Story.turnStarts(t1, /nightly check/, { provider: codex }),
         ...(newestBusy
           ? [Story.emit(Provider.backgroundTasks(t1, [{ ...monitor, taskId: "newest-monitor" }]))]
           : []),
         Story.emit(Provider.turnCompleted(t1)),
         ...(listed
-          ? [
-              // The idle account's own update makes it the thread's active session again.
-              Story.emit(Provider.fromPreviousTurn(Provider.backgroundTasks(t1, [monitor]))),
-              Story.when(Thread.send(t1, "status", onWorkAccount)),
-              Story.rejected("OrchestratorDispatchError", /still running background agents/),
-            ]
+          ? [Story.emit(Provider.fromPreviousTurn(Provider.backgroundTasks(t1, [monitor])))]
           : []),
 
         Story.when(Thread.stop(t1)),
@@ -589,12 +572,6 @@ describe("Spec: Thread Stop & Held Queues", () => {
           ? [Story.call(codex.interruptTurn, { threadId: t1 }), Story.succeed(codex.interruptTurn)]
           : []),
         Story.call(claude.interruptTurn, { threadId: t1, requestRuntimeRestart: true }),
-        ...(resumesOlder
-          ? [
-              Story.when(Thread.send(t1, "status", onWorkAccount)),
-              Story.rejected("OrchestratorDispatchError", /still stopping/),
-            ]
-          : []),
         Story.projection(t1, () => {
           leftoverWork = false;
         }),
@@ -607,18 +584,9 @@ describe("Spec: Thread Stop & Held Queues", () => {
           // Ending leftover work leaves the conversation where it was, or gives it back.
           assert.equal(
             p.thread.activeProviderThreadId,
-            p.runs[resumesOlder ? 0 : 1]?.providerThreadId,
+            p.runs[listed && !newestBusy ? 0 : 1]?.providerThreadId,
           );
         }),
-
-        Story.when(Thread.send(t1, "status", onWorkAccount)),
-        ...(resumesOlder
-          ? []
-          : [Story.call(codex.unloadThread, { threadId: t1 }), Story.succeed(codex.unloadThread)]),
-        Story.turnStarts(t1, resumesOlder ? /status/ : /NEWEST_ANSWER[\s\S]*status/, {
-          provider: claudeWork,
-        }),
-        Story.emit(Provider.turnCompleted(t1)),
       );
     },
   );

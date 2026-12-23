@@ -43,10 +43,14 @@ function labelWithId(name: unknown, fallback: string, suffix: string): string {
   return `${compactLabel(name, budget) ?? compactLabel(fallback, budget)}${suffix}`;
 }
 
-/** resumeId overrides the item id for native resume, such as Codex's child provider-thread id. */
+/**
+ * `resumeId` overrides the item id for native resume, such as Codex's child provider-thread id.
+ * `resumable` is false when the next session is not this one, so it cannot reach the subagent.
+ */
 export function cancelledTurnItemWork(
   item: OrchestrationV2TurnItem,
   resumeId?: string,
+  resumable = true,
 ): Work | undefined {
   switch (item.type) {
     case "subagent": {
@@ -59,7 +63,7 @@ export function cancelledTurnItemWork(
           "subagent",
           nativeId == null
             ? ""
-            : item.nativeItemRef?.driver === "claudeAgent"
+            : resumable && item.nativeItemRef?.driver === "claudeAgent"
               ? ` (id ${nativeId}; resume it with SendMessage to '${nativeId}')`
               : ` (id ${nativeId})`,
         ),
@@ -121,7 +125,8 @@ function restartWorkKind(task: OrchestrationV2PendingBackgroundTask): Work["kind
 }
 
 export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTask): Work {
-  if (task.parentTaskId !== undefined) {
+  // Work a subagent lost is that subagent's loss, but its finished result stands on its own.
+  if (task.parentTaskId !== undefined && task.finished === undefined) {
     return {
       kind: "subagent",
       label: labelWithId(task.description, "background task", ` (subagent ${task.parentTaskId})`),
@@ -130,18 +135,25 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
   }
   const kind = restartWorkKind(task);
   const description = compactLabel(task.description);
+  const { finished } = task;
   return {
     kind,
     label:
-      compactLabel(
-        description === undefined ? task.taskId : `${description} (id ${task.taskId})`,
-      ) ?? "background task",
+      finished?.outputFile === undefined
+        ? (compactLabel(
+            description === undefined ? task.taskId : `${description} (id ${task.taskId})`,
+          ) ?? "background task")
+        : // A shortened path opens nothing, so only the name gives way.
+          `${description ?? task.taskId} (its output is in ${finished.outputFile})`,
     id: task.taskId,
     ...(task.awaited === true ? { awaited: true as const } : {}),
+    ...(finished === undefined ? {} : { finished: true as const }),
   };
 }
 
 const MAX_NOTE_ENTRIES = 10;
+/** A move ends everything a busy session ran, and nothing else names what the next one lost. */
+const MAX_MOVED_NOTE_ENTRIES = 30;
 
 /**
  * Why background work stopped: a Noli server restart, the provider process exiting under a live
@@ -155,17 +167,43 @@ const BACKGROUND_WORK_LOSS: Record<BackgroundWorkLossCause, string> = {
   credential_renewed: "the agent runtime restarted on its account's renewed sign-in",
 };
 
+const listWork = (work: ReadonlyArray<Work>, limit: number) => [
+  ...work.slice(0, limit).map((entry) => `- ${entry.kind}: ${entry.label}`),
+  ...(work.length > limit ? [`- and ${work.length - limit} more`] : []),
+];
+
 /** Bounds entries and labels to protect the context budget. */
+function lostWorkNote(work: ReadonlyArray<Work>, cancelled: string, limit: number): string {
+  const cutOff = work.filter((entry) => entry.finished !== true);
+  const finished = work.filter((entry) => entry.finished === true);
+  return [
+    ...(cutOff.length === 0 ? [] : [cancelled, ...listWork(cutOff, limit)]),
+    ...(finished.length === 0
+      ? []
+      : [
+          `${cutOff.length === 0 ? "Note: this" : "This"} background work had ended by itself, but you may not have seen its result. Check it before you do it again:`,
+          ...listWork(finished, limit),
+        ]),
+  ].join("\n");
+}
+
 export function restartCancelledBackgroundWorkNote(
   work: ReadonlyArray<Work>,
   cause: BackgroundWorkLossCause = "server_restart",
 ): string {
-  const omitted = work.length - MAX_NOTE_ENTRIES;
-  return [
+  return lostWorkNote(
+    work,
     `Note: ${BACKGROUND_WORK_LOSS[cause]}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
-    ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
-    ...(omitted > 0 ? [`- and ${omitted} more`] : []),
-  ].join("\n");
+    MAX_NOTE_ENTRIES,
+  );
+}
+
+export function movedBackgroundWorkNote(work: ReadonlyArray<Work>): string {
+  return lostWorkNote(
+    work,
+    "Note: this conversation moved to another account or model, which ended this background work before it finished. It will not report back on its own, so resume or restart what you still need. A command may have run in part, so check what it already did before you run it again:",
+    MAX_MOVED_NOTE_ENTRIES,
+  );
 }
 
 /** The run's delegated tasks may include ones a Stop interrupted. */
@@ -374,7 +412,9 @@ function isNoteSource(
  * waits on it. Most are dev servers and their watchdogs, so their note waits for the next
  * user message.
  */
-export function isAwaitedWork(work: Pick<Work, "kind" | "awaited">): boolean {
+export function isAwaitedWork(work: Pick<Work, "kind" | "awaited" | "moved">): boolean {
+  // The run a conversation moved to carries on with moved work by itself.
+  if (work.moved === true) return false;
   return work.awaited === true || (work.kind !== "shell" && work.kind !== "monitor");
 }
 
@@ -751,9 +791,10 @@ export function pendingRestartCancelledBackgroundWork(input: {
     return [];
   const providerThreadId = input.run.providerThreadId;
   const sameThread = input.runs.filter((run) => run.providerThreadId === providerThreadId);
+  const lostWork = (source: OrchestrationV2Run) =>
+    (source.restartCancelledBackgroundWork ?? []).filter((work) => work.moved !== true);
   const sources = sameThread.filter(
-    (source) =>
-      (source.restartCancelledBackgroundWork?.length ?? 0) > 0 && runRanAfter(input.run, source),
+    (source) => lostWork(source).length > 0 && runRanAfter(input.run, source),
   );
   // Threads whose server never restarted carry no notes; skip every other lookup for them.
   if (sources.length === 0) return [];
@@ -798,8 +839,68 @@ export function pendingRestartCancelledBackgroundWork(input: {
   return sources
     .filter((source) => latestPrompted === undefined || !runRanAfter(latestPrompted, source))
     .reduce<ReadonlyArray<Work>>(
-      (work, source) =>
-        mergeRestartCancelledBackgroundWork(work, source.restartCancelledBackgroundWork ?? []),
+      (work, source) => mergeRestartCancelledBackgroundWork(work, lostWork(source)),
+      [],
+    );
+}
+
+/**
+ * Work that ended when the conversation moved, until a later turn completes on any session: a
+ * move can fail over again before its first turn ends. Runs before `contextBoundary` belong to a
+ * conversation a fresh start ended, and a scheduled fresh run is a side conversation that neither
+ * hears of this work nor counts as told.
+ */
+export function pendingMovedBackgroundWork(input: {
+  readonly run: Pick<
+    OrchestrationV2Run,
+    "id" | "ordinal" | "completedAt" | "userMessageId" | "freshContext"
+  >;
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "status">>;
+  readonly attempts: ReadonlyArray<Attempt>;
+  readonly contextBoundary: number;
+  readonly compactionMessageIds: () => ReadonlySet<string>;
+}): ReadonlyArray<Work> {
+  const { run } = input;
+  const movedWork = (source: OrchestrationV2Run) =>
+    (source.restartCancelledBackgroundWork ?? []).filter((work) => work.moved === true);
+  const sources = input.runs.filter(
+    (source) =>
+      source.status !== "rolled_back" &&
+      source.ordinal >= input.contextBoundary &&
+      movedWork(source).length > 0 &&
+      runRanAfter(run, source),
+  );
+  if (sources.length === 0 || run.freshContext === true) return [];
+  const compactionMessageIds = input.compactionMessageIds();
+  if (compactionMessageIds.has(run.userMessageId)) return [];
+  const completedAttemptIds = new Set(
+    input.providerTurns
+      .filter((turn) => turn.status === "completed")
+      .map((turn) => turn.runAttemptId),
+  );
+  const toldRunIds = new Set<string>();
+  for (const attempt of input.attempts)
+    if (completedAttemptIds.has(attempt.id)) toldRunIds.add(attempt.runId);
+  // A steer's replacement attempt follows one that may already have told it.
+  if (toldRunIds.has(run.id)) return [];
+  let latestTold: OrchestrationV2Run | undefined;
+  for (const candidate of input.runs) {
+    if (
+      candidate.id !== run.id &&
+      candidate.status !== "rolled_back" &&
+      candidate.freshContext !== true &&
+      toldRunIds.has(candidate.id) &&
+      !compactionMessageIds.has(candidate.userMessageId) &&
+      runRanAfter(run, candidate) &&
+      (latestTold === undefined || runRanAfter(candidate, latestTold))
+    )
+      latestTold = candidate;
+  }
+  return sources
+    .filter((source) => latestTold === undefined || !runRanAfter(latestTold, source))
+    .reduce<ReadonlyArray<Work>>(
+      (work, source) => mergeRestartCancelledBackgroundWork(work, movedWork(source)),
       [],
     );
 }

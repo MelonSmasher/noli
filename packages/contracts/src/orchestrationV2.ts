@@ -907,6 +907,10 @@ export const OrchestrationV2RestartCancelledBackgroundWork = Schema.Struct({
   id: Schema.optional(TrimmedNonEmptyString),
   /** The agent was waiting on this work, so its restart note wakes the agent even for a shell. */
   awaited: Schema.optional(Schema.Literal(true)),
+  /** Ended by the conversation moving to another account or model, whose first turn tells it. */
+  moved: Schema.optional(Schema.Literal(true)),
+  /** It had ended by itself, but the agent may never have been told. */
+  finished: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2RestartCancelledBackgroundWork =
   typeof OrchestrationV2RestartCancelledBackgroundWork.Type;
@@ -1475,6 +1479,8 @@ const PendingBackgroundTaskFields = {
   needsUserAction: Schema.optional(Schema.Literal(true)),
   /** When `needsUserAction` was last turned on, stamped by the projection. */
   needsUserActionAt: Schema.optional(IsoDateTime),
+  /** The work itself ended; it is listed because the agent has not been told yet. */
+  finished: Schema.optional(Schema.Struct({ outputFile: Schema.optional(Schema.String) })),
 };
 
 export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(

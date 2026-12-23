@@ -2498,6 +2498,8 @@ function buildAcpStandardToolTurnItem(input: {
   readonly monitorCommand: string | undefined;
   readonly projectAsCommandExecution: boolean;
   readonly inputVariant: string;
+  /** The agent goes on waiting for this command after its prompt ends. */
+  readonly awaited?: boolean;
 }): OrchestrationV2TurnItem {
   const {
     base,
@@ -2602,6 +2604,7 @@ function buildAcpStandardToolTurnItem(input: {
         ...commandDescription(rawInputRecord),
         ...(output === undefined ? {} : { output }),
         ...(exitCode === undefined ? {} : { exitCode }),
+        ...(input.awaited === true ? { completionWake: "always" as const } : {}),
       };
     }
     case "edit":
@@ -7454,6 +7457,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               diffText,
               monitorCommand,
               projectAsCommandExecution,
+              awaited:
+                (status === "pending" || status === "running") &&
+                flavor.postSettleCommandHold?.isCommand(toolCall) === true,
               inputVariant,
             });
           }

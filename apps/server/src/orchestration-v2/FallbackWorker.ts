@@ -38,6 +38,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  awaitedCommandWaitMs,
   FALLBACK_WORK_ITEM_TYPES,
   fallbackCommand,
   fallbackPolicyOf,
@@ -117,6 +118,8 @@ export const layer = Layer.effectDiscard(
         readonly retryAtMs?: number;
       }
     >();
+    // Threads whose failed run waits for a command, each with one timer for the end of that wait.
+    const awaitingCommand = new Map<ThreadId, RunId>();
     // Threads whose failed run could not move while a question was pending.
     const askedFirst = new Set<ThreadId>();
     const queued = new Set<ThreadId>();
@@ -134,7 +137,7 @@ export const layer = Layer.effectDiscard(
         (event.type === "run.updated" ||
           event.type === "provider-thread.updated" ||
           (event.type === "turn-item.updated" &&
-            event.payload.type === "subagent" &&
+            event.payload.type === "command_execution" &&
             !isOrchestrationV2WorkActive(event.payload.status)) ||
           event.type.startsWith("provider-session.")));
 
@@ -193,36 +196,6 @@ export const layer = Layer.effectDiscard(
         // Nothing may move this run now (Wait, a cap, a settled thread): no offer or wait stands.
         if (standing !== null) yield* record(head.thread, null);
         return failed.id;
-      }
-      // Moving would end the failed run's background agents or commands; their end wakes this.
-      const onFailedAccount = (row: Pick<OrchestrationV2Run, "providerInstanceId">) =>
-        row.providerInstanceId === failed.providerInstanceId;
-      const work = yield* projections.getThreadRecords(
-        threadId,
-        ["turnItems", "providerSessions"],
-        {
-          turnItemTypes: ["subagent"],
-          turnItemStatuses: ["pending", "running", "waiting"],
-        },
-      );
-      const sessionLives = work.providerSessions.some(
-        (session) =>
-          onFailedAccount(session) && session.status !== "stopped" && session.status !== "error",
-      );
-      const runsSubagents = work.turnItems.some(
-        (item) =>
-          item.type === "subagent" && item.origin === "provider_native" && onFailedAccount(item),
-      );
-      if (sessionLives && runsSubagents) return null;
-      const background = detail.providerThreads.filter(onFailedAccount);
-      if (background.length > 0) {
-        // Only agents surely end. A dev server does not, nor does a monitor, which Claude's adapter
-        // marks awaited by itself; the queue goes on beside those.
-        return background.some((row) =>
-          row.pendingBackgroundTasks?.some((task) => task.kind === "subagent"),
-        )
-          ? null
-          : failed.id;
       }
       if (retryAtMs !== undefined && retryAtMs > DateTime.toEpochMillis(yield* DateTime.now))
         return null;
@@ -324,6 +297,34 @@ export const layer = Layer.effectDiscard(
         });
         return failed.id;
       }
+      // The move ends whatever the failed account still runs, and the next turn hears of it. Only a
+      // command the agent is waiting for is worth a short wait; its end wakes this.
+      const waitMs = awaitedCommandWaitMs({
+        failed,
+        providerThreads: detail.providerThreads,
+        openItems: (yield* projections.getThreadRecords(threadId, ["turnItems"], {
+          turnItemTypes: ["command_execution"],
+          turnItemStatuses: ["pending", "running", "waiting"],
+        })).turnItems,
+        nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+      });
+      if (waitMs > 0) {
+        if (awaitingCommand.get(threadId) !== failed.id) {
+          awaitingCommand.set(threadId, failed.id);
+          yield* Effect.sleep(waitMs).pipe(
+            Effect.andThen(
+              Effect.suspend(() => {
+                // The clock may still read a moment early, which then needs a timer of its own.
+                awaitingCommand.delete(threadId);
+                return enqueue(threadId);
+              }),
+            ),
+            Effect.forkIn(scope),
+          );
+        }
+        return null;
+      }
+      awaitingCommand.delete(threadId);
       const spent = attempts + 1;
       waiting.set(threadId, { runId: source.run.id, attempts: spent });
       const busy = yield* threads
@@ -391,6 +392,7 @@ export const layer = Layer.effectDiscard(
       const failed = latestExecutedRun(head.runs);
       if (failed?.status !== "failed") {
         waiting.delete(threadId);
+        awaitingCommand.delete(threadId);
         askedFirst.delete(threadId);
         // The turn moved or the user went on; a decision about an older run no longer applies.
         if (head.thread.rollover != null) yield* record(head.thread, null);

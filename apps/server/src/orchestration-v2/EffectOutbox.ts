@@ -51,8 +51,12 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     providerSessionId: ProviderSessionId,
     detail: Schema.optional(Schema.String),
     revokeMcpCredential: Schema.optional(Schema.Boolean),
+    /** The conversation this session held, when a move takes it elsewhere. */
     handoffProviderThread: Schema.optional(Schema.toCodecJson(OrchestrationV2ProviderThread)),
+    /** The run that waits for this session to be gone; it fails when that cannot be confirmed. */
     handoffRunId: Schema.optional(RunId),
+    /** Set when `handoffRunId` must hear of the work this ends, and whether it resumes the session. */
+    movedWork: Schema.optional(Schema.Literals(["session_resumes", "session_replaced"])),
   }),
   Schema.Struct({
     type: Schema.Literal("provider-session.apply-model-selection"),
@@ -340,11 +344,6 @@ export interface EffectOutboxV2Shape {
     threadId: ThreadId,
     messageId?: MessageId,
   ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
-  /** Whether a Stop is on its way to this session. */
-  readonly isStoppingSession: (
-    threadId: ThreadId,
-    providerSessionId: ProviderSessionId,
-  ) => Effect.Effect<boolean, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
@@ -680,28 +679,6 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             Effect.map((rows) => rows.map(({ effect_id }) => effect_id)),
             Effect.mapError(
               (cause) => new EffectOutboxError({ operation: "list-unsettled-steers", cause }),
-            ),
-          ),
-      ),
-      isStoppingSession: Effect.fn("EffectOutbox.isStoppingSession")(
-        (threadId, providerSessionId) =>
-          sql<{ readonly effect_id: string }>`
-            SELECT effect_id
-            FROM orchestration_v2_effect_outbox
-            WHERE thread_id = ${threadId}
-              AND status IN ('pending', 'running')
-              AND effect_type = 'provider-turn.interrupt'
-              AND json_extract(payload_json, '$.providerSessionId') = ${providerSessionId}
-              -- Stopping one subagent leaves the session's other work running.
-              AND json_extract(payload_json, '$.subagent') IS NULL
-            LIMIT 1
-          `,
-        (effect) =>
-          effect.pipe(
-            NodeSqliteClient.readOnly,
-            Effect.map((rows) => rows.length > 0),
-            Effect.mapError(
-              (cause) => new EffectOutboxError({ operation: "is-stopping-session", cause }),
             ),
           ),
       ),

@@ -6732,6 +6732,15 @@ function claudeNotificationResult(
   return summary === title ? undefined : summary;
 }
 
+/** A background task that ended by itself, and where Claude left its output. */
+function claudeFinishedTask(
+  notice: SDKMessage | undefined,
+): NonNullable<OrchestrationV2PendingBackgroundTask["finished"]> {
+  return notice?.type === "system" && notice.subtype === "task_notification" && notice.output_file
+    ? { outputFile: notice.output_file }
+    : {};
+}
+
 // A background fork's Skill result only acknowledges the launch; its notification settles it.
 const decodeClaudeForkedSkillResult = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -8431,6 +8440,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const tasks: OrchestrationV2PendingBackgroundTask[] = [];
           const held =
             heldTurnNotificationsByNativeThread.get(nativeThreadId)?.tasks.values() ?? [];
+          const buffered = (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [];
+          // Tells the next session where the result is when this one ends before its wake.
+          const finishedBy = (taskId: string) => {
+            const notice = buffered.findLast(
+              (entry) =>
+                entry.type === "system" &&
+                entry.subtype === "task_notification" &&
+                entry.task_id === taskId,
+            );
+            return claudeFinishedTask(notice);
+          };
           for (const task of [...(previous?.pendingBackgroundTasks ?? []), ...held]) {
             if (
               !tasks.some((owed) => owed.taskId === task.taskId) &&
@@ -8439,7 +8459,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ) {
               // The work ended, so only its wake is owed; nobody has to act any more.
               const { needsUserAction: _ended, ...owed } = task;
-              tasks.push(owed);
+              tasks.push({ ...owed, finished: owed.finished ?? finishedBy(task.taskId) });
             }
           }
           // A background subagent's notice reaches the agent only through the continuation it
@@ -8452,7 +8472,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             (yield* standingLimitHold(nativeThreadId)) === undefined
           ) {
             const subagents = yield* Ref.get(sessionSubagentsByTaskId);
-            for (const entry of (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? []) {
+            for (const entry of buffered) {
               if (entry.type !== "system" || entry.subtype !== "task_notification") continue;
               const registered = subagents.get(entry.task_id);
               if (registered === undefined || tasks.some((owed) => owed.taskId === entry.task_id))
@@ -8462,6 +8482,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 taskId: entry.task_id,
                 kind: "background_task",
                 ...(registered.task.title ? { description: registered.task.title } : {}),
+                finished: claudeFinishedTask(entry),
               });
             }
           }
@@ -12809,7 +12830,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               return updated;
             });
             const turn = input.activeContext;
-            const notifiedTask =
+            const listedTask =
               turn !== null &&
               turn === (yield* Ref.get(activeTurn)) &&
               (yield* isWakeEligibleOpaqueBackgroundTaskOnNativeThread(
@@ -12833,6 +12854,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               input.nativeThreadId,
               message.task_id,
             );
+            const notifiedTask =
+              listedTask === undefined
+                ? undefined
+                : { ...listedTask, finished: claudeFinishedTask(message) };
             if (turn !== null && notifiedTask !== undefined) {
               const held = heldTurnNotificationsByNativeThread.get(input.nativeThreadId);
               if (held?.turn === turn) held.tasks.set(notifiedTask.taskId, notifiedTask);
