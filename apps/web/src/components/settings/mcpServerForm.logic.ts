@@ -30,6 +30,8 @@ export interface McpServerDraft {
   readonly variables: ReadonlyArray<McpVariableDraft>;
   /** A client registered with the server's sign-in, for servers that don't register one. */
   readonly oauth: McpOAuthDraft;
+  /** Chosen here; unset follows the saved server, or for a new one its kind. */
+  readonly machineOnly?: boolean;
 }
 
 export interface McpOAuthDraft {
@@ -200,7 +202,7 @@ function oauthOf(oauth: McpOAuthDraft): Extract<McpServerTransport, { type: "htt
 /** The config to save. `previous` is the server being edited: its on/off switch carries over. */
 export function configOf(
   draft: McpServerDraft,
-  previous?: Pick<McpServerConfig, "enabled">,
+  previous?: Pick<McpServerConfig, "enabled" | "machineOnly">,
 ): McpServerConfig {
   const savedUnder = draft.name.trim();
   const variables = draft.variables.map((variable) => variableOf(savedUnder, variable));
@@ -225,5 +227,15 @@ export function configOf(
             return oauth === undefined ? {} : { oauth };
           })(),
         };
-  return { enabled: previous?.enabled ?? true, transport };
+  const machineOnly = draft.machineOnly ?? previous?.machineOnly;
+  return {
+    enabled: previous?.enabled ?? true,
+    transport,
+    ...(machineOnly === undefined ? {} : { machineOnly }),
+  };
 }
+
+/** Whether saving keeps the server on this machine, as the environment decides an unset choice. */
+export const draftMachineOnly = (draft: McpServerDraft, previous?: McpServerConfig): boolean =>
+  draft.machineOnly ??
+  (previous === undefined ? draft.kind === "stdio" : previous.machineOnly === true);

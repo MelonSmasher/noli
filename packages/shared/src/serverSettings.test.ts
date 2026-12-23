@@ -86,6 +86,33 @@ describe("fallbackTextGenerationModelSelection", () => {
 });
 
 describe("serverSettings helpers", () => {
+  it("keeps a new MCP command on this machine and never changes sharing unasked", () => {
+    const stdio = { transport: { type: "stdio", command: "notes-mcp" } };
+    const http = { transport: { type: "http", url: "https://notes.example/mcp" } };
+    const scopes = (saved: Record<string, object>, patch: Record<string, object>) => {
+      const current = decodeServerSettings({ mcpServers: saved });
+      const next = applyServerSettingsPatch(
+        current,
+        decodeServerSettingsPatch({ mcpServers: patch }),
+      );
+      return Object.fromEntries(
+        Object.entries(next.mcpServers).map(([name, server]) => [name, server.machineOnly]),
+      );
+    };
+    expect(scopes({}, { a: stdio, b: http, c: { ...stdio, machineOnly: false } })).toEqual({
+      a: true,
+      b: undefined,
+      c: undefined,
+    });
+    // An older client leaves the choice out of its edits.
+    expect(
+      scopes(
+        { kept: { ...http, machineOnly: true }, shared: stdio, moved: http },
+        { kept: http, shared: { ...stdio, enabled: false }, moved: stdio },
+      ),
+    ).toEqual({ kept: true, shared: undefined, moved: true });
+  });
+
   it("translates a shipped client's idle compaction switch into a mode", () => {
     const off = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { idleCompaction: "off" });
     expect([off.idleCompaction, off.compactIdleThreads]).toEqual(["off", false]);

@@ -1,8 +1,11 @@
 import {
+  AuthAccessReadScope,
   AuthSettingsWriteScope,
   codexMcpToolApprovalKey,
+  fleetSettingProvenance,
   isMachineLocalMcpServer,
   isManagedSettingPath,
+  isPrivateNetworkMcpServer,
   mcpServerMissingSecrets,
   type EnvironmentId,
   type McpGatewayServer,
@@ -67,9 +70,9 @@ import {
 } from "./toolsSettings.logic";
 
 const TOOLS_GRID_ACTIONS =
-  "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content_max-content]";
+  "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[fit-content(22rem)_minmax(0,1fr)_max-content_max-content]";
 const TOOLS_GRID_READONLY =
-  "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content]";
+  "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[fit-content(22rem)_minmax(0,1fr)_max-content]";
 const SUBGRID_ROW =
   "@min-[42rem]/tools-table:col-span-full @min-[42rem]/tools-table:grid-cols-subgrid @min-[42rem]/tools-table:gap-x-4";
 
@@ -139,11 +142,22 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   }
   const configs = settings?.mcpServers ?? {};
   const names = new Set(Object.keys(configs));
+  const canReadFleet = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const fleetView = useFleetView(canReadFleet ? environmentId : null);
+  const inFleet = fleetView !== null && fleetView.status.group !== null;
+  const provenance =
+    fleetView === null
+      ? null
+      : fleetSettingProvenance(fleetView, "mcpServers", { managed: false, changed: false });
+  // A machine with its own list, or one the fleet's list skips, edits only its own.
+  const sharesList = inFleet && provenance !== "override" && provenance !== "not-applied";
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
   const servers = useMcpServerDialog({
     environmentId,
     names,
+    inFleet,
+    mayShare: fleetView === null || inFleet,
     onAdded: (name, config) => {
       if (config.transport.type === "http") setSignInNext(name);
     },
@@ -172,10 +186,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const lockedReason = (name: string) =>
     isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
-  // Replication is per machine: only this machine's own settings say what they share.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  const fleetView = useFleetView(isPrimary ? environmentId : null);
-  const inFleet = fleetView !== null && fleetView.status.group !== null;
 
   return (
     <SettingsPageContainer>
@@ -192,7 +203,10 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
                 : undefined;
               const config = definedBy === "settings" ? configOf(configs, name) : undefined;
               const source = config
-                ? { transport: config.transport }
+                ? {
+                    transport: config.transport,
+                    shared: sharesList && !isMachineLocalMcpServer(config),
+                  }
                 : definedBy === "project" && projectId && projectTransport
                   ? {
                       projectId,
@@ -311,6 +325,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         configs={configs}
         canManage={canManage}
         inFleet={inFleet}
+        sharesList={sharesList}
         canEdit={canEdit}
         editDisabledReason={editDisabledReason}
         lockedReason={lockedReason}
@@ -405,6 +420,7 @@ function McpServerRows({
   configs,
   canManage,
   inFleet = false,
+  sharesList = false,
   canEdit,
   editDisabledReason,
   lockedReason,
@@ -423,6 +439,8 @@ function McpServerRows({
   readonly canManage: boolean;
   /** This machine replicates its settings, so a server kept off the journal says so. */
   readonly inFleet?: boolean;
+  /** Its changes to the list reach other machines. */
+  readonly sharesList?: boolean;
   readonly canEdit: boolean;
   readonly editDisabledReason: string | undefined;
   /** Why an administrator's policy keeps this server as it is, if it does. */
@@ -561,6 +579,7 @@ function McpServerRows({
                 config={configOf(configs, server.name)}
                 canManage={canManage}
                 inFleet={inFleet}
+                sharesList={sharesList}
                 canEdit={canEdit}
                 isRefreshing={query.isPending}
                 divided={rowIndex > 0 || (!showGroupHeaders && groupIndex > 0)}
@@ -639,6 +658,8 @@ function RemoveMcpServer({
         readonly transport: McpServerConfig["transport"];
         readonly projectId?: ProjectId;
         readonly projectLabel?: string;
+        /** Removing it here removes it from the machines that share the list. */
+        readonly shared?: boolean;
       };
   readonly disabled: boolean;
   readonly compact?: boolean;
@@ -717,6 +738,12 @@ function RemoveMcpServer({
               ) : (
                 <T>Agents stop getting it from Noli.</T>
               )}
+              {source !== "agent" && source.shared ? (
+                <>
+                  {" "}
+                  <T>Your other machines that share this list lose it too.</T>
+                </>
+              ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -748,6 +775,7 @@ function McpGatewayServerRow({
   config,
   canManage,
   inFleet,
+  sharesList,
   canEdit,
   isRefreshing,
   divided,
@@ -766,6 +794,7 @@ function McpGatewayServerRow({
   readonly config: McpServerConfig | undefined;
   readonly canManage: boolean;
   readonly inFleet: boolean;
+  readonly sharesList: boolean;
   readonly canEdit: boolean;
   readonly isRefreshing: boolean;
   readonly divided: boolean;
@@ -908,6 +937,7 @@ function McpGatewayServerRow({
             name={server.name}
             source={{
               transport: config.transport,
+              shared: sharesList && !isMachineLocalMcpServer(config),
               ...(project === undefined
                 ? {}
                 : { projectId: project.id, projectLabel: project.workspaceRoot }),
@@ -964,7 +994,11 @@ function McpGatewayServerRow({
             <McpServerFlag
               tone="muted"
               label={gt`This machine only`}
-              detail={gt`It names an address on a private network, so your other machines don't get it.`}
+              detail={
+                isPrivateNetworkMcpServer(config)
+                  ? gt`It names an address on a private network, so your other machines don't get it.`
+                  : gt`Your other machines don't get it.`
+              }
             />
           ) : null}
           {noteBadge === null ? null : (

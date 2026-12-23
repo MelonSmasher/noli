@@ -250,7 +250,7 @@ const replicatedVariable = (variable: McpServerVariable): McpServerVariable =>
     : { name: variable.name, value: variable.value, sensitive: false };
 
 /** A server as the journal carries it: every sensitive value blank, so no secret replicates. */
-const replicatedMcpServer = (config: McpServerConfig): McpServerConfig => {
+const replicatedMcpServer = ({ machineOnly: _, ...config }: McpServerConfig): McpServerConfig => {
   const transport = config.transport;
   if (transport.type === "stdio") {
     return { ...config, transport: { ...transport, env: transport.env.map(replicatedVariable) } };
@@ -284,8 +284,12 @@ const replicatedMcpServer = (config: McpServerConfig): McpServerConfig => {
  * names a private network host, or a URL with credentials, means something else on another
  * machine, so it stays on this one and never enters the journal.
  */
-export const isMachineLocalMcpServer = (config: McpServerConfig): boolean =>
+export const isPrivateNetworkMcpServer = (config: McpServerConfig): boolean =>
   !portablePolicyValue(replicatedMcpServer(config));
+
+/** A server that never enters the journal: the user kept it here, or its address only works here. */
+export const isMachineLocalMcpServer = (config: McpServerConfig): boolean =>
+  config.machineOnly === true || isPrivateNetworkMcpServer(config);
 
 /** `mcpServers` as the journal carries it: machine-local servers left out, secrets blanked. */
 export const replicatedMcpServers = (servers: McpServers): McpServers =>

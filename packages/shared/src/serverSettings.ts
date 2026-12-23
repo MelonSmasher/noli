@@ -263,6 +263,28 @@ function mergeSettingsEntries<Value>(
   return Object.fromEntries(next);
 }
 
+/**
+ * A patch that doesn't say where a server belongs keeps one already held to this machine there, and
+ * keeps a new command here too, since it names what is installed on this machine.
+ */
+function withMcpServerScopes(
+  current: ServerSettings["mcpServers"],
+  patch: NonNullable<ServerSettingsPatch["mcpServers"]>,
+): NonNullable<ServerSettingsPatch["mcpServers"]> {
+  return Object.fromEntries(
+    Object.entries(patch).map(([name, server]) => {
+      if (server === null) return [name, server];
+      const { machineOnly, ...config } = server;
+      const existing = Object.hasOwn(current, name) ? current[name] : undefined;
+      const here =
+        machineOnly ??
+        (existing?.machineOnly === true ||
+          (config.transport.type === "stdio" && existing?.transport.type !== "stdio"));
+      return [name, here ? { ...config, machineOnly: true } : config];
+    }),
+  );
+}
+
 function mergeForgeEntries<T>(
   current: Readonly<Record<string, T>>,
   patch: Readonly<Record<string, T | null>>,
@@ -849,7 +871,12 @@ export function applyServerSettingsPatch(
     // Each server is replaced whole: deepMerge would mix a stdio and an http
     // transport, or keep a variable the client removed.
     ...(mcpServersPatch !== undefined
-      ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
+      ? {
+          mcpServers: mergeSettingsEntries(
+            current.mcpServers,
+            withMcpServerScopes(current.mcpServers, mcpServersPatch),
+          ),
+        }
       : {}),
     ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined

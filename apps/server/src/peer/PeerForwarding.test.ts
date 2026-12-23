@@ -49,6 +49,8 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
@@ -552,6 +554,10 @@ const makeLaptop = Effect.gen(function* () {
     ),
     McpHttpServer.layerProjectRegistration,
     McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerEnvironmentToolkit.pipe(
+      Layer.provide(HostResources.layer),
+      Layer.provide(NativeTelemetryClient.layerTest()),
+    ),
   ).pipe(
     Layer.provide(DocumentText.layer),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -1028,6 +1034,31 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         expect(failureOf(relayed), name).toMatchObject({ code: "capability_denied" });
       }
       expect(yield* Ref.get(b.bearers)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a command MCP server is never added through a peer that would share it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // The box, like any older version, does not advertise `mcpServerMachineOnly`.
+      const { a } = yield* setupLinked("full-access");
+      const update = (params: Record<string, unknown>) =>
+        a
+          .call("thread:laptop-full", "noli_mcp_server_update", {
+            environmentId: box.environmentId,
+            name: "blender",
+            ...params,
+          })
+          .pipe(Effect.map((result) => JSON.stringify(result.content)));
+      const refusal = "shares every MCP server";
+      expect(yield* update({ server: { command: "uvx" } })).toContain(refusal);
+      expect(yield* update({ server: null, machineOnly: true })).toContain(refusal);
+      // A project's servers and a plain removal mean the same to an older peer, so they go there.
+      expect(yield* update({ server: null })).not.toContain(refusal);
+      expect(yield* update({ server: { command: "uvx" }, projectId: boxProject })).not.toContain(
+        refusal,
+      );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

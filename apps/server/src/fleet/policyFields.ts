@@ -1,5 +1,6 @@
 import {
   ClientSettingsSchema,
+  type FleetDesiredValue,
   type FleetOperation,
   FLEET_POLICY_DOMAIN,
   FLEET_PORTABLE_CLIENT_SETTINGS,
@@ -295,6 +296,27 @@ export const overlayReplicatedMcpServers = (
     if (isMachineLocalMcpServer(config)) result[name] = config;
   }
   return result as McpServers;
+};
+
+/**
+ * An encoded `mcpServers` list for one profile, with that profile's own entry for each name a
+ * machine-local server hid here. The edit never showed those entries, so it must not remove them.
+ */
+export const withHiddenMcpServers = (
+  before: McpServers,
+  encoded: unknown,
+  layer: FleetDesiredValue | undefined,
+): unknown => {
+  if (layer?.mode !== "set" || !Predicate.isObject(layer.value) || !Predicate.isObject(encoded)) {
+    return encoded;
+  }
+  const hidden = Object.entries(layer.value).filter(
+    ([name]) =>
+      !Object.hasOwn(encoded, name) &&
+      Object.hasOwn(before, name) &&
+      isMachineLocalMcpServer(before[name]!),
+  );
+  return hidden.length === 0 ? encoded : { ...encoded, ...Object.fromEntries(hidden) };
 };
 
 /**
