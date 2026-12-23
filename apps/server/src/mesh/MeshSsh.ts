@@ -154,7 +154,10 @@ const parsePins = (text: string): Pins => {
   );
 };
 
-/** `current` and `outdated` (an earlier build's block, still first) both count as agreed to. */
+/**
+ * `current` and `outdated` (an earlier build's block, still first) both count as agreed to.
+ * `moved`: Noli's marker is in the file, but its block is not first or its lines were changed.
+ */
 type ConfigState = "current" | "outdated" | "absent" | "moved" | "linked";
 
 const STATUS_CONFIG: Record<ConfigState, MeshSshConfigState> = {
@@ -163,23 +166,6 @@ const STATUS_CONFIG: Record<ConfigState, MeshSshConfigState> = {
   absent: "absent",
   moved: "moved",
   linked: "linked",
-};
-
-/** Where an earlier build's four-line block ends, or -1 when the file does not start with one. */
-const outdatedBlockEnd = (bytes: Buffer) => {
-  const lines = bytes.toString("utf8").split("\n", 5);
-  if (
-    lines.length < 5 ||
-    lines[0] !== MESH_SSH_INCLUDE_MARKER ||
-    lines[1] !== "Host noli-*" ||
-    !lines[2]!.trimStart().startsWith("Include ") ||
-    lines[3] !== "Host *"
-  ) {
-    return -1;
-  }
-  let end = 0;
-  for (let line = 0; line < 4; line += 1) end = bytes.indexOf(0x0a, end) + 1;
-  return end;
 };
 
 export class MeshSsh extends Context.Service<
@@ -193,7 +179,8 @@ export class MeshSsh extends Context.Service<
     readonly refresh: Effect.Effect<MeshSshStatus, MeshError>;
     /**
      * The OpenSSH alias of one paired server, written first if needed. Fails with
-     * `ssh_config_consent` until the user has agreed to the block in `~/.ssh/config`.
+     * `ssh_config_consent` until the user has agreed to the block in `~/.ssh/config`, and again
+     * when that block is no longer first.
      */
     readonly aliasFor: (instanceId: string) => Effect.Effect<string, MeshError>;
     /** Drops the aliases of servers that are no longer paired. Never fails. */
@@ -230,15 +217,35 @@ const make = Effect.gen(function* () {
   const hostsFile = path.join(homeDirectory, "hosts.conf");
   const knownHostsFile = path.join(homeDirectory, "known_hosts");
   const userConfig = path.join(sshDirectory, "config");
-  const includeBlock = [
+  const blockLines = (included: string) => [
     MESH_SSH_INCLUDE_MARKER,
     // Scoped to the aliases, then back to the top-level context the user's lines start in.
     "Host noli-*",
-    `    Include "${path.join(managedRoot, "*", "hosts.conf")}"`,
+    `    Include "${included}"`,
     "Host *",
-    "",
-  ].join("\n");
+  ];
+  const currentBlock = blockLines(path.join(managedRoot, "*", "hosts.conf"));
+  const includeBlock = [...currentBlock, ""].join("\n");
   const includeBytes = Buffer.from(includeBlock, "utf8");
+  // The only blocks Noli ever wrote, today's and an earlier build's. In latin1, one character per byte.
+  const writtenBlocks = [currentBlock, blockLines(path.join(managedRoot, "config"))].map((block) =>
+    block.map((line) => Buffer.from(line, "utf8").toString("latin1")),
+  );
+
+  /** The line where the first block exactly as Noli wrote it starts, or -1. */
+  const findBlock = (lines: ReadonlyArray<string>) =>
+    lines.findIndex((_, start) =>
+      writtenBlocks.some((block) => block.every((line, index) => lines[start + index] === line)),
+    );
+
+  /** The user's own bytes. A block with a changed line is not Noli's to cut, so it stays. */
+  const withoutBlock = (bytes: Buffer) => {
+    const lines = bytes.toString("latin1").split("\n");
+    const start = findBlock(lines);
+    if (start < 0) return bytes;
+    // Below the top, its `Host *` stays: it keeps the lines after it out of the user's Host above.
+    return Buffer.from(lines.toSpliced(start, start === 0 ? 4 : 3).join("\n"), "latin1");
+  };
 
   const rejected = (detail: string) => new MeshError({ reason: "rejected", detail });
   const unsafe = (detail: string) =>
@@ -339,32 +346,28 @@ const make = Effect.gen(function* () {
     const linked = Option.exists(info, (value) => value.type === "SymbolicLink");
     const state: ConfigState = bytes.subarray(0, includeBytes.length).equals(includeBytes)
       ? "current"
-      : !bytes.includes(MESH_SSH_INCLUDE_MARKER)
-        ? linked
-          ? "linked"
-          : "absent"
-        : outdatedBlockEnd(bytes) < 0
-          ? "moved"
-          : linked
-            ? "linked"
-            : "outdated";
+      : linked
+        ? "linked"
+        : !bytes.includes(MESH_SSH_INCLUDE_MARKER)
+          ? "absent"
+          : findBlock(bytes.toString("latin1").split("\n")) === 0
+            ? "outdated"
+            : "moved";
     return { state, bytes };
   });
 
   const configRefusal = (state: "absent" | "moved" | "linked") =>
-    state === "absent"
-      ? new MeshError({
+    state === "linked"
+      ? rejected(
+          `~/.ssh/config is a link, so Noli did not change it. Put these lines at its top:\n${includeBlock}`,
+        )
+      : new MeshError({
           reason: "ssh_config_consent",
           detail:
-            "Noli needs to add a few lines to ~/.ssh/config before editors and terminals can reach paired machines.",
-        })
-      : state === "moved"
-        ? rejected(
-            `Noli's lines in ~/.ssh/config are no longer at its top, so Noli left the file alone. Move these lines to its top:\n${includeBlock}`,
-          )
-        : rejected(
-            `~/.ssh/config is a link, so Noli did not change it. Add these lines at its top:\n${includeBlock}`,
-          );
+            state === "absent"
+              ? "Noli needs to add a few lines to ~/.ssh/config before editors and terminals can reach paired machines."
+              : "Noli's lines in ~/.ssh/config are no longer first, or were changed. Noli needs to put them back at its top before editors and terminals can reach paired machines.",
+        });
 
   /** Before anything else is written: OpenSSH keeps the first value it reads. */
   const ensureInclude = Effect.fnUntraced(function* (mode: IncludeMode) {
@@ -372,14 +375,12 @@ const make = Effect.gen(function* () {
     if (state === "current") return;
     if (state !== "outdated") {
       if (mode === "keep") return;
-      if (mode === "require" || state !== "absent") return yield* configRefusal(state);
+      if (mode === "require" || state === "linked") return yield* configRefusal(state);
     }
     const kept = yield* replaceableFile(userConfig);
-    const rest = state === "outdated" ? bytes.subarray(outdatedBlockEnd(bytes)) : bytes;
-    // The user's own bytes follow as they were.
     yield* replaceFile(
       userConfig,
-      Buffer.concat([includeBytes, rest]),
+      Buffer.concat([includeBytes, withoutBlock(bytes)]),
       Option.getOrElse(kept, () => 0o600),
     );
   });
@@ -633,7 +634,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const pins = new Map(yield* readPins);
         for (const [instanceId, result] of served) {
-          if (result._tag === "Success") yield* pinFresh(pins, instanceId, result.success);
+          if (result._tag === "Success") {
+            // One server's changed key must not keep the others unreachable; opening it says so.
+            yield* pinFresh(pins, instanceId, result.success).pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Did not pin a paired machine's SSH host key", { cause }),
+              ),
+            );
+          }
           // An offline server keeps the alias it had, or gets none.
           else if (refusesSsh(result.failure)) disable(pins, instanceId);
         }

@@ -145,7 +145,7 @@ const USER_CONFIG = [
   "# no trailing newline",
 ].join("\n");
 
-const writeUserConfig = (home: string, content = USER_CONFIG) => {
+const writeUserConfig = (home: string, content: string | Buffer = USER_CONFIG) => {
   NodeFS.mkdirSync(sshPath(home), { mode: 0o700, recursive: true });
   NodeFS.writeFileSync(sshPath(home, "config"), content, { mode: 0o644 });
 };
@@ -396,6 +396,12 @@ describe("MeshSsh", () => {
         const changed = yield* ssh.aliasFor(BUILD_BOX).pipe(Effect.flip);
         expect(changed.detail).toContain("host key changed");
         expect(managed(home, "known_hosts")).toContain(`noli-${BUILD_BOX} ${hostKey(1)}\n`);
+
+        // Nor does it keep the user from repairing the file for the other machines.
+        writeUserConfig(home, `User bob\n${read(home, "config")}`);
+        expect((yield* ssh.refresh).config).toBe("included");
+        expect(yield* ssh.aliasFor(LAPTOP)).toBe("noli-laptop");
+        expect(managed(home, "known_hosts")).toContain(`noli-${BUILD_BOX} ${hostKey(1)}\n`);
       }),
     ),
   );
@@ -476,20 +482,97 @@ describe("MeshSsh", () => {
     ),
   );
 
-  it.effect("leaves ~/.ssh/config alone when Noli's block was moved below the user's lines", () =>
+  // What each file becomes once the user agrees; `block` is the text Noli keeps first.
+  const displaced: ReadonlyArray<{
+    readonly name: string;
+    readonly folder?: string;
+    readonly before: (block: string) => string;
+    readonly after: (block: string) => string;
+  }> = [
+    {
+      name: "below another tool's Include",
+      before: (block) => `# Ajouté par un outil\nInclude ~/.tool/config\n\n${block}${USER_CONFIG}`,
+      after: (block) =>
+        `${block}# Ajouté par un outil\nInclude ~/.tool/config\n\nHost *\n${USER_CONFIG}`,
+    },
+    {
+      name: "at the end, with no final newline",
+      before: (block) => `Host=work\n  Port 2200\n${block.trimEnd()}`,
+      after: (block) => `${block}Host=work\n  Port 2200\nHost *`,
+    },
+    {
+      name: "from an earlier build, in a home with a non-ASCII name",
+      folder: "josé",
+      before: (block) => `User bob\n${block.replace("/*/hosts.conf", "/config")}Port 2200\n`,
+      after: (block) => `${block}User bob\nHost *\nPort 2200\n`,
+    },
+    {
+      name: "with the user's own path on its Include line",
+      before: (block) => block.replace('hosts.conf"', 'hosts.conf" ~/.ssh/work'),
+      after: (block) => `${block}${block.replace('hosts.conf"', 'hosts.conf" ~/.ssh/work')}`,
+    },
+    {
+      name: "saved with CRLF line endings",
+      before: (block) => block.replaceAll("\n", "\r\n"),
+      after: (block) => `${block}${block.replaceAll("\n", "\r\n")}`,
+    },
+  ];
+  it.effect.each(displaced)(
+    "asks before it puts its block first again: $name",
+    ({ folder, before, after }) =>
+      withHome((root) =>
+        Effect.gen(function* () {
+          const home = folder === undefined ? root : NodePath.join(root, folder);
+          const moved = before(includeBlock(home));
+          writeUserConfig(home, moved);
+          const ssh = yield* sshFor(home, newFixture());
+          expect((yield* ssh.status).config).toBe("moved");
+          expect((yield* ssh.aliasFor(BUILD_BOX).pipe(Effect.flip)).reason).toBe(
+            "ssh_config_consent",
+          );
+          expect(read(home, "config")).toBe(moved);
+
+          expect((yield* ssh.refresh).config).toBe("included");
+          expect(read(home, "config")).toBe(after(includeBlock(home)));
+          expect(yield* ssh.aliasFor(BUILD_BOX)).toBe("noli-build-box");
+
+          // Displaced again: a background write leaves it there, and exact copies never pile up.
+          const again = `Include ~/.tool/config\n${read(home, "config")}`;
+          NodeFS.writeFileSync(sshPath(home, "config"), again);
+          yield* ssh.rewrite;
+          yield* ssh.prune;
+          expect(read(home, "config")).toBe(again);
+          yield* ssh.refresh;
+          expect(read(home, "config").startsWith(includeBlock(home))).toBe(true);
+          expect(read(home, "config").split(MeshSsh.MESH_SSH_INCLUDE_MARKER)).toHaveLength(
+            after(includeBlock(home)).split(MeshSsh.MESH_SSH_INCLUDE_MARKER).length,
+          );
+        }),
+      ),
+  );
+
+  it.effect.skipIf(!HAS_SSH)("keeps what the user's lines mean when it moves its block", () =>
     withHome((home) =>
       Effect.gen(function* () {
-        const moved = `${USER_CONFIG}\n${includeBlock(home)}`;
-        writeUserConfig(home, moved);
-        const ssh = yield* sshFor(home, newFixture());
-        expect((yield* ssh.status).config).toBe("moved");
-        const refused = yield* ssh.refresh.pipe(Effect.flip);
-        expect(refused.detail).toContain("no longer at its top");
-        expect(refused.detail).toContain(includeBlock(home));
-        expect(read(home, "config")).toBe(moved);
-        expect((yield* ssh.aliasFor(BUILD_BOX).pipe(Effect.flip)).detail).toContain(
-          "no longer at its top",
+        // Not UTF-8: the user's bytes must survive as they are.
+        const comment = Buffer.from("# caf\xe9\n", "latin1");
+        writeUserConfig(
+          home,
+          Buffer.concat([
+            comment,
+            Buffer.from(
+              `  host work\n  User bob\n${includeBlock(home)}ServerAliveInterval 7\nHost *\n  User carol\n`,
+            ),
+          ]),
         );
+        const ssh = yield* sshFor(home, newFixture());
+        const hosts = ["work", "elsewhere"];
+        const earlier = hosts.map((host) => sshG(home, host));
+        yield* ssh.refresh;
+        expect(NodeFS.readFileSync(sshPath(home, "config")).includes(comment)).toBe(true);
+        expect(hosts.map((host) => sshG(home, host))).toEqual(earlier);
+        expect(earlier.map((options) => options.get("serveraliveinterval"))).toEqual(["7", "7"]);
+        expect(sshG(home, "noli-build-box").get("user")).toBe("noli");
       }),
     ),
   );
@@ -507,6 +590,11 @@ describe("MeshSsh", () => {
         const refused = yield* ssh.refresh.pipe(Effect.flip);
         expect(refused.detail).toContain("is a link");
         expect(NodeFS.readFileSync(target, "utf8")).toBe(USER_CONFIG);
+
+        // A link stays a link even when it has the block, but not first.
+        NodeFS.writeFileSync(target, `User bob\n${includeBlock(home)}`);
+        expect((yield* ssh.status).config).toBe("linked");
+        expect((yield* ssh.aliasFor(BUILD_BOX).pipe(Effect.flip)).reason).toBe("rejected");
 
         // The user pasted the lines into their own file.
         NodeFS.writeFileSync(target, `${includeBlock(home)}${USER_CONFIG}`);

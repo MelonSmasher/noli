@@ -31,7 +31,7 @@ const describeFailure = (cause: Cause.Cause<unknown>, m: MessageResolver): strin
     : (thrownErrorMessage(error, m) ?? m(msg("This machine's server did not answer.")));
 };
 
-/** Through this machine's server, asking once before Noli first changes `~/.ssh/config`. */
+/** Through this machine's server, asking before Noli puts its lines at the top of `~/.ssh/config`. */
 const openWithConsent = async (
   open: Effect.Effect<unknown, MeshError>,
 ): Promise<Exit.Exit<void, MeshEditorError>> => {

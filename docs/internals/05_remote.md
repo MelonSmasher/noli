@@ -207,9 +207,12 @@ those scopes ([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.t
   `~/.ssh/config`, so the aliases need one marked block at its top (`Host noli-*`, an Include of
   every home's `~/.ssh/noli/*/hosts.conf`, then `Host *`). It goes first because OpenSSH keeps the
   first value it reads, so a user's `Host *` lower down cannot reach an alias. The server adds it
-  only after the user agrees (`ssh_config_consent`), and leaves a linked file, or a block moved
-  below the user's own lines, alone and shows the lines to paste. An editor that reads its own SSH
-  config file (VS Code's `remote.SSH.configFile`) never sees the aliases.
+  only after the user agrees (`ssh_config_consent`). Other tools want the first line too, so a
+  block that is no longer first asks again and is never moved in the background, where Noli and
+  that tool would keep undoing each other. Noli cuts only a block exactly as it wrote it, and
+  leaves an edited one below the new one. A linked file is left alone, with the lines to paste. An
+  editor that reads its own SSH config file (VS Code's `remote.SSH.configFile`) never sees the
+  aliases.
 - **One folder per Noli home.** Each home writes only `~/.ssh/noli/<hash of its state dir>/`, so
   a desktop app and a headless install under one user never drop each other's aliases. A
   cross-process lock on `~/.ssh/noli` serializes every write, and owner, links and hard links are
