@@ -615,6 +615,49 @@ it.layer(
       }),
     );
 
+    // A bare custom slug borrows a built-in's options, but not its promise to keep the prompt cache.
+    it.effect.each(["gpt-6.3-astra", "gpt-5.6-luna"])(
+      "marks a custom model's effort changes as cache-safe by its own name, after %s",
+      (first) =>
+        Effect.gen(function* () {
+          const effort = {
+            id: "reasoningEffort",
+            label: "Reasoning",
+            type: "select" as const,
+            options: [{ id: "low", label: "Low" }],
+          };
+          const safe = { ...effort, effortChangeKeepsCache: true };
+          const builtIn = first === "gpt-6.3-astra" ? safe : effort;
+          const status = yield* checkCodexProviderStatus(
+            decodeCodexSettings({
+              binaryPath: "codex",
+              customModels: ["my-relay", "gpt-7-relay"],
+            }),
+            () =>
+              Effect.succeed(
+                makeCodexProbeSnapshot({
+                  models: [
+                    {
+                      slug: first,
+                      name: first,
+                      isCustom: false,
+                      capabilities: { optionDescriptors: [builtIn] },
+                    },
+                  ],
+                }),
+              ),
+          );
+          assert.deepStrictEqual(
+            status.models.map((model) => [model.slug, model.capabilities?.optionDescriptors]),
+            [
+              [first, [builtIn]],
+              ["my-relay", [effort]],
+              ["gpt-7-relay", [safe]],
+            ],
+          );
+        }),
+    );
+
     it.effect("returns unauthenticated when app-server requires OpenAI auth", () =>
       Effect.gen(function* () {
         const status = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
@@ -3299,7 +3342,7 @@ it.layer(
             label: "Reasoning",
             type: "select",
             options: [
-              { id: "auto", label: "Auto effort", description: "Picks a level for each new task" },
+              { id: "auto", label: "Auto effort" },
               { id: "default", label: "Default", isDefault: true },
               { id: "low", label: "Low" },
               { id: "high", label: "High" },

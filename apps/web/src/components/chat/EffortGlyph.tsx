@@ -1,4 +1,4 @@
-import { ZapIcon } from "lucide-react";
+import { WandIcon, ZapIcon } from "lucide-react";
 
 import type { EffortRank } from "@noli/shared/brand/effort";
 import { EffortBrain } from "../motion/EffortBrain";
@@ -15,6 +15,21 @@ export function EffortGlyph(props: { rank: EffortRank; size?: ComposerControlSiz
       size={props.size === "xs" ? GLYPH_SIZE_XS : GLYPH_SIZE_SM}
       data-composer-effort-glyph
       // Opts out of the control's negative icon margins, so the row's gaps stay true.
+      data-composer-control-icon
+    />
+  );
+}
+
+/** Auto effort's wand, in the same box as the brain. */
+export function AutoEffortGlyph(props: { size?: ComposerControlSize }) {
+  const size = props.size === "xs" ? GLYPH_SIZE_XS : GLYPH_SIZE_SM;
+  return (
+    <WandIcon
+      aria-hidden="true"
+      // Inline size: the composer control CSS resizes unsized SVGs.
+      style={{ width: size, height: size }}
+      className="shrink-0"
+      data-composer-effort-glyph
       data-composer-control-icon
     />
   );

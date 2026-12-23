@@ -1,8 +1,7 @@
 /**
- * Replaces an `auto` effort with a concrete level before a turn reaches its adapter, and routes
- * a new task for automatic prewalk. For a new task the user wrote, one judge call rates and routes
- * it as the session opens, and the turn waits until the judge's deadline. A turn nothing rated keeps
- * the thread's last automatic level, else the model's default. The Labs setting turns both off.
+ * Replaces an `auto` effort with a concrete level before a turn reaches its adapter, and routes a
+ * new task for automatic prewalk, in one judge call made as the session opens. A model that loses
+ * its prompt cache with a new level is rated once per thread. The Labs setting turns it all off.
  */
 import {
   AUTO_EFFORT_CHOICE_ID,
@@ -32,6 +31,11 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import {
+  contextBoundaryOrdinal,
+  isScheduledFreshRun,
+} from "../orchestration-v2/contextBoundary.ts";
+import { cancelledBeforeStart } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -212,11 +216,20 @@ export interface AutoEffortInput {
    * it: it continues that work, and Claude restarts its process to clear an effort (C7).
    */
   readonly previousLevel: string | undefined;
+  /** What this thread's cache for the model was built at, for a model where a new level loses it. */
+  readonly held?: HeldEffort | undefined;
   readonly projectId: ProjectId | null;
   /** The folder the turn runs in, whose own models can offer other levels. */
   readonly cwd?: string | undefined;
   /** Set when automatic prewalk may route this turn; the same judge call then routes it. */
   readonly prewalk?: AutoPrewalkCandidate | undefined;
+}
+
+export interface HeldEffort {
+  /** Absent when no level was sent and the harness chose. */
+  readonly level?: string;
+  /** Auto effort chose the level; else a default stood in. */
+  readonly chosen: boolean;
 }
 
 export interface AutoEffortResolution {
@@ -296,6 +309,21 @@ const planEffort = (
     return settle(kept ? keptLevel : standIn, reason, confidence, kept);
   };
   if (!policy.enabled) return { settled: settle(defaultLevel, "disabled") };
+  const held = descriptor?.effortChangeKeepsCache === true ? undefined : input.held;
+  // Without the level on offer its cache is lost either way, so the task is rated afresh.
+  if (
+    held !== undefined &&
+    (held.level === undefined ||
+      descriptor === undefined ||
+      descriptor.options.some((entry) => entry.id === held.level))
+  ) {
+    const rank = held.level === undefined ? -1 : effortRank(held.level);
+    const overCap =
+      held.level !== undefined &&
+      (rank < 0 ? effortRank("medium") : rank) > effortRank(policy.maxEffort);
+    const level = overCap ? (capped("max") ?? held.level) : held.level;
+    return { settled: settle(level, "not_a_new_task", undefined, held.chosen) };
+  }
   if (input.task === undefined) return { settled: fallback("not_a_new_task") };
   if (levels.length === 0) return { settled: fallback("no_opinion") };
   return {
@@ -445,7 +473,8 @@ export const carriedAutoEffort = (
     : {
         optionId: run.autoEffort.optionId,
         ...(run.autoEffort.level === undefined ? {} : { level: run.autoEffort.level }),
-        reason: "not_a_new_task",
+        // A default sent while Auto effort was off must not hold once it is on.
+        reason: run.autoEffort.reason === "disabled" ? "disabled" : "not_a_new_task",
         ...(autoChoseLevel(run.autoEffort) ? { kept: true } : {}),
       };
 
@@ -492,6 +521,48 @@ export const previousAutoLevel = (
   return undefined;
 };
 
+/**
+ * What the thread's latest run on `run`'s model sent while on Auto effort. Runs on other models and
+ * scheduled side conversations leave that model's cache alone, so the search passes them. Undefined
+ * when the conversation starts afresh, the level was picked by hand, or Auto effort was off.
+ */
+export const heldEffort = (
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+  run: Pick<OrchestrationV2Run, "ordinal" | "freshContext" | "modelSelection">,
+  optionId: string,
+): HeldEffort | undefined => {
+  if (run.freshContext === true) return undefined;
+  const boundary = contextBoundaryOrdinal(projection);
+  const earlier = projection.runs
+    .filter(
+      (candidate) =>
+        candidate.ordinal < run.ordinal &&
+        candidate.ordinal >= boundary &&
+        candidate.modelSelection.model === run.modelSelection.model &&
+        candidate.status !== "rolled_back" &&
+        candidate.status !== "queued" &&
+        !cancelledBeforeStart(candidate) &&
+        !onAutoEffort(candidate.modelSelection) &&
+        !isScheduledFreshRun(candidate, projection.turnItems),
+    )
+    .reduce<OrchestrationV2Run | undefined>(
+      (latest, candidate) =>
+        latest === undefined || candidate.ordinal > latest.ordinal ? candidate : latest,
+      undefined,
+    );
+  const record = earlier?.autoEffort;
+  if (earlier === undefined || record === undefined) return undefined;
+  if (record.reason === "disabled" || record.optionId !== optionId) return undefined;
+  // Read from what was sent: older steering restarts replaced the selection and left the record.
+  const level = earlier.modelSelection.options?.find((option) => option.id === optionId)?.value;
+  return typeof level === "string"
+    ? { level, chosen: level === record.level && autoChoseLevel(record) }
+    : { chosen: false };
+};
+
+const autoOptionId = (selection: ModelSelection): string | undefined =>
+  selection.options?.find((option) => option.value === AUTO_EFFORT_CHOICE_ID)?.id;
+
 export class AutoEffort extends Context.Service<
   AutoEffort,
   {
@@ -504,11 +575,15 @@ export class AutoEffort extends Context.Service<
       run: OrchestrationV2Run,
       cwd: string | undefined,
     ) => Effect.Effect<StartingAutoEffort | undefined>;
-    /** A steer keeps the level its run already sends; a different model gets its default. */
+    /**
+     * A steer keeps what its run already sends; a different model gets its held level or default.
+     * `record` is the run's if the steer restarts it, absent when it picks a level by hand.
+     */
     readonly resolveSteer: (input: {
+      readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">;
       readonly selection: ModelSelection;
       readonly targetRun: OrchestrationV2Run | undefined;
-    }) => Effect.Effect<ModelSelection>;
+    }) => Effect.Effect<Pick<AutoEffortResolution, "selection" | "record">>;
     /**
      * Keeps Auto effort through a fallback, which runs at the concrete level the failed run had.
      * Undefined when the thread is not on Auto effort or the fallback's model does not offer it.
@@ -546,8 +621,8 @@ const make = Effect.gen(function* () {
   ) {
     const activeAttemptId = run.activeAttemptId;
     if (run.status !== "starting" || activeAttemptId === null) return undefined;
-    const autoEffortChosen =
-      run.modelSelection.options?.some((option) => option.value === AUTO_EFFORT_CHOICE_ID) === true;
+    const optionId = autoOptionId(run.modelSelection);
+    const autoEffortChosen = optionId !== undefined;
     const task = newUserTask(projection, run);
     const providers = yield* providerRegistry.getProviders;
     const { autoEffortEnabled, accountRouting } = yield* settings.getSettings.pipe(Effect.orDie);
@@ -566,6 +641,7 @@ const make = Effect.gen(function* () {
       selection: run.modelSelection,
       task,
       previousLevel: previousAutoLevel(projection.runs, run),
+      held: optionId === undefined ? undefined : heldEffort(projection, run, optionId),
       projectId: projection.thread.projectId,
       cwd,
       prewalk,
@@ -622,25 +698,47 @@ const make = Effect.gen(function* () {
   });
 
   const resolveSteer = Effect.fn("AutoEffort.resolveSteer")(function* (input: {
+    readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">;
     readonly selection: ModelSelection;
     readonly targetRun: OrchestrationV2Run | undefined;
   }) {
-    const option = input.selection.options?.find((entry) => entry.value === AUTO_EFFORT_CHOICE_ID);
-    if (option === undefined) return input.selection;
+    const optionId = autoOptionId(input.selection);
     const target = input.targetRun;
-    const running =
-      target !== undefined &&
-      target.modelSelection.instanceId === input.selection.instanceId &&
-      target.modelSelection.model === input.selection.model
-        ? target.modelSelection.options?.find((entry) => entry.id === option.id)?.value
-        : undefined;
-    if (typeof running === "string" && running !== AUTO_EFFORT_CHOICE_ID) {
-      return {
-        ...input.selection,
-        options: (input.selection.options ?? []).map((entry) =>
-          entry.id === option.id ? { id: entry.id, value: running } : entry,
-        ),
-      };
+    const sentBy = (selection: ModelSelection | undefined, id: string | undefined) =>
+      selection?.options?.find((entry) => entry.id === id)?.value;
+    const sameModel = target?.modelSelection.model === input.selection.model;
+    if (optionId === undefined) {
+      const record = sameModel ? target?.autoEffort : undefined;
+      // A wake repeats its run's level; any other level was picked by hand.
+      return record !== undefined &&
+        sentBy(input.selection, record.optionId) === sentBy(target?.modelSelection, record.optionId)
+        ? { selection: input.selection, record }
+        : { selection: input.selection };
+    }
+    if (target !== undefined && sameModel) {
+      const running = sentBy(target.modelSelection, optionId);
+      const record = target.autoEffort?.optionId === optionId ? target.autoEffort : undefined;
+      const level =
+        typeof running === "string" && running !== AUTO_EFFORT_CHOICE_ID ? running : undefined;
+      if (level !== undefined || (running === undefined && record !== undefined)) {
+        return {
+          selection: {
+            ...input.selection,
+            options: (input.selection.options ?? []).flatMap((entry) =>
+              entry.id !== optionId
+                ? [entry]
+                : level === undefined
+                  ? []
+                  : [{ id: entry.id, value: level }],
+            ),
+          },
+          record: record ?? {
+            optionId,
+            ...(level === undefined ? {} : { level }),
+            reason: "not_a_new_task",
+          },
+        };
+      }
     }
     const { autoEffortEnabled, accountRouting } = yield* settings.getSettings.pipe(Effect.orDie);
     const providers = yield* providerRegistry.getProviders;
@@ -649,13 +747,21 @@ const make = Effect.gen(function* () {
         selection: input.selection,
         task: undefined,
         previousLevel: undefined,
+        held:
+          target === undefined
+            ? undefined
+            : heldEffort(
+                input.projection,
+                { ...target, modelSelection: input.selection },
+                optionId,
+              ),
         projectId: null,
       },
       providers,
       // A steer is not a new task, so this never asks the judge.
       { enabled: autoEffortEnabled, maxEffort: accountRouting.autoEffort.maxEffort },
     ).pipe(Effect.provideService(Judge.Judge, judge));
-    return resolution.selection;
+    return resolution;
   });
 
   const keepThroughFallback = Effect.fn("AutoEffort.keepThroughFallback")(function* (input: {
@@ -677,7 +783,11 @@ const make = Effect.gen(function* () {
     const record: OrchestrationV2RunAutoEffort = {
       optionId,
       ...(typeof level === "string" ? { level } : {}),
-      reason: "not_a_new_task",
+      reason:
+        input.failed?.autoEffort?.reason === "disabled" &&
+        input.failed.modelSelection.model === input.ranOn.model
+          ? "disabled"
+          : "not_a_new_task",
       // Another model runs at its own configured level, which Auto did not choose.
       ...(input.failed?.autoEffort !== undefined &&
       autoChoseLevel(input.failed.autoEffort) &&

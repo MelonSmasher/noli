@@ -282,6 +282,11 @@ export function codexDefaultReasoningEffortOverride(model: string): "medium" | u
   return codexModelFamily(model) === "gpt-6-astra" ? "medium" : undefined;
 }
 
+/** Codex adds a new level after the cached prompt on GPT-6 and later; GPT-5 caches each level apart. */
+function codexEffortChangeKeepsCache(model: string): boolean {
+  return Number(/^gpt-(\d+)/.exec(codexModelFamily(model))?.[1] ?? 0) >= 6;
+}
+
 export function mapCodexModelCapabilities(
   model: CodexSchema.V2ModelListResponse__Model,
 ): ModelCapabilities {
@@ -323,6 +328,7 @@ export function mapCodexModelCapabilities(
         type: "select",
         options: reasoningOptions,
         ...(defaultReasoning ? { currentValue: defaultReasoning } : {}),
+        ...(codexEffortChangeKeepsCache(model.model) ? { effortChangeKeepsCache: true } : {}),
       }),
     );
   }
@@ -508,7 +514,21 @@ function appendCustomCodexModels(
   customModels: ReadonlyArray<CustomModelSetting>,
 ): ReadonlyArray<ServerProviderModel> {
   const fallbackCapabilities = models.find((model) => model.capabilities)?.capabilities ?? null;
-  return providerModelsFromSettings(models, customModels, fallbackCapabilities);
+  return mapCodexOptionDescriptors(
+    providerModelsFromSettings(models, customModels, fallbackCapabilities),
+    (descriptors, model) =>
+      !model.isCustom
+        ? descriptors
+        : descriptors.map((descriptor) => {
+            if (descriptor.type !== "select" || descriptor.id !== "reasoningEffort") {
+              return descriptor;
+            }
+            const { effortChangeKeepsCache: _borrowed, ...own } = descriptor;
+            return codexEffortChangeKeepsCache(model.slug)
+              ? { ...own, effortChangeKeepsCache: true }
+              : own;
+          }),
+  );
 }
 
 function parseCodexSkillsListResponse(

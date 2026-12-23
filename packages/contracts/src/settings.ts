@@ -395,8 +395,8 @@ export type ChatWidth = typeof ChatWidth.Type;
 export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
 export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
 
-/** How the composer shows reasoning effort: the level's name, or rising bars. */
-export const EffortDisplay = Schema.Literals(["label", "bars"]);
+/** How the composer shows reasoning effort: an icon of one width at every level, or its name. */
+export const EffortDisplay = Schema.Literals(["icon", "word"]);
 export type EffortDisplay = typeof EffortDisplay.Type;
 
 export const ToolCallVisibility = Schema.Literals(["showAll", "hideSuccessful", "hideAll", "zen"]);
@@ -465,7 +465,11 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
   ),
   usageLimitsShowUsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  effortDisplay: EffortDisplay.pipe(Schema.withDecodingDefault(Effect.succeed("label" as const))),
+  // Not `effortDisplay`, whose saved "label" was only the old default. An older fleet member also
+  // refuses a whole exchange over a new value there, while it forwards a setting it does not know.
+  composerEffortDisplay: EffortDisplay.pipe(
+    Schema.withDecodingDefault(Effect.succeed("icon" as const)),
+  ),
   loadBalancingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   loadBalancingWeights: LoadBalancingWeights.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   appearanceContrast: AppearanceContrast.pipe(
@@ -1629,8 +1633,8 @@ export const ServerSettings = Schema.Struct({
    */
   threadGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
-   * Beta: Auto effort, where a judge picks a level for each new task, and automatic prewalk, which
-   * the same judge call decides. Off hides both and asks no judge.
+   * Beta: Auto effort, where a judge picks a new task's level, and automatic prewalk, which the
+   * same judge call decides. Off hides both and asks no judge.
    */
   autoEffortEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the Noli home. Off runs none of them. */

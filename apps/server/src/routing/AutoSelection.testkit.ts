@@ -8,7 +8,7 @@ import * as RetiredAutoModel from "./RetiredAutoModel.ts";
 export const layerPassthrough = Layer.mergeAll(
   Layer.mock(AutoEffort.AutoEffort)({
     beginStartingRun: () => Effect.undefined,
-    resolveSteer: (input) => Effect.succeed(input.selection),
+    resolveSteer: (input) => Effect.succeed({ selection: input.selection }),
     keepThroughFallback: () => Effect.undefined,
   }),
   Layer.mock(RetiredAutoModel.RetiredAutoModel)({ replaceIn: Effect.succeed }),

@@ -16,7 +16,6 @@ export const AUTO_EFFORT_CHOICE_ID = "auto";
 const AUTO_EFFORT_CHOICE: ProviderOptionChoice = {
   id: AUTO_EFFORT_CHOICE_ID,
   label: "Auto effort",
-  description: "Picks a level for each new task",
 };
 
 /** Puts Auto first among a reasoning control's levels. */
@@ -68,7 +67,7 @@ export const AutoEffortReason = Schema.Literals([
   "capped",
   /** Auto effort is off. */
   "disabled",
-  /** Not a new task the user wrote, such as an automatic send or a delegated wake. */
+  /** Nothing to rate: not a new task the user wrote, or a model that holds the thread's first level. */
   "not_a_new_task",
   /** No longer sent: Auto chose this turn's effort with its model. Kept so older runs still decode. */
   "auto_model_first_turn",

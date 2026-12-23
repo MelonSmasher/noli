@@ -7,6 +7,7 @@ import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   type ClaudeModelCatalog,
   type ClaudeReportedModel,
+  claudeEffortChangeKeepsCache,
   claudeReportedModels,
   formatClaudeVersionUpgradeMessage,
   getClaudeCatalogModelCapabilities,
@@ -263,6 +264,38 @@ describe("Claude model catalog", () => {
       "extreme",
     ]);
     assert.isUndefined(normalizeClaudeCatalogEffort(catalog, "auto", "synthetic"));
+  });
+
+  // A model wrongly marked here loses its whole prompt cache each time Auto effort changes level.
+  it("marks only the models whose effort changes keep the prompt cache", () => {
+    const kept = [
+      "claude-opus-5-5",
+      "claude-opus-5-6[1m]",
+      "claude-sonnet-5-6",
+      "claude-haiku-5-5-20261001",
+      "claude-fable-5-1",
+      "claude-opus-6",
+      "us.anthropic.claude-opus-5-6-v1",
+    ];
+    const lost = [
+      "claude-opus-5",
+      "claude-opus-5-20260101",
+      "claude-fable-5",
+      "claude-sonnet-5",
+      "claude-sonnet-4-20250514",
+      "claude-opus-4-8",
+      "gateway/kimi-3",
+    ];
+    assert.deepStrictEqual([...kept, ...lost].filter(claudeEffortChangeKeepsCache), kept);
+    const marked = BUNDLED_CLAUDE_MODEL_CATALOG.models.flatMap(({ model }) =>
+      model.capabilities?.optionDescriptors?.some(
+        (descriptor) => descriptor.type === "select" && descriptor.effortChangeKeepsCache === true,
+      )
+        ? [model.slug]
+        : [],
+    );
+    assert.include(marked, "claude-opus-5-6");
+    assert.notInclude(marked, "claude-opus-5");
   });
 
   it("offers and applies the options Claude Code reports for a model the manifest lacks", () => {
