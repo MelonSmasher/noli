@@ -640,9 +640,13 @@ it.layer(layerTest)("CodexDriver", (it) => {
       );
       // The driver creates its home; the fixture hides it, as when the user deletes it.
       let homeMissing = true;
+      // The driver repeats one effect, so each run has to look again.
       const homeExists = (path: string) =>
-        path === codexHome && homeMissing ? Effect.succeed(false) : fs.exists(path);
+        Effect.suspend(() =>
+          path === codexHome && homeMissing ? Effect.succeed(false) : fs.exists(path),
+        );
       const watchFoundNoHome = yield* Deferred.make<void>();
+      const homeStillMissing = yield* Deferred.make<void>();
       const homeFound = yield* Deferred.make<void>();
       const watchedPath = yield* Deferred.make<string>();
       const watchRegistered = yield* Deferred.make<void>();
@@ -662,7 +666,13 @@ it.layer(layerTest)("CodexDriver", (it) => {
             path === codexHome
               ? homeExists(path).pipe(
                   Effect.tap((exists) =>
-                    exists ? Deferred.succeed(homeFound, undefined) : Effect.void,
+                    exists
+                      ? Deferred.succeed(homeFound, undefined)
+                      : Deferred.isDone(watchFoundNoHome).pipe(
+                          Effect.flatMap((watched) =>
+                            watched ? Deferred.succeed(homeStillMissing, undefined) : Effect.void,
+                          ),
+                        ),
                   ),
                 )
               : fs.exists(path),
@@ -718,7 +728,8 @@ it.layer(layerTest)("CodexDriver", (it) => {
         ),
       );
       expect(yield* Queue.take(probes)).toBe(false);
-      yield* Deferred.await(watchFoundNoHome);
+      // The driver sleeps after this check, so the clock may only move once it has run.
+      yield* Deferred.await(homeStillMissing);
 
       homeMissing = false;
       yield* fs.makeDirectory(codexHome, { recursive: true });
