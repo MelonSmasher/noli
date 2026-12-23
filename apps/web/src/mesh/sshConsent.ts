@@ -5,7 +5,7 @@ import * as Exit from "effect/Exit";
 /**
  * Runs `open`. The first time it fails for want of Noli's lines in `~/.ssh/config`
  * (`needsConsent`), asks the user; on yes, `addLines` and runs `open` again. The server keeps
- * the lines, so nobody is asked twice. `declined` when the user said no.
+ * the lines, so it asks again only when something moved or changed them. `declined` when the user said no.
  */
 export async function withSshConsent<A, E>(
   open: Effect.Effect<A, E>,

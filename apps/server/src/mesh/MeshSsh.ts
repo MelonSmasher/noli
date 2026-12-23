@@ -366,7 +366,7 @@ const make = Effect.gen(function* () {
           detail:
             state === "absent"
               ? "Noli needs to add a few lines to ~/.ssh/config before editors and terminals can reach paired machines."
-              : "Noli's lines are no longer at the top of ~/.ssh/config. Noli needs to put them back there before editors and terminals can reach paired machines.",
+              : "Noli's lines in ~/.ssh/config are no longer first, or were changed. Noli needs to put them back at its top before editors and terminals can reach paired machines.",
         });
 
   /** Before anything else is written: OpenSSH keeps the first value it reads. */
@@ -634,7 +634,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const pins = new Map(yield* readPins);
         for (const [instanceId, result] of served) {
-          if (result._tag === "Success") yield* pinFresh(pins, instanceId, result.success);
+          if (result._tag === "Success") {
+            // One server's changed key must not keep the others unreachable; opening it says so.
+            yield* pinFresh(pins, instanceId, result.success).pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Did not pin a paired machine's SSH host key", { cause }),
+              ),
+            );
+          }
           // An offline server keeps the alias it had, or gets none.
           else if (refusesSsh(result.failure)) disable(pins, instanceId);
         }

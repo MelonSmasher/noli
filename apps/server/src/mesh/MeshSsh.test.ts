@@ -145,7 +145,7 @@ const USER_CONFIG = [
   "# no trailing newline",
 ].join("\n");
 
-const writeUserConfig = (home: string, content = USER_CONFIG) => {
+const writeUserConfig = (home: string, content: string | Buffer = USER_CONFIG) => {
   NodeFS.mkdirSync(sshPath(home), { mode: 0o700, recursive: true });
   NodeFS.writeFileSync(sshPath(home, "config"), content, { mode: 0o644 });
 };
@@ -396,6 +396,12 @@ describe("MeshSsh", () => {
         const changed = yield* ssh.aliasFor(BUILD_BOX).pipe(Effect.flip);
         expect(changed.detail).toContain("host key changed");
         expect(managed(home, "known_hosts")).toContain(`noli-${BUILD_BOX} ${hostKey(1)}\n`);
+
+        // Nor does it keep the user from repairing the file for the other machines.
+        writeUserConfig(home, `User bob\n${read(home, "config")}`);
+        expect((yield* ssh.refresh).config).toBe("included");
+        expect(yield* ssh.aliasFor(LAPTOP)).toBe("noli-laptop");
+        expect(managed(home, "known_hosts")).toContain(`noli-${BUILD_BOX} ${hostKey(1)}\n`);
       }),
     ),
   );
@@ -530,13 +536,14 @@ describe("MeshSsh", () => {
           expect(read(home, "config")).toBe(after(includeBlock(home)));
           expect(yield* ssh.aliasFor(BUILD_BOX)).toBe("noli-build-box");
 
-          // Displaced again: a background write leaves it there, and copies never pile up.
+          // Displaced again: a background write leaves it there, and exact copies never pile up.
           const again = `Include ~/.tool/config\n${read(home, "config")}`;
           NodeFS.writeFileSync(sshPath(home, "config"), again);
           yield* ssh.rewrite;
           yield* ssh.prune;
           expect(read(home, "config")).toBe(again);
           yield* ssh.refresh;
+          expect(read(home, "config").startsWith(includeBlock(home))).toBe(true);
           expect(read(home, "config").split(MeshSsh.MESH_SSH_INCLUDE_MARKER)).toHaveLength(
             after(includeBlock(home)).split(MeshSsh.MESH_SSH_INCLUDE_MARKER).length,
           );
@@ -547,14 +554,22 @@ describe("MeshSsh", () => {
   it.effect.skipIf(!HAS_SSH)("keeps what the user's lines mean when it moves its block", () =>
     withHome((home) =>
       Effect.gen(function* () {
+        // Not UTF-8: the user's bytes must survive as they are.
+        const comment = Buffer.from("# caf\xe9\n", "latin1");
         writeUserConfig(
           home,
-          `  host work\n  User bob\n${includeBlock(home)}ServerAliveInterval 7\nHost *\n  User carol\n`,
+          Buffer.concat([
+            comment,
+            Buffer.from(
+              `  host work\n  User bob\n${includeBlock(home)}ServerAliveInterval 7\nHost *\n  User carol\n`,
+            ),
+          ]),
         );
         const ssh = yield* sshFor(home, newFixture());
         const hosts = ["work", "elsewhere"];
         const earlier = hosts.map((host) => sshG(home, host));
         yield* ssh.refresh;
+        expect(NodeFS.readFileSync(sshPath(home, "config")).includes(comment)).toBe(true);
         expect(hosts.map((host) => sshG(home, host))).toEqual(earlier);
         expect(earlier.map((options) => options.get("serveraliveinterval"))).toEqual(["7", "7"]);
         expect(sshG(home, "noli-build-box").get("user")).toBe("noli");
