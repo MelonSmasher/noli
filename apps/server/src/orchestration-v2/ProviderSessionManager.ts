@@ -1415,6 +1415,9 @@ export const layerWithOptions = (
                 threadId,
                 driver: providerThread.driver,
                 providerInstanceId: providerThread.providerInstanceId,
+                ...(ProjectionStore.isLeftoverProviderThread(providerThread, projection)
+                  ? { cleanup: true as const }
+                  : {}),
                 occurredAt: now,
                 payload: {
                   ...providerThread,

@@ -1,6 +1,7 @@
 import { applyThreadPullRequestLinkUpdate } from "../threadPullRequests.ts";
 import {
   applyOrchestrationV2ThreadVisit,
+  conversationAfterProviderThreadUpdate,
   isQueuedProviderThreadPlaceholder,
 } from "@noli/contracts";
 import type {
@@ -471,7 +472,13 @@ export function applyOrchestrationV2ProjectionEvent(
         thread:
           event.payload.appThreadId === base.thread.id &&
           !isQueuedProviderThreadPlaceholder(event.payload)
-            ? { ...base.thread, activeProviderThreadId: event.payload.id }
+            ? {
+                ...base.thread,
+                activeProviderThreadId: conversationAfterProviderThreadUpdate(
+                  base.thread.activeProviderThreadId,
+                  event,
+                ),
+              }
             : base.thread,
         providerThreads: upsertEntity(base.providerThreads, event.payload),
       };

@@ -340,6 +340,11 @@ export interface EffectOutboxV2Shape {
     threadId: ThreadId,
     messageId?: MessageId,
   ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
+  /** Whether a Stop is on its way to this session. */
+  readonly isStoppingSession: (
+    threadId: ThreadId,
+    providerSessionId: ProviderSessionId,
+  ) => Effect.Effect<boolean, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
@@ -675,6 +680,28 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             Effect.map((rows) => rows.map(({ effect_id }) => effect_id)),
             Effect.mapError(
               (cause) => new EffectOutboxError({ operation: "list-unsettled-steers", cause }),
+            ),
+          ),
+      ),
+      isStoppingSession: Effect.fn("EffectOutbox.isStoppingSession")(
+        (threadId, providerSessionId) =>
+          sql<{ readonly effect_id: string }>`
+            SELECT effect_id
+            FROM orchestration_v2_effect_outbox
+            WHERE thread_id = ${threadId}
+              AND status IN ('pending', 'running')
+              AND effect_type = 'provider-turn.interrupt'
+              AND json_extract(payload_json, '$.providerSessionId') = ${providerSessionId}
+              -- Stopping one subagent leaves the session's other work running.
+              AND json_extract(payload_json, '$.subagent') IS NULL
+            LIMIT 1
+          `,
+        (effect) =>
+          effect.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.map((rows) => rows.length > 0),
+            Effect.mapError(
+              (cause) => new EffectOutboxError({ operation: "is-stopping-session", cause }),
             ),
           ),
       ),

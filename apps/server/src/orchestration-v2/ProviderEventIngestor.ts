@@ -304,6 +304,7 @@ export const layer: Layer.Layer<
           readonly runId?: RunId | null;
           readonly nodeId?: NodeId | null;
           readonly occurredAt?: DateTime.Utc;
+          readonly cleanup?: true | undefined;
         },
       ) {
         const threadId = payloadInput.threadId ?? input.threadId;
@@ -322,6 +323,7 @@ export const layer: Layer.Layer<
             driver: input.event.driver,
             providerInstanceId: input.providerInstanceId,
             rawEventId: input.rawEventId,
+            cleanup: payloadInput.cleanup,
             occurredAt,
             payload: payloadInput.payload,
           }),
@@ -676,11 +678,35 @@ export const layer: Layer.Layer<
                 }),
               ];
             case "provider_thread.updated": {
-              const threadId = input.event.providerThread.appThreadId ?? input.threadId;
+              const { providerThread } = input.event;
+              const threadId = providerThread.appThreadId ?? input.threadId;
+              // While it still has work, a session left behind needs its wake to find it.
+              const endsLeftoverWork =
+                providerThread.ownerNodeId === null &&
+                providerThread.status === "idle" &&
+                (providerThread.pendingBackgroundTasks?.length ?? 0) === 0 &&
+                (yield* projections.getThread(threadId).pipe(
+                  Effect.flatMap((thread) =>
+                    thread.activeProviderThreadId === null ||
+                    thread.activeProviderThreadId === providerThread.id
+                      ? Effect.succeed(false)
+                      : projections
+                          .getThreadRecords(threadId, ["providerThreads"], {
+                            providerThreadIds: [thread.activeProviderThreadId],
+                          })
+                          .pipe(
+                            Effect.map((records) =>
+                              ProjectionStore.isLeftoverProviderThread(providerThread, records),
+                            ),
+                          ),
+                  ),
+                  Effect.orElseSucceed(() => false),
+                ));
               const updated = yield* makeDomainEvent(input, {
                 type: "provider-thread.updated",
                 threadId,
-                payload: input.event.providerThread,
+                payload: providerThread,
+                cleanup: endsLeftoverWork ? true : undefined,
               });
               return input.event.retainedNativeTurnIds === undefined
                 ? [updated]
