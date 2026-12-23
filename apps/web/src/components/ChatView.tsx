@@ -1896,7 +1896,7 @@ export default function ChatView(props: ChatViewProps) {
         })
       : null;
   const statusBarShown = statusBarModel !== null;
-  // Until the server has the run, a send shows the provider it is starting, not the thinking brain.
+  // Until the server has the run, a send shows the provider it is starting, not the effort meter.
   const dispatchedProviderEntry =
     providerInstanceEntries.find((entry) => entry.instanceId === localDispatchProviderInstanceId) ??
     selectedProviderEntry;

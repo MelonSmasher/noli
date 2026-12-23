@@ -1,6 +1,7 @@
 /**
- * The thinking-effort brain: a brain outline filled from the bottom by rank, sparkles from the
- * sparkle rank, and a cycling rainbow at the top rank.
+ * Effort ranks and their rainbow, which web and desktop draw as the braille meter in `meter.ts`.
+ * The effort brain's artwork is kept only for the mobile app: a brain outline filled from the
+ * bottom by rank, sparkles from the sparkle rank, and a cycling rainbow at the top rank.
  */
 export type EffortRank = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -50,7 +51,7 @@ export const EFFORT_RAINBOW_RANK = TOP_RANK;
 
 export const EFFORT_VIEWBOX = "0 0 24 24";
 
-/** Lucide's brain, the one the rest of the app draws, stroked as Lucide strokes it. */
+/** Lucide's brain, stroked as Lucide strokes it. */
 export const EFFORT_BRAIN_PATHS: readonly string[] = [
   "M12 18V5",
   "M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4",

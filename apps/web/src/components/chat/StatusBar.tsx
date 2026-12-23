@@ -18,7 +18,7 @@ import { BrailleMeter } from "../motion/BrailleMeter";
 import { IdlePair } from "../motion/BrailleGlyph";
 import { BrailleSpinner } from "../motion/BrailleSpinner";
 import { HiddenThreadContext } from "./backgroundThread";
-import { EffortBrain } from "../motion/EffortBrain";
+import { EffortMeter } from "../motion/EffortMeter";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveEffortGlyph } from "./runEffort";
@@ -111,7 +111,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
       }
     >
       {glyph && glyph.special === null ? (
-        <EffortBrain rank={glyph.rank} size={14} />
+        <EffortMeter rank={glyph.rank} size={14} />
       ) : (
         <span>{effort.label}</span>
       )}

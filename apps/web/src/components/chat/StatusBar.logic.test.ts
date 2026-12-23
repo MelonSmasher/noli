@@ -10,10 +10,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { deriveStatusBarModel, formatStatusBarClock, type StatusBarInput } from "./StatusBar.logic";
 import {
-  brainLive,
-  brainRank,
   createTimelineEffortProjector,
   createTimelineEffortStore,
+  effortStateLive,
+  effortStateRank,
   resolveEffortGlyph,
 } from "./runEffort";
 
@@ -308,12 +308,12 @@ describe("createTimelineEffortProjector", () => {
     expect(rejudged.ranks).not.toBe(effort.ranks);
     expect(rejudged.ranks.get(RunId.make("judged"))).toBe(2);
 
-    // A run going live changes only which brains move.
+    // A run going live changes only which meters move.
     const live = project(second, [work], RunId.make("judged"), RunId.make("judged"));
     expect(live.ranks).toBe(rejudged.ranks);
     expect(live.liveRunId).toBe(RunId.make("judged"));
 
-    // Waiting on its children or the user, the run keeps its rank and its brains hold still.
+    // Waiting on its children or the user, the run keeps its rank and its meters hold still.
     const waiting = project(second, [work], RunId.make("judged"), null);
     expect(waiting.ranks).toBe(rejudged.ranks);
     expect([waiting.activeRunId, waiting.liveRunId]).toEqual([RunId.make("judged"), null]);
@@ -349,11 +349,12 @@ describe("createTimelineEffortProjector", () => {
 });
 
 describe("createTimelineEffortStore", () => {
-  it("wakes brains only after a change is published, and only sparkling brains go live", () => {
+  it("wakes meters only after a change is published, and only rainbow meters go live", () => {
     const effort = createTimelineEffortStore();
     const max = RunId.make("max");
     const low = RunId.make("low");
-    const runs = [max, low].map((id) => ({
+    const xhigh = RunId.make("xhigh");
+    const runs = [max, low, xhigh].map((id) => ({
       id,
       providerInstanceId: work.instanceId,
       modelSelection: {
@@ -370,10 +371,14 @@ describe("createTimelineEffortStore", () => {
     effort.publish();
     effort.publish();
     expect(wakes).toBe(1);
-    expect(brainRank(effort.store.brain(max))).toBe(6);
-    expect(brainLive(effort.store.brain(max))).toBe(true);
-    // A low brain reads the same state whichever run is live, so it never re-renders for it.
-    expect(effort.store.brain(low)).toBe(2);
+    expect(effortStateRank(effort.store.effortState(max))).toBe(6);
+    expect(effortStateLive(effort.store.effortState(max))).toBe(true);
+    // A low meter reads the same state whichever run is live, so it never re-renders for it.
+    expect(effort.store.effortState(low)).toBe(2);
     expect(effort.store.activeRunId()).toBe(max);
+
+    // Extra high fills the cell but has no rainbow, so it holds still even while it runs.
+    effort.update(runs, [work], xhigh, xhigh);
+    expect(effort.store.effortState(xhigh)).toBe(5);
   });
 });

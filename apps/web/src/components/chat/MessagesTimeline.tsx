@@ -891,7 +891,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       latestRun?.status === "waiting")
       ? latestRun.runId
       : null;
-  // Nothing thinks while the run waits on its children or on the user; its brains hold still.
+  // Nothing thinks while the run waits on its children or on the user; its meters hold still.
   const thinkingRun =
     latestRun?.status !== "waiting" &&
     // A held approval waits behind the user's typing, as the Thinking row's shimmer reads it.
@@ -900,7 +900,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? activeRun
       : null;
   effort.update(runsProp, providerEntries, activeRun, thinkingRun);
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- Publishes committed effort to the brains' store, which wakes only brains whose rank or motion changed (rule 8).
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- Publishes committed effort to the meters' store, which re-renders only meters whose rank or motion changed (rule 8).
   useLayoutEffect(effort.publish);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);

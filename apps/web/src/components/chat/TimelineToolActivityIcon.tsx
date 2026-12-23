@@ -20,10 +20,10 @@ import {
 import { GhostIcon } from "../brand/GhostIcon";
 import { TOOL_GLYPHS } from "@noli/shared/brand/glyphs";
 import { BrailleGlyph } from "../motion/BrailleGlyph";
-import { EffortBrain } from "../motion/EffortBrain";
+import { EffortMeter } from "../motion/EffortMeter";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
-import { brainLive, brainRank } from "./runEffort";
+import { effortStateLive, effortStateRank } from "./runEffort";
 import { TimelineEffortCtx, TimelineRowCtx } from "./timelineRowContext";
 
 export const failedToolIconClassName = "text-tool-error-icon/40";
@@ -52,12 +52,16 @@ function BrowserAppIcon({ className }: { className: string }) {
   );
 }
 
-/** A run's thinking brain, filled to the effort the run used. It moves only while the run works. */
-export function TimelineEffortBrain(props: { runId: RunId | null | undefined; className: string }) {
+/** The meter on thinking rows, filled to the effort the run used. It moves only while the run works. */
+export function TimelineEffortMeter(props: { runId: RunId | null | undefined; className: string }) {
   const store = use(TimelineEffortCtx);
-  const state = useSyncExternalStore(store.subscribe, () => store.brain(props.runId));
+  const state = useSyncExternalStore(store.subscribe, () => store.effortState(props.runId));
   return (
-    <EffortBrain rank={brainRank(state)} still={!brainLive(state)} className={props.className} />
+    <EffortMeter
+      rank={effortStateRank(state)}
+      still={!effortStateLive(state)}
+      className={props.className}
+    />
   );
 }
 
@@ -66,13 +70,14 @@ export function ToolActivityIconView(props: {
   fallbackName: WorkEntryIconName;
   className: string;
   muted: boolean;
-  /** The run whose effort a brain shows. */
+  /** The run whose effort the meter shows. */
   runId?: RunId | null | undefined;
 }) {
   const fallbackClassName = cn(props.className, props.muted && "opacity-70 light:brightness-60");
   if (!props.icon || props.icon._tag !== "native-app") {
     return props.fallbackName === "brain" ? (
-      <TimelineEffortBrain runId={props.runId} className={fallbackClassName} />
+      // Unmuted: unlit dots are already faint, and a live rainbow must not carry a filter.
+      <TimelineEffortMeter runId={props.runId} className={props.className} />
     ) : (
       <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />
     );
@@ -195,7 +200,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "bot":
       return <GhostIcon className={className} aria-hidden />;
     case "brain":
-      return <EffortBrain rank={0} className={className} />;
+      return <EffortMeter rank={0} className={className} />;
     case "browser":
     case "computer":
       return <BrowserAppIcon className={className} />;
