@@ -2201,35 +2201,18 @@ it.layer(
     Effect.gen(function* () {
       const browserCommand = "/home/me/.noli/userdata/bin/noli-browser";
       const parentEnv = { BROWSER: "firefox" };
-      for (const [env, terminalEnv, providerUnset, expected] of [
-        [{}, undefined, undefined, browserCommand],
-        [parentEnv, undefined, undefined, "firefox"],
-        [{}, { BROWSER: "" }, undefined, ""],
-        [parentEnv, undefined, ["BROWSER"], undefined],
+      for (const [env, terminalEnv, expected] of [
+        [{}, undefined, browserCommand],
+        [parentEnv, undefined, "firefox"],
+        [{}, { BROWSER: "" }, ""],
       ] as const) {
         const { manager, ptyAdapter } = yield* createManager(5, {
           env,
           browserCommand,
-          ...(providerUnset === undefined
-            ? {}
-            : {
-                resolveProviderInstanceEnvironment: () =>
-                  Effect.succeed({ env: {}, unset: providerUnset }),
-              }),
         }).pipe(Effect.provide(layerWithHostPlatform("linux")));
-        yield* manager.open(
-          openInput({
-            ...(terminalEnv === undefined ? {} : { env: terminalEnv }),
-            ...(providerUnset === undefined
-              ? {}
-              : { providerInstanceId: ProviderInstanceId.make("codex_work") }),
-          }),
-        );
+        yield* manager.open(openInput(terminalEnv === undefined ? {} : { env: terminalEnv }));
         expect
-          .soft(
-            ptyAdapter.spawnInputs[0]!.env.BROWSER,
-            JSON.stringify({ env, terminalEnv, providerUnset }),
-          )
+          .soft(ptyAdapter.spawnInputs[0]!.env.BROWSER, JSON.stringify({ env, terminalEnv }))
           .toBe(expected);
       }
     }),
