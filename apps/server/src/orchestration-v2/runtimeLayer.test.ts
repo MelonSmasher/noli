@@ -6220,7 +6220,11 @@ const layerRenewalTest = RenewalResume.layer.pipe(
 
 it.layer(layerRenewalTest)("renewal resume", (it) => {
   const renewalAccount = AccountId.make("00000000-0000-4000-8000-0000000000e2");
-  const failTurnOnAuth = (threadId: ThreadId, credentialChanged: boolean) =>
+  const failTurnOnAuth = (
+    threadId: ThreadId,
+    credentialChanged: boolean,
+    autoEffort?: OrchestrationV2Run["autoEffort"],
+  ) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -6327,7 +6331,12 @@ it.layer(layerRenewalTest)("renewal resume", (it) => {
                   nodeId: run.rootNodeId!,
                   providerInstanceId: run.providerInstanceId,
                   occurredAt: now,
-                  payload: { ...run, status: event.status, completedAt: now },
+                  payload: {
+                    ...run,
+                    ...(autoEffort === undefined ? {} : { autoEffort }),
+                    status: event.status,
+                    completedAt: now,
+                  },
                 },
               ],
             });
@@ -6345,7 +6354,11 @@ it.layer(layerRenewalTest)("renewal resume", (it) => {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const threadId = ThreadId.make("runtime-layer-renewal");
-      const run = yield* failTurnOnAuth(threadId, true);
+      const run = yield* failTurnOnAuth(threadId, true, {
+        optionId: "reasoningEffort",
+        level: "high",
+        reason: "judged",
+      });
 
       const settled = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(settled.runs.find((candidate) => candidate.id === run.id)?.status, "cancelled");
@@ -6368,6 +6381,13 @@ it.layer(layerRenewalTest)("renewal resume", (it) => {
       );
       assert.lengthOf(continuation, 1);
       assert.deepEqual(continuation[0]?.modelSelection, run.modelSelection);
+      // Without its record the level would read as picked by hand, and Auto effort would pick again.
+      assert.deepEqual(continuation[0]?.autoEffort, {
+        optionId: "reasoningEffort",
+        level: "high",
+        reason: "not_a_new_task",
+        kept: true,
+      });
       const message = resumed.messages.find(
         (candidate) => candidate.id === continuation[0]?.userMessageId,
       );

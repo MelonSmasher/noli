@@ -32,6 +32,8 @@ export const SelectProviderOptionDescriptor = Schema.Struct({
    * `thought_level`. `mode` marks the agent's own session mode, which can skip approvals.
    */
   role: Schema.optional(Schema.Literals(["reasoning", "mode"])),
+  /** On an effort control: a new level keeps the prompt cache. Absent, Auto effort holds its first pick. */
+  effortChangeKeepsCache: Schema.optional(Schema.Boolean),
 });
 export type SelectProviderOptionDescriptor = typeof SelectProviderOptionDescriptor.Type;
 

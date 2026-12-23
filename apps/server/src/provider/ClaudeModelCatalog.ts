@@ -6,6 +6,7 @@ import {
   ProviderDriverKind,
   type ServerProviderModel,
   type ServerProviderUpdateRequiredModel,
+  type SelectProviderOptionDescriptor,
   withAutoEffortChoice,
 } from "@noli/contracts";
 import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
@@ -55,7 +56,10 @@ function tryResolveClaudeModelCatalog(
     if (Option.isNone(profile) || Option.isNone(adapter)) return null;
     const model = ModelCatalog.catalogServerModel(resolved, entry);
     models.push({
-      model: { ...model, capabilities: withAutoEffort(withUltracodeToggle(model.capabilities)) },
+      model: {
+        ...model,
+        capabilities: withAutoEffort(withUltracodeToggle(model.capabilities), model.slug),
+      },
       runtime: profile.value.claudeCode ?? {},
       compatibility: adapter.value.claudeCode ?? {},
     });
@@ -66,13 +70,38 @@ function tryResolveClaudeModelCatalog(
   };
 }
 
-function withAutoEffort(capabilities: ModelCapabilities | null): ModelCapabilities | null {
+/**
+ * Whether Claude Code changes effort in a message after the cached prompt, which it does from
+ * Opus, Sonnet and Haiku 5.5 and Fable 5.1 on. On other models each level has its own cache.
+ */
+export function claudeEffortChangeKeepsCache(modelId: string): boolean {
+  const [, family, major, minor = "0"] =
+    /claude-([a-z]+)-(\d+)(?!\d)(?:-(\d{1,2})(?!\d))?/i.exec(modelId) ?? [];
+  if (family === undefined) return false;
+  const since = /^(?:fable|mythos)$/i.test(family) ? 1 : 5;
+  return Number(major) > 5 || (Number(major) === 5 && Number(minor) >= since);
+}
+
+function withClaudeAutoEffortChoice(
+  descriptor: SelectProviderOptionDescriptor,
+  modelId: string,
+): SelectProviderOptionDescriptor {
+  return {
+    ...withAutoEffortChoice(descriptor),
+    ...(claudeEffortChangeKeepsCache(modelId) ? { effortChangeKeepsCache: true } : {}),
+  };
+}
+
+function withAutoEffort(
+  capabilities: ModelCapabilities | null,
+  modelId: string,
+): ModelCapabilities | null {
   if (!capabilities?.optionDescriptors) return capabilities;
   return {
     ...capabilities,
     optionDescriptors: capabilities.optionDescriptors.map((descriptor) =>
       descriptor.id === "effort" && descriptor.type === "select"
-        ? withAutoEffortChoice(descriptor)
+        ? withClaudeAutoEffortChoice(descriptor, modelId)
         : descriptor,
     ),
   };
@@ -216,22 +245,25 @@ function claudeReportedCapabilities(slug: string, info: ClaudeReportedModel): Mo
     optionDescriptors: [
       ...(efforts.length
         ? [
-            withAutoEffortChoice({
-              id: "effort",
-              label: "Reasoning",
-              type: "select",
-              // `default` is not an effort, so choosing it sends none and Claude Code picks.
-              options: [
-                { id: "default", label: "Default", isDefault: true },
-                ...efforts.map((id) => ({
-                  id,
-                  label: CLAUDE_EFFORT_LABELS[id] ?? formatOptionIdLabel(id),
-                })),
-                // A prompt keyword Claude Code acts on for every model, so no row mentions it.
-                ...(isClaude ? [{ id: "ultrathink", label: "Ultrathink" }] : []),
-              ],
-              ...(isClaude ? { promptInjectedValues: ["ultrathink"] } : {}),
-            }),
+            withClaudeAutoEffortChoice(
+              {
+                id: "effort",
+                label: "Reasoning",
+                type: "select",
+                // `default` is not an effort, so choosing it sends none and Claude Code picks.
+                options: [
+                  { id: "default", label: "Default", isDefault: true },
+                  ...efforts.map((id) => ({
+                    id,
+                    label: CLAUDE_EFFORT_LABELS[id] ?? formatOptionIdLabel(id),
+                  })),
+                  // A prompt keyword Claude Code acts on for every model, so no row mentions it.
+                  ...(isClaude ? [{ id: "ultrathink", label: "Ultrathink" }] : []),
+                ],
+                ...(isClaude ? { promptInjectedValues: ["ultrathink"] } : {}),
+              },
+              info.resolvedModel ?? slug,
+            ),
           ]
         : []),
       // Rows do not mention Ultracode either; Claude Code 2.1.354 has it where a model takes xhigh.

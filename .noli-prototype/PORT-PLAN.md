@@ -544,7 +544,9 @@ In Noli, `SwitchBack` and `RouterConfig::fallbacks` have no effect inside the ga
 - **Judge fallback (owner, 2026-12-22).** A second judge model is asked at once when the first cannot answer, and beside it after 2 s. A turn never waits more than 4 s in all.
 - A usage fallback to another model keeps Auto effort on the thread when that model offers it.
 
-**Checked 2026-12-22.** An effort change between turns keeps the whole prompt cache on Codex and on Claude, in every such change found in recorded sessions. A raised effort reaches a loaded Codex thread. Antigravity was not measured.
+**Once per thread where a new level loses the prompt cache (owner, 2026-12-23).** An effort change keeps the cache only where the harness sends the new level after the cached prompt: Claude Code on Opus, Sonnet and Haiku 5.5 and Fable 5.1 or later, and Codex on GPT-6 or later. Those models are rated for each new task. Every other model holds the level its thread first sent, a default that stood in included: older Claude and Codex models, OpenCode (not measured) and Antigravity, where Google documents that a new thinking level invalidates the whole prefix. A fresh context, or a level picked by hand in between, starts a new pick.
+
+**The composer shows effort as an icon (owner, 2026-12-23).** A wand for Auto effort and the brain for every level, at one width. Appearance can still show the level's name. The choice has its own setting key: older devices all hold the old default, and an older fleet member refuses an exchange that carries a value it does not know.
 
 ### 6.5 Auto model selection (workstream AM): removed
 

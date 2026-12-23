@@ -8067,6 +8067,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const input = {
       ...steer,
       modelSelection: yield* autoEffort.resolveSteer({
+        projection: steer.projection,
         selection: steer.modelSelection,
         targetRun,
       }),
@@ -9544,6 +9545,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const { targetRunId } = dispatchMode;
       const steerSelection = yield* autoEffort.resolveSteer({
+        projection,
         selection: modelSelection,
         targetRun: projection.runs.find((run) => run.id === targetRunId),
       });
@@ -10440,7 +10442,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   .pipe(Effect.orElseSucceed(() => Option.none())),
               )?.workspaceRoot,
           });
-    const carriedAutoEffort = fallbackAutoEffort?.record ?? wakeAutoEffort;
+    // A continuation repeats the cut run's level, which is still Auto's and not a pick by hand.
+    const restarted =
+      command.restartContinuationOfRunId === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === command.restartContinuationOfRunId);
+    const carriedAutoEffort =
+      fallbackAutoEffort?.record ??
+      wakeAutoEffort ??
+      (restarted === undefined ? undefined : AutoEffort.carriedAutoEffort(restarted));
     const threadSelection = leavesThreadPick(command, command)
       ? projection.thread.modelSelection
       : command.fallback === undefined
@@ -14606,7 +14616,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !unattendedSteerAllowed(
           projection,
           command.targetRunId,
-          yield* autoEffort.resolveSteer({ selection: modelSelection, targetRun: target }),
+          yield* autoEffort.resolveSteer({
+            projection,
+            selection: modelSelection,
+            targetRun: target,
+          }),
           queuedMessage.attachments.length > 0,
         ))
     ) {

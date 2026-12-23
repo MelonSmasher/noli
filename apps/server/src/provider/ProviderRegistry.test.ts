@@ -615,6 +615,44 @@ it.layer(
       }),
     );
 
+    // A bare custom slug borrows a built-in's options, but not its promise to keep the prompt cache.
+    it.effect("marks a custom model's effort changes as cache-safe by its own name", () =>
+      Effect.gen(function* () {
+        const effort = {
+          id: "reasoningEffort",
+          label: "Reasoning",
+          type: "select" as const,
+          options: [{ id: "low", label: "Low" }],
+          effortChangeKeepsCache: true,
+        };
+        const status = yield* checkCodexProviderStatus(
+          decodeCodexSettings({ binaryPath: "codex", customModels: ["my-relay", "gpt-7-relay"] }),
+          () =>
+            Effect.succeed(
+              makeCodexProbeSnapshot({
+                models: [
+                  {
+                    slug: "gpt-6.3-astra",
+                    name: "GPT-6.3 Astra",
+                    isCustom: false,
+                    capabilities: { optionDescriptors: [effort] },
+                  },
+                ],
+              }),
+            ),
+        );
+        const { effortChangeKeepsCache: _borrowed, ...held } = effort;
+        assert.deepStrictEqual(
+          status.models.map((model) => [model.slug, model.capabilities?.optionDescriptors]),
+          [
+            ["gpt-6.3-astra", [effort]],
+            ["my-relay", [held]],
+            ["gpt-7-relay", [effort]],
+          ],
+        );
+      }),
+    );
+
     it.effect("returns unauthenticated when app-server requires OpenAI auth", () =>
       Effect.gen(function* () {
         const status = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
@@ -3299,7 +3337,7 @@ it.layer(
             label: "Reasoning",
             type: "select",
             options: [
-              { id: "auto", label: "Auto effort", description: "Picks a level for each new task" },
+              { id: "auto", label: "Auto effort" },
               { id: "default", label: "Default", isDefault: true },
               { id: "low", label: "Low" },
               { id: "high", label: "High" },
