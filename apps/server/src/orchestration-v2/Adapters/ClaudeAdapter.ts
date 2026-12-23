@@ -2414,6 +2414,10 @@ export const makeClaudeQueryRunner = (
               payload: message,
             }),
           ),
+          // Stamped as the SDK hands each message over, then buffered (bounded, in order), so
+          // handling earlier messages never delays a stamp.
+          Stream.tap(stampClaudeIngress),
+          Stream.buffer({ capacity: CLAUDE_INGRESS_BUFFER, strategy: "suspend" }),
         ),
         offer: (message, onQueued) =>
           Effect.uninterruptibleMask((restore) =>
@@ -8439,9 +8443,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
           }
           // A background subagent's notice reaches the agent only through the continuation it
-          // requested, so the thread still has work until that continuation starts.
+          // requested, so the thread still has work until that continuation starts. Under a usage
+          // limit it does not start.
           const latch = (yield* Ref.get(requestedContinuations)).get(nativeThreadId);
-          if (latch !== undefined && latch.retired === null) {
+          if (
+            latch !== undefined &&
+            latch.retired === null &&
+            (yield* standingLimitHold(nativeThreadId)) === undefined
+          ) {
             const subagents = yield* Ref.get(sessionSubagentsByTaskId);
             for (const entry of (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? []) {
               if (entry.type !== "system" || entry.subtype !== "task_notification") continue;
@@ -16283,10 +16292,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* markOpenedNativeThread(nativeThreadId);
           }
           yield* querySession.messages.pipe(
-            // Stamped as the SDK hands each message over, then buffered (bounded, in order), so
-            // neither the lock nor the handling of earlier messages delays a stamp.
-            Stream.tap(stampClaudeIngress),
-            Stream.buffer({ capacity: CLAUDE_INGRESS_BUFFER, strategy: "suspend" }),
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
                 Effect.gen(function* () {

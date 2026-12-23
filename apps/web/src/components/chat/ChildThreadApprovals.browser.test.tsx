@@ -13,7 +13,8 @@ vi.mock("../../state/session", async (original) => ({
   useEnvironmentScope: () => true,
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.respond }));
-vi.mock("../../state/threads", () => ({
+vi.mock("../../state/threads", async (original) => ({
+  ...(await original<typeof import("../../state/threads")>()),
   childThreadApprovalsAtom: () => state.approvalsAtom,
   threadEnvironment: { respondToApproval: {} },
 }));

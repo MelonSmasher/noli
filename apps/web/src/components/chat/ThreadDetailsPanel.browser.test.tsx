@@ -230,12 +230,13 @@ function setup(input: {
 }) {
   state.configLoaded = input.configLoaded ?? true;
   if (state.configAtom === null) {
-    state.configAtom = Atom.make<unknown>(undefined);
+    state.configAtom = Atom.make<unknown>(undefined).pipe(Atom.keepAlive);
   }
   appAtomRegistry.set(
     state.configAtom as Atom.Writable<unknown>,
     state.configLoaded
       ? {
+          availableEditors: [],
           scratchWorkspaceRoot: SCRATCH_ROOT,
           environment: { capabilities: { pullRequests: true } },
           settings: {},

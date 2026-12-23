@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   },
   remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
   openInEditor: vi.fn(async () => ({ _tag: "Success" })),
+  openInEditorOverMesh: vi.fn(async (_input: unknown) => undefined),
 }));
 
 vi.mock("@effect/atom-react", () => ({
@@ -33,6 +34,13 @@ vi.mock(import("./remoteOpen"), async (original) => ({
   ...(await original()),
   useRemoteOpenResolution: () => state.remoteOpen,
 }));
+vi.mock("./mesh/remoteOpen", () => ({
+  useCanOpenOverMesh: ({ state, isResolved }: RemoteOpenResolution) =>
+    isResolved && state.mode === "mesh-ssh",
+  useOpenInEditors: ({ mode }: RemoteOpenResolution["state"], editors: ReadonlyArray<string>) =>
+    mode === "mesh-ssh" ? ["vscode"] : editors,
+}));
+vi.mock("./mesh/editor", () => ({ openInEditorOverMesh: state.openInEditorOverMesh }));
 
 const BASE_TARGET = {
   environmentId: EnvironmentId.make("environment-local"),
@@ -53,6 +61,26 @@ describe("useFileContextMenu", () => {
     await menu.activate("open", BASE_TARGET);
     await menu.activate("editor:vscode", BASE_TARGET);
     expect(state.openInEditor).not.toHaveBeenCalled();
+  });
+
+  it("opens a paired machine's files here, not on that machine", async () => {
+    state.remoteOpen = { state: { mode: "mesh-ssh", instanceId: "server-1" }, isResolved: true };
+    state.openInEditor.mockClear();
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+
+    expect(menu.buildItems(BASE_TARGET)).toEqual([
+      {
+        id: "open-with",
+        label: "Open with",
+        children: [{ id: "editor:vscode", label: "VS Code" }],
+      },
+    ]);
+    await menu.activate("open", BASE_TARGET);
+    await menu.activate("editor:vscode", BASE_TARGET);
+    expect(state.openInEditor).not.toHaveBeenCalled();
+    expect(state.openInEditorOverMesh.mock.calls).toEqual([
+      [{ instanceId: "server-1", path: "/workspace/project/src/index.ts", editor: "vscode" }],
+    ]);
   });
 
   it("opens files on the server host when remote open is local-exec", async () => {
