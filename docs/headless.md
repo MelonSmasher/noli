@@ -67,7 +67,7 @@ It updates only an install made by `install.sh`. A `noli` run from anywhere else
 
 ### When an update fails
 
-A failure before `current` switches changes nothing. After the switch, Noli does not roll back by itself: the new version may already have migrated your database. It records the attempt in `~/.local/lib/noli/update-attempt.json`, with the phase it reached (`swapping`, `restarting`, `health_check`, then `health_failed` or `interrupted`), and refuses new updates until you decide. `noli update` prints the steps for this attempt:
+A failure before `current` switches changes nothing. After the switch, Noli does not roll back by itself: the new version may already have migrated your database. It records the attempt in `~/.local/lib/noli/update-attempt.json`, with the phase it reached (`swapping`, `restarting`, `health_check`, then `health_failed` or `interrupted`), and refuses new updates until you decide. A new version that only needed longer than the wait settles this by itself: once it is up, the attempt is over and updates run again. Going back after that still needs the database copy restored first. Otherwise `noli update` prints the steps for this attempt:
 
 - To keep the new version, run `noli update --resolve`. It clears the attempt.
 - To go back, stop the service, restore the database copy the new version took before migrating (`statev2.sqlite.pre-migration-v<number>` beside the database, when the update names one), then run the previous version's own `noli update --rollback`. It switches `current` back, clears the attempt and restarts the service.
@@ -78,7 +78,7 @@ The service logs, above, show why the new version did not start.
 
 Yes, from any machine paired to it. When a newer Noli is out, the bottom of the sidebar names the machine and shows **Update**. In **Settings → Environments**, each paired server under **Noli Mesh** says when a newer Noli is available and shows **Update**. **Update all** appears when more than one can update. When a connection fails because the server runs an older Noli, the notice under that machine offers **Update** as well.
 
-The server starts `noli update --yes --release <version>`, for the version you clicked, on its own, outside the service, so restarting the service does not stop it: on Linux as a systemd user unit named `noli-update-<id>`, on macOS as a one-shot launch agent `codes.noli.update.<id>`. The row then shows the update until it ends. Logs: `journalctl --user -u 'noli-update-*'` on Linux, `~/Library/Logs/codes.noli.update.log` on macOS.
+The server starts `noli update --yes --release <version> --base-dir <its Noli home>`, for the version you clicked, on its own, outside the service, so restarting the service does not stop it: on Linux as a systemd user unit named `noli-update-<id>`, on macOS as a one-shot launch agent `codes.noli.update.<id>`. The row then shows the update until it ends. Logs: `journalctl --user -u 'noli-update-*'` on Linux, `~/Library/Logs/codes.noli.update.log` on macOS.
 
 A server that cannot update from here says why instead of showing **Update**:
 

@@ -51,6 +51,7 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { forkParked, forkParkedFiber } from "./serverActivation.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
+import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { headlessServeOutput, resolveLocalOrigin } from "./startupAccess.ts";
 
@@ -441,6 +442,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const random = yield* SecureRandom.SecureRandom;
+  const headlessUpdate = yield* HeadlessUpdate.HeadlessUpdate;
 
   const commandGate = yield* makeCommandGate;
   const httpListening = yield* Deferred.make<void>();
@@ -674,6 +676,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         },
       }),
     );
+    yield* headlessUpdate.settleLateStart;
     yield* Effect.logDebug("startup phase: complete");
     yield* flushCompileCache;
   }).pipe(

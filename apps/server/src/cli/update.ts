@@ -79,6 +79,12 @@ const rollBack = Effect.fn("update.rollBack")(function* (yes: boolean) {
   const status = yield* updates.status;
   if (status.unresolved !== null) yield* Console.log(`${status.unresolved.message}\n`);
   if (status.previous !== null) {
+    if (status.unresolved === null) {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* Console.log(
+        `If a newer Noli than ${status.previous} migrated your database, ${status.previous} may not start on it. Stop the service and copy ${dbPath}.pre-migration-v<number> over ${dbPath} first; once that worked, delete ${dbPath}-wal and ${dbPath}-shm. That loses anything done since the copy.\n`,
+      );
+    }
     const ok = yield* confirmed(yes, `Switch Noli back to ${status.previous} and restart it?`);
     if (!ok) return yield* Console.log("Nothing changed.");
   }
@@ -167,7 +173,7 @@ export const updateCommand = Command.make("update", flags).pipe(
             Layer.provide(UserService.layer),
             Layer.provide(ProcessRunner.layer),
             Layer.provide(FetchHttpClient.layer),
-            Layer.provide(ServerConfig.layer(config)),
+            Layer.provideMerge(ServerConfig.layer(config)),
           ),
         ),
       );

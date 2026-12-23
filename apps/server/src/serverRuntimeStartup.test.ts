@@ -83,6 +83,7 @@ import * as AutoSelectionTestkit from "./routing/AutoSelection.testkit.ts";
 import { layerSoloFleet } from "./accounts/AccountRefresher.testkit.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
 import * as RoleThreads from "./roles/RoleThreads.ts";
+import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 
 const layerUnusedVcsProcess = Layer.succeed(
   VcsProcess.VcsProcess,
@@ -319,6 +320,7 @@ const layerStartupDependencies = (options: {
         AccountResolverTestkit.layerPinned,
         AutoSelectionTestkit.layerPassthrough,
         Layer.mock(AccountStore.AccountStore)({ list: Effect.succeed([]) }),
+        Layer.mock(HeadlessUpdate.HeadlessUpdate)({ settleLateStart: Effect.void }),
         layerSoloFleet,
         RoleThreads.layerTest(),
       ),
