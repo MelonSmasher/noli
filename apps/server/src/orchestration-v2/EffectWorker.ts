@@ -197,7 +197,7 @@ export const layerExecutor: Layer.Layer<
             );
           }
           case "provider-session.detach": {
-            const { handoffRunId, movedWork } = effect.request;
+            const { handoffRunId, movedWork, takeAccount } = effect.request;
             const release = {
               providerSessionId: effect.request.providerSessionId,
               threadId: effect.threadId,
@@ -209,6 +209,7 @@ export const layerExecutor: Layer.Layer<
                 ? {}
                 : { handoffProviderThread: effect.request.handoffProviderThread }),
               ...(handoffRunId === undefined ? {} : { confirmClosed: true as const }),
+              stillListed: takeAccount !== undefined,
             };
             return Effect.gen(function* () {
               if (handoffRunId === undefined) return yield* providerSessions.detach(release);
@@ -227,6 +228,15 @@ export const layerExecutor: Layer.Layer<
                     }),
                   ),
                 );
+              if (
+                takeAccount !== undefined &&
+                (yield* providerSessions.takeAccount({
+                  providerSessionId: release.providerSessionId,
+                  threadId: effect.threadId,
+                  instanceId: takeAccount,
+                }))
+              )
+                return;
               const detach = providerSessions.detach({
                 ...release,
                 ...(movedWork === undefined ? {} : { movedWork }),

@@ -421,6 +421,9 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
         ...created.orchestrationAdapter,
         retired: Deferred.await(retired),
         superseded: Deferred.await(superseded),
+        adoptSession: Effect.gen(function* () {
+          return (yield* lease) && !(yield* Deferred.isDone(retired));
+        }),
         openSession: Effect.fn("ProviderInstanceRegistry.openSession")(function* (
           input: Parameters<typeof created.orchestrationAdapter.openSession>[0],
         ) {

@@ -8,6 +8,7 @@ import {
   NodeId,
   NonNegativeInt,
   OrchestrationV2ProviderThread,
+  ProviderInstanceId,
   ProviderSessionId,
   RunAttemptId,
   ProviderApprovalDecision,
@@ -55,6 +56,8 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     handoffProviderThread: Schema.optional(Schema.toCodecJson(OrchestrationV2ProviderThread)),
     /** The run that waits for this session to be gone; it fails when that cannot be confirmed. */
     handoffRunId: Schema.optional(RunId),
+    /** The account the running process carries on under when it can; it is detached only if not. */
+    takeAccount: Schema.optional(ProviderInstanceId),
     /** Set when `handoffRunId` must hear of the work this ends, and whether it resumes the session. */
     movedWork: Schema.optional(Schema.Literals(["session_resumes", "session_replaced"])),
   }),

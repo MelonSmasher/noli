@@ -40,6 +40,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   ProviderDriverKind,
+  ProviderInstanceId,
   ProviderSessionId,
   ProviderTurnId,
   RunAttemptId,
@@ -200,6 +201,8 @@ interface ClaudeHarnessOptions {
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   readonly routeModelCatalog?: ClaudeAdapter.ClaudeAdapterOptions["routeModelCatalog"];
   readonly launchAccess?: ClaudeAdapter.ClaudeAdapterOptions["launchAccess"];
+  readonly launchAccessFor?: ClaudeAdapter.ClaudeAdapterOptions["launchAccessFor"];
+  readonly onUsageLimits?: ClaudeAdapter.ClaudeAdapterOptions["onUsageLimits"];
   readonly onSessionInit?: ClaudeAdapter.ClaudeAdapterOptions["onSessionInit"];
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
   readonly resolveSettings?: typeof ClaudeSdk.resolveSettings;
@@ -280,6 +283,8 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       ? {}
       : { routeModelCatalog: options.routeModelCatalog }),
     ...(options.launchAccess === undefined ? {} : { launchAccess: options.launchAccess }),
+    ...(options.launchAccessFor === undefined ? {} : { launchAccessFor: options.launchAccessFor }),
+    ...(options.onUsageLimits === undefined ? {} : { onUsageLimits: options.onUsageLimits }),
     ...(options.onSessionInit === undefined ? {} : { onSessionInit: options.onSessionInit }),
     ...(options.installationGate === undefined
       ? {}
@@ -1741,6 +1746,138 @@ describe("ClaudeAdapter follows the account's credential", () => {
         assert.lengthOf(environmentUpdates, 1);
       }).pipe(Effect.provide(layerAdapterTest)),
   );
+
+  it.effect.each([
+    { name: "keeps working under it", ignored: false },
+    { name: "is replaced when it goes on using the spent one", ignored: true },
+  ])("a process that takes another account $name", ({ ignored }) =>
+    Effect.gen(function* () {
+      const other = ProviderInstanceId.make("account-other");
+      const partial = ProviderInstanceId.make("account-partial");
+      const accessOf = (token: string, environment: Readonly<Record<string, string>> = {}) =>
+        Effect.succeed({
+          revision: token,
+          environment: { CLAUDE_CODE_OAUTH_TOKEN: token, ...environment },
+        });
+      let spentAccess = accessOf("spent", { CLAUDE_CODE_SUBSCRIPTION_TYPE: "pro" });
+      const environmentUpdates: Array<Readonly<Record<string, string>>> = [];
+      const reported: Array<string | undefined> = [];
+      const h = yield* makeClaudeHarness({
+        // The vault's record no longer has the plan that the process was launched with.
+        launchAccess: Effect.suspend(() => spentAccess),
+        launchAccessFor: (instanceId) =>
+          instanceId === partial
+            ? accessOf("partial")
+            : accessOf("other", { CLAUDE_CODE_SUBSCRIPTION_TYPE: "max" }),
+        onUsageLimits: (update) => Effect.sync(() => void reported.push(update.checkedAt)),
+        query: { environmentUpdates },
+      });
+      const takeAccount = h.runtime.takeAccount!;
+      // Nothing runs yet, so there is nothing to keep.
+      assert.isFalse(yield* takeAccount(other));
+
+      const resetsAt = 1791991200;
+      const limited = (count: number) =>
+        Effect.gen(function* () {
+          yield* h.claude.emitAll([
+            F.rateLimit({
+              status: "rejected",
+              rateLimitType: "five_hour",
+              utilization: 1,
+              resetsAt,
+            }),
+            F.assistantError("rate_limit"),
+            F.result({
+              result: "You've hit your session limit",
+              isError: true,
+              apiErrorStatus: 429,
+              terminalReason: "api_error",
+            }),
+          ]);
+          const terminal = yield* h.awaitTerminal(count);
+          assert.equal(terminal.status, "failed");
+          return terminal.status === "failed" ? terminal.failure : undefined;
+        });
+      yield* h.startTurn("Watch the build in the background.");
+      assert.equal((yield* limited(1))?.reason, "usage_limit");
+      assert.lengthOf(reported, 1);
+
+      // A push cannot take away a variable that only the process still has.
+      spentAccess = accessOf("spent");
+      assert.isFalse(yield* takeAccount(partial));
+      assert.lengthOf(environmentUpdates, 0);
+      assert.equal(h.runtime.instanceId, ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID);
+
+      // A task ends, and the wake for it sends its request on the spent account.
+      yield* h.claude.emitAndWait(wakeNotification);
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      yield* TestClock.adjust("1 second");
+      assert.isTrue(yield* takeAccount(other));
+      assert.deepEqual(environmentUpdates, [
+        { CLAUDE_CODE_OAUTH_TOKEN: "other", CLAUDE_CODE_SUBSCRIPTION_TYPE: "max" },
+      ]);
+      assert.equal(h.runtime.instanceId, other);
+      assert.equal(h.runtime.providerSession.providerInstanceId, other);
+      assert.isFalse(yield* h.runtime.credentialChanged!);
+
+      // The next turn can start in the very millisecond of the change.
+      if (!ignored) yield* TestClock.adjust("1 second");
+      yield* h.startTurn("Go on.", { providerTurnOrdinal: 2 });
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      if (ignored) {
+        // The other account did nothing, so its limit is not reached; its process is replaced.
+        assert.equal((yield* limited(2))?.reason, "auth");
+        assert.isTrue(yield* h.runtime.credentialChanged!);
+      } else {
+        // It answers, so the limit it meets next is its own, though both reset at the same time.
+        const limitNotices = () =>
+          h.harness
+            .eventsOf("turn_item.updated")
+            .filter(({ turnItem }) => turnItem.type === "system_notice").length;
+        const before = limitNotices();
+        yield* h.claude.emit(F.assistantText("The build is still running."));
+        assert.equal((yield* limited(2))?.reason, "usage_limit");
+        assert.equal(limitNotices(), before + 1);
+
+        yield* h.startTurn("Go on.", { providerTurnOrdinal: 3 });
+        yield* h.finishTurn("Waiting for the build.");
+        const refusal = [
+          F.rateLimit({
+            status: "rejected",
+            rateLimitType: "five_hour",
+            utilization: 1,
+            resetsAt,
+          }),
+          F.assistantError("rate_limit"),
+          F.result({
+            result: "You've hit your session limit",
+            isError: true,
+            apiErrorStatus: 429,
+            terminalReason: "api_error",
+            origin: { kind: "task-notification" },
+          }),
+        ];
+        // That wake is refused after the turns above. The new account is not limited by it, so
+        // nothing cools it or moves the thread away.
+        for (const frame of refusal) yield* h.claude.emitAndWait(frame);
+        yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 4 });
+        assert.equal((yield* h.awaitTerminal(4)).status, "completed");
+
+        // One that begins under the new account meets that account's own limit.
+        yield* h.startTurn("Go on.", { providerTurnOrdinal: 5 });
+        yield* h.finishTurn("Waiting for the tests.");
+        for (const frame of [wakeNotification, wakeTurnInit, ...refusal])
+          yield* h.claude.emitAndWait(frame);
+        yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 6 });
+        const own = yield* h.awaitTerminal(6);
+        assert.equal(limitNotices(), before + 2);
+        assert.equal(own.status === "failed" ? own.failure.reason : null, "usage_limit");
+        assert.isFalse(yield* h.runtime.credentialChanged!);
+      }
+      // What Claude reports after a move may still be about the account it left.
+      assert.lengthOf(reported, 1);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
 });
 
 describe("ClaudeAdapter's pushed sign-ins", () => {
@@ -1757,10 +1894,12 @@ describe("ClaudeAdapter's pushed sign-ins", () => {
               Effect.sync(() => void pushed.push(variables.CLAUDE_CODE_OAUTH_TOKEN)),
           },
           signInRevision: token as string | undefined,
+          signInVariables: new Set<string>(),
           signInPushedAt: undefined as DateTime.Utc | undefined,
           signInPushProven: false,
           signInRefusals: 0,
           signInFailedFrom: undefined as DateTime.Utc | undefined,
+          leftLimit: undefined,
         };
         const signIn = makeClaudeLiveSignIn(
           Effect.succeed(process),
@@ -1775,9 +1914,9 @@ describe("ClaudeAdapter's pushed sign-ins", () => {
             token = next;
             return signIn.outdated;
           });
-        const turn = (result: "answered" | "refused" | "local") =>
+        const turn = (result: "answered" | "refused" | "local", afterMs = 1_000) =>
           Effect.gen(function* () {
-            yield* TestClock.adjust("1 second");
+            yield* TestClock.adjust(afterMs);
             yield* signIn.turnEnded({
               beganAt: yield* DateTime.now,
               answered: result === "answered",
@@ -1796,6 +1935,15 @@ describe("ClaudeAdapter's pushed sign-ins", () => {
       assert.isFalse(yield* taking.ignored);
       assert.isFalse(yield* taking.renew("access-3"));
       assert.deepEqual(taking.pushed, ["access-2", "access-3"]);
+
+      // The turn after a push can start in its very millisecond: a reply counts, a refusal does not.
+      const prompt = session({ pushes: "untried" });
+      assert.isFalse(yield* prompt.renew("access-3a"));
+      yield* prompt.turn("refused", 0);
+      assert.isFalse(yield* prompt.ignored);
+      yield* prompt.turn("answered", 0);
+      yield* prompt.turn("refused");
+      assert.isFalse(yield* prompt.ignored);
 
       // Nor does a sign-out that another session meets first stop the pushes.
       const idle = session(takes);

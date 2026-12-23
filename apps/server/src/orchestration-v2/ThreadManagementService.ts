@@ -2036,7 +2036,7 @@ const make = Effect.gen(function* () {
         (candidate) =>
           candidate.id === providerThreadId &&
           candidate.appThreadId === input.threadId &&
-          candidate.providerInstanceId === task.providerInstanceId &&
+          // Not its account: a session can change accounts while the agents it started go on.
           candidate.driver === task.driver,
       );
       const taskId = task.nativeTaskRef?.nativeId;

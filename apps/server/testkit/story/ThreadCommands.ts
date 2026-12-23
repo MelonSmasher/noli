@@ -22,6 +22,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import * as FallbackPlan from "../../src/orchestration-v2/FallbackPlan.ts";
 import type * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
 import { clip } from "./Match.ts";
 import { StepFailed } from "./Report.ts";
@@ -206,6 +207,25 @@ export const Thread = {
         ...dispatchMessage(ctx, tid, "continue", "", { type: "start_immediately" }, {}),
         manualContinuationOfRunId: source.id,
       };
+    }),
+  }),
+
+  /** What the fallback worker sends once the latest run failed and `target` can serve. */
+  fallback: (threadId: ThreadId, target: FallbackPlan.FallbackTarget): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `move the failed run to ${target.selection.instanceId}`,
+    threadId,
+    build: Effect.fn("Story.Thread.fallback")(function* (ctx, tid) {
+      const source = FallbackPlan.fallbackSource(yield* projectionOf(ctx.orchestrator, tid), {
+        switchWhen: { limitReached: true, unavailable: true, overloaded: true },
+        onUsageLimit: "move",
+      });
+      return FallbackPlan.fallbackCommand(
+        tid,
+        yield* orFail(source ?? undefined, `Thread.fallback: ${tid} has no failed run to move`),
+        target,
+        "story",
+      );
     }),
   }),
 
