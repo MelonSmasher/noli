@@ -16,6 +16,7 @@ import {
   type DockerVolumeListing,
   type DockerVolumeRef,
 } from "@noli/contracts";
+import * as HostProcess from "@noli/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -555,6 +556,7 @@ const make = Effect.gen(function* () {
   const engine = yield* DockerEngine.DockerEngine;
   const inventory = yield* DockerInventory.DockerInventory;
   const resources = yield* DockerResources.DockerResources;
+  const windowsHost = yield* HostProcess.isWindows;
   const background = yield* FiberSet.make<void, never>();
   const idle = yield* FiberMap.make<string, void, never>();
   // Helper creates, image loads and the reconcile at start, one at a time per server.
@@ -679,8 +681,9 @@ const make = Effect.gen(function* () {
       ),
       Effect.mapError(() => new DockerEngineUnavailable({ endpoint: status.endpoint.socketPath })),
     );
-    // Phase 0 proved reads stay inside the helper only on these engines; rootless is unproven.
-    if (docker.info.product === "unknown" || docker.rootless) {
+    // Phase 0 proved reads stay inside the helper only on these engines; rootless and Docker
+    // Desktop on Windows are unproven.
+    if (docker.info.product === "unknown" || docker.rootless || windowsHost) {
       return yield* refused(
         "Noli: browsing volumes isn't available on this Docker engine yet; only rootful Docker on Linux, Docker Desktop on a Mac, Colima and OrbStack are proven safe for it.",
       );

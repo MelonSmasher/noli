@@ -65,6 +65,20 @@ const currentUserSid = Effect.fnUntraced(function* (run: RunWindowsTool) {
 export const windowsUserSid = Effect.flatMap(WindowsTool, currentUserSid);
 
 /**
+ * The Windows half of `makeOwnerOnly`, raising its failure: for a directory whose privacy is all
+ * that guards what goes in.
+ */
+export const claimWindowsDirectory = Effect.fn("ownerOnlyDirectory.claimWindowsDirectory")(
+  function* (directory: string) {
+    const run = yield* WindowsTool;
+    const sid = yield* currentUserSid(run);
+    yield* run("icacls.exe", [directory, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`]);
+    // A directory made by an elevated process belongs to Administrators until this.
+    yield* run("icacls.exe", [directory, "/setowner", `*${sid}`]);
+  },
+);
+
+/**
  * Closes an existing directory to every other account. Windows ignores mode bits, so there it
  * becomes this user's own, with a protected ACL that lets only them in and that everything inside
  * inherits: what Mesh Core requires of the directories it is given. A failure there is logged, not
@@ -77,13 +91,7 @@ export const makeOwnerOnly = Effect.fn("ownerOnlyDirectory.makeOwnerOnly")(funct
     const fileSystem = yield* FileSystem.FileSystem;
     return yield* fileSystem.chmod(directory, 0o700);
   }
-  const run = yield* WindowsTool;
-  yield* Effect.gen(function* () {
-    const sid = yield* currentUserSid(run);
-    yield* run("icacls.exe", [directory, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`]);
-    // A directory made by an elevated process belongs to Administrators until this.
-    yield* run("icacls.exe", [directory, "/setowner", `*${sid}`]);
-  }).pipe(
+  yield* claimWindowsDirectory(directory).pipe(
     Effect.catch((cause) =>
       Effect.logWarning("Could not make a directory private to this user", { directory, cause }),
     ),

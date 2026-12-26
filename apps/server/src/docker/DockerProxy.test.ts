@@ -20,13 +20,16 @@ import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as NodeNet from "node:net";
+import * as NodeTls from "node:tls";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { WindowsTool } from "../ownerOnlyDirectory.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DockerApprovals from "./DockerApprovals.ts";
+import { DockerCli } from "./DockerDialStdio.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
 import {
@@ -43,6 +46,7 @@ import {
 } from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
 import * as DockerVolumeFiles from "./DockerVolumeFiles.ts";
+import { WindowsFiles } from "./DockerWindowsPaths.ts";
 
 describe("classicBuildSteps", () => {
   it("counts only the step images a classic build made, not its base or cache hits", () => {
@@ -192,6 +196,7 @@ const fakeEngine = (
         },
         machine: { cpus: 8, memoryBytes: 16 * 1024 ** 3 },
         rootless: false,
+        windowsContainers: false,
         get: (_operation, path) =>
           Effect.succeed(
             path.startsWith("/volumes")
@@ -213,13 +218,11 @@ const projectId = ProjectId.make("project-1");
 const knownThread = ThreadId.make("thread-1");
 
 /** Only the reads binding makes: the thread's project, its roots and its runtime mode. */
-const threadStores = (runtimeMode: RuntimeMode) =>
+const threadStores = (runtimeMode: RuntimeMode, worktreePath: string | null) =>
   Layer.mergeAll(
     Layer.succeed(ProjectionStore.ProjectionStoreV2, {
       getThreadShell: (threadId: ThreadId) =>
-        Effect.succeed(
-          threadId === knownThread ? { projectId, worktreePath: null, runtimeMode } : null,
-        ),
+        Effect.succeed(threadId === knownThread ? { projectId, worktreePath, runtimeMode } : null),
       getThreadWorktreePaths: () => Effect.succeed([]),
     } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
     Layer.succeed(ProjectStore.ProjectStoreV2, {
@@ -233,6 +236,7 @@ const buildProxy = (
     readonly closedThreads?: Array<ThreadId>;
     readonly engine?: DockerEngine.DockerEngine["Service"];
     readonly runtimeMode?: RuntimeMode;
+    readonly worktreePath?: string;
     /** Every question raised, by prompt; each is declined. */
     readonly asked?: Array<string>;
     /** Answers questions instead, when given. */
@@ -268,7 +272,9 @@ const buildProxy = (
         DockerResources.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
       ),
       Layer.provide(Layer.succeed(DockerEngine.DockerEngine, options.engine ?? fakeEngine())),
-      Layer.provide(threadStores(options.runtimeMode ?? "approval-required")),
+      Layer.provide(
+        threadStores(options.runtimeMode ?? "approval-required", options.worktreePath ?? null),
+      ),
       Layer.provide(
         Layer.succeed(
           ServerEnvironment.ServerEnvironment,
@@ -280,7 +286,12 @@ const buildProxy = (
       ),
       Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
     ),
-  ).pipe(Effect.provideService(HostProcess.Environment, { XDG_RUNTIME_DIR: runtimeDir }));
+  ).pipe(
+    Effect.provideService(HostProcess.Environment, {
+      XDG_RUNTIME_DIR: runtimeDir,
+      LOCALAPPDATA: runtimeDir,
+    }),
+  );
 
 it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
   it.effect("a thread's socket stays bound until its last session or terminal lets go", () =>
@@ -1069,5 +1080,209 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
       expect(yield* trusted(`${base}/home`)).toBeNull();
       expect(yield* trusted("/")).toBeNull();
     }).pipe(Effect.scoped),
+  );
+});
+
+const failure = (code: string) => Object.assign(new Error(code), { code });
+/** A disk with one worktree and, in it, a junction to a folder outside. */
+const windowsDisk: Readonly<Record<string, string>> = {
+  "c:\\": "C:\\",
+  "c:\\work\\tree": "C:\\work\\tree",
+  "c:\\work": "C:\\work",
+  "c:\\work\\tree\\out": "C:\\Windows",
+  "c:\\windows": "C:\\Windows",
+};
+const onWindows = <A, E, R>(effect: Effect.Effect<A, E, R>, cli: string | null) =>
+  effect.pipe(
+    Effect.provideService(HostProcess.Platform, "win32"),
+    Effect.provideService(HostProcess.HomeDirectory, "C:\\Users\\me"),
+    Effect.provideService(WindowsTool, (tool) =>
+      Effect.succeed(tool === "whoami.exe" ? '"box\\me","S-1-5-21-1"' : ""),
+    ),
+    Effect.provideService(DockerCli, () => Promise.resolve(cli)),
+    Effect.provideService(WindowsFiles, {
+      realpath: (path) => {
+        const real = windowsDisk[path.toLowerCase()];
+        return real === undefined ? Promise.reject(failure("ENOENT")) : Promise.resolve(real);
+      },
+      lstat: (path) =>
+        windowsDisk[path.toLowerCase()] === undefined
+          ? Promise.reject(failure("ENOENT"))
+          : Promise.resolve({ isDirectory: () => !path.toLowerCase().endsWith("\\out") }),
+    }),
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+  );
+
+/** What `docker system dial-stdio` does: its stdio is the connection, each end carried over. */
+const fakeCli = (node: string) => `#!${node}
+const [, , flag, host, ...command] = process.argv;
+if (flag !== "--host" || command.join(" ") !== "system dial-stdio") process.exit(2);
+const engine = require("node:net").connect({ path: host.replace("unix://", ""), allowHalfOpen: true });
+process.stdin.pipe(engine);
+engine.pipe(process.stdout);
+engine.on("end", () => process.exit(0));
+`;
+
+describe("DockerProxy on a Windows host", () => {
+  const connect = Effect.fnUntraced(function* (environment: Readonly<Record<string, string>>) {
+    const fs = yield* FileSystem.FileSystem;
+    const read = (name: string) =>
+      fs.readFileString(`${environment.DOCKER_CERT_PATH!.replaceAll("\\", "/")}/${name}`);
+    const keys = {
+      ca: yield* read("ca.pem"),
+      cert: yield* read("cert.pem"),
+      key: yield* read("key.pem"),
+    };
+    return () =>
+      NodeTls.connect({
+        host: "127.0.0.1",
+        port: Number(new URL(environment.DOCKER_HOST!).port),
+        ...keys,
+      });
+  });
+  /** All a client hears until `done` holds or the proxy ends the connection. */
+  const heard = (socket: NodeTls.TLSSocket, done: (received: string) => boolean = () => false) =>
+    Effect.promise(
+      () =>
+        new Promise<string>((resolve) => {
+          let received = "";
+          const finish = () => resolve(received);
+          socket.on("data", (chunk: Buffer) => {
+            received += chunk.toString("latin1");
+            if (!done(received)) return;
+            socket.destroy();
+            finish();
+          });
+          socket.once("close", finish);
+          socket.once("error", finish);
+        }),
+    );
+  const post = (path: string, body: unknown) => {
+    const json = JSON.stringify(body);
+    return `POST ${path} HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nContent-Length: ${json.length}\r\n\r\n${json}`;
+  };
+  const listening = (enginePath: string, serve: (socket: NodeNet.Socket) => void) => {
+    const server = NodeNet.createServer({ allowHalfOpen: true }, serve);
+    return Effect.acquireRelease(
+      Effect.promise(() => new Promise<void>((resolve) => server.listen(enginePath, resolve))),
+      () => Effect.sync(() => server.close()),
+    );
+  };
+
+  it.live("gives Docker the folder it checked, and never the engine's pipe", () =>
+    onWindows(
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const enginePath = `${runtimeDir}/engine.sock`;
+        const created: Array<string> = [];
+        yield* listening(enginePath, (socket) => {
+          let request = "";
+          socket.on("data", (chunk: Buffer) => {
+            request += chunk.toString("latin1");
+            const at = request.indexOf("\r\n\r\n");
+            const length = Number(/content-length: (\d+)/i.exec(request)?.[1] ?? 0);
+            if (at < 0 || request.length < at + 4 + length) return;
+            created.push(request.slice(at + 4, at + 4 + length));
+            request = "";
+            socket.write(
+              'HTTP/1.1 400 Bad Request\r\nContent-Length: 20\r\n\r\n{"message":"enough"}',
+            );
+          });
+        });
+        const asked: Array<string> = [];
+        const context = yield* buildProxy(runtimeDir, {
+          engine: fakeEngine(undefined, enginePath),
+          worktreePath: "c:\\Work\\tree",
+          ask: (input) =>
+            Effect.sync(() => {
+              asked.push(...input.detail.breaks);
+              return { kind: "refused", message: "Noli: you declined." } as const;
+            }),
+        });
+        const binding = yield* Context.get(context, DockerProxy).hold(knownThread, "session:a");
+        expect(binding!.environment).toEqual({
+          DOCKER_HOST: binding!.socketPath,
+          DOCKER_TLS_VERIFY: "1",
+          DOCKER_CERT_PATH: expect.stringContaining(runtimeDir),
+          TESTCONTAINERS_RYUK_DISABLED: "true",
+        });
+        const dial = yield* connect(binding!.environment);
+        const create = (Binds: ReadonlyArray<string>) => {
+          const socket = dial();
+          socket.write(post("/v1.47/containers/create", { Image: "app", HostConfig: { Binds } }));
+          return heard(socket, (received) => received.endsWith("}"));
+        };
+
+        expect(yield* create(["/c/WORK/tree/src:/src:ro"])).toContain("enough");
+        expect(created).toHaveLength(1);
+        expect(JSON.parse(created[0]!)).toMatchObject({
+          HostConfig: { Binds: ["C:\\work\\tree\\src:/src:ro"] },
+        });
+        const pipe = "\\\\.\\pipe\\docker_engine";
+        expect(yield* create([`${pipe}:${pipe}`])).toMatch(/^HTTP\/1\.1 403 /);
+        expect(yield* create(["C:\\work\\tree\\out:/x"])).toMatch(/^HTTP\/1\.1 403 /);
+        expect(asked).toEqual(["mount C:\\work\\tree\\out from outside the project"]);
+        expect(created).toHaveLength(1);
+      }),
+      null,
+    ),
+  );
+
+  /** A session's `attach`-like call: BuildKit's, which names no container to look up. */
+  const session =
+    "POST /v1.47/session HTTP/1.1\r\nHost: docker\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nX-Docker-Expose-Session-Uuid: s1\r\n\r\n";
+
+  it.live("carries the end of each side's output through Docker's own CLI", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-docker-proxy-" });
+      const enginePath = `${runtimeDir}/engine.sock`;
+      const cli = `${runtimeDir}/docker`;
+      yield* fs.writeFileString(cli, fakeCli(yield* HostProcess.ExecutablePath), { mode: 0o755 });
+      // The engine speaks again only once the client's input has ended, then ends itself.
+      yield* listening(enginePath, (socket) => {
+        let request = "";
+        socket.on("data", (chunk: Buffer) => {
+          const upgraded = request.includes("\r\n\r\n");
+          request += chunk.toString("latin1");
+          if (!upgraded && request.includes("\r\n\r\n")) {
+            socket.write("HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n");
+          }
+        });
+        socket.on("end", () => socket.end(`heard ${request.split("\r\n\r\n")[1]}`));
+      });
+      yield* onWindows(
+        Effect.gen(function* () {
+          const context = yield* buildProxy(runtimeDir, {
+            engine: fakeEngine(undefined, enginePath),
+          });
+          const binding = yield* Context.get(context, DockerProxy).hold(knownThread, "session:a");
+          const socket = (yield* connect(binding!.environment))();
+          socket.write(session);
+          socket.end("typed");
+          expect(yield* heard(socket)).toMatch(/^HTTP\/1\.1 101 [^]*\r\n\r\nheard typed$/);
+        }),
+        cli,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("says why when there is no Docker CLI to carry it", () =>
+    onWindows(
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const context = yield* buildProxy(runtimeDir);
+        const binding = yield* Context.get(context, DockerProxy).hold(knownThread, "session:a");
+        const socket = (yield* connect(binding!.environment))();
+        socket.write(session);
+        expect(yield* heard(socket, (received) => received.endsWith("}"))).toContain("docker.exe");
+      }),
+      null,
+    ),
   );
 });

@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the proxy listens on Unix sockets, hashes names for their paths, resolves bind sources through symlinks and reads the machine's interfaces.
+// oxlint-disable effecttsgo/node-builtin-import -- the proxy serves raw sockets, hashes names for their paths, resolves bind sources through symlinks and reads the machine's interfaces.
 import {
   DOCKER_ACCESS_LIST_MAX,
   DOCKER_DELETION_PREVIEW_MAX,
@@ -75,17 +75,21 @@ import {
 import * as DockerApprovals from "./DockerApprovals.ts";
 import { DOCKER_APPROVAL_WAITING } from "./DockerApprovals.ts";
 import * as DockerBuildKit from "./DockerBuildKit.ts";
+import * as DockerDialStdio from "./DockerDialStdio.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
 import { dockerLogChunks } from "./DockerLogs.ts";
 import * as DockerPolicy from "./DockerPolicy.ts";
 import { compareDockerEntries } from "./DockerLanes.ts";
 import * as DockerResources from "./DockerResources.ts";
+import * as DockerThreadEndpoint from "./DockerThreadEndpoint.ts";
 import * as DockerVolumeFiles from "./DockerVolumeFiles.ts";
+import * as DockerWindowsPaths from "./DockerWindowsPaths.ts";
 import {
   errorResponse,
   ProxyConnection,
   requestFraming,
+  takesOver,
   withoutHeaders,
   type BodyFraming,
   type RequestHead,
@@ -124,6 +128,7 @@ export class DockerProxyBindError extends Schema.TaggedError<DockerProxyBindErro
 
 /** What a bound thread's processes get: the socket and the environment that points at it. */
 export interface DockerProxyBinding {
+  /** On Windows, where no file is the endpoint, its `tcp://127.0.0.1:<port>`. */
   readonly socketPath: string;
   readonly environment: Readonly<Record<string, string>>;
 }
@@ -176,8 +181,9 @@ export class DockerProxy extends Context.Service<
      * cancels the thread's held requests.
      */
     readonly unbind: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Where the thread's socket is or will be on Unix; Windows picks a port for each bind. */
     readonly socketPath: (threadId: ThreadId) => string;
-    /** The thread's socket while it is bound (and so its processes' `DOCKER_HOST`), else null. */
+    /** The thread's `DockerProxyBinding.socketPath` while it is bound, else null. */
     readonly boundSocket: (threadId: ThreadId) => string | null;
     /** Containers stopped because a bind source now leads outside: a seam for the thread notice. */
     readonly notices: Stream.Stream<DockerProxyNotice>;
@@ -369,6 +375,18 @@ export function dockerAgentEnvironment(
 }
 
 /**
+ * The same on Windows: the thread's loopback address and the key it lets in. No container can
+ * mount that, so Ryuk is off.
+ */
+export const dockerAgentWindowsEnvironment = (
+  endpoint: Pick<DockerThreadEndpoint.ThreadEndpoint, "address" | "credentials">,
+): Readonly<Record<string, string>> => ({
+  DOCKER_HOST: endpoint.address,
+  ...endpoint.credentials,
+  TESTCONTAINERS_RYUK_DISABLED: "true",
+});
+
+/**
  * Docker's reference grammar, in the familiar form `RepoTags` uses: `docker.io/` and `library/`
  * dropped, `:latest` when nothing else is named. Null for `--all-tags` (neither tag nor digest).
  */
@@ -446,7 +464,8 @@ const ENGINE_WAIT = Duration.seconds(10);
 const SUSPEND_CONCURRENCY = 4;
 /** Binding waits at most this long to learn the engine's product. */
 const BIND_ENGINE_WAIT = Duration.seconds(3);
-const BUILT_IN_NETWORKS = DockerPolicy.DOCKER_BUILT_IN_NETWORKS;
+const NO_DOCKER_CLI =
+  "Noli: attaching, exec and builds need docker.exe on this machine, and Noli found none in Docker's own folders or on its PATH.";
 /** Unread access isn't no access: whatever needs it is refused with this. */
 const ACCESS_UNREAD = "Noli: the Docker access records couldn't be read; try again.";
 /** Exec IDs a bound socket remembers, for the calls that follow their create. */
@@ -515,9 +534,7 @@ async function resolveNearest(path: string): Promise<string> {
 /** At most this many of a project's thread worktrees count as inside it for bind mounts. */
 const PROJECT_WORKTREES_MAX = 256;
 
-/** A resolved root that would allow every bind, or every bind from the user's home. */
-const isBroadRoot = (resolved: string, homes: ReadonlySet<string>) =>
-  resolved === "/" || homes.has(resolved);
+const { isBroadRoot } = DockerPolicy;
 
 /**
  * A recorded thread worktree as a bind root, resolved, or null unless it is a real directory at
@@ -541,7 +558,31 @@ export async function trustedWorktreeRoot(
   }
 }
 
-const resolveAll = async (paths: Iterable<string>) => {
+/** `trustedWorktreeRoot` on a Windows host, where a junction is the symlink to watch for. */
+export async function trustedWindowsWorktreeRoot(
+  path: string,
+  homes: ReadonlySet<string>,
+  files: DockerWindowsPaths.WindowsFiles,
+): Promise<string | null> {
+  const named = DockerWindowsPaths.windowsSource(path);
+  if (named.kind !== "folder") return null;
+  const { dirname, basename, join } = NodePath.win32;
+  try {
+    if (!(await files.lstat(named.path)).isDirectory()) return null;
+    const [resolved, parent] = await Promise.all([
+      DockerWindowsPaths.resolveWindowsFolder(named.path, files),
+      DockerWindowsPaths.resolveWindowsFolder(dirname(named.path), files),
+    ]);
+    if (resolved === null || parent === null || isBroadRoot(resolved, homes)) return null;
+    return DockerWindowsPaths.sameWindowsPath(resolved, join(parent, basename(named.path)))
+      ? resolved
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const resolveAll = async (paths: Iterable<string>): Promise<ReadonlyMap<string, string>> => {
   const unique = [...new Set(paths)];
   const resolved = await Promise.all(unique.map(resolveNearest));
   return new Map(unique.map((path, index) => [path, resolved[index]!] as const));
@@ -560,8 +601,7 @@ const describeOwner = (owner: DockerOwner | null): DockerOwner => owner ?? { kin
 interface BoundThread {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
-  readonly socketPath: string;
-  readonly server: NodeNet.Server;
+  readonly endpoint: DockerThreadEndpoint.ThreadEndpoint;
   readonly scope: Scope.Closeable;
   /** Provider sessions and terminals of the thread using the socket. */
   readonly holders: Set<string>;
@@ -651,10 +691,20 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
+  const windowsHost = platform === "win32";
+  const windowsFiles = yield* DockerWindowsPaths.WindowsFiles;
+  const findDockerCli = yield* DockerDialStdio.DockerCli;
+  /** Where each path leads; on Windows, only those Noli can be sure of. */
+  const resolvePaths = (paths: Iterable<string>) =>
+    windowsHost ? DockerWindowsPaths.resolveWindowsFolders(paths, windowsFiles) : resolveAll(paths);
   const homes: ReadonlySet<string> =
     home === ""
       ? new Set()
-      : new Set([NodePath.resolve(home), yield* Effect.promise(() => resolveNearest(home))]);
+      : new Set(
+          windowsHost
+            ? [home, ...(yield* Effect.promise(() => resolvePaths([home]))).values()]
+            : [NodePath.resolve(home), yield* Effect.promise(() => resolveNearest(home))],
+        );
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const buildkit = new DockerBuildKit.BuildKitState();
@@ -670,6 +720,12 @@ const make = Effect.gen(function* () {
   );
   const socketPath = (threadId: ThreadId) =>
     NodePath.join(socketDir, `${sha256(threadId).slice(0, SOCKET_THREAD_HASH)}.sock`);
+  // The threads' keys on Windows. Not in Temp, which Windows cleans while a session still runs.
+  const keysDir = NodePath.join(
+    env.LOCALAPPDATA || NodePath.join(home, "AppData", "Local"),
+    `noli-${sha256(environmentId).slice(0, SOCKET_DIR_HASH)}`,
+    "docker",
+  );
 
   let cached: { readonly key: string; readonly docker: DockerEngine.DockerConnection } | null =
     null;
@@ -726,6 +782,11 @@ const make = Effect.gen(function* () {
       discovered: env.XDG_RUNTIME_DIR ? [NodePath.join(env.XDG_RUNTIME_DIR, "docker.sock")] : [],
     });
   const engineSocketSet = async (engineSocket: string) => {
+    if (windowsHost) {
+      // Every pipe is refused by its name; these are the engine's sockets that are files.
+      const folders = DockerWindowsPaths.windowsEngineFolders(home, env.LOCALAPPDATA);
+      return new Set([...folders, ...(await resolvePaths(folders)).values()]);
+    }
     const written = engineSockets(engineSocket);
     const resolved = await resolveAll(written);
     return new Set(
@@ -782,6 +843,9 @@ const make = Effect.gen(function* () {
           };
     return resolved.id === "" ? null : resolved;
   };
+
+  const isBuiltIn = (network: Resolved) =>
+    DockerPolicy.isBuiltInNetwork(network.name, text(network.json.Driver));
 
   /** What a name, ID or ID prefix names now, or null when nothing does. */
   const resolve = Effect.fnUntraced(function* (
@@ -878,7 +942,7 @@ const make = Effect.gen(function* () {
       return { refusal: answer.message } as const;
     }
     // A socket request passes only while its socket is still bound; an MCP call has none.
-    if ("server" in session.bound && bound.get(threadId) !== session.bound) {
+    if ("endpoint" in session.bound && bound.get(threadId) !== session.bound) {
       return {
         refusal: `Noli: the thread's Docker socket closed before ${input.detail.operation}.`,
       } as const;
@@ -1230,6 +1294,16 @@ const make = Effect.gen(function* () {
     return { verdict: decided.verdict, approved: decided.approved } as const;
   });
 
+  /** Docker's CLI, looked for until it is found; only a Windows host needs it. */
+  let dockerCli: string | null = null;
+  const canTakeOver = Effect.suspend(() =>
+    !windowsHost || dockerCli !== null
+      ? Effect.succeed(true)
+      : Effect.promise(() => findDockerCli(env)).pipe(
+          Effect.map((found) => (dockerCli = found) !== null),
+        ),
+  );
+
   const forward = (
     conn: ProxyConnection,
     request: Request,
@@ -1258,15 +1332,26 @@ const make = Effect.gen(function* () {
   const outcomeOf = (result: { readonly finished: boolean }): Outcome =>
     result.finished ? "done" : "next";
   const pass = (conn: ProxyConnection, request: Request, mode?: ResponseMode) =>
-    forward(conn, request, mode === undefined ? {} : { mode }).pipe(Effect.map(outcomeOf));
+    passTo(conn, request, undefined, mode);
   /** The call's path with the checked resource's ID for the name or prefix the client sent. */
   const pathTo = (request: Request, kind: "containers" | "networks", id: string) =>
     request.path.replace(new RegExp(`^/${kind}/[^/]+`), `/${kind}/${encodeURIComponent(id)}`);
   /** Passes a call to the resource as checked, by ID: its name could name another by now. */
-  const passTo = (conn: ProxyConnection, request: Request, path: string, mode?: ResponseMode) =>
-    forward(conn, request, mode === undefined ? { path } : { path, mode }).pipe(
-      Effect.map(outcomeOf),
-    );
+  const passTo = Effect.fnUntraced(function* (
+    conn: ProxyConnection,
+    request: Request,
+    path: string | undefined,
+    mode?: ResponseMode,
+  ) {
+    if (mode !== undefined && takesOver(mode) && !(yield* canTakeOver)) {
+      return yield* respond(conn, request, 502, NO_DOCKER_CLI);
+    }
+    const result = yield* forward(conn, request, {
+      ...(path === undefined ? {} : { path }),
+      ...(mode === undefined ? {} : { mode }),
+    });
+    return outcomeOf(result);
+  });
   /** Docker's own 404, answered here: the name passed on could name something new by then. */
   const noSuch = (conn: ProxyConnection, request: Request, message: string) =>
     respond(conn, request, 404, message);
@@ -1410,6 +1495,11 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const worktreeRoot = (path: string) =>
+    windowsHost
+      ? trustedWindowsWorktreeRoot(path, homes, windowsFiles)
+      : trustedWorktreeRoot(path, homes);
+
   /**
    * Every worktree Noli made for the project's threads is inside it, not only this thread's.
    * Noli's own record, not git's: anything that can write `.git` could add a root there.
@@ -1419,11 +1509,9 @@ const make = Effect.gen(function* () {
       .getThreadWorktreePaths({ project: { projectId, limit: PROJECT_WORKTREES_MAX } })
       .pipe(
         Effect.flatMap((rows) =>
-          Effect.forEach(
-            rows,
-            (row) => Effect.promise(() => trustedWorktreeRoot(row.worktreePath, homes)),
-            { concurrency: 16 },
-          ),
+          Effect.forEach(rows, (row) => Effect.promise(() => worktreeRoot(row.worktreePath)), {
+            concurrency: 16,
+          }),
         ),
         Effect.map((roots) => roots.filter((root): root is string => root !== null)),
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
@@ -1438,25 +1526,40 @@ const make = Effect.gen(function* () {
   ) {
     const { rules, projectId, worktree, derived, granted } = yield* ownerRoots(owner);
     const explicit = [...granted, ...extraRoots];
-    const ownSocket = owner.threadId === null ? "" : socketPath(owner.threadId);
+    const ownSocket = owner.threadId === null || windowsHost ? "" : socketPath(owner.threadId);
     // Resolved like the sources: on a Mac the socket's `/var/folders` is `/private/var/folders`.
     // The thread's worktree is checked like its siblings'; the project root is the user's choice
     // and may be a symlink.
     const [paths, ownWorktree] = yield* Effect.promise(() =>
       Promise.all([
-        resolveAll([...sources, ...derived, ...explicit, ...(ownSocket === "" ? [] : [ownSocket])]),
-        worktree === null ? null : trustedWorktreeRoot(worktree, homes),
+        resolvePaths([
+          ...sources,
+          ...derived,
+          ...explicit,
+          ...(ownSocket === "" ? [] : [ownSocket]),
+        ]),
+        worktree === null ? null : worktreeRoot(worktree),
       ]),
     );
     const resolvedOf = (path: string) => paths.get(path) ?? path;
+    // On Windows one Noli can't be sure of is no root.
+    const isRoot = (path: string) => !windowsHost || paths.has(path);
+    const asWritten = (root: string, resolved: string) =>
+      windowsHost
+        ? DockerWindowsPaths.sameWindowsPath(NodePath.win32.normalize(root), resolved)
+        : resolved === NodePath.resolve(root);
     // A symlink can carry a root onto `/` or home; only a granted root written as one stays one.
     const roots = [
       ...(ownWorktree === null ? [] : [ownWorktree]),
-      ...derived.map(resolvedOf).filter((root) => !isBroadRoot(root, homes)),
+      ...derived
+        .filter(isRoot)
+        .map(resolvedOf)
+        .filter((root) => !isBroadRoot(root, homes)),
       ...explicit
+        .filter(isRoot)
         .filter((root) => {
           const resolved = resolvedOf(root);
-          return !isBroadRoot(resolved, homes) || resolved === NodePath.resolve(root);
+          return !isBroadRoot(resolved, homes) || asWritten(root, resolved);
         })
         .map(resolvedOf),
     ];
@@ -1479,8 +1582,11 @@ const make = Effect.gen(function* () {
         engineSockets: sockets,
         resolvedPaths: paths,
         reachable: addresses.reachable,
+        windowsHost,
       } satisfies DockerPolicy.DockerPolicyContext,
-      ipv6Loopback: addresses.ipv6Loopback,
+      // Whether Docker Desktop on Windows takes `::1` is unproven, and one it refused would fail
+      // every published port.
+      ipv6Loopback: addresses.ipv6Loopback && !windowsHost,
     };
   });
 
@@ -1489,6 +1595,11 @@ const make = Effect.gen(function* () {
       { threadId: session.bound.threadId, projectId: session.bound.projectId },
       session.engineSocket,
       sources,
+    ).pipe(
+      Effect.map((policy) => ({
+        ...policy,
+        context: { ...policy.context, windowsContainers: session.docker.windowsContainers },
+      })),
     );
 
   /**
@@ -1506,7 +1617,7 @@ const make = Effect.gen(function* () {
     },
     engineSocket: string,
   ) {
-    const sources = DockerPolicy.dockerContainerBindSources(containerJson);
+    const sources = DockerPolicy.dockerContainerBindSources(containerJson, windowsHost);
     if (sources.length === 0) return [];
     const { context } = yield* contextFor(check, engineSocket, sources, check.bindRoots);
     return DockerPolicy.recheckBinds(sources, context);
@@ -1664,17 +1775,20 @@ const make = Effect.gen(function* () {
     view: DockerInventory.DockerInventoryView,
     json: Json,
   ) => {
-    const facts = DockerPolicy.dockerCreateFacts({ HostConfig: record(json.HostConfig) });
+    const facts = DockerPolicy.dockerCreateFacts(
+      { HostConfig: record(json.HostConfig) },
+      windowsHost,
+    );
     return (
       facts.restarts &&
-      (DockerPolicy.dockerContainerBindSources(json).length > 0 ||
+      (DockerPolicy.dockerContainerBindSources(json, windowsHost).length > 0 ||
         yoursUsed(rows, view, json).length > 0)
     );
   };
   /** A rebuilt service is yours: only its bind mounts are checked, as on a check-only row. */
   const replacementStartChecked = (json: Json) =>
-    DockerPolicy.dockerCreateFacts({ HostConfig: record(json.HostConfig) }).restarts &&
-    DockerPolicy.dockerContainerBindSources(json).length > 0;
+    DockerPolicy.dockerCreateFacts({ HostConfig: record(json.HostConfig) }, windowsHost).restarts &&
+    DockerPolicy.dockerContainerBindSources(json, windowsHost).length > 0;
 
   /** What each item's config breaks under the owner's policy, read from Docker now. */
   const describeBreaks = Effect.fnUntraced(function* (
@@ -1698,9 +1812,12 @@ const make = Effect.gen(function* () {
         );
         const json = record(answer.body);
         if (answer.status === 200 && item.kind === "container") {
-          const sources = DockerPolicy.dockerContainerBindSources(json);
+          const sources = DockerPolicy.dockerContainerBindSources(json, windowsHost);
           const { context } = yield* contextFor(owner, engineSocket, sources);
-          breaks = DockerPolicy.dockerContainerBreaks(json, context);
+          breaks = DockerPolicy.dockerContainerBreaks(json, {
+            ...context,
+            windowsContainers: docker.windowsContainers,
+          });
         } else if (answer.status === 200) {
           breaks = DockerPolicy.dockerVolumeBreaks(json, (yield* ownerRoots(owner)).rules);
         }
@@ -1741,7 +1858,7 @@ const make = Effect.gen(function* () {
         };
       }
       if (kind === "network") {
-        if (BUILT_IN_NETWORKS.has(text(json.Name))) return item;
+        if (DockerPolicy.isBuiltInNetwork(text(json.Name), text(json.Driver))) return item;
         return inScope(session, rowOf(session, "network", text(json.Id))?.owner) ||
           accessRowOf(session, "network", text(json.Id)) !== undefined
           ? item
@@ -1801,7 +1918,7 @@ const make = Effect.gen(function* () {
         return (
           inScope(session, rowOf(session, "network", id)?.owner) ||
           accessRowOf(session, "network", id) !== undefined ||
-          (BUILT_IN_NETWORKS.has(text(attributes.name)) &&
+          (DockerPolicy.isBuiltInNetwork(text(attributes.name), text(attributes.type)) &&
             containerInScope(text(attributes.container)))
         );
       case "volume":
@@ -1920,7 +2037,7 @@ const make = Effect.gen(function* () {
     const names = new Map<string, string>();
     for (const ref of refs) {
       const found = yield* lookup(session, "network", ref);
-      if (found !== null && BUILT_IN_NETWORKS.has(found.name)) names.set(ref, found.name);
+      if (found !== null && isBuiltIn(found)) names.set(ref, found.name);
     }
     return names;
   });
@@ -2064,12 +2181,14 @@ const make = Effect.gen(function* () {
     if ("refused" in read) return read.refused;
     const builtIn = yield* builtInNetworkNames(session, DockerPolicy.dockerNetworkRefs(read.body));
     const body = record(DockerPolicy.dockerNetworksByName(read.body, builtIn));
-    const facts = DockerPolicy.dockerCreateFacts(body);
+    const facts = DockerPolicy.dockerCreateFacts(body, windowsHost);
     const label = name === "" ? `a container from ${text(body.Image)}` : `container ${name}`;
     let ipv6Loopback = false;
+    let checkedPaths: ReadonlyMap<string, string> = new Map();
     const evaluate = policyContext(session, facts.binds).pipe(
       Effect.map((policy) => {
         ipv6Loopback = policy.ipv6Loopback;
+        checkedPaths = policy.context.resolvedPaths;
         return DockerPolicy.evaluateContainerCreate(body, policy.context);
       }),
     );
@@ -2116,7 +2235,7 @@ const make = Effect.gen(function* () {
       for (const ref of facts.networks) {
         const found = yield* lookup(session, "network", ref);
         if (found === null) return { notFound: `network ${ref} not found` } as const;
-        if (BUILT_IN_NETWORKS.has(found.name)) continue;
+        if (isBuiltIn(found)) continue;
         const refusal = check("network", found);
         if (refusal !== null) return { refusal } as const;
       }
@@ -2192,13 +2311,21 @@ const make = Effect.gen(function* () {
       }
     }
 
-    const rewritten = record(DockerPolicy.bindPortsToLoopback(body, ipv6Loopback));
+    const rewritten = record(
+      // Windows containers can't; the rules have asked about each of those ports instead.
+      session.docker.windowsContainers
+        ? body
+        : DockerPolicy.bindPortsToLoopback(body, ipv6Loopback),
+    );
+    const bound = windowsHost
+      ? DockerWindowsPaths.windowsBindsAsChecked(rewritten, checkedPaths)
+      : rewritten;
     // A rebuilt service stays yours, so it carries no Noli labels.
     const outgoing =
       replacing === null
-        ? { ...rewritten, Labels: stampLabels(session, rewritten.Labels) }
+        ? { ...bound, Labels: stampLabels(session, rewritten.Labels) }
         : {
-            ...rewritten,
+            ...bound,
             Labels: Object.fromEntries(
               Object.entries(record(rewritten.Labels)).filter(([key]) => !NOLI_LABEL.test(key)),
             ),
@@ -2613,11 +2740,7 @@ const make = Effect.gen(function* () {
           : `network ${joins.ref} not found`,
       );
     }
-    if (
-      joins !== null &&
-      joined !== null &&
-      !(joins.kind === "network" && BUILT_IN_NETWORKS.has(joined.name))
-    ) {
+    if (joins !== null && joined !== null && !(joins.kind === "network" && isBuiltIn(joined))) {
       const standing = standingOf(session, joins.kind, joined);
       if (standing.kind === "other") {
         return yield* refuse(
@@ -3257,7 +3380,7 @@ const make = Effect.gen(function* () {
       kind === "network"
         ? passTo(conn, request, pathTo(request, "networks", found.id))
         : pass(conn, request);
-    if (kind === "network" && BUILT_IN_NETWORKS.has(found.name)) {
+    if (kind === "network" && isBuiltIn(found)) {
       return write
         ? yield* refuse(conn, request, notOwned(`network ${found.name}`, null))
         : yield* pass(conn, request);
@@ -3302,7 +3425,7 @@ const make = Effect.gen(function* () {
     const connecting = request.path.endsWith("/connect");
     const network = yield* lookup(session, "network", ref);
     if (network === null) return yield* noSuch(conn, request, `network ${ref} not found`);
-    if (!BUILT_IN_NETWORKS.has(network.name)) {
+    if (!isBuiltIn(network)) {
       const standing = standingOf(session, "network", network);
       if (standing.kind === "other") {
         return yield* refuse(conn, request, notOwned(`network ${network.name}`, standing.owner));
@@ -3810,7 +3933,16 @@ const make = Effect.gen(function* () {
     socket: NodeNet.Socket,
     engineSocket: string,
   ) {
-    const conn = new ProxyConnection(socket, engineSocket);
+    const conn = new ProxyConnection(
+      socket,
+      engineSocket,
+      windowsHost
+        ? (path) => {
+            if (dockerCli === null) throw new Error("No Docker CLI to reach the engine through.");
+            return DockerDialStdio.dialStdio(dockerCli, env, path);
+          }
+        : null,
+    );
     yield* Effect.gen(function* () {
       for (;;) {
         const head = yield* Effect.tryPromise({
@@ -3850,38 +3982,30 @@ const make = Effect.gen(function* () {
   };
 
   const close = Effect.fn("DockerProxy.close")(function* (thread: BoundThread) {
-    // Open connections are interrupted below, so the server's close doesn't wait on them.
-    thread.server.close();
+    // Open connections are interrupted below, so the endpoint's close doesn't wait on them.
+    yield* thread.endpoint.close;
     yield* Fiber.interruptAll([...thread.fibers]);
     yield* Scope.close(thread.scope, Exit.void);
-    yield* Effect.promise(() =>
-      NodeFSP.rm(thread.socketPath, { force: true }).catch(() => undefined),
-    );
   });
 
-  const listen = (path: string, thread: Omit<BoundThread, "server">) =>
-    Effect.tryPromise({
-      try: async () => {
-        await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true, mode: 0o700 });
-        await NodeFSP.chmod(NodePath.dirname(NodePath.dirname(path)), 0o700);
-        await NodeFSP.chmod(NodePath.dirname(path), 0o700);
-        await NodeFSP.rm(path, { force: true });
-        const server = NodeNet.createServer({ allowHalfOpen: true });
-        const whole = { ...thread, server } as BoundThread;
-        server.on("connection", accept(whole));
-        await new Promise<void>((resolve, reject) => {
-          server.once("error", reject);
-          server.listen(path, () => {
-            server.off("error", reject);
-            resolve();
-          });
-        });
-        server.on("error", () => undefined);
-        await NodeFSP.chmod(path, 0o600);
-        return whole;
-      },
-      catch: (cause) => new DockerProxyBindError({ threadId: thread.threadId, cause }),
-    });
+  const listen = Effect.fnUntraced(function* (thread: Omit<BoundThread, "endpoint">) {
+    const { threadId } = thread;
+    // Nobody can connect before the endpoint is open, and it is set by then.
+    const whole: { -readonly [Key in keyof BoundThread]: BoundThread[Key] } = {
+      ...thread,
+      endpoint: { address: "", credentials: {}, close: Effect.void },
+    };
+    const accepting = accept(whole);
+    whole.endpoint = yield* (
+      windowsHost
+        ? DockerThreadEndpoint.openLoopbackEndpoint(
+            NodePath.join(keysDir, sha256(threadId).slice(0, SOCKET_THREAD_HASH)),
+            accepting,
+          )
+        : DockerThreadEndpoint.openUnixEndpoint(socketPath(threadId), accepting)
+    ).pipe(Effect.mapError((cause) => new DockerProxyBindError({ threadId, cause })));
+    return whole as BoundThread;
+  });
 
   /** The engine as soon as it is listed, or as it stands after a short wait. */
   const engineNow = Effect.scoped(
@@ -3895,14 +4019,12 @@ const make = Effect.gen(function* () {
   );
 
   const open = Effect.fnUntraced(function* (threadId: ThreadId, projectId: ProjectId) {
-    const path = socketPath(threadId);
     const scope = yield* Scope.make();
     // The engine is watched while any socket is bound.
     yield* inventory.acquire.pipe(Scope.provide(scope));
-    return yield* listen(path, {
+    return yield* listen({
       threadId,
       projectId,
-      socketPath: path,
       scope,
       holders: new Set(),
       fibers: new Set(),
@@ -3919,6 +4041,22 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => true),
   );
 
+  let keysClaimed = false;
+  /** The folder the threads' keys go in is this user's alone; without that no thread gets one. */
+  const claimKeys = Effect.suspend(() =>
+    keysClaimed
+      ? Effect.succeed(true)
+      : DockerThreadEndpoint.claimEndpointFolder(keysDir).pipe(
+          Effect.map(() => (keysClaimed = true)),
+          Effect.catch((cause) =>
+            Effect.logWarning(
+              "Could not make the folder for Docker keys private, so no thread gets Docker.",
+              cause,
+            ).pipe(Effect.as(false)),
+          ),
+        ),
+  );
+
   const hold = Effect.fn("DockerProxy.hold")(function* (threadId: ThreadId, holder: string) {
     if (!(yield* socketsOn)) return null;
     // Waited for outside the lock, so one slow engine doesn't hold up other threads' sessions.
@@ -3929,7 +4067,9 @@ const make = Effect.gen(function* () {
     const thread = yield* threadRoots(threadId);
     // Terminals that belong to no thread (sign-in terminals) get no socket.
     if (thread === null) return null;
-    const path = yield* binding
+    // Outside the lock too: it runs Windows' own tools.
+    if (windowsHost && !(yield* claimKeys)) return null;
+    const endpoint = yield* binding
       .withPermit(
         Effect.gen(function* () {
           // Read again under the lock: turning the setting off unbinds under it.
@@ -3937,24 +4077,28 @@ const make = Effect.gen(function* () {
           const opened = bound.get(threadId) ?? (yield* open(threadId, thread.projectId));
           bound.set(threadId, opened);
           opened.holders.add(holder);
-          return opened.socketPath;
+          return opened.endpoint;
         }),
       )
       .pipe(
         Effect.catchTags({
           DockerProxyBindError: (error) =>
             Effect.logWarning("Could not open a thread's Docker socket.", error).pipe(
+              // The next hold makes the folder again, in case it was removed.
+              Effect.tap(() => Effect.sync(() => (keysClaimed = false))),
               Effect.as(null),
             ),
         }),
       );
-    if (path === null) return null;
+    if (endpoint === null) return null;
     return {
-      socketPath: path,
-      environment: dockerAgentEnvironment(
-        engineStatus?.status === "connected" ? engineStatus.engine.product : "unknown",
-        path,
-      ),
+      socketPath: endpoint.address,
+      environment: windowsHost
+        ? dockerAgentWindowsEnvironment(endpoint)
+        : dockerAgentEnvironment(
+            engineStatus?.status === "connected" ? engineStatus.engine.product : "unknown",
+            endpoint.address,
+          ),
     } satisfies DockerProxyBinding;
   });
 
@@ -4896,7 +5040,7 @@ const make = Effect.gen(function* () {
     if (
       actor.kind === "agent" &&
       target.kind !== "image" &&
-      !(target.kind === "network" && BUILT_IN_NETWORKS.has(found.name))
+      !(target.kind === "network" && isBuiltIn(found))
     ) {
       yield* agentRead(standpointOf(state, actor), target.kind, found);
     }
@@ -5034,7 +5178,7 @@ const make = Effect.gen(function* () {
       return `Removed ${label}.`;
     }
     if (who !== null) {
-      if (target.kind === "network" && BUILT_IN_NETWORKS.has(found.name)) {
+      if (target.kind === "network" && isBuiltIn(found)) {
         return yield* new DockerNotOwned({ resource: label, owner: { kind: "user" } });
       }
       const standing = standingOf(who, target.kind, found);
@@ -5433,7 +5577,7 @@ const make = Effect.gen(function* () {
     release: releaseHolder,
     unbind,
     socketPath,
-    boundSocket: (threadId) => bound.get(threadId)?.socketPath ?? null,
+    boundSocket: (threadId) => bound.get(threadId)?.endpoint.address ?? null,
     notices: Stream.fromPubSub(notices),
     previewAdopt,
     adopt,
