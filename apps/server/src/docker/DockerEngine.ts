@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Docker answers HTTP over a Unix socket, which needs node:http; a context name is hashed and discovery joins paths synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- Docker answers HTTP over a Unix socket or a Windows pipe, which needs node:http; a context name is hashed and discovery joins paths synchronously.
 import {
   DOCKER_ENDPOINT_CANDIDATES_MAX,
   DockerEngineId,
@@ -17,11 +17,13 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 
 /** The newest API whose shapes Noli reads; an older daemon is spoken to in its own version. */
 const DOCKER_CLIENT_API_VERSION = "1.47";
 const REQUEST_TIMEOUT_MS = 30_000;
+const PIPE_PROBE_TIMEOUT_MS = 2_000;
 /**
  * Bodies are parsed on the event loop, at about 4 ms per MiB. A heavy daemon's largest (disk use,
  * ~1,000 resources) is 1.5 MiB; past this one (~3,000 containers) the engine shows unavailable.
@@ -43,6 +45,8 @@ export interface DockerConnection {
   readonly machine: { readonly cpus: number; readonly memoryBytes: number };
   /** `/info` lists the rootless security option. */
   readonly rootless: boolean;
+  /** `/info` says it runs Windows containers. */
+  readonly windowsContainers: boolean;
   /** A JSON read; a status of 300 or more fails with `DockerRequestError`. */
   readonly get: (
     operation: string,
@@ -152,6 +156,41 @@ export function dockerEndpointCandidates(input: {
   return all.filter(({ socketPath }) => !seen.has(socketPath) && seen.add(socketPath));
 }
 
+const WINDOWS_PIPES = ["docker_engine", "dockerDesktopLinuxEngine", "dockerDesktopWindowsEngine"];
+
+/** This machine's pipe a `npipe:` host names; one on another machine is no local engine. */
+export function windowsPipePath(host: string | undefined): string | null {
+  const match = /^npipe:(?:\/\/)?[\\/]{2}\.[\\/]pipe[\\/]([^\\/:*?"<>|]+)$/i.exec(
+    host?.trim() ?? "",
+  );
+  return match === null ? null : `\\\\.\\pipe\\${match[1]}`;
+}
+
+/** A pipe path reaches other machines too (`\\\\server\\pipe\\…`), and Docker is never a remote route. */
+const isLocalPipe = (path: string) => /^\\\\\.\\pipe\\[^\\/]+$/i.test(path);
+
+/** The same places on Windows, where engines listen on named pipes; Docker Desktop has its own. */
+export function dockerPipeCandidates(input: {
+  readonly dockerHost: string | undefined;
+  readonly contextHost: string | undefined;
+}): ReadonlyArray<DockerEndpoint> {
+  const env = windowsPipePath(input.dockerHost);
+  const context = windowsPipePath(input.contextHost);
+  const all: Array<DockerEndpoint> = [
+    ...(env === null ? [] : [{ socketPath: env, source: "env" as const }]),
+    ...(context === null ? [] : [{ socketPath: context, source: "context" as const }]),
+    ...WINDOWS_PIPES.map((name) => ({
+      socketPath: `\\\\.\\pipe\\${name}`,
+      source: "known" as const,
+    })),
+  ];
+  const seen = new Set<string>();
+  return all.filter(({ socketPath }) => {
+    const name = socketPath.toLowerCase();
+    return !seen.has(name) && seen.add(name);
+  });
+}
+
 /** The setting wins even when its socket is missing, so a chosen engine never silently changes. */
 export function selectDockerEndpoint(
   setting: string,
@@ -168,13 +207,13 @@ export function selectDockerEndpoint(
   return found[0] ?? null;
 }
 
-/** Docker Desktop is identified only on a Mac; on Linux it is untested, so unknown. */
+/** Docker Desktop is identified on a Mac and on Windows; on Linux it is untested, so unknown. */
 export function dockerEngineProduct(
   info: { readonly operatingSystem: string; readonly name: string; readonly osType: string },
   hostPlatform: NodeJS.Platform,
 ): DockerEngineProduct {
   if (info.operatingSystem === "Docker Desktop") {
-    return hostPlatform === "darwin" ? "desktop" : "unknown";
+    return hostPlatform === "linux" ? "unknown" : "desktop";
   }
   if (info.operatingSystem === "OrbStack") return "orbstack";
   if (info.name === "colima" || info.name.startsWith("colima-")) return "colima";
@@ -260,6 +299,20 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  /** Something listens on the pipe, even if it lets this user no further. */
+  const isPipe = (path: string) =>
+    Effect.callback<boolean>((resume) => {
+      const probe = NodeNet.connect({ path, timeout: PIPE_PROBE_TIMEOUT_MS });
+      const settle = (present: boolean) => {
+        probe.destroy();
+        resume(Effect.succeed(present));
+      };
+      probe.once("connect", () => settle(true));
+      probe.once("timeout", () => settle(true));
+      probe.once("error", (error: NodeJS.ErrnoException) => settle(error.code !== "ENOENT"));
+      return Effect.sync(() => probe.destroy());
+    });
+
   /** The current context's Docker endpoint, as the CLI resolves it. */
   const contextHost = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv, home: string) {
     const configDir = env.DOCKER_CONFIG?.trim() || NodePath.join(home, ".docker");
@@ -275,19 +328,18 @@ const make = Effect.gen(function* () {
   });
 
   const discover = Effect.fn("DockerEngine.discover")(function* (setting: string) {
-    // Not served on Windows, whatever engine a shared setting names.
-    if (yield* HostProcess.isWindows) return { candidates: [], selected: null };
+    const windows = yield* HostProcess.isWindows;
     const env = yield* HostProcess.Environment;
     const home = yield* HostProcess.HomeDirectory;
-    const all = dockerEndpointCandidates({
-      dockerHost: env.DOCKER_HOST,
-      contextHost: yield* contextHost(env, home),
-      home,
-      xdgRuntimeDir: env.XDG_RUNTIME_DIR,
-    });
-    const present = yield* Effect.forEach(all, ({ socketPath }) => isSocket(socketPath), {
-      concurrency: "unbounded",
-    });
+    const named = { dockerHost: env.DOCKER_HOST, contextHost: yield* contextHost(env, home) };
+    const all = windows
+      ? dockerPipeCandidates(named)
+      : dockerEndpointCandidates({ ...named, home, xdgRuntimeDir: env.XDG_RUNTIME_DIR });
+    const present = yield* Effect.forEach(
+      all,
+      ({ socketPath }) => (windows ? isPipe(socketPath) : isSocket(socketPath)),
+      { concurrency: "unbounded" },
+    );
     const candidates = all
       .filter((_, index) => present[index])
       .slice(0, DOCKER_ENDPOINT_CANDIDATES_MAX);
@@ -472,6 +524,9 @@ const make = Effect.gen(function* () {
 
   const connect = Effect.fn("DockerEngine.connect")(function* (endpoint: DockerEndpoint) {
     const { socketPath } = endpoint;
+    if ((yield* HostProcess.isWindows) && !isLocalPipe(socketPath)) {
+      return yield* new DockerEngineUnavailable({ endpoint: socketPath });
+    }
     const version = record(yield* request(socketPath, "version", "/version"));
     const apiVersion = negotiateApiVersion({
       apiVersion: text(version.ApiVersion),
@@ -504,6 +559,7 @@ const make = Effect.gen(function* () {
       rootless: (Array.isArray(info.SecurityOptions) ? info.SecurityOptions : []).some((option) =>
         text(option).includes("name=rootless"),
       ),
+      windowsContainers: text(info.OSType) === "windows",
       get: (operation, path) => request(socketPath, operation, `${prefix}${path}`),
       send: (operation, method, path, body) =>
         exchange(socketPath, method, `${prefix}${path}`, body).pipe(

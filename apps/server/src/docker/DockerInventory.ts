@@ -38,6 +38,7 @@ import {
   type DockerWorktree,
 } from "./DockerAccess.ts";
 import * as DockerEngine from "./DockerEngine.ts";
+import { isBuiltInNetwork } from "./DockerPolicy.ts";
 import * as DockerResources from "./DockerResources.ts";
 
 /** One resource on the engine as the inventory holds it; `rev` is the revision it last changed in. */
@@ -69,6 +70,8 @@ export interface DockerEntry {
   /** Images: their tags, so a tag that moves can find the image it left. */
   readonly tags?: ReadonlyArray<string>;
   readonly networks?: ReadonlyArray<string>;
+  /** Networks: one the engine comes with, which can be neither given to a thread nor removed. */
+  readonly builtIn?: true;
   readonly mounts?: ReadonlyArray<string>;
   readonly ports?: ReadonlyArray<string>;
   readonly compose?: { readonly project: string; readonly service: string };
@@ -347,6 +350,7 @@ function networkEntry(value: unknown, classify: Classify): DockerEntryListed | n
     id,
     name: clip(text(json.Name)),
     createdAtMs: timeMs(json.Created),
+    ...(isBuiltInNetwork(text(json.Name), text(json.Driver)) ? { builtIn: true } : {}),
     ...classify(labels),
     ...composeOf(labels),
     ...inferenceOf(labels),

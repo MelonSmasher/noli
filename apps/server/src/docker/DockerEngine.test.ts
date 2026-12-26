@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   dockerEndpointCandidates,
   dockerEngineProduct,
+  dockerPipeCandidates,
   negotiateApiVersion,
   selectDockerEndpoint,
 } from "./DockerEngine.ts";
@@ -33,6 +34,26 @@ describe("Docker engine discovery", () => {
       xdgRuntimeDir: undefined,
     });
     expect(remote.map(({ source }) => source)).toEqual(["known", "known", "known", "known"]);
+  });
+
+  it("looks for this machine's named pipes on Windows, and no other machine's", () => {
+    const pipe = (name: string) => `\\\\.\\pipe\\${name}`;
+    expect(
+      dockerPipeCandidates({
+        dockerHost: "npipe:////./pipe/podman",
+        contextHost: "npipe:////./pipe/DockerDesktopLinuxEngine",
+      }),
+    ).toEqual([
+      { socketPath: pipe("podman"), source: "env" },
+      { socketPath: pipe("DockerDesktopLinuxEngine"), source: "context" },
+      { socketPath: pipe("docker_engine"), source: "known" },
+      { socketPath: pipe("dockerDesktopWindowsEngine"), source: "known" },
+    ]);
+    const remote = dockerPipeCandidates({
+      dockerHost: "npipe:////builder/pipe/docker_engine",
+      contextHost: "tcp://127.0.0.1:2375",
+    });
+    expect(remote.map(({ source }) => source)).toEqual(["known", "known", "known"]);
   });
 
   it("uses the setting even when its socket is missing, and otherwise the first found", () => {
