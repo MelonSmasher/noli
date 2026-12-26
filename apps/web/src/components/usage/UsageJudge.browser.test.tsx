@@ -10,7 +10,8 @@ import {
 import { expect, it } from "vite-plus/test";
 
 import { render } from "../../../test/render";
-import { judgeSourceName, UsageJudge } from "./UsageJudge";
+import { judgeRows } from "./judgeSources";
+import { UsageJudge } from "./UsageJudge";
 
 const instanceId = ProviderInstanceId.make("account-0001");
 const source = (overrides: Partial<UsageJudgeSource> = {}): UsageJudgeSource => ({
@@ -31,16 +32,44 @@ const source = (overrides: Partial<UsageJudgeSource> = {}): UsageJudgeSource => 
   ...overrides,
 });
 
-it("names a source by its account label, else its harness, else its model", () => {
+it("adds an account's calls up over machines, waiting as long as its average call", () => {
+  const laptop = EnvironmentId.make("laptop");
+  const server = EnvironmentId.make("server");
   const claude = ProviderDriverKind.make("claudeAgent");
-  expect(judgeSourceName(source(), [{ instanceId, driver: claude, displayName: "Work" }])).toBe(
-    "Work · claude-haiku-4-5",
+  const answered = source({
+    calls: 1,
+    outcomes: { opinion: 0, late: 0, failed: 0, unreadable: 1 },
+    averageLatencyMs: 100,
+    callsWithTokens: 1,
+    tokens: {
+      uncachedInputTokens: 5,
+      cachedInputTokens: 4,
+      cacheCreationTokens: 3,
+      outputTokens: 2,
+      reasoningTokens: 1,
+    },
+  });
+  const rows = judgeRows(
+    [
+      { environmentId: laptop, summary: { judge: [source()] } },
+      { environmentId: server, summary: { judge: [answered, source({ model: "gpt-6" })] } },
+    ],
+    new Map([[server, [{ instanceId, driver: claude, displayName: "Work" }]]]),
   );
-  expect(judgeSourceName(source(), [{ instanceId, driver: claude }])).toBe(
-    "Claude · claude-haiku-4-5",
-  );
-  expect(judgeSourceName(source(), [])).toBe("claude-haiku-4-5");
-  expect(judgeSourceName(source({ model: undefined }), [])).toBeUndefined();
+  expect(rows).toMatchObject([
+    {
+      account: "Work",
+      driver: claude,
+      model: "claude-haiku-4-5",
+      calls: 4,
+      answered: 2,
+      late: 1,
+      failed: 1,
+      averageLatencyMs: 1630,
+      tokens: 14,
+    },
+    { account: "Work", model: "gpt-6", calls: 3, tokens: null },
+  ]);
 });
 
 it("shows the average wait in seconds and leaves missing tokens blank", async () => {
@@ -50,7 +79,7 @@ it("shows the average wait in seconds and leaves missing tokens blank", async ()
     { router: false },
   );
   await expect.element(screen.getByText("2.1 s")).toBeVisible();
-  await expect.element(screen.getByText("claude-haiku-4-5")).toBeVisible();
+  await expect.element(screen.getByText("Claude Haiku 4.5")).toBeVisible();
   const cells = screen.container.querySelectorAll("tbody td");
   expect(cells[cells.length - 1]?.textContent).toBe("");
 });

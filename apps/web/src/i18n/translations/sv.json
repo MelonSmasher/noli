@@ -20913,13 +20913,27 @@
   "0f375045e2ae8db7": "Plan / mån",
   "cbe588a87da9d97f": "Planvärde",
   "b1d68b370c5682b7": "Alla planer",
+  "d53db4197c39fd49": [
+    [
+      "n",
+      "plural",
+      {
+        "one": [["count"], " dator"],
+        "other": [["count"], " datorer"]
+      }
+    ]
+  ],
   "69befce834f4aff2": "Inga turer registrerade under perioden.",
+  "e52a431527801341": "Huvudbok",
   "0b3516e8f604281c": [["count"], " grupper till"],
+  "fa159571e016be11": ["Summorna saknar ", ["machines"], "."],
+  "6f1f3a499c543197": ["Visar senast kända siffror för ", ["machines"], "."],
   "e2eef8cfc2b6a0e8": [["count"], " turer har ofullständiga tokenantal."],
   "b2da1ff711c7b8dd": "≥ betyder minst.",
   "5e4ba6ce03a0548c": "Grupp",
   "e2bb90c34f508f26": ["1× är planpriset för ", ["days"], " d. Mätarna slutar vid 2×."],
   "c6b6288938b5eabf": "Planvärde per konto",
+  "2201790694d70f1d": "Borttaget konto",
   "50b2c3120185b284": "Inte registrerat",
   "4eaff731bf0464a3": "Huvudbokens period",
   "7bc860e0e3025f5d": "Gruppera efter",
@@ -21395,6 +21409,10 @@
     ]
   ],
   "5dd0ec63bc5ec858": "Borttagen tråd",
+  "fa0786a9170b1cd7": "Dold tråd",
+  "061ca67b189c5ba4": "Äldre tråd",
+  "66ff03e7b582f562": "Borttagna projekt",
+  "4f1ed25533879642": "Ingen dator kunde rapportera sin huvudbok.",
   "aa62fd15a33011d9": ["borttagen, ", ["counts"], " väntar"],
   "97ad24b09e9ca952": "behålls i projektet",
   "2a7dee8e5c0b7d03": "arkiverad",

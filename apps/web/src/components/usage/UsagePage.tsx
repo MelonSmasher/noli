@@ -89,11 +89,13 @@ import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageJudge } from "./UsageJudge";
 import { LedgerUsage } from "../../usageLedger/LedgerUsage";
+import { UsageModelName } from "./UsageRowName";
 import { UsageShareBar } from "./UsageShareBar";
 import {
   breakdownHourLabel,
   costTypeSegments,
   modelShare,
+  modelsNamedAlike,
   sortModelsByTokens,
   speedCostSegments,
   tokenTypeSegments,
@@ -672,6 +674,7 @@ function UsageOverview({
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(merged.models)
       : merged.models;
+  const clashingModels = modelsNamedAlike(breakdownModels.map((model) => model.model));
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
   const sessionsLabel = gt`${plural(
     { count: merged.sessions },
@@ -743,18 +746,17 @@ function UsageOverview({
                   key={key}
                   className="relative border-b border-border text-right text-foreground transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
                 >
-                  <td className="py-2 pe-2.5 text-left whitespace-normal">
+                  <td className="max-w-0 py-2 pe-2.5 text-left">
                     <button
                       type="button"
                       onClick={() => onSelectModel(key)}
-                      className="flex items-center gap-2.5 text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
+                      className="flex max-w-full text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
                     >
-                      <ProviderMark
-                        provider={model.provider}
+                      <UsageModelName
                         model={model.model}
-                        className="size-3.5"
+                        driver={PROVIDER_PRESENTATION[model.provider].driverKind}
+                        detail={clashingModels.has(model.model) ? model.model : null}
                       />
-                      {model.model}
                     </button>
                   </td>
                   <td className={cn("px-2.5 py-2", rowFigures)}>
@@ -1062,7 +1064,9 @@ function UsageOverview({
             )}
           </section>
         ) : null}
-        <section className={cn("flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}>
+        <section
+          className={cn("@container flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}
+        >
           {breakdownHeading}
           {breakdownTable}
         </section>
@@ -1073,11 +1077,9 @@ function UsageOverview({
 
 function ProviderMark({
   provider,
-  model,
   className,
 }: {
   readonly provider: UsageProviderKind;
-  readonly model?: string;
   readonly className: string;
 }) {
   const presentation = PROVIDER_PRESENTATION[provider];
@@ -1085,7 +1087,6 @@ function ProviderMark({
     <ProviderInstanceIcon
       driverKind={presentation.driverKind}
       displayName={presentation.label}
-      model={model}
       iconClassName={className}
     />
   );

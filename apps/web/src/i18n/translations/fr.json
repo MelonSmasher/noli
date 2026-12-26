@@ -21100,8 +21100,22 @@
   "0f375045e2ae8db7": "Forfait / mois",
   "cbe588a87da9d97f": "Valeur du forfait",
   "b1d68b370c5682b7": "Tous les forfaits",
+  "d53db4197c39fd49": [
+    [
+      "n",
+      "plural",
+      {
+        "one": [["count"], " machine"],
+        "many": [["count"], " de machines"],
+        "other": [["count"], " machines"]
+      }
+    ]
+  ],
   "69befce834f4aff2": "Aucun tour enregistré sur cette période.",
+  "e52a431527801341": "Registre",
   "0b3516e8f604281c": [["count"], " autres groupes"],
+  "fa159571e016be11": ["Les totaux n’incluent pas ", ["machines"], "."],
+  "6f1f3a499c543197": ["Derniers chiffres connus pour ", ["machines"], "."],
   "e2eef8cfc2b6a0e8": [["count"], " tours ont un décompte de tokens incomplet."],
   "b2da1ff711c7b8dd": "≥ signifie au moins.",
   "5e4ba6ce03a0548c": "Groupe",
@@ -21111,6 +21125,7 @@
     " j. Les jauges s’arrêtent à 2×."
   ],
   "c6b6288938b5eabf": "Valeur du forfait par compte",
+  "2201790694d70f1d": "Compte supprimé",
   "50b2c3120185b284": "Non enregistré",
   "4eaff731bf0464a3": "Période du registre",
   "7bc860e0e3025f5d": "Grouper par",
@@ -21600,6 +21615,10 @@
     ]
   ],
   "5dd0ec63bc5ec858": "Fil supprimé",
+  "fa0786a9170b1cd7": "Fil masqué",
+  "061ca67b189c5ba4": "Ancien fil",
+  "66ff03e7b582f562": "Projets supprimés",
+  "4f1ed25533879642": "Aucune machine n’a pu transmettre son registre.",
   "aa62fd15a33011d9": ["supprimé, ", ["counts"], " en attente"],
   "97ad24b09e9ca952": "gardé dans le projet",
   "2a7dee8e5c0b7d03": "archivé",

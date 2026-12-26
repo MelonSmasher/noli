@@ -1,4 +1,5 @@
 import type { UsageTokenTotals } from "@noli/contracts";
+import { formatModelSlugName } from "@noli/shared/model";
 import {
   isModelCostUnknown,
   splitOutputTokens,
@@ -34,6 +35,16 @@ export function sortModelsByTokens(models: readonly ModelTotals[]) {
   return models.toSorted(
     (left, right) => right.totalTokens - left.totalTokens || right.costUsd - left.costUsd,
   );
+}
+
+/** The ids whose name another id shares, such as two dated releases; their rows show the id too. */
+export function modelsNamedAlike(models: Iterable<string>): ReadonlySet<string> {
+  const byName = new Map<string, string[]>();
+  for (const model of new Set(models)) {
+    const name = formatModelSlugName(model);
+    byName.set(name, [...(byName.get(name) ?? []), model]);
+  }
+  return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
 }
 
 /** Unknown cost yields null cost share; unpriced models still have token shares. */

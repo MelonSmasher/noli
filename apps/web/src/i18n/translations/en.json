@@ -20771,13 +20771,27 @@
   "0f375045e2ae8db7": "Plan / mo",
   "cbe588a87da9d97f": "Plan value",
   "b1d68b370c5682b7": "All plans",
+  "d53db4197c39fd49": [
+    [
+      "n",
+      "plural",
+      {
+        "one": [["count"], " machine"],
+        "other": [["count"], " machines"]
+      }
+    ]
+  ],
   "69befce834f4aff2": "No turns recorded in this period.",
+  "e52a431527801341": "Ledger",
   "0b3516e8f604281c": [["count"], " more groups"],
+  "fa159571e016be11": ["Totals leave out ", ["machines"], "."],
+  "6f1f3a499c543197": ["Showing the last known figures for ", ["machines"], "."],
   "e2eef8cfc2b6a0e8": [["count"], " turns have incomplete token counts."],
   "b2da1ff711c7b8dd": "≥ means at least.",
   "5e4ba6ce03a0548c": "Group",
   "e2bb90c34f508f26": ["1× is the ", ["days"], "-day plan price. Meters stop at 2×."],
   "c6b6288938b5eabf": "Plan value by account",
+  "2201790694d70f1d": "Removed account",
   "50b2c3120185b284": "Not recorded",
   "4eaff731bf0464a3": "Ledger period",
   "7bc860e0e3025f5d": "Group by",
@@ -21258,6 +21272,10 @@
     ]
   ],
   "5dd0ec63bc5ec858": "Deleted thread",
+  "fa0786a9170b1cd7": "Hidden thread",
+  "061ca67b189c5ba4": "Older thread",
+  "66ff03e7b582f562": "Removed projects",
+  "4f1ed25533879642": "No machine could report its ledger.",
   "aa62fd15a33011d9": ["deleted, ", ["counts"], " waiting"],
   "97ad24b09e9ca952": "kept in the project",
   "2a7dee8e5c0b7d03": "archived",

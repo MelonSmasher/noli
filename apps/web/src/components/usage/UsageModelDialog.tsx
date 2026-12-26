@@ -1,4 +1,5 @@
 import { T, useGT, useLocale, Var, plural, part } from "gt-react";
+import { formatModelSlugName } from "@noli/shared/model";
 import { formatPercent, formatTokens, formatUsd } from "@noli/shared/usageFormat";
 import { isModelCostUnknown, type ModelTotals } from "@noli/shared/usageMerge";
 
@@ -88,10 +89,10 @@ export function UsageModelDialog({
               model={model.model}
               iconClassName="size-5"
             />
-            <DialogTitle>{model.model}</DialogTitle>
+            <DialogTitle>{formatModelSlugName(model.model)}</DialogTitle>
           </div>
           <DialogDescription>
-            {presentation.label}
+            {presentation.label} · {model.model}
             {costUnknown
               ? ""
               : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}
