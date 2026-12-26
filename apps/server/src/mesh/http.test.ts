@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthAccessWriteScope,
   AuthSessionId,
+  type DesktopAppUpdateStatus,
   MESH_PROTOCOL_RANGE,
   MeshError,
   FLEET_REPLICA_PATH,
@@ -9,6 +10,7 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -17,10 +19,12 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as UserService from "../service/UserService.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as MeshHttp from "./http.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshControlTestkit from "./MeshControl.testkit.ts";
+import * as MeshHelper from "./MeshHelper.ts";
 import * as MeshIngressTestkit from "./MeshIngress.testkit.ts";
 import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshPresenceTestkit from "./MeshPresence.testkit.ts";
@@ -77,10 +81,21 @@ const unreached = (name: string) => Effect.die(`${name} is not reached by these 
 // What the session route told presence, and the kind each session was issued for.
 const observed: Array<{ readonly controllerId: string } & MeshPresence.MeshClientInfo> = [];
 const issuedKinds: Array<string | undefined> = [];
+// What the running helper's `--version` said about the forwarded mark.
+let helperHonoursForwardedMark = true;
+// What the desktop app last said about its own update, and the releases it was asked to install.
+let appUpdate = Option.none<DesktopAppUpdateStatus>();
+const askedReleases: Array<string> = [];
 
 const layerServices = Layer.mergeAll(
   MeshIngressTestkit.layerHeader(PEER_HEADER),
   MeshControlTestkit.layer(Effect.succeed(helperStatus)),
+  Layer.succeed(
+    MeshHelper.MeshHelper,
+    MeshHelper.MeshHelper.of({
+      honoursForwardedMark: Effect.sync(() => helperHonoursForwardedMark),
+    }),
+  ),
   Layer.succeed(
     MeshSessions.MeshSessions,
     MeshSessions.MeshSessions.of({
@@ -114,6 +129,12 @@ const layerServices = Layer.mergeAll(
           restart: unreached("restart"),
         }),
       ),
+    ),
+    Layer.provide(
+      DesktopTelemetryReceiver.layerTest({
+        appUpdate: Effect.sync(() => appUpdate),
+        installAppUpdate: (release) => Effect.sync(() => void askedReleases.push(release)),
+      }),
     ),
     Layer.provide(ProcessRunner.layer),
     Layer.provide(FetchHttpClient.layer),
@@ -164,6 +185,74 @@ describe("/api/mesh/update", () => {
       expect(await refused.json()).toEqual(body);
     }),
   );
+
+  it.live("asks the desktop app to install its update, once, and follows what it reports", () =>
+    withHandler(async (handler) => {
+      const said = (
+        attempt: DesktopAppUpdateStatus["attempt"],
+        canInstall = true,
+      ): DesktopAppUpdateStatus => ({
+        version: 1,
+        type: "appUpdate",
+        canInstall,
+        offer: "9.9.9",
+        attempt,
+      });
+      const read = async () => (await handler(updateRequest("GET", GRANTED))).json();
+      const offer = { version: "9.9.9" };
+
+      // A Flatpak names the release but cannot take it.
+      appUpdate = Option.some(said(null, false));
+      expect(await read()).toMatchObject({ canUpdate: false, reason: "desktop", offer });
+      expect((await handler(updateRequest("POST", GRANTED))).status).toBe(409);
+      expect((await handler(updateRequest("POST", STRANGER))).status).toBe(403);
+      expect(askedReleases).toEqual([]);
+
+      // An earlier failure may be tried again, and does not answer for the new attempt.
+      appUpdate = Option.some(said({ phase: "failed", to: "9.9.9" }));
+      expect(await read()).toMatchObject({ canUpdate: true, desktop: true, offer });
+      expect((await handler(updateRequest("POST", GRANTED))).status).toBe(202);
+      expect(await read()).toMatchObject({ attempt: { phase: "starting", to: "9.9.9" } });
+      expect((await handler(updateRequest("POST", GRANTED))).status).toBe(202);
+      expect(askedReleases).toEqual(["9.9.9"]);
+
+      appUpdate = Option.some(said({ phase: "downloading", to: "9.9.9" }));
+      expect(await read()).toMatchObject({ canUpdate: true, attempt: { phase: "downloading" } });
+      appUpdate = Option.some(said({ phase: "interrupted", to: "9.9.9" }));
+      expect(await read()).toMatchObject({ canUpdate: false, reason: "unresolved" });
+      appUpdate = Option.none();
+    }),
+  );
+
+  it.live("installs only the release that was clicked", () =>
+    withHandler(async (handler) => {
+      askedReleases.length = 0;
+      appUpdate = Option.some({
+        version: 1,
+        type: "appUpdate",
+        canInstall: true,
+        offer: "9.9.9",
+        attempt: null,
+      });
+      const click = (body: string) =>
+        handler(
+          new Request("http://mesh.invalid/api/mesh/update", {
+            method: "POST",
+            headers: { [PEER_HEADER]: GRANTED, "content-type": "application/json" },
+            body,
+          }),
+        );
+      // The row showed 9.9.8, and the target has moved on: it says so and starts nothing.
+      const stale = await click(JSON.stringify({ release: "9.9.8" }));
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toMatchObject({ offer: { version: "9.9.9" } });
+      expect((await click("not json")).status).toBe(400);
+      expect(askedReleases).toEqual([]);
+      expect((await click(JSON.stringify({ release: "9.9.9" }))).status).toBe(202);
+      expect(askedReleases).toEqual(["9.9.9"]);
+      appUpdate = Option.none();
+    }),
+  );
 });
 
 const sessionRequest = (
@@ -191,6 +280,21 @@ describe("/api/mesh/session", () => {
       });
       // An older controller names no versions; the descriptor check is left to decide.
       expect((await handler(sessionRequest())).status).toBe(200);
+    }),
+  );
+
+  it.live("marks the grant safe to forward only while the helper honours the forwarded mark", () =>
+    withHandler(async (handler) => {
+      helperHonoursForwardedMark = true;
+      const guarded = await handler(sessionRequest({ min: served, max: served }));
+      expect(await guarded.json()).toMatchObject({ forwardedGuard: true });
+
+      // An older or source-built helper, or none running.
+      helperHonoursForwardedMark = false;
+      const unguarded = await handler(sessionRequest({ min: served, max: served }));
+      expect(unguarded.status).toBe(200);
+      expect(await unguarded.json()).not.toHaveProperty("forwardedGuard");
+      helperHonoursForwardedMark = true;
     }),
   );
 
@@ -240,6 +344,8 @@ describe("a connection through a controller's loopback forward port", () => {
     HttpRouter.add("POST", FLEET_REPLICA_PATH, Effect.succeed(HttpServerResponse.empty())),
     HttpRouter.add("POST", "/oauth/mcp/decision", Effect.succeed(HttpServerResponse.empty())),
     HttpRouter.add("POST", "/oauth/mcp/token", Effect.succeed(HttpServerResponse.empty())),
+    HttpRouter.add("POST", "/api/auth/clients", Effect.succeed(HttpServerResponse.empty())),
+    HttpRouter.add("POST", "/api/hooks/*", Effect.succeed(HttpServerResponse.empty())),
   );
   const withGatedHandler = <A>(
     use: (handler: (request: Request) => Promise<Response>) => Promise<A>,
@@ -287,6 +393,31 @@ describe("a connection through a controller's loopback forward port", () => {
       }
     }),
   );
+
+  // The router decodes a path, collapses its slashes and drops a trailing one before matching.
+  const spellings = (path: string) => [
+    path,
+    `${path}/`,
+    path.replace("/api/", "/api//"),
+    path.replace("/api/", "//api/"),
+    path.replace("/api/m", "/api/%6D").replace("/api/a", "/api/%61").replace("/api/h", "/api/%68"),
+    path.replace("/api/", "/%61pi/"),
+    `${path}?a=1`,
+  ];
+
+  it.live("refuses a path however it is spelled", () =>
+    withGatedHandler(async (handler) => {
+      for (const path of spellings(FLEET_REPLICA_PATH)) {
+        expect((await handler(request(path, false, GRANTED))).status, path).toBe(404);
+        expect((await handler(request(path, false, FLEET))).status, path).toBe(204);
+        expect((await handler(request(path, true, FLEET))).status, path).toBe(404);
+      }
+      for (const path of [...spellings("/api/auth/clients"), ...spellings("/api/hooks/any")]) {
+        expect((await handler(request(path, false, GRANTED))).status, path).toBe(404);
+      }
+      expect((await handler(request("/api/%E0%A4%A", false, GRANTED))).status).toBe(404);
+    }),
+  );
 });
 
 const SESSION_HEADER = "x-test-session";
@@ -294,7 +425,6 @@ const SESSION_HEADER = "x-test-session";
 /** A local browser session (write scope only with the header) and a stand-in alias manager. */
 const layerOpenServices = Layer.mergeAll(
   MeshIngressTestkit.layerHeader(PEER_HEADER),
-  // oxlint-disable-next-line noli/no-mock-soup-in-tests -- the real auth needs the session store and server secrets; these cases are about who may reach the routes, which only the session's scopes decide.
   Layer.mock(EnvironmentAuth.EnvironmentAuth, {
     authenticateHttpRequest: (request) =>
       Effect.succeed({
@@ -375,6 +505,13 @@ describe("/api/mesh/editor and /api/mesh/terminal", () => {
       expect(
         (await handler(openRequest("terminal", { instanceId: GRANTED, path: "/srv/a\nb" }))).status,
       ).toBe(400);
+      // A paired Windows machine's paths; none it has holds a quote.
+      const onWindows = async (path: string) =>
+        (await handler(openRequest("editor", { instanceId: CONSENT_PENDING, path, editor: "zed" })))
+          .status;
+      expect(await onWindows(String.raw`C:\src\R&D`)).toBe(409);
+      expect(await onWindows(String.raw`C:\src" & calc & "`)).toBe(400);
+      expect(await onWindows("C:src")).toBe(400);
     }),
   );
 

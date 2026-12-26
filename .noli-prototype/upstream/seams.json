@@ -45,7 +45,7 @@
     "purpose": "Register the local ACP test drivers beside the built-in drivers when enabled"
   },
   {
-    "file": "packages/client-runtime/src/providerClients.ts",
+    "file": "packages/client-runtime/src/qualifiedProviderClients.ts",
     "symbol": "localAcpClient",
     "purpose": "Register the local ACP test provider's client"
   },
@@ -66,7 +66,7 @@
   },
   {
     "file": "apps/web/src/connection/platform.ts",
-    "symbol": "MeshApi.openRoute, MeshApi.status, meshConnectionId, MeshPairedServer",
+    "symbol": "followMeshRoutes",
     "purpose": "Register paired machines as connections over Mesh routes"
   },
   {
@@ -76,7 +76,7 @@
   },
   {
     "file": "apps/server/src/auth/McpOAuth.test.ts",
-    "symbol": "MeshIngress.layerNone",
+    "symbol": "MeshIngress.MeshIngress",
     "purpose": "Test layer: provide the ingress without Mesh"
   },
   {
@@ -95,12 +95,12 @@
     "purpose": "Test layer: provide the ingress without Mesh"
   },
   {
-    "file": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+    "file": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts",
     "symbol": "claudeFailureReason, ClaudeLaunch.ReadClaudeLaunchAccess, ClaudeLaunch.withReadableClaudeLaunchAccess, ClaudeLaunch.claudeCredentialChanged",
     "purpose": "Classify Claude failures into routing cooldown reasons (Adapters/claudeFailureReason.ts); read the account's launch access for skill discovery and replace a session whose sign-in changed (Adapters/claudeLaunchAccess.ts)"
   },
   {
-    "file": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+    "file": "apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts",
     "symbol": "codexReasonField, codexCredentialChangedField",
     "purpose": "Classify Codex failures into routing cooldown reasons from the forwarded HTTP status, code and text (Adapters/codexFailureReason.ts); restart the app-server when the account's sign-in changed (Adapters/codexLaunchCredential.ts)"
   },
@@ -148,5 +148,55 @@
     "file": "apps/server/src/server.ts",
     "symbol": "acpRegistryCatalogLayer",
     "purpose": "Provide the guarded ACP registry catalog from provider/qualifiedDrivers.ts instead of AcpRegistrySupport.layerFromHost: registry search, install and uninstall are refused while acpRegistry is not qualified"
+  },
+  {
+    "file": "apps/server/scripts/migrate-dev-db.ts",
+    "symbol": "NoliMigrations.runMigrations",
+    "purpose": "Run Noli's migrations on the dev snapshot too"
+  },
+  {
+    "file": "apps/server/src/persistence/Sqlite.ts",
+    "symbol": "checkDatabaseFile, hasPendingMigrations, runMigrations",
+    "purpose": "Take the history check, the pending gate and the run from NoliMigrations.ts: rows earlier builds left on upstream's numbers are set aside, one copy is taken and kept through an interrupted upgrade, and Noli's migrations follow upstream's. Gating on upstream's head alone would skip them"
+  },
+  {
+    "file": "apps/server/src/persistence/DatabaseMaintenance.ts",
+    "symbol": "checkDatabaseFile, checkMigrations",
+    "purpose": "The same history check before offline maintenance"
+  },
+  {
+    "file": "apps/server/src/ws.ts",
+    "symbol": "DockerApprovalsWire, dockerApprovals",
+    "purpose": "Hide pending Docker approvals from a client that cannot read them, on every shell, projection, item and stream. Optional arguments: a dropped one still compiles"
+  },
+  {
+    "file": "apps/server/src/orchestration-v2/http.ts",
+    "symbol": "DockerApprovalsWire",
+    "purpose": "The same hiding on the HTTP thread snapshots"
+  },
+  {
+    "file": "apps/server/src/ws.ts",
+    "symbol": "currentSession.meshController",
+    "purpose": "Name the paired controller answering a link request; optional, so a dropped one still compiles and link-controller answers fail"
+  },
+  {
+    "file": "apps/server/src/provider/Drivers/AntigravityDriver.ts",
+    "symbol": "judges, ForgeAgentReach",
+    "purpose": "Let the lazy text generation judge for Auto effort (off when omitted), and add the forge reach to its sessions"
+  },
+  {
+    "file": "apps/server/src/provider/Drivers/ClaudeDriver.ts",
+    "symbol": "accountApiKey, launchAccess",
+    "purpose": "Hand the account's key or sign-in to the lazily built adapter"
+  },
+  {
+    "file": "apps/server/src/provider/Drivers/CodexDriver.ts",
+    "symbol": "launchCredential",
+    "purpose": "Hand the account's sign-in to the lazily built adapter"
+  },
+  {
+    "file": "packages/source-control-github/src/server/GitHubRequestPolicy.ts",
+    "symbol": "GitHubCheckout, withGitHubCheckouts",
+    "purpose": "Read a repository with its project's account: the credential is keyed by checkout path, a branded type, never by owner/name as upstream does"
   }
 ]

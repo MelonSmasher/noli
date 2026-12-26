@@ -19,6 +19,7 @@ import {
 
 export function ProviderSubagentBar(props: {
   readonly provider: ProviderInstanceEntry | null;
+  readonly model: string | undefined;
   readonly showInstanceBadge: boolean;
   readonly modelLabel: string;
   readonly effortLabel: string | null;
@@ -65,13 +66,14 @@ export function ProviderSubagentBar(props: {
           <ProviderInstanceIcon
             driverKind={props.provider.driverKind}
             displayName={props.provider.displayName}
+            model={props.model}
             accentColor={props.provider.accentColor}
             acpRegistryAgentId={props.provider.acpRegistryAgentId}
             acpRegistryIconUrl={props.provider.acpRegistryIconUrl}
             showBadge={props.showInstanceBadge}
-            className="size-4 shrink-0"
+            className="h-4 shrink-0"
+            size="compact"
             iconClassName="size-4"
-            badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
           />
         ) : null}
         <span className="min-w-0 truncate font-medium text-foreground">{props.modelLabel}</span>

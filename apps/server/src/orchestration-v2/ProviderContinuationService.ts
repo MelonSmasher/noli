@@ -15,16 +15,9 @@ import * as ProviderContinuationRequests from "@noli/provider-core/server/Provid
 import * as KeyedLock from "@noli/shared/KeyedLock";
 import type * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import { isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
+import { delegatedCompletionText, isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
 
 const CONTINUATION_MESSAGE_TEXT = "Background task completed.";
-
-function delegatedCompletionText(taskIds: ReadonlyArray<string>): string {
-  const taskList = taskIds.join(", ");
-  return taskIds.length === 1
-    ? `Delegated task ${taskList} reached a terminal state. Use task_status with taskId ${taskList} to read the result.`
-    : `Delegated tasks ${taskList} reached terminal states. Use task_status with each taskId to read the results.`;
-}
 
 function currentDelegatedCompletionDelivery(
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs" | "providerTurns">,
@@ -65,6 +58,7 @@ export const layer = Layer.effectDiscard(
     const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const retryAttempts = yield* Ref.make(new Map<string, number>());
+    const delayedRetryKeys = yield* Ref.make(new Set<string>());
     const continuations = yield* KeyedLock.makeRunner<ThreadId>();
 
     const clearRetryAttempt = (key: string) =>
@@ -83,15 +77,15 @@ export const layer = Layer.effectDiscard(
         return [Math.min(100 * 2 ** Math.min(attempt, 6), 5_000), updated] as const;
       });
 
-    // Cancelling or stopping a queued continuation ends it unstarted; only the request can release the adapter's wake latch.
-    const releaseIfNeverStarted = Effect.fn("ProviderContinuationService.releaseIfNeverStarted")(
+    // A run that never reached the adapter leaves its wake latch held, which hides every later wake.
+    const releaseUndelivered = Effect.fn("ProviderContinuationService.releaseUndelivered")(
       function* (
         request: ProviderContinuationRequests.ProviderContinuationRequest,
         messageId: MessageId,
         dispatched: Orchestrator.OrchestratorV2DispatchResult,
       ) {
-        const onRunEndedWithoutStarting = request.onRunEndedWithoutStarting;
-        if (onRunEndedWithoutStarting === undefined) return;
+        const { onRunEnded, onRunEndedWithoutStarting } = request;
+        if (onRunEnded === undefined && onRunEndedWithoutStarting === undefined) return;
         const runId = dispatched.storedEvents.flatMap(({ event }) =>
           event.type === "run.created" && event.payload.userMessageId === messageId
             ? [event.payload.id]
@@ -112,13 +106,15 @@ export const layer = Layer.effectDiscard(
                 ThreadManagementService.isTerminalRunStatus(event.payload.status),
             ),
             Stream.runHead,
-            Effect.flatMap((ended) =>
-              Option.isSome(ended) &&
-              ended.value.event.type === "run.updated" &&
-              ended.value.event.payload.startedAt === null
-                ? onRunEndedWithoutStarting()
-                : Effect.void,
-            ),
+            Effect.flatMap((ended) => {
+              if (Option.isNone(ended) || ended.value.event.type !== "run.updated")
+                return Effect.void;
+              const { startedAt, status } = ended.value.event.payload;
+              if (onRunEnded !== undefined) return onRunEnded(status === "failed");
+              return startedAt === null
+                ? (onRunEndedWithoutStarting?.() ?? Effect.void)
+                : Effect.void;
+            }),
             Effect.catchCause((cause) =>
               Effect.logWarning("orchestration-v2.provider-continuation.run-watch-failed", {
                 threadId: request.threadId,
@@ -161,13 +157,39 @@ export const layer = Layer.effectDiscard(
           return;
         }
         if (request.delegatedCompletion !== undefined) {
-          const retryKey = delegatedCompletionRetryKey(request, request.delegatedCompletion);
-          const delivery = currentDelegatedCompletionDelivery(
-            projection,
-            request.delegatedCompletion,
-          );
+          const completion = request.delegatedCompletion;
+          const retryKey = delegatedCompletionRetryKey(request, completion);
+          const delivery = currentDelegatedCompletionDelivery(projection, completion);
           if (delivery === undefined) {
             yield* clearRetryAttempt(retryKey);
+            return;
+          }
+          const delayMs = request.delayMs;
+          if (delayMs !== undefined && delayMs > 0) {
+            const scheduled = yield* Ref.modify(delayedRetryKeys, (current) => {
+              if (current.has(retryKey)) return [false, current] as const;
+              const updated = new Set(current);
+              updated.add(retryKey);
+              return [true, updated] as const;
+            });
+            if (!scheduled) return;
+            const { delayMs: _delay, ...readyRequest } = request;
+            const clearDelayedRetry = Ref.update(delayedRetryKeys, (current) => {
+              if (!current.has(retryKey)) return current;
+              const updated = new Set(current);
+              updated.delete(retryKey);
+              return updated;
+            });
+            // dispatchContinuation re-checks the delivery when the request comes back.
+            yield* Effect.sleep(`${delayMs} millis`).pipe(
+              Effect.andThen(clearDelayedRetry),
+              Effect.andThen(requests.offer(readyRequest)),
+              Effect.ensuring(clearDelayedRetry),
+              Effect.forkScoped,
+            );
+            return;
+          }
+          if ((yield* Ref.get(delayedRetryKeys)).has(retryKey)) {
             return;
           }
           const commandId = yield* ids.allocate.command({
@@ -261,8 +283,16 @@ export const layer = Layer.effectDiscard(
             createdBy: "agent",
             // Only buffered wakes use creationSource "provider"; Claude would drain an empty buffer instead of prompting message_text.
             creationSource: request.delivery === "message_text" ? "server" : "provider",
+            ...(request.delivery === "message_text"
+              ? {}
+              : {
+                  wakesProviderThreadId: request.providerThreadId,
+                  ...(request.providerSessionId === undefined
+                    ? {}
+                    : { wakesProviderSessionId: request.providerSessionId }),
+                }),
           })
-          .pipe(Effect.tap((dispatched) => releaseIfNeverStarted(request, messageId, dispatched)));
+          .pipe(Effect.tap((dispatched) => releaseUndelivered(request, messageId, dispatched)));
         // Catch after dispatchIfCurrent so adapters see raw failures first; clearIfCurrent is idempotent and covers others.
         const logInstanceDisabled = (
           error: ThreadManagementService.ThreadManagementProviderInstanceDisabledError,

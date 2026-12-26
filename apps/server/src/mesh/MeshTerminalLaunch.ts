@@ -1,6 +1,8 @@
 import { MeshError } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
+import { isWindowsDrivePath } from "@noli/shared/path";
 import { isCommandAvailable } from "@noli/shared/shell";
+import { windowsPowerShellPath, windowsSystem32Path } from "@noli/shared/windowsSystem";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -9,7 +11,8 @@ import { readEditorEnv } from "../process/externalLauncher.ts";
 import { launchOnDesktop } from "./MeshEditorLaunch.ts";
 
 // OpenSSH's own client, never one a PATH entry could put first.
-const SSH = "/usr/bin/ssh";
+const sshClient = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) =>
+  platform === "win32" ? windowsSystem32Path(env, "OpenSSH\\ssh.exe") : "/usr/bin/ssh";
 
 export interface LinuxTerminal {
   readonly command: string;
@@ -41,7 +44,10 @@ export const LINUX_TERMINALS: ReadonlyArray<LinuxTerminal> = [
 export type MeshTerminal =
   | { readonly kind: "linux"; readonly terminal: LinuxTerminal }
   | { readonly kind: "terminal-app" }
-  | { readonly kind: "iterm" };
+  | { readonly kind: "iterm" }
+  | { readonly kind: "windows-terminal"; readonly command: string }
+  /** A console window of its own, in whichever terminal Windows opens those. */
+  | { readonly kind: "windows-console"; readonly powershell: string };
 
 const shellQuote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
@@ -52,20 +58,65 @@ const appleScriptQuote = (text: string) =>
     .replaceAll("\n", "\\n")
     .replaceAll("\r", "\\r")}"`;
 
+/** One argument as every Windows program that follows `CommandLineToArgvW` reads it back. */
+const windowsArgument = (text: string) =>
+  text !== "" && !/[\s"]/.test(text)
+    ? text
+    : `"${text.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, "$&$&")}"`;
+
+/** PowerShell ends a quoted string at a typographic quote too. */
+const powershellQuote = (text: string) => `'${text.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
+
 /**
  * What the paired machine runs: a login shell in `path`. Only the remote user's shell reads it,
- * no remote path becomes a local folder, and a failed `cd` never opens a different one.
+ * no remote path becomes a local folder, and a failed `cd` never opens a different one. A Windows
+ * machine runs it with cmd.exe, unless its administrator chose another shell for SSH: `pushd` also
+ * changes the drive, and PowerShell 7 and Git Bash read this line the same way.
  */
 export const remoteShellCommand = (path: string) =>
-  `cd -- ${shellQuote(path)} && exec "\${SHELL:-/bin/sh}" -l`;
+  isWindowsDrivePath(path)
+    ? `pushd "${path}" && cmd.exe`
+    : `cd -- ${shellQuote(path)} && exec "\${SHELL:-/bin/sh}" -l`;
 
-/** The program that opens `terminal` running `argv`. macOS terminals take a typed command line. */
+/**
+ * The program that opens `terminal` running `argv`. macOS terminals take a typed command line, and
+ * Windows ones a command line in place of arguments.
+ */
 export const terminalCommandPlan = (terminal: MeshTerminal, argv: ReadonlyArray<string>) => {
   if (terminal.kind === "linux") {
     return {
       command: terminal.terminal.command,
       args: [...terminal.terminal.prefix, terminal.terminal.execute, ...argv],
       waitForExit: false,
+    };
+  }
+  if (terminal.kind === "windows-terminal") {
+    // It joins what it is given with spaces, quoting nothing properly, and splits at `;`. Given the
+    // finished command line a word at a time, it puts back exactly that line.
+    const words = argv.map(windowsArgument).join(" ").replaceAll(";", "\\;").split(" ");
+    return {
+      command: terminal.command,
+      args: ["-w", "new", "new-tab", ...words],
+      waitForExit: false,
+    };
+  }
+  if (terminal.kind === "windows-console") {
+    const [program = "", ...args] = argv;
+    const script = [
+      "$ErrorActionPreference = 'Stop'",
+      `Start-Process -FilePath ${powershellQuote(program)} -ArgumentList ${powershellQuote(args.map(windowsArgument).join(" "))}`,
+    ].join("; ");
+    return {
+      command: terminal.powershell,
+      // Encoded, so cmd.exe and PowerShell's own argument parsing never see the script. It returns
+      // once the window is open, so a failure is seen.
+      args: [
+        "-NoProfile",
+        "-NonInteractive",
+        "-EncodedCommand",
+        Buffer.from(script, "utf16le").toString("base64"),
+      ],
+      waitForExit: true,
     };
   }
   const line = appleScriptQuote(argv.map(shellQuote).join(" "));
@@ -77,7 +128,10 @@ export const terminalCommandPlan = (terminal: MeshTerminal, argv: ReadonlyArray<
   return { command: "/usr/bin/osascript", args: ["-e", source], waitForExit: true };
 };
 
-/** iTerm2 when installed on a Mac, Terminal otherwise; on Linux the first catalogue entry on PATH. */
+/**
+ * iTerm2 when installed on a Mac, Terminal otherwise; on Linux the first catalogue entry on PATH; on
+ * Windows its Terminal, or a plain console.
+ */
 const resolveTerminal = Effect.fnUntraced(function* () {
   const platform = yield* HostProcess.Platform;
   const fs = yield* FileSystem.FileSystem;
@@ -91,8 +145,29 @@ const resolveTerminal = Effect.fnUntraced(function* () {
     }
     return { kind: "terminal-app" } as const;
   }
-  if (platform !== "linux") return undefined;
   const env = yield* readEditorEnv();
+  if (platform === "win32") {
+    // The Store's `wt.exe` is an alias that can be run and listed, but not always read.
+    const aliases =
+      env.LOCALAPPDATA === undefined
+        ? undefined
+        : path.join(env.LOCALAPPDATA, "Microsoft", "WindowsApps");
+    const names =
+      aliases === undefined
+        ? []
+        : yield* fs.readDirectory(aliases).pipe(Effect.orElseSucceed(() => []));
+    if (aliases !== undefined && names.includes("wt.exe")) {
+      return { kind: "windows-terminal", command: path.join(aliases, "wt.exe") } as const;
+    }
+    if (yield* isCommandAvailable("wt.exe", { env })) {
+      return { kind: "windows-terminal", command: "wt.exe" } as const;
+    }
+    return {
+      kind: "windows-console",
+      powershell: windowsPowerShellPath(yield* HostProcess.Environment),
+    } as const;
+  }
+  if (platform !== "linux") return undefined;
   for (const terminal of LINUX_TERMINALS) {
     if (yield* isCommandAvailable(terminal.command, { env })) {
       return { kind: "linux", terminal } as const;
@@ -101,11 +176,12 @@ const resolveTerminal = Effect.fnUntraced(function* () {
   return undefined;
 });
 
-/** Opens a terminal on this machine with a login shell in `path` on the machine behind `host`. */
+/** Opens a terminal on this machine with a shell in `path` on the machine behind `host`. */
 export const openRemoteTerminal = Effect.fn("MeshTerminalLaunch.openRemoteTerminal")(
   function* (input: { readonly host: string; readonly path: string }) {
     const fs = yield* FileSystem.FileSystem;
-    if (!(yield* fs.exists(SSH).pipe(Effect.orElseSucceed(() => false)))) {
+    const ssh = sshClient(yield* HostProcess.Platform, yield* HostProcess.Environment);
+    if (!(yield* fs.exists(ssh).pipe(Effect.orElseSucceed(() => false)))) {
       return yield* new MeshError({
         reason: "rejected",
         detail: "OpenSSH is not installed on this machine. Install its client, then try again.",
@@ -119,7 +195,7 @@ export const openRemoteTerminal = Effect.fn("MeshTerminalLaunch.openRemoteTermin
       });
     }
     yield* launchOnDesktop({
-      ...terminalCommandPlan(terminal, [SSH, "-t", input.host, remoteShellCommand(input.path)]),
+      ...terminalCommandPlan(terminal, [ssh, "-t", input.host, remoteShellCommand(input.path)]),
       failure: "Could not start the terminal.",
     });
   },

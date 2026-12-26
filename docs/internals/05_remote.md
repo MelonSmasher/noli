@@ -23,8 +23,9 @@ Mesh change how the client reaches the server; they do not introduce a different
 A [peer link](../../apps/server/src/peer/PeerLinks.ts) lets one environment's agents work in another
 by signing in to the target's `/mcp` as an ordinary OAuth client (`noli-peer-link`). The receiving
 side lists and revokes it in Sharing & access like any other session, and owns its expiry/renewal.
-A person on the linking side starts it, from an agent's card or Settings; the target approves it
-by the linking machine's Mesh grant, not by a code (below).
+A person starts it from an agent's card or Settings: someone who manages access on the linking
+side, or, on a card, a full-control controller linking its own machine (below). The target
+approves it by the linking machine's Mesh grant, not by a code (below).
 
 - **Mode ceilings always narrow.** Forwarded calls carry the calling agent's modes in
   `Noli-Mode-Limit`, which the receiving `/mcp` can only intersect downward with the link's approved
@@ -159,10 +160,20 @@ settings, its provider and forge accounts (add, sign in, remove) and its managed
 update, roll back). Accounts are not withheld because its terminal can already run any command
 there. Who may reach that machine is not its to change: Mesh pairing and approval, fleet grants
 and keys, peer links and Mesh status stay behind `access:write`, which no Mesh session holds
-([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)), so a link request on a
-thread there is answered on that machine. The controller's own machine may still link to it,
-approved by the grant (see [peer links](#peer-links)). A chat-only controller gets neither
-accounts nor tools.
+([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)). A chat-only controller
+gets neither accounts nor tools.
+
+An agent's link request on a thread there is the one exception, because a headless machine has
+no one at it to answer. Any session that runs threads may decline it. A full-control controller
+may answer it by linking that machine to the controller's own (`link-controller`): the answer
+names no machine, and the server takes the target from the ingress peer, so a controller can
+never extend that machine's reach to a third one. The consent that matters is the controller
+machine's, and its owner gives it twice: only a session there with `access:write` gets the
+controller's token (`/api/mesh/route`), and the link's sign-in there needs that machine's own
+full-control grant to this one. The server refuses the answer at once, leaving the card open,
+when this machine is not paired to the controller's machine, which also covers phones. The
+controller cannot unlink here (`access:write`); the way out is on its own machine: revoke the
+link's session in Sharing & access, or lower this machine's grant there.
 
 The controller's loopback forward port carries its identity for any program on that machine, so
 the controller's helper marks those streams forwarded and this server grants nothing on identity
@@ -170,10 +181,15 @@ alone over them: no session bootstrap, update, fleet replication, or peer-link a
 (one list in [`layerIngressGate`](../../apps/server/src/mesh/http.ts), checked again in each
 handler). The controller's own server reaches those over direct helper dials. A forwarded
 connection is still that controller's, so it keeps every other controller limit and works only
-with a token it already holds. The mark needs Mesh Core 0.2.0-rc.8 on both machines: an older
-helper on either side leaves the port as it was. It is sent to every paired server, older ones
-included, as a documented exception to capability negotiation: Go's HTTP server ignores an
-unknown header, and the receiving server enforces the refusal either way.
+with a token it already holds. The controller's clients always arrive forwarded, so a
+`link-controller` answer is accepted there: the session token it carries is what proves the
+controller machine's owner, not the identity. The mark needs Mesh Core 0.2.0-rc.8 on both
+machines: an older helper on either side leaves the port as it was. So a server whose helper
+reported at least that version when it started puts `forwardedGuard` in its session grant, and a
+client whose port any app on its device can open (the phone) forwards only on such a grant, since
+an older helper loses the mark silently. It is sent to every paired
+server, older ones included, as a documented exception to capability negotiation: Go's HTTP server
+ignores an unknown header, and the receiving server enforces the refusal either way.
 
 ## Editors, terminals and SSH reach a paired machine through this one
 
@@ -191,9 +207,12 @@ those scopes ([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.t
   `~/.ssh/config`, so the aliases need one marked block at its top (`Host noli-*`, an Include of
   every home's `~/.ssh/noli/*/hosts.conf`, then `Host *`). It goes first because OpenSSH keeps the
   first value it reads, so a user's `Host *` lower down cannot reach an alias. The server adds it
-  only after the user agrees (`ssh_config_consent`), and leaves a linked file, or a block moved
-  below the user's own lines, alone and shows the lines to paste. An editor that reads its own SSH
-  config file (VS Code's `remote.SSH.configFile`) never sees the aliases.
+  only after the user agrees (`ssh_config_consent`). Other tools want the first line too, so a
+  block that is no longer first asks again and is never moved in the background, where Noli and
+  that tool would keep undoing each other. Noli cuts only a block exactly as it wrote it, and
+  leaves an edited one below the new one. A linked file is left alone, with the lines to paste. An
+  editor that reads its own SSH config file (VS Code's `remote.SSH.configFile`) never sees the
+  aliases.
 - **One folder per Noli home.** Each home writes only `~/.ssh/noli/<hash of its state dir>/`, so
   a desktop app and a headless install under one user never drop each other's aliases. A
   cross-process lock on `~/.ssh/noli` serializes every write, and owner, links and hard links are
@@ -203,6 +222,33 @@ those scopes ([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.t
 - **The ProxyCommand outlives the AppImage mount.** It runs the desktop's `noli` shim
   (`NOLI_CLI_PATH`) when there is one, and the server rewrites the aliases from the stored pins at
   start. SSH works only while this server runs anyway: the helper is its child.
+
+## The Mesh helper on Windows
+
+Mesh Core serves its local endpoints on named pipes there, and Noli follows its contract
+([`meshEndpoint`](../../apps/server/src/mesh/meshEndpoint.ts)). An endpoint keeps its socket path,
+but the file at that path holds a random key, and the pipe is named after the path and the key.
+
+- **Whoever listens writes the key.** The helper does for `mesh.sock`; Noli does for the ingress and
+  its `.context` sibling. A restart changes the key, so the file is read again for every connection.
+- **The path is hashed as it is spelled.** Two spellings of one folder name two different pipes.
+- **The helper checks the folders it is given.** A folder Node creates inherits its parent's access,
+  which the helper refuses, so [`makeOwnerOnly`](../../apps/server/src/ownerOnlyDirectory.ts) closes
+  it to other accounts first. The same call protects secrets, since Windows ignores mode bits.
+- **The helper refuses administrator rights.** An elevated process's files and pipes belong to
+  Administrators, not the user. Noli does not start it again, and Settings says why Mesh is off.
+- **SSH needs Mesh Core 0.2.1 on the Windows side.** Its helper serves SSH itself, so Windows'
+  OpenSSH Server is not involved. An older one answers `501`, which Noli reports as
+  `ssh_unsupported`: that machine needs an update, not a new pairing. Reaching other machines from
+  Windows works with either helper.
+- **Aliases are written for Windows' own OpenSSH.** It starts the ProxyCommand itself, with no shell,
+  so the line is double-quoted and runs the desktop's `noli.cmd` or `noli.exe` directly. Windows 10
+  and Server 2022 ship OpenSSH 8.1, where an unknown option is an error and an Include that starts
+  with a drive is a relative path: hence `IgnoreUnknown *` and paths from `~`. `~/.ssh/config` is
+  staged in Noli's owner-only folder, because a file keeps the access it was created with and
+  OpenSSH refuses one that others can write.
+- **A remote path says what the paired machine runs.** One that starts with a drive is a Windows
+  folder: editors get it as `/C:/…`, and its terminal is `cmd.exe`, not a login shell.
 
 ## Desktop previews tunnel loopback
 

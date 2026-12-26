@@ -2,6 +2,7 @@ import {
   type OrchestrationV2Notification,
   MessageId,
   ProviderDriverKind,
+  ProviderSessionId,
   ProviderThreadId,
   RunId,
   ThreadId,
@@ -16,6 +17,8 @@ import * as Queue from "effect/Queue";
 export interface ProviderContinuationRequest {
   readonly threadId: ThreadId;
   readonly providerThreadId: ProviderThreadId;
+  /** The session that holds the buffer; a move can give the provider thread another one. */
+  readonly providerSessionId?: ProviderSessionId;
   readonly driver: ProviderDriverKind;
   readonly detail: string | null;
   readonly notification?: OrchestrationV2Notification;
@@ -24,6 +27,8 @@ export interface ProviderContinuationRequest {
     readonly generation: number;
     readonly messageId: MessageId;
   };
+  /** Optional backoff before dispatching a retried delegated completion wake. */
+  readonly delayMs?: number;
   /** adapter_buffered (default) ingests existing CLI output; message_text delivers app-owned wake text. */
   readonly delivery?: "adapter_buffered" | "message_text";
   readonly messageId?: MessageId;
@@ -33,6 +38,8 @@ export interface ProviderContinuationRequest {
   readonly clearIfCurrent?: () => Effect.Effect<void>;
   /** Called when the run this request dispatched ends without starting, such as a cancelled queued run. */
   readonly onRunEndedWithoutStarting?: () => Effect.Effect<void>;
+  /** Called instead whenever that run ends, whether or not its turn reached the adapter. */
+  readonly onRunEnded?: (failed: boolean) => Effect.Effect<void>;
 }
 
 export interface TrackedProviderContinuationRequest {

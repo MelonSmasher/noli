@@ -12,6 +12,7 @@ import {
   type AccountRecord,
   type AccountScope,
   DEFAULT_SERVER_SETTINGS,
+  type DockerPolicy,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -28,6 +29,7 @@ import {
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
+  RoutingPolicy,
   ServerSettings,
   ServerSettingsError,
   type SourceControlLoginKind,
@@ -71,6 +73,7 @@ import { type DeepPartial, deepMerge } from "@noli/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@noli/shared/schemaJson";
 import {
   applyServerSettingsPatch,
+  setProjectMcpServer,
   deriveLegacyProjectOverrides,
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
@@ -192,6 +195,10 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** Reads Docker approvals; without it a socket sees them as notices (`dockerApprovalsWire`). */
+  readonly dockerApprovals?: boolean;
+  /** Reads a Docker approval's `asks`; without it they are left off. */
+  readonly dockerApprovalAsks?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -298,27 +305,6 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances, projectSettingsOverrides };
 }
 
-/** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
-function setProjectMcpServer(
-  settings: ServerSettings,
-  projectId: ProjectId,
-  name: McpServerName,
-  server: McpServerProjectOverride | null,
-): ServerSettings {
-  const entry = settings.projectSettingsOverrides[projectId];
-  const { [name]: _replaced, ...others } = entry?.mcpServers ?? {};
-  return {
-    ...settings,
-    projectSettingsOverrides: {
-      ...settings.projectSettingsOverrides,
-      [projectId]: {
-        ...entry,
-        mcpServers: server === null ? others : { ...others, [name]: server },
-      },
-    },
-  };
-}
-
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -404,14 +390,32 @@ export interface CredentialState {
   readonly credentialEpoch: (kind?: string) => number;
 }
 
+const sameRoutingPolicy = Schema.toEquivalence(RoutingPolicy);
+
+/**
+ * Refuses a patch whose `accountRoutingExpected` no longer matches the policy clients see (the
+ * organization's locks included). Run under the write lock, before anything of it is applied.
+ */
+function routingStillExpected(current: ServerSettings, patch: ServerSettingsPatch) {
+  return patch.accountRoutingExpected === undefined ||
+    sameRoutingPolicy(current.accountRouting, patch.accountRoutingExpected)
+    ? Effect.void
+    : Effect.fail(
+        new ServerSettingsError({ settingsPath: "accountRouting", operation: "routing-changed" }),
+      );
+}
+
 function applySettingsEdit(
   current: ServerSettings,
   patch: ServerSettingsPatch,
   options: Parameters<ServerSettingsService["Service"]["updateSettings"]>[1],
+  /** The settings as clients see them, which a precondition was read from. */
+  seen: ServerSettings = current,
 ) {
   const accounts = patch.allowUsageFor?.length ? options?.usageAccounts : undefined;
-  return Effect.map(accounts ?? Effect.undefined, (list) =>
-    applyServerSettingsPatch(current, patch, list),
+  return routingStillExpected(seen, patch).pipe(
+    Effect.andThen(accounts ?? Effect.undefined),
+    Effect.map((list) => applyServerSettingsPatch(current, patch, list)),
   );
 }
 
@@ -451,6 +455,11 @@ export class ServerSettingsService extends Context.Service<
       projectId: ProjectId,
       name: McpServerName,
       server: McpServerProjectOverride | null,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
+    /** `dockerPolicy` changed from the latest settings, under the write lock, so no write is lost. */
+    readonly updateDockerPolicy: (
+      update: (policy: DockerPolicy) => DockerPolicy,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     readonly withSettingsSnapshot: <A, E, R>(
@@ -609,6 +618,7 @@ export const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       : {}),
   });
   const currentSettingsRef = yield* Ref.make<ServerSettings>(initialSettings);
+  const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
@@ -624,6 +634,7 @@ export const makeTest = Effect.fn("serverSettings.makeTest")(function* (
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
         Effect.tap(credentials.onSettingsChange),
         Effect.map(resolveTextGenerationProvider),
+        Effect.tap((resolved) => PubSub.publish(changesPubSub, resolved)),
       ),
     );
 
@@ -641,6 +652,7 @@ export const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
+          yield* routingStillExpected(currentSettings, patch);
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
@@ -649,10 +661,20 @@ export const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
+    updateDockerPolicy: (update) =>
+      updateTestSettings((currentSettings) =>
+        Effect.succeed({ ...currentSettings, dockerPolicy: update(currentSettings.dockerPolicy) }),
+      ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
-    streamChanges: Stream.empty,
-    subscribeChanges: Effect.succeed(Stream.empty),
+    get streamChanges() {
+      return Stream.fromPubSub(changesPubSub);
+    },
+    get subscribeChanges() {
+      return PubSub.subscribe(changesPubSub).pipe(
+        Effect.map((subscription) => Stream.fromSubscription(subscription)),
+      );
+    },
   } satisfies ServerSettingsService["Service"];
 });
 
@@ -748,11 +770,19 @@ function readMcpServerSnippet(entry: unknown): unknown {
           ...(sensitive && { sensitive }),
         }))
       : values;
-  const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
+  // Other agents' configs write `disabled`; an explicit `enabled` still wins.
+  const kept = {
+    ...("enabled" in entry
+      ? { enabled: entry.enabled }
+      : entry.disabled === true
+        ? { enabled: false }
+        : {}),
+    ...("machineOnly" in entry && { machineOnly: entry.machineOnly }),
+  };
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    return { ...kept, transport: withoutUndefined(transport) };
   }
   // Google's docs and some editors write `serverUrl`.
   const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;
@@ -767,7 +797,7 @@ function readMcpServerSnippet(entry: unknown): unknown {
           ? { ...oauth, clientSecret: { value: oauth.clientSecret, sensitive: true } }
           : oauth,
     };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    return { ...kept, transport: withoutUndefined(transport) };
   }
   return entry;
 }
@@ -1758,7 +1788,11 @@ const make = Effect.gen(function* () {
 
   const updateAndPersistSettings = (
     patch: ServerSettingsPatch,
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+    update: (
+      current: ServerSettings,
+      /** The settings as clients see them: locks and limits laid over `current`. */
+      seen: ServerSettings,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>,
     scope?: "machine" | "fleet",
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore
@@ -1775,8 +1809,12 @@ const make = Effect.gen(function* () {
           // An older client echoes a reference as the redacted marker; restore it before vetting so
           // a removed provider's reference is cleared below rather than restored by persistence.
           // Replicated values are edited as they show; the fleet journal takes them below.
-          const shown = FleetPolicy.applyPolicySnapshot(current, yield* readFleetSnapshot);
-          const proposed = yield* update(shown);
+          const fleet = yield* readFleetSnapshot;
+          const shown = FleetPolicy.applyPolicySnapshot(current, fleet);
+          // The clients' view costs a full overlay: only a routing precondition reads it.
+          const seen =
+            patch.accountRoutingExpected === undefined ? shown : toEffective(current, fleet);
+          const proposed = yield* update(shown, seen);
           if (proposed === shown)
             return {
               resolved: yield* getMaterializedSettings,
@@ -2130,17 +2168,18 @@ const make = Effect.gen(function* () {
     updateSettings: (patch, options = {}) =>
       updateAndPersistSettings(
         patch,
-        (current) =>
+        (current, seen) =>
           ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-            Effect.andThen(() => applySettingsEdit(current, patch, options)),
+            Effect.andThen(() => applySettingsEdit(current, patch, options, seen)),
           ),
         options?.scope,
       ),
     updateProviderInstance: (mutation, patch = {}) =>
-      updateAndPersistSettings(patch, (current) =>
+      updateAndPersistSettings(patch, (current, seen) =>
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
+          yield* routingStillExpected(seen, patch);
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
@@ -2148,6 +2187,10 @@ const make = Effect.gen(function* () {
     updateProjectMcpServer: (projectId, name, server) =>
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
+      ),
+    updateDockerPolicy: (update) =>
+      updateAndPersistSettings({}, (current) =>
+        Effect.succeed({ ...current, dockerPolicy: update(current.dockerPolicy) }),
       ),
     withSettingsSnapshot,
     get streamChanges() {

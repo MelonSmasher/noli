@@ -4,12 +4,10 @@ import {
   scopeThreadRef,
 } from "@noli/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@noli/contracts";
-import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
-import { m } from "./i18n/messages";
 import { resolveStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@noli/client-runtime/linked-thread";
 import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
@@ -31,6 +29,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-request",
   "pull-requests",
   "subagents",
+  "docker",
   "issue",
   "thread",
   "linked-thread",
@@ -38,7 +37,7 @@ const RIGHT_PANEL_KINDS = [
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
-export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code";
+export type PullRequestDetailTab = "summary" | "guide" | "timeline" | "code" | "artifacts";
 
 export type FileTabMode = "preview" | "kept";
 
@@ -95,6 +94,8 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  /** The thread machine's Docker resources: the thread's own unless it was widened. */
+  | { id: "docker"; kind: "docker"; scope?: DockerSurfaceScope }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -125,6 +126,12 @@ export type RightPanelSurface =
       runId: string;
       title: string;
     };
+
+/** Docker surface scope beyond the thread's own resources; absent is the thread. */
+export type DockerSurfaceScope = "thread" | "project" | "all";
+
+const dockerSurface = (scope: DockerSurfaceScope = "thread"): RightPanelSurface =>
+  scope === "thread" ? { id: "docker", kind: "docker" } : { id: "docker", kind: "docker", scope };
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -201,7 +208,12 @@ interface RightPanelStoreState {
     request:
       | Extract<RightPanelSurface, { kind: "pull-request" }>
       | (Extract<RightPanelSurface, { kind: "pull-requests" }> & { key?: string })
-      | { kind: "subagents"; key: string }
+      | {
+          kind: "subagents";
+          key: string;
+          /** The active thread tab shows no composer (read-only, or hidden by a pop-out), so it yields like any other tab. */
+          activeThreadYields?: boolean;
+        }
       | { kind: "diff"; turnId: RunId },
     expectedUserActionRevision: number,
     activateExisting?: boolean,
@@ -215,11 +227,18 @@ interface RightPanelStoreState {
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  /** Opens the Docker tab; a scope also widens or narrows one already open. */
+  openDocker: (ref: ScopedThreadRef, scope?: DockerSurfaceScope) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
-  renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
+  /** Drops a powered-off device's tab from every thread, so an agent can still open it again. */
+  closeStoppedDevice: (
+    environmentId: string,
+    device: Pick<DeviceTabTarget, "hostId" | "deviceId">,
+  ) => void;
+  renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string, fallback: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
   openFile: (
     ref: ScopedThreadRef,
@@ -228,6 +247,8 @@ interface RightPanelStoreState {
     tabMode?: FileTabMode,
   ) => void;
   keepFile: (ref: ScopedThreadRef, relativePath: string) => void;
+  /** Drops the file's line reveal once the user dismisses it, only while it is still `revealRequestId`. */
+  settleFileReveal: (ref: ScopedThreadRef, relativePath: string, revealRequestId: number) => void;
   /** Moves in place; "" opens the root explorer. folderTrail keeps the return path; keepSource opens beside the source. */
   navigateFolder: (
     ref: ScopedThreadRef,
@@ -351,6 +372,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "docker":
+      return dockerSurface();
     case "device":
       return { id: "device", kind };
   }
@@ -499,6 +522,9 @@ const withoutReveal = (surface: RightPanelSurface): RightPanelSurface => {
   const { revealUrl: _pending, ...rest } = surface;
   return rest;
 };
+
+const deviceSurfaceId = (device: Pick<DeviceTabTarget, "hostId" | "deviceId">) =>
+  `device:${encodeURIComponent(device.hostId)}:${encodeURIComponent(device.deviceId)}` as const;
 
 const upsertSurface = (
   current: ThreadRightPanelState,
@@ -676,6 +702,28 @@ const userActionOnThread = (
   };
 };
 
+const withoutSurfaces = (
+  current: ThreadRightPanelState,
+  closing: ReadonlySet<string>,
+): ThreadRightPanelState => {
+  const surfaces = current.surfaces.filter((surface) => !closing.has(surface.id));
+  if (surfaces.length === current.surfaces.length) return current;
+  let activeSurfaceId = current.activeSurfaceId;
+  if (activeSurfaceId !== null && closing.has(activeSurfaceId)) {
+    const activeIndex = current.surfaces.findIndex((surface) => surface.id === activeSurfaceId);
+    const fallbackIndex = current.surfaces
+      .slice(0, activeIndex)
+      .filter((surface) => !closing.has(surface.id)).length;
+    activeSurfaceId = surfaces[Math.min(fallbackIndex, surfaces.length - 1)]?.id ?? null;
+  }
+  return {
+    ...current,
+    isOpen: surfaces.length > 0 && current.isOpen,
+    surfaces,
+    activeSurfaceId,
+  };
+};
+
 const withoutTerminal = (
   current: ThreadRightPanelState,
   surfaceId: string,
@@ -838,6 +886,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           ...rest,
                           ...(typeof environmentId === "string" ? { environmentId } : {}),
                         }),
+                      ];
+                    }
+                    if (surface.kind === "docker") {
+                      const scope = (surface as { scope?: unknown }).scope;
+                      return [
+                        dockerSurface(scope === "project" || scope === "all" ? scope : "thread"),
                       ];
                     }
                     if (surface.kind !== "terminal") return [surface];
@@ -1053,9 +1107,15 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             opened =
               (state.userActionRevisionByThreadKey[threadKey] ?? 0) ===
                 expectedUserActionRevision && !alreadyInSurfaces;
+            // Activating would unmount a side thread's composer mid-keystroke, so the tab joins behind it.
+            const activate =
+              request.activeThreadYields === true ||
+              !current.isOpen ||
+              current.surfaces.find((entry) => entry.id === current.activeSurfaceId)?.kind !==
+                "thread";
             // Record the union of offered ids even when refused, so an omitted child shrinking the key does not reopen.
             return automaticUpdate(state, threadKey, (thread) => ({
-              ...(opened ? upsertSurface(thread, singletonSurface("subagents")) : thread),
+              ...(opened ? upsertSurface(thread, singletonSurface("subagents"), activate) : thread),
               proactiveSubagentsKey: mergeSubagentsKeys(thread.proactiveSubagentsKey, request.key),
             }));
           }
@@ -1087,11 +1147,24 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             return upsertSurface(current, singletonSurface(kind));
           }),
         ),
+      openDocker: (ref, scope) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const existing = current.surfaces.find((surface) => surface.kind === "docker");
+            if (existing === undefined || scope === undefined) {
+              return upsertSurface(current, existing ?? dockerSurface(scope));
+            }
+            const next = dockerSurface(scope);
+            return {
+              ...upsertSurface(current, next),
+              surfaces: current.surfaces.map((surface) => (surface === existing ? next : surface)),
+            };
+          }),
+        ),
       openDevice: (ref, target, automatic = false) =>
         set((state) =>
           (automatic ? automaticUpdate : userAction)(state, scopedThreadKey(ref), (current) => {
-            const id =
-              `device:${encodeURIComponent(target.hostId)}:${encodeURIComponent(target.deviceId)}` as const;
+            const id = deviceSurfaceId(target);
             if (automatic && current.dismissedDeviceSurfaceIds?.includes(id)) return current;
             const surface: RightPanelSurface = { id, kind: "device", target };
             const existing = current.surfaces.find((entry) => entry.id === id);
@@ -1150,7 +1223,19 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
-      renameDevice: (ref, surfaceId, title) =>
+      closeStoppedDevice: (environmentId, device) => {
+        const closing = new Set([deviceSurfaceId(device)]);
+        set((state) =>
+          Object.keys(state.byThreadKey)
+            .filter((key) => parseScopedThreadKey(key)?.environmentId === environmentId)
+            .reduce<RightPanelStoreData>(
+              (next, key) =>
+                updateThread(next, key, (current) => withoutSurfaces(current, closing)),
+              state,
+            ),
+        );
+      },
+      renameDevice: (ref, surfaceId, title, fallback) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => ({
             ...current,
@@ -1158,10 +1243,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               surface.id === surfaceId && surface.kind === "device"
                 ? {
                     ...surface,
-                    title:
-                      title.trim() ||
-                      surface.target?.name ||
-                      m(msg({ context: "a simulator or emulator" })`Device`),
+                    title: title.trim() || surface.target?.name || fallback,
                   }
                 : surface,
             ),
@@ -1324,6 +1406,28 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             ),
           }));
         }),
+      settleFileReveal: (ref, requestedPath, revealRequestId) =>
+        set((state) => {
+          const threadKey = scopedThreadKey(rightPanelHostRef(ref));
+          const surfaceId = `file:${normalizeWorkspaceFilePath(requestedPath)}` as const;
+          const existing = state.byThreadKey[threadKey]?.surfaces.find(
+            (surface): surface is FileSurface =>
+              surface.id === surfaceId && surface.kind === "file",
+          );
+          if (
+            !existing ||
+            existing.revealLine === null ||
+            existing.revealRequestId !== revealRequestId
+          ) {
+            return state;
+          }
+          return automaticUpdate(state, threadKey, (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((surface) =>
+              surface.id === existing.id ? { ...existing, revealLine: null } : surface,
+            ),
+          }));
+        }),
       navigateFolder: (ref, surfaceId, relativePath, folderTrail, keepSource = false) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
@@ -1420,26 +1524,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       closeSurfaces: (ref, surfaceIds) => {
         const closing = new Set(surfaceIds);
         set((state) =>
-          closeAction(state, scopedThreadKey(ref), (current) => {
-            const surfaces = current.surfaces.filter((surface) => !closing.has(surface.id));
-            if (surfaces.length === current.surfaces.length) return current;
-            let activeSurfaceId = current.activeSurfaceId;
-            if (activeSurfaceId !== null && closing.has(activeSurfaceId)) {
-              const activeIndex = current.surfaces.findIndex(
-                (surface) => surface.id === activeSurfaceId,
-              );
-              const fallbackIndex = current.surfaces
-                .slice(0, activeIndex)
-                .filter((surface) => !closing.has(surface.id)).length;
-              activeSurfaceId = surfaces[Math.min(fallbackIndex, surfaces.length - 1)]?.id ?? null;
-            }
-            return {
-              ...current,
-              isOpen: surfaces.length > 0 && current.isOpen,
-              surfaces,
-              activeSurfaceId,
-            };
-          }),
+          closeAction(state, scopedThreadKey(ref), (current) => withoutSurfaces(current, closing)),
         );
       },
       closeOtherSurfaces: (ref, surfaceId) =>

@@ -23,8 +23,9 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
+import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
-import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
+import * as ServerMachine from "./ServerEnvironmentMachine.ts";
 
 export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<ServerEnvironmentIdPersistenceError>()(
   "ServerEnvironmentIdPersistenceError",
@@ -192,12 +193,13 @@ export const make = Effect.gen(function* () {
   const hostMetadataFiber = yield* Effect.all(
     {
       label: resolveServerEnvironmentLabel({ cwdBaseName }),
-      machine: detectServerEnvironmentMachineKind(),
+      machine: (yield* ServerMachine.ServerMachine).detected,
     },
     { concurrency: "unbounded" },
   ).pipe(Effect.forkScoped);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
+  const windowsDrivePaths = yield* opensWindowsDrivePaths();
   const baseDescriptor: Omit<ExecutionEnvironmentDescriptor, "label" | "platform"> = {
     environmentId,
     serverVersion: packageJson.version,
@@ -212,13 +214,16 @@ export const make = Effect.gen(function* () {
       pullRequests: true,
       pullRequestChecks: true,
       issues: true,
+      issueReferences: true,
       linkedThreadRefreshes: true,
       issueLinkedThreads: true,
+      gitLabIssueSummaries: true,
       issueTrackerAccounts: true,
       sideChats: true,
       vcsBranchStatus: true,
       inlineMessageContext: true,
       requiredWorktreeBootstrap: true,
+      worktreeLaunchWithoutBaseRef: true,
       threadSettlement: true,
       threadAutoSettlement: true,
       storageCleanup: true,
@@ -231,6 +236,8 @@ export const make = Effect.gen(function* () {
       managedTools: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,
+      agentMcpServerUpdates: true,
+      mcpServerMachineOnly: true,
       secretSourceCheck: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
@@ -254,6 +261,11 @@ export const make = Effect.gen(function* () {
       threadAutoSettleOptOut: true,
       threadStats: true,
       hostMetrics: true,
+      docker: true,
+      dockerStats: true,
+      dockerAccessDigest: true,
+      // No engine on Windows is proven to keep the reads inside the volume.
+      ...(hostPlatform === "win32" ? {} : { dockerVolumeFiles: true }),
       threadProjectFromScratch: true,
       threadTitleRegeneration: true,
       commandOutputStreaming: true,
@@ -273,10 +285,13 @@ export const make = Effect.gen(function* () {
       projectOrganization: true,
       ignoredFileListing: true,
       ignoredFileSearch: true,
+      windowsDrivePaths,
       triage: true,
       oneTimeSchedules: true,
       freshContext: true,
+      routingCompareAndSet: true,
       scheduledTaskThreadModes: true,
+      scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
@@ -284,6 +299,7 @@ export const make = Effect.gen(function* () {
       serverBrowser: true,
       peerLinks: true,
       threadReferences: true,
+      threadHandoffBlocked: true,
       threadGroups: true,
       mcpModeLimitHeader: true,
       linkFence: true,
@@ -292,6 +308,7 @@ export const make = Effect.gen(function* () {
       runScopedThreadWait: true,
       mcpApprovalCodes: true,
       meshLinks: true,
+      meshControllerLinkAnswers: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
@@ -336,5 +353,6 @@ export const layerIdentity = Layer.effect(ServerEnvironmentIdentity, makeIdentit
 
 export const layer = Layer.effect(ServerEnvironment, make).pipe(
   Layer.provideMerge(layerIdentity),
+  Layer.provideMerge(ServerMachine.layer),
   Layer.provide(ProcessRunner.layer),
 );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, type ServerConfig } from "@noli/contracts";
+import { AUTO_EFFORT_CHOICE_ID, EnvironmentId, type ServerConfig } from "@noli/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
@@ -94,6 +94,33 @@ describe("environment summary subscriptions", () => {
   });
 });
 
+describe("providers by environment", () => {
+  it("offers Auto effort only while its setting is on, as the picker reads this map", () => {
+    const { configs, full, registry } = harness();
+    const levels = [{ id: AUTO_EFFORT_CHOICE_ID }, { id: "high" }];
+    const provider = (driver: string) => ({
+      driver,
+      models: [
+        {
+          capabilities: { optionDescriptors: [{ id: "effort", type: "select", options: levels }] },
+        },
+      ],
+    });
+    const offered = (autoEffortEnabled: boolean) => {
+      registry.set(configs(FIRST), {
+        ...config(),
+        providers: [provider("codex")],
+        settings: { autoEffortEnabled },
+      } as unknown as ServerConfig);
+      const descriptor = registry.get(full.providersByEnvironmentAtom).get(FIRST)?.[0]?.models[0]
+        ?.capabilities?.optionDescriptors?.[0];
+      return descriptor?.type === "select" ? descriptor.options.map(({ id }) => id) : [];
+    };
+    expect(offered(false)).toEqual(["high"]);
+    expect(offered(true)).toEqual([AUTO_EFFORT_CHOICE_ID, "high"]);
+  });
+});
+
 describe("presentations with providers", () => {
   it("leaves out disabled connections until they are re-enabled", () => {
     const h = harness();
@@ -168,6 +195,27 @@ describe("presentations with providers", () => {
     } finally {
       stopPresentations();
       stopSummaries();
+      h.registry.dispose();
+    }
+  });
+});
+
+describe("connection subscriptions", () => {
+  it("does not notify connection readers when only the server config changes", () => {
+    const h = harness();
+    const atom = h.full.connectionAtom(FIRST);
+    let notifications = 0;
+    const stop = h.registry.subscribe(atom, () => {
+      notifications += 1;
+    });
+    try {
+      const connection = h.registry.get(atom);
+      h.registry.set(h.configs(FIRST), config("/elsewhere"));
+      expect(h.registry.get(h.full.presentationAtom(FIRST))?.serverConfig?.cwd).toBe("/elsewhere");
+      expect(h.registry.get(atom)).toBe(connection);
+      expect(notifications).toBe(0);
+    } finally {
+      stop();
       h.registry.dispose();
     }
   });

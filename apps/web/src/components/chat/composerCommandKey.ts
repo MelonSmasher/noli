@@ -18,15 +18,22 @@ import {
   composerSubmissionIntentForKey,
 } from "../../composer-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
-import { type EnvironmentContextRecord, type ThreadContextRecord } from "@noli/contracts";
+import {
+  type EnvironmentContextRecord,
+  type IssueContextRecord,
+  type ThreadContextRecord,
+} from "@noli/contracts";
 import { composerTargetKey } from "../../composerDraftStore";
 import {
   type ComposerListEdit,
   listContinuationForEnter,
   listIndentForTab,
   listOutdentForTab,
-} from "../../composer-list-continuation";
+} from "@noli/client-runtime/composer-editor/list-continuation";
 import type { Dispatch, RefObject, SetStateAction } from "react";
+
+const continueListForEnter = (value: string, start: number, end: number) =>
+  start === end ? listContinuationForEnter(value, start) : null;
 
 /**
  * The composer's key handling inside the editor: send shortcuts, the slash/mention menu,
@@ -43,6 +50,7 @@ export function composerCommandKeyHandler(input: {
   readonly canSteer: boolean;
   readonly followUpBehavior: ChatComposerProps["settings"]["followUpBehavior"];
   readonly isSoftwareKeyboardOpen: boolean;
+  readonly hasSoftwareKeyboard: boolean;
   readonly isLiteralPendingAnswer: boolean;
   readonly readPromptHistory: ChatComposerProps["readPromptHistory"];
   readonly canRecallPromptHistory: (targetKey: string, edge: "start" | "end") => boolean;
@@ -55,6 +63,7 @@ export function composerCommandKeyHandler(input: {
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly composerEditorRef: RefObject<ComposerPromptEditorHandle | null>;
   readonly composerMenuItemsRef: RefObject<ComposerCommandItem[]>;
+  readonly composerMenuLoadingRef: RefObject<boolean>;
   readonly activeComposerMenuItemRef: RefObject<ComposerCommandItem | null>;
   readonly setComposerDraftPrompt: (
     target: ChatComposerProps["composerDraftTarget"],
@@ -67,6 +76,10 @@ export function composerCommandKeyHandler(input: {
   readonly setComposerDraftEnvironmentContexts: (
     target: ChatComposerProps["composerDraftTarget"],
     records: ReadonlyArray<EnvironmentContextRecord>,
+  ) => void;
+  readonly setComposerDraftIssueContexts: (
+    target: ChatComposerProps["composerDraftTarget"],
+    records: ReadonlyArray<IssueContextRecord>,
   ) => void;
   readonly setComposerCursor: Dispatch<SetStateAction<number>>;
   readonly setComposerTrigger: (trigger: ComposerTrigger | null) => void;
@@ -101,6 +114,7 @@ export function composerCommandKeyHandler(input: {
     canSteer,
     followUpBehavior,
     isSoftwareKeyboardOpen,
+    hasSoftwareKeyboard,
     isLiteralPendingAnswer,
     readPromptHistory,
     canRecallPromptHistory,
@@ -110,10 +124,12 @@ export function composerCommandKeyHandler(input: {
     promptRef,
     composerEditorRef,
     composerMenuItemsRef,
+    composerMenuLoadingRef,
     activeComposerMenuItemRef,
     setComposerDraftPrompt,
     setComposerDraftThreadContexts,
     setComposerDraftEnvironmentContexts,
+    setComposerDraftIssueContexts,
     setComposerCursor,
     setComposerTrigger,
     setComposerHighlightedItemId,
@@ -141,6 +157,7 @@ export function composerCommandKeyHandler(input: {
     setComposerDraftPrompt(composerDraftTarget, nextPrompt);
     setComposerDraftThreadContexts(composerDraftTarget, mentions.threadContexts);
     setComposerDraftEnvironmentContexts(composerDraftTarget, mentions.environmentContexts);
+    setComposerDraftIssueContexts(composerDraftTarget, mentions.issueContexts);
     setComposerCursor(collapseExpandedComposerCursor(nextPrompt, nextPrompt.length));
     setComposerTrigger(null);
     setComposerHighlightedItemId(null);
@@ -216,7 +233,7 @@ export function composerCommandKeyHandler(input: {
     if (!composerRichTextEnabled || isLiteralPendingAnswer || event.isComposing) return false;
     const selection = composerEditorRef.current?.readSelectionRange();
     const snapshot = readComposerSnapshot();
-    if (!selection || selection.start !== selection.end || snapshot.value !== promptRef.current) {
+    if (!selection || snapshot.value !== promptRef.current) {
       return false;
     }
     const edit = listEdit(snapshot.value, selection.start, selection.end);
@@ -234,11 +251,19 @@ export function composerCommandKeyHandler(input: {
       keybindings,
       context: () => getShortcutContext(event.target),
       isSoftwareKeyboardOpen,
+      hasSoftwareKeyboard,
       isDraftThread: routeKind === "draft",
       isRunning: phase === "running" || phase === "connecting",
       sendShortcut,
       prompt: promptRef.current,
     });
+    if (
+      key === "Tab" &&
+      submissionIntent === null &&
+      (event.ctrlKey || event.metaKey || event.altKey)
+    ) {
+      return false;
+    }
     if (key === "Tab" && event.shiftKey && submissionIntent === null) {
       return applyListEdit(event, listOutdentForTab);
     }
@@ -286,6 +311,14 @@ export function composerCommandKeyHandler(input: {
         onSelectComposerItem(selectedItem);
         return true;
       }
+      // `!233` sent as text while its issue is still being found would reach the agent bare.
+      if (
+        (key === "Enter" || key === "Tab") &&
+        trigger.kind === "issue" &&
+        composerMenuLoadingRef.current
+      ) {
+        return true;
+      }
     }
     const acceptedSuggestion = promptSuggestionToAccept(promptSuggestion, promptRef.current);
     if (
@@ -320,7 +353,7 @@ export function composerCommandKeyHandler(input: {
     }
     if (key === "Enter" && isTaskItem) return false;
     if (key === "Enter" || (key === "Tab" && !event.shiftKey)) {
-      return applyListEdit(event, key === "Enter" ? listContinuationForEnter : listIndentForTab);
+      return applyListEdit(event, key === "Enter" ? continueListForEnter : listIndentForTab);
     }
     return false;
   };

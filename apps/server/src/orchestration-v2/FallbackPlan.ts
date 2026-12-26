@@ -15,6 +15,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ProviderFailureReason,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2RunFallback,
   type OrchestrationV2ThreadProjection,
@@ -30,9 +31,11 @@ import {
   latestRootProviderFailure,
   movedByFallback,
 } from "@noli/shared/orchestrationV2ThreadError";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { isActiveRun } from "./CommandPolicy.ts";
+import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 
 export interface FallbackPolicy {
   readonly switchWhen: RoutingPolicy["switchWhen"];
@@ -112,16 +115,21 @@ export const madeProgress = (
   projection.turnItems.some((item) => item.runId === run.id && WORK_ITEM_TYPES.has(item.type)) ||
   madeFileChanges(run, projection);
 
-/** Only a prompt someone wrote is re-sent; wakes, `/` commands and resumes are not turns to move. */
+/**
+ * A `/` command and compaction are not turns to move. A notification's text is no command, however
+ * it starts, and neither is a prompt this chain already re-sent.
+ */
 const resendable = (
   message: OrchestrationV2ConversationMessage | undefined,
+  run: Pick<OrchestrationV2Run, "fallback">,
 ): message is OrchestrationV2ConversationMessage =>
   message !== undefined &&
   message.role === "user" &&
-  message.notification === undefined &&
-  message.delegatedCompletion === undefined &&
   message.idleCompaction === undefined &&
-  !message.text.trimStart().startsWith("/") &&
+  (message.notification !== undefined ||
+    message.delegatedCompletion !== undefined ||
+    run.fallback !== undefined ||
+    !message.text.trimStart().startsWith("/")) &&
   (message.text.trim().length > 0 || message.attachments.length > 0);
 
 /** A turn that did work continues whatever started it, except compaction, which is not a task. */
@@ -178,8 +186,47 @@ export const fallbackSource = (
   // An account refused for its sign-in did nothing and is not tried again, so finding the next
   // usable account never runs out of stalled moves; the per-turn cap still bounds the chain.
   const stalled = reason === "auth" ? previous : previous + 1;
-  if (stalled > ORCHESTRATION_V2_MAX_STALLED_FALLBACKS || !resendable(message)) return null;
+  if (stalled > ORCHESTRATION_V2_MAX_STALLED_FALLBACKS || !resendable(message, run)) return null;
   return { run, reason, message, count, mode: "resend", stalled };
+};
+
+/** How long a move waits for a command the agent is waiting for. */
+const AWAITED_COMMAND_GRACE_MS = 2 * 60_000;
+
+/**
+ * How much longer the failed run's move waits, counted from when that run ended. Agents, monitors,
+ * timers and commands nobody waits for hold nothing: they may never end, and the account that runs
+ * them is spent.
+ */
+export const awaitedCommandWaitMs = (input: {
+  readonly failed: Pick<
+    OrchestrationV2Run,
+    "providerInstanceId" | "providerThreadId" | "completedAt"
+  >;
+  readonly providerThreads: ReadonlyArray<
+    Pick<OrchestrationV2ProviderThread, "providerInstanceId" | "pendingBackgroundTasks">
+  >;
+  readonly openItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly nowMs: number;
+}): number => {
+  const { failed, providerThreads, openItems, nowMs } = input;
+  const awaited =
+    providerThreads.some(
+      (row) =>
+        row.providerInstanceId === failed.providerInstanceId &&
+        row.pendingBackgroundTasks?.some(
+          (task) => task.kind === "command" && task.awaited === true && task.finished === undefined,
+        ),
+    ) ||
+    openItems.some(
+      (item) =>
+        item.type === "command_execution" &&
+        item.providerThreadId === failed.providerThreadId &&
+        item.monitor !== true &&
+        item.completionWake === "always",
+    );
+  if (!awaited || failed.completedAt === null) return 0;
+  return Math.max(0, DateTime.toEpochMillis(failed.completedAt) + AWAITED_COMMAND_GRACE_MS - nowMs);
 };
 
 export interface FallbackTarget {
@@ -201,9 +248,6 @@ export interface FallbackPlan {
   /** Nothing serves now: the harness's account that frees up first, other than the failed one. */
   readonly soonest?: FallbackTarget & { readonly availableAt: number };
 }
-
-const selectionKey = (selection: ModelSelection) =>
-  `${selection.instanceId}\u0000${selection.model}`;
 
 /** The runs of one user turn's prompt: `run` and each run it moved from, newest first. */
 export const fallbackChain = (
@@ -252,6 +296,13 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   readonly chain: ReadonlyArray<ModelSelection>;
   /** The harness of an enabled instance or of "any account"; undefined skips the entry. */
   readonly driverOf: (instanceId: ProviderInstanceId) => ProviderDriverKind | undefined;
+  /** The slug a selection's model resolves to on its instance, so an alias matches its slug. */
+  readonly modelOf?: (selection: ModelSelection) => string;
+  /**
+   * The failure cools the whole failed account. Its cooldown may not be recorded yet, so every
+   * later entry skips that account too.
+   */
+  readonly failedAccountOut?: boolean;
   /** Step 1 asks the router to skip these accounts, whether or not they are cooling yet. */
   readonly route: (
     selection: ModelSelection,
@@ -261,14 +312,21 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   const { run } = input.source;
   const driver = input.driverOf(run.providerInstanceId);
   if (driver === undefined) return {} satisfies FallbackPlan;
+  const modelOf = input.modelOf ?? ((selection: ModelSelection) => selection.model);
+  const keyOf = (selection: ModelSelection) => `${selection.instanceId}\u0000${modelOf(selection)}`;
   const triedRuns = triedSelections(input.source, input.runs);
-  const tried = new Set(triedRuns.map(selectionKey));
+  const tried = new Set(triedRuns.map(keyOf));
   const onDriver = (selection: ModelSelection) => input.driverOf(selection.instanceId) === driver;
   const accountStep = ANY_ACCOUNT_DRIVERS.includes(driver);
   const triedAccounts = [
     ...new Set(
       triedRuns
-        .filter((selection) => selection.model === run.modelSelection.model)
+        // An alias can name different models on different accounts: resolve it on each one.
+        .filter(
+          (selection) =>
+            modelOf(selection) ===
+            modelOf({ ...run.modelSelection, instanceId: selection.instanceId }),
+        )
         .map((selection) => selection.instanceId),
     ),
   ];
@@ -282,7 +340,12 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   let soonest: FallbackPlan["soonest"];
   for (const [index, requested] of requests.entries()) {
     const routed = yield* input.route(requested, {
-      excludeInstanceIds: accountStep && index === 0 ? triedAccounts : [],
+      excludeInstanceIds:
+        accountStep && index === 0
+          ? triedAccounts
+          : input.failedAccountOut === true
+            ? [run.providerInstanceId]
+            : [],
     });
     if (
       accountStep &&
@@ -290,11 +353,11 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
       routed?.soonestOnly === true &&
       routed.availableAt !== undefined &&
       Number.isFinite(routed.availableAt) &&
-      !tried.has(selectionKey(routed.selection))
+      !tried.has(keyOf(routed.selection))
     ) {
       soonest = { step: "account", selection: routed.selection, availableAt: routed.availableAt };
     }
-    if (routed === undefined || routed.soonestOnly || tried.has(selectionKey(routed.selection))) {
+    if (routed === undefined || routed.soonestOnly || tried.has(keyOf(routed.selection))) {
       continue;
     }
     const step: FallbackTarget["step"] = !onDriver(requested)
@@ -311,23 +374,32 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
 export const FALLBACK_CONTINUE_TEXT = "Continue where you left off.";
 
 /**
- * Re-sends the failed turn's prompt on the target, or continues a turn that did work. Each try has
- * its own command id; the orchestrator's guard refuses a second fallback of the same run.
+ * A buffered wake prompted nothing: its text only labels what the provider's own transcript holds.
+ * The label goes along, since this turn may yet move to a harness without that transcript.
+ */
+const resentText = (message: OrchestrationV2ConversationMessage): string =>
+  isBufferedProviderNotification(message)
+    ? `${message.text}\n\n${FALLBACK_CONTINUE_TEXT}`
+    : message.text;
+
+/**
+ * Re-sends the failed turn's prompt on the target, or continues a turn that did work. Each try needs
+ * its own `tryId`, or a stored refusal answers it; the orchestrator refuses a second move of a run.
  */
 export const fallbackCommand = (
   threadId: OrchestrationV2Run["threadId"],
   source: FallbackSource,
   target: FallbackTarget,
-  attempt: number,
+  tryId: string,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> => ({
   type: "message.dispatch",
-  commandId: CommandId.make(`fallback:${source.run.id}:${attempt}`),
+  commandId: CommandId.make(`fallback:${source.run.id}:${tryId}`),
   messageId: MessageId.make(`fallback:${source.run.id}`),
   threadId,
   ...(source.mode === "continue"
     ? { text: FALLBACK_CONTINUE_TEXT, attachments: [] }
     : {
-        text: source.message.text,
+        text: resentText(source.message),
         ...(source.message.context === undefined ? {} : { context: source.message.context }),
         attachments: source.message.attachments,
       }),

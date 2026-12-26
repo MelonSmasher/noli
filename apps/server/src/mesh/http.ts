@@ -11,6 +11,7 @@ import {
   type MeshSessionGrant,
   type MeshSessionRefusal,
   MeshSessionRequest,
+  MeshUpdateRequest,
   meshServedProtocolVersions,
   meshUpdateRunning,
   selectMeshProtocolVersion,
@@ -25,10 +26,12 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import packageJson from "../../package.json" with { type: "json" };
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerMachine from "../environment/ServerEnvironmentMachine.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshEditorLaunch from "./MeshEditorLaunch.ts";
+import * as MeshHelper from "./MeshHelper.ts";
 import * as MeshIngress from "./MeshIngress.ts";
 import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshSessions from "./MeshSessions.ts";
@@ -76,16 +79,18 @@ const IDENTITY_ONLY_PATHS: ReadonlySet<string> = new Set([
   "/oauth/mcp/token",
 ]);
 
-/** Fleet replication answers only a controller this server granted `control_fleet_sync`. */
-const fleetSyncGranted = (controllerId: string) =>
-  Effect.flatMap(MeshControl.MeshControl, (control) => control.status).pipe(
-    Effect.map((status) =>
-      status.controllers.some(
-        (grant) => grant.controller_id === controllerId && grant.role === "control_fleet_sync",
-      ),
-    ),
-    Effect.orElseSucceed(() => false),
-  );
+/**
+ * The path as the router will match it: decoded, slashes collapsed, no trailing one. Comparing the
+ * path as sent would let another spelling of a refused path through. Null when it cannot be decoded.
+ */
+const routedPath = (url: string): string | null => {
+  try {
+    const path = decodeURIComponent(url.split(/[?#;]/, 1)[0] ?? "").replace(/\/{2,}/g, "/");
+    return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  } catch {
+    return null;
+  }
+};
 
 export const layerIngressGate = HttpRouter.middleware(
   (httpEffect) =>
@@ -93,12 +98,13 @@ export const layerIngressGate = HttpRouter.middleware(
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
         const peer = ingress.peerOf(request);
         if (Option.isNone(peer)) return httpEffect;
-        const path = request.url.split("?", 1)[0] ?? "";
+        const path = routedPath(request.url);
+        if (path === null) return Effect.succeed(notFound);
         if (peer.value.forwarded === true && IDENTITY_ONLY_PATHS.has(path)) {
           return Effect.succeed(notFound);
         }
         if (path === FLEET_REPLICA_PATH) {
-          return Effect.flatMap(fleetSyncGranted(peer.value.controllerId), (granted) =>
+          return Effect.flatMap(MeshControl.fleetSyncGranted(peer.value.controllerId), (granted) =>
             granted ? httpEffect : Effect.succeed(notFound),
           );
         }
@@ -108,6 +114,7 @@ export const layerIngressGate = HttpRouter.middleware(
   { global: true },
 );
 
+const decodeUpdateRequest = Schema.decodeUnknownOption(Schema.fromJsonString(MeshUpdateRequest));
 const decodeSessionRequest = Schema.decodeUnknownEffect(MeshSessionRequest);
 
 /**
@@ -131,6 +138,7 @@ export const layerSessionRoute = HttpRouter.add(
       // Presentation only: the kind never changes what the session may do.
       yield* (yield* MeshPresence.MeshPresence).observe(peer.value.controllerId, {
         kind: asked.value.clientKind,
+        machine: asked.value.machine,
         app: `Noli ${asked.value.clientVersion}`,
       });
       const selected = selectMeshProtocolVersion(protocolVersions, asked.value.protocol);
@@ -146,17 +154,21 @@ export const layerSessionRoute = HttpRouter.add(
       }
     }
     const kind = Option.isSome(asked) ? asked.value.clientKind : undefined;
-    return yield* sessions.tokenFor(peer.value, kind).pipe(
-      Effect.map((bearerToken) =>
+    const helper = yield* MeshHelper.MeshHelper;
+    return yield* Effect.zipWith(
+      sessions.tokenFor(peer.value, kind),
+      helper.honoursForwardedMark,
+      (bearerToken, forwardedGuard) =>
         HttpServerResponse.jsonUnsafe(
           {
             bearerToken,
             protocolVersions,
             serverVersion: packageJson.version,
+            ...(forwardedGuard ? { forwardedGuard: true } : {}),
           } satisfies MeshSessionGrant,
           { headers: NO_STORE },
         ),
-      ),
+    ).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Refused a Mesh controller session", { reason: error.reason }).pipe(
           Effect.as(HttpServerResponse.empty({ status: 403 })),
@@ -203,7 +215,14 @@ export const layerUpdateRoutes = Layer.mergeAll(
     Effect.gen(function* () {
       const refused = yield* updateRefusal();
       if (Option.isSome(refused)) return refused.value;
-      return yield* (yield* HeadlessUpdate.HeadlessUpdate).startDetached.pipe(
+      const body = yield* (yield* HttpServerRequest.HttpServerRequest).text.pipe(Effect.option);
+      // An older controller sends no body. One that cannot be read must not install anything.
+      const asked = Option.contains(body, "")
+        ? Option.some<MeshUpdateRequest>({})
+        : Option.flatMap(body, decodeUpdateRequest);
+      if (Option.isNone(asked)) return HttpServerResponse.empty({ status: 400 });
+      const updates = yield* HeadlessUpdate.HeadlessUpdate;
+      return yield* updates.startDetached(asked.value.release).pipe(
         Effect.map((status) =>
           HttpServerResponse.jsonUnsafe(status, {
             status: meshUpdateRunning(status) ? 202 : 409,
@@ -295,10 +314,16 @@ const layerRouteRoute = HttpRouter.add(
     const request = yield* HttpServerRequest.HttpServerRequest;
     const input = yield* request.json.pipe(Effect.flatMap(decodeOpenRoute), Effect.option);
     if (Option.isNone(input)) return badRequest;
-    return yield* (yield* Mesh.Mesh).openRoute(input.value.instanceId).pipe(
-      Effect.map((route) => HttpServerResponse.jsonUnsafe(route, { headers: NO_STORE })),
-      Effect.catch((error) => Effect.succeed(meshFailure(error))),
-    );
+    return yield* (yield* Mesh.Mesh)
+      .openRoute(
+        input.value.instanceId,
+        // The icon this machine shows for itself, so the server it uses shows the same.
+        Option.getOrUndefined(yield* Effect.option((yield* ServerMachine.ServerMachine).icon)),
+      )
+      .pipe(
+        Effect.map((route) => HttpServerResponse.jsonUnsafe(route, { headers: NO_STORE })),
+        Effect.catch((error) => Effect.succeed(meshFailure(error))),
+      );
   }),
 );
 
@@ -317,6 +342,10 @@ const layerSshRoute = HttpRouter.add(
 const decodeOpenInEditor = Schema.decodeUnknownEffect(MeshOpenInEditorInput);
 const decodeOpenTerminal = Schema.decodeUnknownEffect(MeshOpenTerminalInput);
 
+// POSIX, or a Windows drive's path without the characters no Windows file name holds: a quote would
+// end the argument early in the shell there.
+const REMOTE_PATH = /^(?:\/[^\0-\x1f\x7f]*|[A-Za-z]:[\\/][^\0-\x1f\x7f"<>|?*]*)$/;
+
 /**
  * Opens a folder on a paired server in an editor or terminal on this machine. It runs here,
  * never on that server: the program reaches the folder over the server's managed OpenSSH alias.
@@ -332,11 +361,7 @@ const openOverSsh = Effect.fn("MeshHttp.openOverSsh")(function* <
   const request = yield* HttpServerRequest.HttpServerRequest;
   const input = yield* request.json.pipe(Effect.flatMap(decode), Effect.option);
   // An exact absolute path on the paired server, which reaches it as one argument.
-  if (
-    Option.isNone(input) ||
-    !input.value.path.startsWith("/") ||
-    /[\0-\x1f\x7f]/.test(input.value.path)
-  ) {
+  if (Option.isNone(input) || !REMOTE_PATH.test(input.value.path)) {
     return badRequest;
   }
   return yield* (yield* MeshSsh.MeshSsh).aliasFor(input.value.instanceId).pipe(

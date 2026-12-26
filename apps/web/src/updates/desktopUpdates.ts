@@ -2,9 +2,9 @@ import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import type { DesktopUpdateView, DesktopUpdatesBridge } from "@noli/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
+import { getMessages } from "gt-react";
 
 import { flushComposerDraftStorage } from "../composerDraftStore";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   canCheckForDesktopUpdate,
@@ -89,6 +89,7 @@ export async function checkForDesktopUpdate(): Promise<void> {
   try {
     landView(await bridge.check(), version);
   } catch (error) {
+    const m = await getMessages();
     updateLocal((local) => ({
       ...local,
       error: { kind: "check", detail: thrownErrorMessage(error, m) },
@@ -118,6 +119,7 @@ export async function installDesktopUpdate(offerId: string): Promise<void> {
       if (refusal) updateLocal((local) => ({ ...local, error: refusal }));
     }
   } catch (error) {
+    const m = await getMessages();
     updateLocal((local) => ({
       ...local,
       error: { kind: "install", detail: thrownErrorMessage(error, m) },
@@ -134,6 +136,7 @@ export async function resolveDesktopUpdateRecovery(attemptId: string): Promise<v
   try {
     landView(await bridge.resolveRecovery(attemptId), version);
   } catch (error) {
+    const m = await getMessages();
     updateLocal((local) => ({
       ...local,
       error: { kind: "resolve", detail: thrownErrorMessage(error, m) },
@@ -153,6 +156,7 @@ export async function setDesktopUpdateAutomaticChecks(enabled: boolean): Promise
   try {
     landView(await bridge.setAutomaticChecks(enabled), version);
   } catch (error) {
+    const m = await getMessages();
     updateLocal((local) => ({
       ...local,
       error: { kind: "settings", detail: thrownErrorMessage(error, m) },

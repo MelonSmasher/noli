@@ -31,6 +31,8 @@ export async function runCliCommand() {
       process.exitCode = 2;
     }
   } else if (command === "acp-mcp-bridge" || command === "acp-mcp-call") {
+    // Spawned per ACP session and per fallback tool call, so reuse the compiled Effect chunks.
+    enableCliCompileCache();
     const { runAcpMcpCliFastPath } = await import("./mcp/AcpMcpStdioBridge.ts");
     await runAcpMcpCliFastPath(command, process.argv.slice(3));
   } else if (
@@ -41,6 +43,10 @@ export async function runCliCommand() {
     // OpenSSH starts one per connection, and an editor opens several.
     const { runSshProxy } = await import("./mesh/sshProxy.ts");
     await runSshProxy(process.argv.slice(4));
+  } else if (command === "__forge-client") {
+    // Every guarded `gh` and `glab` call an agent makes on Windows starts one.
+    const { runForgeClient } = await import("./managedTools/forgeClient.ts");
+    runForgeClient(process.argv.slice(3));
   } else if (command === "__shell-open") {
     const { runWindowsShellOpenWorker } = await import("./process/windowsShellOpenWorker.ts");
     runWindowsShellOpenWorker();

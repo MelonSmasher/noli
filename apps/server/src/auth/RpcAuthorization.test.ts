@@ -1,5 +1,6 @@
 import {
   AccountId,
+  clientRpcRequiredScopes,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -21,6 +22,7 @@ import {
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
   CommandId,
+  mcpClientScopes,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
   RunId,
@@ -33,6 +35,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as RpcTest from "effect/rpc/RpcTest";
 
+import { projectCommandsForScopes } from "../ws.ts";
 import {
   RPC_REQUIRED_SCOPES,
   requiredScopeForRpcMethod,
@@ -81,6 +84,34 @@ describe("RPC authorization scopes", () => {
 
   it("still lets readers load settings the way installed Swift clients ask", () => {
     expect(requiredScopeForRpcMethod("server.getSettings")).toBe(AuthOrchestrationReadScope);
+  });
+
+  it("permits project layout commands only for sessions that may operate threads or terminals", () => {
+    expect(projectCommandsForScopes([AuthSourceControlWriteScope])).toBe("request-not-permitted");
+    expect(
+      projectCommandsForScopes([AuthSourceControlWriteScope, AuthOrchestrationOperateScope]),
+    ).toBe("permitted");
+    expect(projectCommandsForScopes([AuthSourceControlWriteScope, AuthTerminalOperateScope])).toBe(
+      "permitted",
+    );
+  });
+
+  it("requires terminal operate scope to approve layout commands, excluding broad agent sessions", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.workspaceApproveLayoutCommands)).toBe(
+      AuthTerminalOperateScope,
+    );
+    expect(mcpClientScopes("full-access")).not.toContain(AuthTerminalOperateScope);
+  });
+
+  it("lets readers inspect workflow runs while keeping steering behind operate scope", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.workflowsGet)).toBe(AuthOrchestrationReadScope);
+    for (const method of [
+      WS_METHODS.workflowsAnswer,
+      WS_METHODS.workflowsResume,
+      WS_METHODS.workflowsCancel,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
   });
 });
 
@@ -321,6 +352,11 @@ describe("settings mutation authorization", () => {
       expect(handled).toBe(2);
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
           patch: { defaultRuntimeMode: "full-access" },
           providerInstanceMutation,
         }).pipe(Effect.flip),
@@ -355,6 +391,13 @@ describe("settings mutation authorization", () => {
         yield* client[WS_METHODS.serverUpdateSettings]({
           patch: {},
           providerInstanceMutation,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {
+            removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" },
+          },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
       expect(
@@ -845,6 +888,68 @@ it.effect("lets a full-control Mesh controller manage accounts but never who may
   }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "a Mesh controller may decline a link request or link its own machine, never another",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            typeof WS_METHODS.peerLinksAnswerRequest
+          > => tag !== WS_METHODS.peerLinksAnswerRequest,
+        ),
+      );
+      const handled: string[] = [];
+      const handler = group.toLayerHandler(WS_METHODS.peerLinksAnswerRequest, ({ answer }) =>
+        Effect.sync(() => {
+          handled.push(answer.type);
+        }),
+      );
+      const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+        );
+      const card = { threadId: ThreadId.make("thread"), turnItemId: TurnItemId.make("item") };
+      const decline = { ...card, answer: { type: "decline" } } as const;
+      const linkSelf = { ...card, answer: { type: "link-controller", access: "auto" } } as const;
+      const linkOther = {
+        ...card,
+        answer: { type: "link", urls: ["mesh://other"], access: "auto" },
+      } as const;
+      const useExisting = {
+        ...card,
+        answer: { type: "use-existing", environmentId: EnvironmentId.make("environment-other") },
+      } as const;
+
+      const full = yield* clientWith(meshControllerScopes("control"));
+      yield* full[WS_METHODS.peerLinksAnswerRequest](decline);
+      yield* full[WS_METHODS.peerLinksAnswerRequest](linkSelf);
+      for (const other of [linkOther, useExisting]) {
+        expect(
+          yield* full[WS_METHODS.peerLinksAnswerRequest](other).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
+      }
+      expect(handled).toEqual(["decline", "link-controller"]);
+
+      // Chat only answers the agent, but cannot link even its own machine.
+      const chatOnly = yield* clientWith(meshControllerScopes("control_no_ssh"));
+      yield* chatOnly[WS_METHODS.peerLinksAnswerRequest](decline);
+      expect(
+        yield* chatOnly[WS_METHODS.peerLinksAnswerRequest](linkSelf).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(handled).toEqual(["decline", "link-controller", "decline"]);
+
+      // The owner here still links any machine, as before.
+      const owner = yield* clientWith([AuthOrchestrationOperateScope, AuthAccessWriteScope]);
+      yield* owner[WS_METHODS.peerLinksAnswerRequest](linkOther);
+      yield* owner[WS_METHODS.peerLinksAnswerRequest](useExisting);
+      expect(handled.slice(3)).toEqual(["link", "use-existing"]);
+    }).pipe(Effect.scoped),
+);
+
 describe("scoped settings authorization", () => {
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(
@@ -887,4 +992,15 @@ describe("scoped settings authorization", () => {
       expect(handled).toBe(1);
     }),
   );
+
+  it("asks for maintenance to update this server, and for access to update a paired one", () => {
+    for (const method of [WS_METHODS.meshRequestUpdate, WS_METHODS.meshUpdateStatus]) {
+      expect(clientRpcRequiredScopes(method, { release: "2.0.0" })).toEqual([
+        AuthEnvironmentMaintainScope,
+      ]);
+      expect(clientRpcRequiredScopes(method, { instanceId: "peer" })).toEqual([
+        AuthAccessWriteScope,
+      ]);
+    }
+  });
 });

@@ -1,7 +1,7 @@
 /**
  * Automatic prewalk (plan §6.6). The judge that rates a new task's effort also routes it, with
  * OMP's three routes; a `prewalk` route at 0.70 or more arms the turn as Plan first would, or
- * offers Plan first in `suggest`. A manual choice, Auto model and Antigravity are never armed.
+ * offers Plan first in `suggest`. A manual choice and Antigravity are never armed.
  */
 import {
   AUTO_EFFORT_CHOICE_ID,
@@ -93,8 +93,6 @@ export const autoPrewalkCandidate = (input: {
     policy.auto === "off" ||
     !input.newUserTask ||
     run.prewalk !== undefined ||
-    input.runs.some((candidate) => candidate.autoModel !== undefined) ||
-    run.autoModel !== undefined ||
     // Antigravity has no plan mode: armed, it would implement while it "plans".
     input.driver === undefined ||
     !PREWALK_PLANNER_DRIVERS.includes(input.driver) ||

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { rebrandPath, rebrandText } from "./rebrand.ts";
+import * as NoliTable from "./lib/rebrand-table.ts";
+import { makeRebrand, rebrandPath, rebrandText } from "./rebrand.ts";
 
 describe("rebrandText", () => {
   it.each([
@@ -105,5 +106,33 @@ describe("rebrandPath", () => {
     assert.strictEqual(rebrandPath("oxlint-plugin-t3code/index.ts"), "oxlint-plugin-noli/index.ts");
     assert.strictEqual(rebrandPath("scripts/scenarios/t3.ts"), "scripts/scenarios/noli.ts");
     assert.strictEqual(rebrandPath("apps/server/src/mesh/Mesh.ts"), "apps/server/src/mesh/Mesh.ts");
+  });
+});
+
+describe("another tree's table", () => {
+  // The phone app's shape: its rules run first, and a module's licence follows the module.
+  const { rebrandText, renamedPath } = makeRebrand({
+    ...NoliTable,
+    EXTRA_RULES: [
+      { pattern: /(?<![A-Za-z0-9])t3lo\.test(?![A-Za-z0-9])/g, replacement: "noli.test" },
+      { pattern: /\bcom\.t3tools\.t3code\b/g, replacement: "codes.noli.mobile" },
+    ],
+    KEPT_PATHS_FOLLOWING_DIRECTORY: [/(^|\/)LICENSE[^/]*$/],
+  });
+
+  it("applies its own rules ahead of the shared ones, and the shared ones after", () => {
+    assert.strictEqual(
+      rebrandText('"com.t3tools.t3code" via t3lo.test in T3 Code', "app.config.ts"),
+      '"codes.noli.mobile" via noli.test in Noli',
+    );
+  });
+
+  it("moves a kept licence with its renamed directory, and keeps its name", () => {
+    assert.strictEqual(
+      renamedPath("apps/mobile/modules/t3-terminal/LICENSE"),
+      "apps/mobile/modules/noli-terminal/LICENSE",
+    );
+    assert.strictEqual(renamedPath("NOTICE"), "NOTICE");
+    assert.strictEqual(renamedPath("patches/t3-fix.patch"), "patches/t3-fix.patch");
   });
 });

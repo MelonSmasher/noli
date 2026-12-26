@@ -99,6 +99,16 @@ export class SourceControlProviderRegistry extends Context.Service<
   }
 >()("noli/sourceControl/SourceControlProviderRegistry") {}
 
+/** Puts a host's destinations first: the dialog suggests the first ready one, the user confirms. */
+const suggestHost =
+  (host: string | null) => (items: ReadonlyArray<SourceControlProviderDiscoveryItem>) => {
+    if (host === null) return items;
+    const suggested = host.toLowerCase();
+    const matches = (item: SourceControlProviderDiscoveryItem) =>
+      Number(Option.exists(item.auth.host, (named) => named.toLowerCase() === suggested));
+    return items.toSorted((a, b) => matches(b) - matches(a));
+  };
+
 function unsupportedProvider(
   kind: SourceControlProviderKind,
 ): SourceControlProvider.SourceControlProvider["Service"] {
@@ -452,6 +462,30 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
             ),
         ).pipe(Effect.map(({ provider }) => (provider ? { ...context, provider } : context)));
 
+  /** The hosts a checkout fetches from and pushes to, with null for one that cannot be read. */
+  const checkoutRemoteHosts = Effect.fn("SourceControlProviderRegistry.checkoutRemoteHosts")(
+    function* (cwd: string) {
+      // Read directly: a driver's remote keeps only one of several push addresses.
+      const { stdout } = yield* process.run({
+        operation: "source-control.discovery.publish-remotes",
+        command: "git",
+        args: ["remote", "-v"],
+        cwd,
+        timeoutMs: 5000,
+        maxOutputBytes: 64_000,
+      });
+      const lines = stdout.split(/\r?\n/).filter((line) => line.trim());
+      return new Set(
+        lines.map((line) => {
+          const url = line.split(/\s+/)[1] ?? "";
+          const known = sourceControlDefinitions.recognizeRemote(url);
+          return parseGitRemoteHost(known?.baseUrl ?? url)?.host ?? null;
+        }),
+      );
+    },
+    Effect.orElseSucceed(() => new Set([null])),
+  );
+
   const detectProviderContext = Effect.fn("SourceControlProviderRegistry.detectProviderContext")(
     (cwd: string) =>
       vcsRegistry.resolve({ cwd }).pipe(
@@ -516,8 +550,15 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
     }),
     publishSelection,
     discover: Effect.flatMap(
-      Effect.all([SourceControlHost.checkoutProfile, publishCheckout]),
-      ([profile, checkout]) =>
+      Effect.gen(function* () {
+        const checkout = yield* publishCheckout;
+        return [
+          yield* SourceControlHost.checkoutProfile,
+          checkout,
+          typeof checkout === "string" ? yield* checkoutRemoteHosts(checkout) : null,
+        ] as const;
+      }),
+      ([profile, checkout, remoteHosts]) =>
         input.discoverySpecs().pipe(
           Effect.flatMap((discoverySpecs) =>
             Effect.forEach(
@@ -643,14 +684,24 @@ const makeRegistry = Effect.fn("makeSourceControlProviderRegistry")(function* (i
                     { concurrency: 2 },
                   );
                   const ready = additional.flat();
-                  if (ready.length) return primary.publishRevision ? [primary, ...ready] : ready;
+                  if (ready.length) {
+                    const rows = primary.publishRevision ? [primary, ...ready] : ready;
+                    if (rows.length === 1 || !spec.defaultPublishHost || remoteHosts?.size !== 0)
+                      return rows;
+                    return yield* forPublish(spec.kind, cwd, spec.defaultPublishHost(cwd)).pipe(
+                      Effect.provideService(repositoryOwner, owner),
+                      Effect.map((host) => suggestHost(host)(rows)),
+                    );
+                  }
                 }
                 return [primary];
               }),
               { concurrency: "unbounded" },
             ),
           ),
-          Effect.map((groups) => groups.flat()),
+          Effect.map((groups) =>
+            groups.flatMap(suggestHost(remoteHosts?.size === 1 ? [...remoteHosts][0]! : null)),
+          ),
           // A CLI installed or signed in since the last check may claim a remote no forge claimed.
           Effect.tap((items) => {
             if (profile || checkout) return Effect.void;

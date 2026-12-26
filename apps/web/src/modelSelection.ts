@@ -10,8 +10,9 @@ import {
   type ServerSettings,
 } from "@noli/contracts";
 import {
-  type CustomModelDefinition,
   createModelSelection,
+  type CustomModelDefinition,
+  formatModelSlugName,
   normalizeCustomModelSlug,
   readCustomModelEntries,
   resolveSelectableModel,
@@ -90,7 +91,10 @@ function appendUnavailableDynamicModelSelection(
   if (hiddenModels.includes(slug)) return options;
   if (options.some((option) => option.slug === slug)) return options;
 
-  return [...options, { slug, name: slug, isCustom: false, isUnavailable: true }];
+  return [
+    ...options,
+    { slug, name: formatModelSlugName(slug), isCustom: false, isUnavailable: true },
+  ];
 }
 
 function toAppModelOption(

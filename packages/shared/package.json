@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",
@@ -24,6 +25,7 @@
       "types": "./src/pullRequestAnchor.ts",
       "import": "./src/pullRequestAnchor.ts"
     },
+    "./pullRequestArtifact": "./src/pullRequestArtifact.ts",
     "./changedFileKind": {
       "types": "./src/changedFileKind.ts",
       "import": "./src/changedFileKind.ts"
@@ -56,6 +58,26 @@
       "types": "./src/daylight.ts",
       "import": "./src/daylight.ts"
     },
+    "./themeColors": {
+      "types": "./src/themeColors.ts",
+      "import": "./src/themeColors.ts"
+    },
+    "./themeFile": {
+      "types": "./src/themeFile.ts",
+      "import": "./src/themeFile.ts"
+    },
+    "./vscodeThemeImport": {
+      "types": "./src/vscodeThemeImport.ts",
+      "import": "./src/vscodeThemeImport.ts"
+    },
+    "./vscodeSyntaxScopes": {
+      "types": "./src/vscodeSyntaxScopes.ts",
+      "import": "./src/vscodeSyntaxScopes.ts"
+    },
+    "./sidebarRowLayout": {
+      "types": "./src/sidebarRowLayout.ts",
+      "import": "./src/sidebarRowLayout.ts"
+    },
     "./themeCss": {
       "types": "./src/themeCss.ts",
       "import": "./src/themeCss.ts"
@@ -67,6 +89,42 @@
     "./themePreview": {
       "types": "./src/themePreview.ts",
       "import": "./src/themePreview.ts"
+    },
+    "./brand/braille": {
+      "types": "./src/brand/braille.ts",
+      "import": "./src/brand/braille.ts"
+    },
+    "./brand/dotMark": {
+      "types": "./src/brand/dotMark.ts",
+      "import": "./src/brand/dotMark.ts"
+    },
+    "./brand/effort": {
+      "types": "./src/brand/effort.ts",
+      "import": "./src/brand/effort.ts"
+    },
+    "./brand/ghost": {
+      "types": "./src/brand/ghost.ts",
+      "import": "./src/brand/ghost.ts"
+    },
+    "./brand/glyphs": {
+      "types": "./src/brand/glyphs.ts",
+      "import": "./src/brand/glyphs.ts"
+    },
+    "./brand/meter": {
+      "types": "./src/brand/meter.ts",
+      "import": "./src/brand/meter.ts"
+    },
+    "./brand/spinner": {
+      "types": "./src/brand/spinner.ts",
+      "import": "./src/brand/spinner.ts"
+    },
+    "./brand/svg": {
+      "types": "./src/brand/svg.ts",
+      "import": "./src/brand/svg.ts"
+    },
+    "./brand/taskGlyph": {
+      "types": "./src/brand/taskGlyph.ts",
+      "import": "./src/brand/taskGlyph.ts"
     },
     "./textDirection": {
       "types": "./src/textDirection.ts",
@@ -83,6 +141,10 @@
     "./projectMonogram": {
       "types": "./src/projectMonogram.ts",
       "import": "./src/projectMonogram.ts"
+    },
+    "./autoEffort": {
+      "types": "./src/autoEffort.ts",
+      "import": "./src/autoEffort.ts"
     },
     "./model": {
       "types": "./src/model.ts",
@@ -183,6 +245,10 @@
     "./schemaJson": {
       "types": "./src/schemaJson.ts",
       "import": "./src/schemaJson.ts"
+    },
+    "./clientSettingsFile": {
+      "types": "./src/clientSettingsFile.ts",
+      "import": "./src/clientSettingsFile.ts"
     },
     "./schemaYaml": {
       "types": "./src/schemaYaml.ts",
@@ -304,6 +370,10 @@
       "types": "./src/keybindings.ts",
       "import": "./src/keybindings.ts"
     },
+    "./keyboardLayout": {
+      "types": "./src/keyboardLayout.ts",
+      "import": "./src/keyboardLayout.ts"
+    },
     "./keybindingMatching": {
       "types": "./src/keybindingMatching.ts",
       "import": "./src/keybindingMatching.ts"
@@ -356,6 +426,10 @@
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"
     },
+    "./questionAnswers": {
+      "types": "./src/questionAnswers.ts",
+      "import": "./src/questionAnswers.ts"
+    },
     "./diffExcerpt": {
       "types": "./src/diffExcerpt.ts",
       "import": "./src/diffExcerpt.ts"
@@ -395,6 +469,10 @@
     "./imageDimensions": {
       "types": "./src/imageDimensions.ts",
       "import": "./src/imageDimensions.ts"
+    },
+    "./fileTreeIcons": {
+      "types": "./src/fileTreeIcons.ts",
+      "import": "./src/fileTreeIcons.ts"
     },
     "./video": {
       "types": "./src/video.ts",
@@ -459,6 +537,10 @@
     "./devProxy": {
       "types": "./src/devProxy.ts",
       "import": "./src/devProxy.ts"
+    },
+    "./planValue": {
+      "types": "./src/planValue.ts",
+      "import": "./src/planValue.ts"
     },
     "./usageMerge": {
       "types": "./src/usageMerge.ts",
@@ -608,9 +690,17 @@
       "types": "./src/threadSearch.ts",
       "import": "./src/threadSearch.ts"
     },
+    "./markdownClipboard": {
+      "types": "./src/markdownClipboard.ts",
+      "import": "./src/markdownClipboard.ts"
+    },
     "./markdownLinks": {
       "types": "./src/markdownLinks.ts",
       "import": "./src/markdownLinks.ts"
+    },
+    "./markdownNativeAutolinks": {
+      "types": "./src/markdownNativeAutolinks.ts",
+      "import": "./src/markdownNativeAutolinks.ts"
     },
     "./markdownScriptPunctuationAutolinks": {
       "types": "./src/markdownScriptPunctuationAutolinks.ts",
@@ -744,11 +834,14 @@
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@noli/contracts": "workspace:*",
+    "culori": "catalog:",
     "effect": "catalog:",
     "ffi-rs": "1.3.2",
     "get-east-asian-width": "^1.6.0",
-    "gt-i18n": "2.0.0-samsara.15",
+    "gt-i18n": "12.0.0-samsara.21",
     "hast-util-sanitize": "^5.0.2",
+    "jsonc-parser": "catalog:",
+    "jszip": "catalog:",
     "mdast-util-directive": "catalog:",
     "mdast-util-to-hast": "^13.2.1",
     "micromark-extension-directive": "catalog:",
@@ -764,16 +857,19 @@
     "remark-math": "6.0.0",
     "remark-parse": "catalog:",
     "remark-rehype": "catalog:",
+    "unicode-segmenter": "0.17.3",
     "unified": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@types/culori": "catalog:",
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
     "@types/node": "catalog:",
     "hast-util-to-html": "^9.0.5",
+    "koffi": "3.3.6",
     "micromark-util-types": "catalog:",
     "vite-plus": "catalog:"
   }

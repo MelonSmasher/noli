@@ -3,6 +3,7 @@ import {
   type ServerProvider,
   ServerProvider as ServerProviderSchema,
 } from "@noli/contracts";
+import { withModelLabels } from "@noli/shared/model";
 import { causeErrorTag } from "@noli/shared/observability";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,10 +22,12 @@ const mergeProviderModels = (
 ): ReadonlyArray<ServerProvider["models"][number]> => {
   const fallbackSlugs = new Set(fallbackModels.map((model) => model.slug));
   // Settings already supply current custom models; cached rows could resurrect removed ones.
-  return [
-    ...fallbackModels,
-    ...cachedModels.filter((model) => !model.isCustom && !fallbackSlugs.has(model.slug)),
-  ];
+  const retained = cachedModels.filter(
+    (model) => !model.isCustom && !fallbackSlugs.has(model.slug),
+  );
+  // An older build cached raw names. The listed models only keep a label from repeating theirs.
+  const labelled = withModelLabels([...fallbackModels, ...retained]);
+  return [...fallbackModels, ...labelled.slice(fallbackModels.length)];
 };
 
 const BUILT_IN_DRIVER_ORDER: ReadonlyArray<string> = [

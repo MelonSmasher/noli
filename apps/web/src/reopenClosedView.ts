@@ -148,7 +148,7 @@ export async function reopenClosedView(
     case "device":
       if (surface.target) {
         panels.openDevice(ref, surface.target);
-        if (surface.title) panels.renameDevice(ref, surface.id, surface.title);
+        if (surface.title) panels.renameDevice(ref, surface.id, surface.title, surface.title);
       } else panels.open(ref, "device");
       break;
     case "pull-request":
@@ -165,6 +165,9 @@ export async function reopenClosedView(
       break;
     case "workflow-run":
       return false;
+    case "docker":
+      panels.openDocker(ref, surface.scope);
+      break;
     default:
       panels.open(ref, surface.kind);
   }

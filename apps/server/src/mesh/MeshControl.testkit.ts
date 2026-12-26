@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as MeshControl from "./MeshControl.ts";
+import * as MeshForward from "./MeshForward.ts";
 
 type Shape = MeshControl.MeshControl["Service"];
 
@@ -34,3 +35,9 @@ export const layer = (
       ...overrides,
     }),
   );
+
+/** No helper and no forward ports: for tests whose links never go over Mesh. */
+export const layerNoMesh = Layer.merge(
+  layer(unavailable()),
+  Layer.mock(MeshForward.MeshForward)({}),
+);

@@ -1,6 +1,8 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  FLEET_ACTIVE_DOMAINS,
   FLEET_MAX_PAGE_OPS,
+  FLEET_MEMBERS_DOMAIN,
   FLEET_POLICY_DOMAIN,
   type FleetDesiredValue,
   type FleetPortableClientSetting,
@@ -45,6 +47,7 @@ import {
   overlayLocalParts,
   policyFieldClass,
   policyScopeSettings,
+  withHiddenMcpServers,
 } from "./policyFields.ts";
 import { excludedFields, targetsDesired, targetsField } from "./policyTargets.ts";
 
@@ -329,14 +332,26 @@ const make = Effect.gen(function* () {
     const stored = new Map(
       (yield* journal.grants).map((grant) => [`${grant.peer}\u0000${grant.domain}`, grant.granted]),
     );
+    const grants = (transport: string, held: FleetDomain) =>
+      stored.get(`${transport}\u0000${held}`) ??
+      FleetJournal.DEFAULT_GRANTED_DOMAINS.includes(held);
     for (const transport of authority.members.keys()) {
+      // `fleet.members` has no switch of its own: it goes wherever any domain is shared.
       const granted =
-        stored.get(`${transport}\u0000${domain}`) ??
-        FleetJournal.DEFAULT_GRANTED_DOMAINS.includes(domain);
+        domain === FLEET_MEMBERS_DOMAIN
+          ? FLEET_ACTIVE_DOMAINS.some((held) => grants(transport, held))
+          : grants(transport, domain);
       if (granted && advertised.get(transport)?.has(capability) !== true) return false;
     }
     for (const relayed of authority.relayed?.values() ?? []) {
-      if (!FleetJournal.relayedIn(relayed, domain) || relayed.capabilities === undefined) continue;
+      if (!FleetJournal.relayedIn(relayed, domain)) continue;
+      // A relayed machine already holds statements before its own arrives, so until then it may
+      // be one that cannot read the field. One from before relaying never sends one, and keeps
+      // such a field off statements while it is relayed.
+      if (relayed.capabilities === undefined) {
+        if (domain === FLEET_MEMBERS_DOMAIN) return false;
+        continue;
+      }
       if (!relayed.capabilities.has(capability)) return false;
     }
     return true;
@@ -554,34 +569,42 @@ const make = Effect.gen(function* () {
           if (value !== undefined && encoded === undefined) {
             return yield* new FleetJournal.FleetInvalidOperationError();
           }
-          const desired: FleetDesiredValue =
-            encoded === undefined
-              ? { mode: "default" }
-              : { mode: "set", value: encoded as Schema.Json };
           const own = snapshot.machine.get(field);
           const ownValue = own !== undefined && own.mode !== "inherit";
           const excluded = snapshot.excluded.has(field);
+          const append = (target: "fleet" | "machine", always = false) => {
+            const layer = target === "fleet" ? snapshot.fleet.get(field) : own;
+            const desired: FleetDesiredValue =
+              encoded === undefined
+                ? { mode: "default" }
+                : {
+                    mode: "set",
+                    value: (field === "/mcpServers"
+                      ? withHiddenMcpServers(before.mcpServers, encoded, layer)
+                      : encoded) as Schema.Json,
+                  };
+            if (!always && holds(layer, desired)) return;
+            appends.push({
+              profile: target === "fleet" ? "fleet" : machineProfile,
+              field,
+              desired,
+            });
+          };
           if (scope === "machine") {
-            if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+            append("machine");
           } else if (scope === "fleet") {
-            if (!holds(snapshot.fleet.get(field), desired)) {
-              appends.push({ profile: "fleet", field, desired });
-            }
+            append("fleet");
             // The fleet's value skips a machine it excludes, so the edit is also this machine's
             // own; otherwise this machine follows the fleet again.
             if (excluded) {
-              if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+              append("machine");
             } else if (ownValue) {
               appends.push({ profile: machineProfile, field, desired: { mode: "inherit" } });
             }
           } else {
             // A field this machine set for itself, or one the fleet's value skips here, is
             // edited here.
-            appends.push({
-              profile: ownValue || excluded ? machineProfile : "fleet",
-              field,
-              desired,
-            });
+            append(ownValue || excluded ? "machine" : "fleet", true);
           }
         }
         // Nothing to write: no transaction, no refresh, nothing published.

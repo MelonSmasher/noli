@@ -98,6 +98,7 @@ const layerMesh = Mesh.layer.pipe(
   Layer.provideMerge(MeshSessions.layer),
   Layer.provideMerge(MeshForward.layer),
   Layer.provideMerge(layerMeshTransport),
+  Layer.provide(MeshHelper.layerStopped),
 );
 
 // Text generation picks its account through the router.
@@ -182,4 +183,7 @@ export const layerThreadReferences = ThreadReferences.layerWithIngress.pipe(
   ),
 );
 
-export const layerMeshHelper = MeshHelper.layer.pipe(Layer.provide(MeshPaths.layer));
+export const layerMeshHelper = MeshHelper.layer.pipe(
+  Layer.provide(MeshHelper.layerStopped),
+  Layer.provide(MeshPaths.layer),
+);

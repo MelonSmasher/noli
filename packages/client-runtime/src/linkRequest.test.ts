@@ -1,8 +1,12 @@
 import { EnvironmentId, meshPeerLinkUrl, ThreadId, TurnItemId } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { EnvironmentPresentation } from "./connection/presentation.ts";
+import { meshConnectionId } from "./connection/mesh.ts";
+import { BearerConnectionTarget, PrimaryConnectionTarget } from "./connection/model.ts";
 import {
   ANOTHER_ADDRESS,
+  controllerLinkMachine,
   linkRequestAnswerInput,
   linkRequestFailureMessage,
   linkRequestInitialMachine,
@@ -156,7 +160,70 @@ describe("linkRequestTarget", () => {
   });
 });
 
+describe("controllerLinkMachine", () => {
+  const desk = EnvironmentId.make("environment-desk");
+  const laptop = EnvironmentId.make("environment-laptop");
+  const presentation = (target: PrimaryConnectionTarget | BearerConnectionTarget) =>
+    ({
+      environmentId: target.environmentId,
+      entry: { target },
+      connection: { phase: "connected" },
+      serverConfig: null,
+    }) as unknown as EnvironmentPresentation & { readonly environmentId: EnvironmentId };
+  const deskServer = presentation(
+    new PrimaryConnectionTarget({
+      environmentId: desk,
+      label: "Desk",
+      httpBaseUrl: "http://127.0.0.1:3773",
+      wsBaseUrl: "ws://127.0.0.1:3773",
+    }),
+  );
+  const overMesh = presentation(
+    new BearerConnectionTarget({
+      environmentId: laptop,
+      label: "Laptop",
+      connectionId: meshConnectionId("laptop-instance"),
+    }),
+  );
+
+  it("is this client's own server when the thread's environment is reached over its Mesh", () => {
+    expect(controllerLinkMachine({ thread: overMesh, local: deskServer })).toMatchObject({
+      environmentId: desk,
+      label: "Desk",
+      linked: false,
+      urls: [],
+    });
+  });
+
+  it("is nothing for another route, the local server's own threads, or a client with no server", () => {
+    const direct = presentation(
+      new BearerConnectionTarget({ environmentId: laptop, label: "Laptop", connectionId: "saved" }),
+    );
+    for (const input of [
+      { thread: direct, local: deskServer },
+      { thread: deskServer, local: deskServer },
+      { thread: overMesh, local: null },
+    ]) {
+      expect(controllerLinkMachine(input)).toBeNull();
+    }
+  });
+});
+
 describe("linkRequestFailureMessage", () => {
+  it("names the pair command only for a Mesh name that is one safe word", () => {
+    const refusal = (meshName: string) =>
+      linkRequestFailureMessage(
+        { _tag: "PeerLinkRequestError", reason: "controller_not_paired", meshName },
+        undefined,
+        "Laptop",
+      );
+    expect(refusal("desk-2")).toContain("noli mesh pair desk-2.");
+    for (const unsafe of ["my desk", "desk; rm -rf ~", "$(desk)", "-x"]) {
+      expect(refusal(unsafe)).toContain("noli mesh discover");
+      expect(refusal(unsafe)).not.toContain(unsafe);
+    }
+  });
+
   it("passes through only known user-facing errors", () => {
     expect(
       linkRequestFailureMessage({ _tag: "PeerLinkRequestError", message: "Already answered." }),

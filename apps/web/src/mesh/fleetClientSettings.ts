@@ -170,7 +170,7 @@ const CLIENT_SETTING_ROWS: Readonly<Record<string, readonly FleetPortableClientS
   "chat-width": ["chatWidth"],
   "html-preview-width": ["htmlPreviewWidth"],
   "usage-limits-show-used": ["usageLimitsShowUsed"],
-  "effort-display": ["effortDisplay"],
+  "effort-display": ["composerEffortDisplay"],
   "setting-appearance-contrast": ["appearanceContrast"],
   "panel-animations": ["panelAnimationDurationMs"],
   "setting-glass-opacity": ["glassOpacity"],

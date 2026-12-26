@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "../src/persistence/Migrations.ts";
+import { runMigrations } from "../src/persistence/NoliMigrations.ts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import { dropResumableFamilies, runMigrateDevDb } from "./migrate-dev-db.ts";
 
@@ -180,7 +180,14 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
         VALUES ('delivery-1', 'task-1', 'key-1', 1900000000000, '{}', '{}', '[]')`;
       yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
         VALUES ('session-1', 'user', '[]', 'pairing', '2026-08-01', '2027-08-01')`;
-      if (toMigrationInclusive === undefined) yield* insertPeerLink(sql);
+      if (toMigrationInclusive === undefined) {
+        yield* insertPeerLink(sql);
+        yield* sql`INSERT INTO docker_resources
+          (engine_id, kind, docker_id, created_at, owner_kind, thread_id, project_id, origin,
+            remove_after, updated_at)
+          VALUES ('engine', 'container', 'c1', 1, 'thread', 'stopped-thread', 'project-kept',
+            'agent', 1, 1)`;
+      }
     }),
   );
   return databasePath;
@@ -224,6 +231,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
             webhooks: number;
             transfers: number;
             links: number;
+            docker: number;
           }>`
             SELECT
               (SELECT COUNT(*) FROM auth_sessions) AS auth,
@@ -231,7 +239,8 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
               (SELECT COUNT(*) FROM scheduled_task_webhook_replay_keys) +
                 (SELECT COUNT(*) FROM scheduled_task_webhook_pending) AS webhooks,
               (SELECT COUNT(*) FROM orchestration_v2_projection_context_transfers) AS transfers,
-              (SELECT COUNT(*) FROM peer_environment_links) AS links`;
+              (SELECT COUNT(*) FROM peer_environment_links) AS links,
+              (SELECT COUNT(*) FROM docker_resources) AS docker`;
           return { threads, events, sessions, pullRequest, project, leftovers };
         }),
       );
@@ -278,6 +287,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
         webhooks: 0,
         transfers: 0,
         links: 0,
+        docker: 0,
       });
     }),
   );

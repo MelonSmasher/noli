@@ -1,10 +1,14 @@
+import "../../composer-markdown-math";
 import { isProviderSkillUserInvocable } from "@noli/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@noli/contracts";
 import { assistantCitationLabel } from "@noli/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@noli/shared/inlineSkills";
+import { voiceMessageDuration } from "@noli/shared/speech";
+import { msg, useMessages } from "gt-react";
 import { fileDisplayName } from "@noli/shared/path";
 import {
   CircleDashedIcon,
+  CircleDotIcon,
   ImageIcon,
   MessageCircleIcon,
   MessagesSquareIcon,
@@ -13,17 +17,18 @@ import {
   QuoteIcon,
   TerminalIcon,
 } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
-import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
+import { splitPromptIntoComposerSegments } from "@noli/client-runtime/composer-editor/mentions";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
   ComposerDraftContextRecord,
   ComposerDraftContextRecords,
 } from "../composerContextPresentation";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
-import { ContextChipShell } from "../contextChipParts";
+import { ContextChipShell, issueChipKind } from "../contextChipParts";
 import { PierreEntryIcon } from "./PierreEntryIcon";
+import { SavedSecretChip } from "./SavedSecretChip";
 import { SkillChipIcon } from "./SkillInlineText";
 
 type Theme = "light" | "dark";
@@ -40,6 +45,7 @@ const CONTEXT_REFERENCE_ICONS: Record<
   "review-comment": () => <MessageCircleIcon />,
   thread: () => <MessagesSquareIcon />,
   environment: () => <MonitorIcon />,
+  issue: () => <CircleDotIcon />,
 };
 
 // Mirrors the editor's chip: only a draft record of the same kind resolves a reference.
@@ -64,6 +70,13 @@ export function CollapsedComposerPromptPreview(props: {
   contextRecords: ComposerDraftContextRecords;
   theme: Theme;
 }) {
+  return renderSegments(props, useMessages());
+}
+
+function renderSegments(
+  props: Parameters<typeof CollapsedComposerPromptPreview>[0],
+  m: ReturnType<typeof useMessages>,
+): ReactNode[] {
   let offset = 0;
   return splitPromptIntoComposerSegments(props.prompt).map((segment) => {
     const key = offset;
@@ -74,6 +87,8 @@ export function CollapsedComposerPromptPreview(props: {
       // The editor's model chip is a popover trigger, which cannot nest in the row's button.
       case "model":
         return segment.source;
+      case "secret":
+        return <SavedSecretChip key={key} name={segment.name} />;
       case "citation":
         return (
           <ContextChip key={key} kind="citation">
@@ -97,9 +112,13 @@ export function CollapsedComposerPromptPreview(props: {
         return entry ? (
           <ContextChipShell
             key={key}
-            kind={entry.kind}
+            kind={entry.kind === "issue" ? issueChipKind(entry.record.state) : entry.kind}
             icon={CONTEXT_REFERENCE_ICONS[entry.kind](segment.label, props.theme)}
-            label={segment.label}
+            label={
+              entry.kind === "file" && voiceMessageDuration(entry.record) !== null
+                ? m(msg("Voice"))
+                : segment.label
+            }
           />
         ) : (
           <ContextChipShell

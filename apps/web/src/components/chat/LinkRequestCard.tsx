@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  controllerLinkMachine,
   linkRequestAnswerInput,
   linkRequestDefaultAccess,
   linkRequestDisplay,
@@ -7,6 +8,7 @@ import {
   linkRequestHint,
   linkRequestInitialMachine,
   type LinkRequestItem,
+  offersControllerLinkAnswers,
   offersMeshLinks,
 } from "@noli/client-runtime/link-request";
 import {
@@ -24,6 +26,7 @@ import { useState } from "react";
 
 import { useEnvironment } from "~/state/environments";
 import { peerLinkEnvironment } from "~/state/peerLinks";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { LinkMachineDialog, type LinkMachineChoice } from "../settings/LinkMachineDialog";
@@ -82,15 +85,35 @@ function PendingLinkRequest(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const canAnswer = useAtomValue(
-    peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
-  );
   const environment = useEnvironment(props.environmentId);
+  const local = useEnvironment(useAtomValue(localEnvironmentIdAtom));
   const meshLinks = offersMeshLinks(environment?.serverConfig);
+  // A server without it takes every answer, decline included, only from someone who may link.
+  const controllerAnswers = offersControllerLinkAnswers(environment?.serverConfig);
   const machineName = environment?.entry.target.label ?? gt`that machine`;
   const hint = linkRequestHint(item);
+  const permission = peerLinkEnvironment.answerRequest.permissionAtom;
+  // May link any machine: someone who manages access here.
+  const isOwner = useAtomValue(permission(props.environmentId));
+  const declinePermitted = useAtomValue(
+    permission(props.environmentId, { answer: { type: "decline" } }),
+  );
+  const linkSelfPermitted = useAtomValue(
+    permission(props.environmentId, { answer: { type: "link-controller" } }),
+  );
+  const canDecline = controllerAnswers ? declinePermitted : isOwner;
+  // Reached over this machine's Mesh with full control: it may link itself, and no other.
+  const self =
+    !isOwner && controllerAnswers && linkSelfPermitted
+      ? controllerLinkMachine({ thread: environment, local })
+      : null;
 
-  const send = async (choice: LinkMachineChoice | { readonly type: "decline" }) => {
+  const send = async (
+    choice:
+      | LinkMachineChoice
+      | { readonly type: "link-controller"; readonly access: AuthMcpClientAccess }
+      | { readonly type: "decline" },
+  ) => {
     const input = linkRequestAnswerInput(
       item,
       choice.type === "link"
@@ -102,7 +125,7 @@ function PendingLinkRequest(props: {
     if (input === null) return gt`Could not answer the request. Try again.`;
     const result = await answer({ environmentId: props.environmentId, input });
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
-    return linkRequestFailureMessage(squashAtomCommandFailure(result), messages);
+    return linkRequestFailureMessage(squashAtomCommandFailure(result), messages, machineName);
   };
 
   const decline = async () => {
@@ -129,38 +152,55 @@ function PendingLinkRequest(props: {
           {error}
         </p>
       ) : null}
-      {!canAnswer ? (
+      {isOwner ? (
+        meshLinks ? null : (
+          <p className="text-xs text-muted-foreground">
+            <T>
+              Update <Var>{machineName}</Var> to link a machine over Noli Mesh.
+            </T>
+          </p>
+        )
+      ) : self !== null ? null : controllerAnswers ? (
+        <p className="text-xs text-muted-foreground">
+          <T>
+            Answer this on <Var>{machineName}</Var>, or open this thread from the machine you want
+            to link.
+          </T>
+        </p>
+      ) : (
         <p className="text-xs text-muted-foreground">
           <T>
             Answer this on <Var>{machineName}</Var>: only a session on that machine can link it.
           </T>
         </p>
-      ) : !meshLinks ? (
-        <p className="text-xs text-muted-foreground">
-          <T>
-            Update <Var>{machineName}</Var> to link a machine over Noli Mesh.
-          </T>
-        </p>
-      ) : null}
-      {canAnswer ? (
+      )}
+      {canDecline || self !== null ? (
         <div className="flex min-w-0 items-center justify-end gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost-muted"
-            disabled={declining}
-            onClick={() => void decline()}
-          >
-            <T>Decline</T>
-          </Button>
-          {meshLinks ? (
+          {canDecline ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost-muted"
+              disabled={declining}
+              onClick={() => void decline()}
+            >
+              <T>Decline</T>
+            </Button>
+          ) : null}
+          {(isOwner && meshLinks) || self !== null ? (
             <Button type="button" size="sm" disabled={declining} onClick={() => setOpen(true)}>
-              <T>Choose machine…</T>
+              {self === null ? (
+                <T>Choose machine…</T>
+              ) : (
+                <T>
+                  Link <Var>{self.label}</Var>…
+                </T>
+              )}
             </Button>
           ) : null}
         </div>
       ) : null}
-      {canAnswer && meshLinks ? (
+      {isOwner && meshLinks ? (
         <LinkMachineDialog
           environmentId={props.environmentId}
           open={open}
@@ -170,6 +210,31 @@ function PendingLinkRequest(props: {
           initialAccess={linkRequestDefaultAccess(item)}
           offerExisting
           submit={send}
+        />
+      ) : self !== null ? (
+        <LinkMachineDialog
+          environmentId={props.environmentId}
+          open={open}
+          onOpenChange={setOpen}
+          machines={[self]}
+          initialMachine={() => self.environmentId}
+          initialAccess={linkRequestDefaultAccess(item)}
+          offerExisting={false}
+          note={
+            <p className="text-xs text-muted-foreground">
+              <T>
+                Agents on <Var>{machineName}</Var> will work on <Var>{self.label}</Var>. An existing
+                link keeps its access.
+              </T>
+            </p>
+          }
+          // Only this machine: the answer names none, so the server links the one it came from.
+          submit={(choice) =>
+            send({
+              type: "link-controller",
+              access: choice.type === "link" ? choice.access : linkRequestDefaultAccess(item),
+            })
+          }
         />
       ) : null}
     </section>

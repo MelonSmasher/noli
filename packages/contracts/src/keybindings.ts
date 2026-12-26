@@ -40,7 +40,12 @@ const THREAD_KEYBINDING_COMMANDS = [
   "thread.editQueuedMessage",
   "thread.previous",
   "thread.next",
+  "thread.previousTurn",
+  "thread.nextTurn",
+  "thread.recent.next",
+  "thread.recent.previous",
   "thread.copyReference",
+  "thread.toggleRead",
   "thread.settle",
   "thread.pin",
   "thread.popout",
@@ -54,6 +59,15 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
   "modelPicker.previousProvider",
   "modelPicker.nextProvider",
   ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
+] as const;
+
+/** Docker's palette commands, bindable with no default keys. */
+export const DOCKER_KEYBINDING_COMMANDS = [
+  "docker.showThreadResources",
+  "docker.stopThreadContainers",
+  "docker.prune",
+  "docker.cleanUp",
+  "docker.openSettings",
 ] as const;
 
 export const STATIC_KEYBINDING_COMMANDS = [
@@ -120,6 +134,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.period.week",
   "usage.period.month",
   "usage.period.quarter",
+  ...DOCKER_KEYBINDING_COMMANDS,
   ...MODEL_PICKER_KEYBINDING_COMMANDS,
   ...THREAD_KEYBINDING_COMMANDS,
 ] as const;

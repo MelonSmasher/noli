@@ -44,7 +44,8 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/ser
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import type { EnvironmentUsageStatus } from "@noli/client-runtime/state/usage-selection";
+import { useUsage } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   enumerateDays,
@@ -88,11 +89,13 @@ import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageJudge } from "./UsageJudge";
 import { LedgerUsage } from "../../usageLedger/LedgerUsage";
+import { UsageModelName } from "./UsageRowName";
 import { UsageShareBar } from "./UsageShareBar";
 import {
   breakdownHourLabel,
   costTypeSegments,
   modelShare,
+  modelsNamedAlike,
   sortModelsByTokens,
   speedCostSegments,
   tokenTypeSegments,
@@ -671,6 +674,7 @@ function UsageOverview({
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(merged.models)
       : merged.models;
+  const clashingModels = modelsNamedAlike(breakdownModels.map((model) => model.model));
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
   const sessionsLabel = gt`${plural(
     { count: merged.sessions },
@@ -742,14 +746,17 @@ function UsageOverview({
                   key={key}
                   className="relative border-b border-border text-right text-foreground transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
                 >
-                  <td className="py-2 pe-2.5 text-left whitespace-normal">
+                  <td className="max-w-0 py-2 pe-2.5 text-left">
                     <button
                       type="button"
                       onClick={() => onSelectModel(key)}
-                      className="flex items-center gap-2.5 text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
+                      className="flex max-w-full text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
                     >
-                      <ProviderMark provider={model.provider} className="size-3.5" />
-                      {model.model}
+                      <UsageModelName
+                        model={model.model}
+                        driver={PROVIDER_PRESENTATION[model.provider].driverKind}
+                        detail={clashingModels.has(model.model) ? model.model : null}
+                      />
                     </button>
                   </td>
                   <td className={cn("px-2.5 py-2", rowFigures)}>
@@ -1057,7 +1064,9 @@ function UsageOverview({
             )}
           </section>
         ) : null}
-        <section className={cn("flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}>
+        <section
+          className={cn("@container flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}
+        >
           {breakdownHeading}
           {breakdownTable}
         </section>

@@ -61,6 +61,21 @@ describe("opencodeLaunchConfig", () => {
     expect(config.share).toBe("disabled");
   });
 
+  // Without a limit OpenCode assumes 200,000 tokens and compacts by it.
+  it("limits only the models whose endpoint states a context window", () => {
+    const { configContent } = opencodeLaunchConfig({
+      account: { ...ACCOUNT, contextWindows: { "qwen-coder": 524_288, small: 8_192 } },
+      model: "small",
+      home: HOME,
+      environment: {},
+    });
+    expect(JSON.parse(configContent).provider[`noli-${ACCOUNT.id}`].models).toEqual({
+      "qwen-coder": { name: "qwen-coder", limit: { context: 524_288, output: 32_000 } },
+      "llama-70b": { name: "llama-70b" },
+      small: { name: "small", limit: { context: 8_192, output: 2_048 } },
+    });
+  });
+
   it("lists a chosen model the account's stored list lacks", () => {
     const { configContent } = opencodeLaunchConfig({
       account: ACCOUNT,

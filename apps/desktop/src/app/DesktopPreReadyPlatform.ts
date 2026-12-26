@@ -58,6 +58,7 @@ export class DesktopPreReadyElectronOptions extends Context.Service<
 
 const LinuxDesktopEntryConfig = Config.all({
   xdgDataHome: trimmedString("XDG_DATA_HOME"),
+  noliHome: trimmedString("NOLI_HOME"),
   launcherPath: trimmedString("NOLI_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
 });
@@ -137,6 +138,7 @@ export const make = Effect.gen(function* () {
                 appImagePath: appImagePath.value,
                 executablePath: process.execPath,
                 pid: process.pid,
+                noliHome: Option.map(linuxDesktopEntryConfig.noliHome, NodePath.posix.resolve),
               }),
               { encoding: "utf8", mode: 0o755 },
             );

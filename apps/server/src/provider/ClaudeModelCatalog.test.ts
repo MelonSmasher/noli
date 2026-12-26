@@ -1,10 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { type ModelSelection, ProviderDriverKind, ProviderInstanceId } from "@noli/contracts";
 
+import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
 import { resolveProviderCatalog, type ModelManifestData } from "./ModelManifest.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   type ClaudeModelCatalog,
+  type ClaudeReportedModel,
+  claudeEffortChangeKeepsCache,
   claudeReportedModels,
   formatClaudeVersionUpgradeMessage,
   getClaudeCatalogModelCapabilities,
@@ -19,6 +22,7 @@ import {
   scopeClaudeModelCatalog,
   scopeClaudeUpgradeMessageToChannel,
   withClaudeCodeModelRoutes,
+  withUnlistedClaudeModels,
 } from "./ClaudeModelCatalog.ts";
 
 const manifest = (): ModelManifestData => ({
@@ -248,6 +252,127 @@ describe("Claude model catalog", () => {
 
     assert.include(slugs, "codex-2/gpt-6-astra");
     assert.include(slugs, "codex-2/gpt-6.1-sol");
+  });
+
+  it("offers Auto on every listed model with effort levels, and never sends it as one", () => {
+    const catalog = catalogFromManifest(manifest());
+    const effort = getClaudeCatalogModelCapabilities(catalog, "synthetic").optionDescriptors?.find(
+      ({ id }) => id === "effort",
+    );
+    assert.deepStrictEqual(effort?.type === "select" ? effort.options.map(({ id }) => id) : [], [
+      "auto",
+      "extreme",
+    ]);
+    assert.isUndefined(normalizeClaudeCatalogEffort(catalog, "auto", "synthetic"));
+  });
+
+  // A model wrongly marked here loses its whole prompt cache each time Auto effort changes level.
+  it("marks only the models whose effort changes keep the prompt cache", () => {
+    const kept = [
+      "claude-opus-5-5",
+      "claude-opus-5-6[1m]",
+      "claude-sonnet-5-6",
+      "claude-haiku-5-5-20261001",
+      "claude-fable-5-1",
+      "claude-opus-6",
+      "us.anthropic.claude-opus-5-6-v1",
+    ];
+    const lost = [
+      "claude-opus-5",
+      "claude-opus-5-20260101",
+      "claude-fable-5",
+      "claude-sonnet-5",
+      "claude-sonnet-4-20250514",
+      "claude-opus-4-8",
+      "gateway/kimi-3",
+    ];
+    assert.deepStrictEqual([...kept, ...lost].filter(claudeEffortChangeKeepsCache), kept);
+    const marked = BUNDLED_CLAUDE_MODEL_CATALOG.models.flatMap(({ model }) =>
+      model.capabilities?.optionDescriptors?.some(
+        (descriptor) => descriptor.type === "select" && descriptor.effortChangeKeepsCache === true,
+      )
+        ? [model.slug]
+        : [],
+    );
+    assert.include(marked, "claude-opus-5-6");
+    assert.notInclude(marked, "claude-opus-5");
+  });
+
+  it("offers and applies the options Claude Code reports for a model the manifest lacks", () => {
+    const row = (value: string, efforts: ClaudeReportedModel["supportedEffortLevels"]) => ({
+      value: "opus",
+      resolvedModel: value,
+      displayName: "Opus",
+      description: "",
+      supportsEffort: true,
+      supportedEffortLevels: efforts ?? [],
+      supportsFastMode: true,
+    });
+    const optionsOf = (reported: ReturnType<typeof row>) =>
+      claudeReportedModels(BUNDLED_CLAUDE_MODEL_CATALOG, [], [reported]).models.flatMap(
+        (model) =>
+          model.capabilities?.optionDescriptors?.map((descriptor) =>
+            descriptor.type === "select"
+              ? descriptor.options.map((option) => option.id).join(" ")
+              : descriptor.id,
+          ) ?? [],
+      );
+    const newer = row("claude-synthetic-98-7", ["low", "xhigh"]);
+
+    assert.deepStrictEqual(optionsOf(newer), [
+      "auto default low xhigh ultrathink",
+      "ultracode",
+      "fastMode",
+    ]);
+    assert.notInclude(optionsOf(row("claude-synthetic-98-7", ["low", "max"])), "ultracode");
+    assert.deepStrictEqual(optionsOf(row("gateway/synthetic", ["low", "xhigh"])), [
+      "auto default low xhigh",
+    ]);
+
+    const routed = withUnlistedClaudeModels(BUNDLED_CLAUDE_MODEL_CATALOG, [], [newer]);
+    const compile = (effort: string) =>
+      compileClaudeModelSelection(
+        {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-synthetic-98-7",
+          options: [
+            { id: "effort", value: effort },
+            { id: "ultracode", value: true },
+          ],
+        },
+        routed,
+      );
+    assert.deepInclude(compile("xhigh"), {
+      apiModelId: "claude-synthetic-98-7",
+      effort: "xhigh",
+      settings: { fastMode: false, ultracode: true },
+    });
+    for (const unsent of ["auto", "default", "ultrathink"]) {
+      assert.isUndefined(compile(unsent).effort);
+    }
+    assert.strictEqual(compile("ultrathink").promptEffort, "ultrathink");
+    // The user's own entry for the model keeps its options, so the reported ones stay out.
+    assert.strictEqual(
+      withUnlistedClaudeModels(BUNDLED_CLAUDE_MODEL_CATALOG, ["claude-synthetic-98-7"], [newer]),
+      BUNDLED_CLAUDE_MODEL_CATALOG,
+    );
+  });
+
+  it("keeps the modelPicker label of a model the family aliases resolve to", () => {
+    // Claude Code 2.1.352 lists the alias rows first, then the labeled modelPicker row for the same id.
+    const reported = [
+      { value: "default", resolvedModel: "acme/route[1m]", displayName: "Default (recommended)" },
+      { value: "opus", resolvedModel: "acme/route[1m]", displayName: "acme/route[1m]" },
+      { value: "sonnet", resolvedModel: "acme/route[1m]", displayName: "acme/route[1m]" },
+      { value: "haiku", resolvedModel: "acme/route[1m]", displayName: "acme/route[1m]" },
+      { value: "acme/route[1m]", resolvedModel: "acme/route[1m]", displayName: "route · gateway" },
+    ].map((model) => ({ ...model, description: "" }));
+
+    const route = claudeReportedModels(BUNDLED_CLAUDE_MODEL_CATALOG, [], reported).models.find(
+      (model) => model.slug.startsWith("acme/route"),
+    );
+
+    assert.strictEqual(route?.name, "route · gateway");
   });
 
   it.each([

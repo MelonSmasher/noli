@@ -20,16 +20,19 @@ import {
   DESKTOP_EXTRA_RESOURCES,
   LINUX_REQUIRED_RESOURCE_EXECUTABLES,
   MacPackagedPayloadValidationError,
+  joinTextFiles,
   macUpdaterArchiveName,
   resolveMeshHelperTargets,
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
   InvalidAppleTeamIdError,
   renderMacEntitlements,
+  pruneOnnxBindings,
   resolveMacFileExclusions,
   resolveMacPasskeySigningConfiguration,
   resolveMacWebAuthnEntitlements,
   resolveMergedStageDependencies,
+  StagePackageMutationOutsideStageError,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
@@ -283,6 +286,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepInclude(linux.linux, { target: ["AppImage"] });
       assert.notProperty(linux, "deb");
 
+      const deb = (arch: "x64" | "arm64") =>
+        createBuildConfig("linux", "AppImage,deb", "0.2.0", false, undefined, false, arch);
+      const both = yield* deb("x64");
+      assert.deepInclude(both.linux, { target: ["AppImage", "deb"] });
+      assert.deepInclude(both.deb, {
+        packageName: "noli",
+        artifactName: "Noli_${version}_amd64.${ext}",
+      });
+      assert.deepInclude((yield* deb("arm64")).deb, {
+        artifactName: "Noli_${version}_arm64.${ext}",
+      });
+
       const mac = yield* createBuildConfig("mac", "dmg", "0.2.0", false, undefined, false, "arm64");
       assert.equal(mac.artifactName, "Noli_${version}_aarch64.${ext}");
       assert.equal(mac.productName, "Noli");
@@ -291,6 +306,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       const win = yield* createBuildConfig("win", "nsis", "0.2.0", false, undefined, false, "x64");
       assert.equal(win.artifactName, "Noli_${version}_x64-setup.${ext}");
     }),
+  );
+
+  it.effect("joins the Mesh helper's notices into one text that names each file", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "noli-notices-" });
+      yield* fs.makeDirectory(path.join(root, "b.org__lib@v1"));
+      yield* fs.writeFileString(path.join(root, "b.org__lib@v1", "LICENSE"), "MIT");
+      yield* fs.writeFileString(path.join(root, "GO-LICENSE"), "BSD");
+      assert.equal(
+        yield* joinTextFiles(root),
+        "===== GO-LICENSE =====\n\nBSD\n\n===== b.org__lib@v1/LICENSE =====\n\nMIT",
+      );
+    }).pipe(Effect.scoped),
   );
 
   it("ships the lock's Mesh helper for each shipped target as a required resource", () => {
@@ -928,6 +958,111 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.deepStrictEqual(staged, source);
         const hash = yield* fs.readFileString(hashPath);
         assert.equal(hash, `${NodeCrypto.createHash("sha256").update(source).digest("hex")}\n`);
+      }),
+    ),
+  );
+
+  it.effect("refuses to prune onnxruntime-node bindings that resolve outside the stage", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "noli-stage-gvs-guard-" });
+        const externalStore = path.join(root, "global-virtual-store/onnxruntime-node");
+        const stageDir = path.join(root, "stage");
+
+        yield* fs.makeDirectory(path.join(externalStore, "bin/napi-v6/linux/x64"), {
+          recursive: true,
+        });
+        yield* fs.makeDirectory(path.join(externalStore, "bin/napi-v6/darwin/arm64"), {
+          recursive: true,
+        });
+        yield* fs.writeFileString(
+          path.join(externalStore, "bin/napi-v6/darwin/arm64/onnxruntime_binding.node"),
+          "darwin-binary",
+        );
+        yield* fs.makeDirectory(path.join(stageDir, "node_modules"), { recursive: true });
+
+        if (symlinksSupported) {
+          yield* fs.symlink(externalStore, path.join(stageDir, "node_modules/onnxruntime-node"));
+
+          const exit = yield* Effect.exit(pruneOnnxBindings(stageDir, "linux", "x64"));
+          assert.isTrue(Exit.isFailure(exit));
+          if (Exit.isFailure(exit)) {
+            const err = Cause.squash(exit.cause);
+            assert.instanceOf(err, StagePackageMutationOutsideStageError);
+          }
+          assert.isTrue(
+            yield* fs.exists(
+              path.join(externalStore, "bin/napi-v6/darwin/arm64/onnxruntime_binding.node"),
+            ),
+          );
+
+          yield* fs.remove(path.join(stageDir, "node_modules/onnxruntime-node"));
+        }
+
+        const localStore = path.join(
+          stageDir,
+          "node_modules/.pnpm/onnxruntime-node@1.0.0/node_modules/onnxruntime-node",
+        );
+        yield* fs.makeDirectory(path.join(localStore, "bin/napi-v6/linux/x64"), {
+          recursive: true,
+        });
+        yield* fs.makeDirectory(path.join(localStore, "bin/napi-v6/linux/arm64"), {
+          recursive: true,
+        });
+        yield* fs.makeDirectory(path.join(localStore, "bin/napi-v6/darwin/arm64"), {
+          recursive: true,
+        });
+        if (symlinksSupported) {
+          yield* fs.symlink(localStore, path.join(stageDir, "node_modules/onnxruntime-node"));
+        } else {
+          yield* fs.copy(localStore, path.join(stageDir, "node_modules/onnxruntime-node"));
+        }
+
+        yield* pruneOnnxBindings(stageDir, "linux", "x64");
+        assert.isTrue(
+          yield* fs.exists(
+            path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/linux/x64"),
+          ),
+        );
+        assert.isFalse(
+          yield* fs.exists(
+            path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/linux/arm64"),
+          ),
+        );
+        assert.isFalse(
+          yield* fs.exists(path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/darwin")),
+        );
+      }),
+    ),
+  );
+
+  it.effect("keeps only the ONNX dylib the macOS binding loads", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stageDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-stage-onnx-dylib-" });
+        const machineDir = path.join(
+          stageDir,
+          "node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64",
+        );
+        yield* fs.makeDirectory(machineDir, { recursive: true });
+        for (const file of [
+          "onnxruntime_binding.node",
+          "libonnxruntime.1.dylib",
+          "libonnxruntime.1.31.1.dylib",
+        ]) {
+          yield* fs.writeFileString(path.join(machineDir, file), file);
+        }
+
+        yield* pruneOnnxBindings(stageDir, "mac", "arm64");
+
+        assert.deepStrictEqual((yield* fs.readDirectory(machineDir)).toSorted(), [
+          "libonnxruntime.1.dylib",
+          "onnxruntime_binding.node",
+        ]);
       }),
     ),
   );

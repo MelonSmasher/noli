@@ -1,5 +1,8 @@
 import * as Schema from "effect/Schema";
 
+import { ForwardCompatibleOptional } from "./baseSchemas.ts";
+import { EnvironmentMachineKind } from "./environment.ts";
+
 /** What app a controller says it is. Self-declared: it only labels the device, never grants. */
 export const MeshClientKind = Schema.Literals(["desktop", "mobile"]);
 export type MeshClientKind = typeof MeshClientKind.Type;
@@ -16,6 +19,8 @@ export const MeshControllerPresence = Schema.Struct({
   controllerId: Schema.String,
   role: MeshDeviceRole,
   kind: Schema.NullOr(MeshClientKind),
+  /** The icon it shows for itself, from its latest session request that named one. */
+  machine: ForwardCompatibleOptional(EnvironmentMachineKind),
   /** The app and version its latest session request named, e.g. `Noli 0.2.0`. */
   app: Schema.NullOr(Schema.String),
   /** At least one connection from it is open now. */

@@ -14,6 +14,7 @@ import {
   useMeshCommand,
 } from "../mesh/MeshPairingRows";
 import {
+  MeshControllerDeviceIcon,
   MeshControllerPresenceText,
   MeshServerMachineIcon,
   MeshServerPresenceText,
@@ -179,19 +180,20 @@ export function MeshStep({
           (controller) =>
             !status.servers.some((server) => server.instanceId === controller.controllerId),
         )
-        .map((controller) => (
-          <MeshRow
-            key={controller.controllerId}
-            title={controller.name}
-            description={gt`Full control. It can use this machine and sync with it.`}
-            control={null}
-          >
-            <MeshControllerPresenceText
-              device={meshControllerPresence(status, presence, controller.controllerId)}
-            />
-            <FleetPeerSync transport={`controller.${controller.controllerId}`} />
-          </MeshRow>
-        ))}
+        .map((controller) => {
+          const device = meshControllerPresence(status, presence, controller.controllerId);
+          return (
+            <FirstRunRow
+              key={controller.controllerId}
+              icon={<MeshControllerDeviceIcon device={device} />}
+              title={controller.name}
+              detail={gt`Full control. It can use this machine and sync with it.`}
+            >
+              <MeshControllerPresenceText device={device} />
+              <FleetPeerSync transport={`controller.${controller.controllerId}`} />
+            </FirstRunRow>
+          );
+        })}
       <MeshPeerRows status={status} action={action} row={MeshRow} />
       {canManage ? null : (
         <FirstRunNote>{gt`This connection cannot change Noli Mesh.`}</FirstRunNote>

@@ -8,7 +8,10 @@ import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
+  IssueContextRecord,
+  threadIssueKeyOf,
 } from "@noli/contracts";
+import * as Schema from "effect/Schema";
 import type {
   ChatFileAttachment,
   ChatImageAttachment,
@@ -18,6 +21,7 @@ import type {
   EnvironmentId,
   FileContextRecord,
   ImageContextRecord,
+  IssueSummary,
   KnownComposerContextRecord,
   MessageId,
   OrchestrationMessageContext,
@@ -29,7 +33,7 @@ import type {
   ThreadContextRecord,
   ThreadId,
 } from "@noli/contracts";
-import { mFallback, msg, plural as gtPlural, part, select } from "gt-react";
+import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@noli/shared/composerContextLegacy";
 import { graphemeCutIndex, trimCutPrefix } from "@noli/shared/String";
 import { encodeComposerContextFragment } from "@noli/shared/composerContextClipboard";
@@ -48,7 +52,7 @@ import {
 import {
   type ComposerContextReference,
   producerIdFromComposerContextId,
-} from "./composerContextReferences";
+} from "@noli/client-runtime/composer-editor/inline-context-references";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import type { AttachmentUploadState } from "./attachmentUploadState";
 import {
@@ -65,6 +69,7 @@ import {
 } from "./terminalContext";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { MessageResolver } from "~/i18n/messages";
+import { voiceMessageDuration } from "@noli/shared/speech";
 import { changeRequestTermKind } from "~/components/pullRequest/changeRequestTerm";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
@@ -337,7 +342,7 @@ export function previewAnnotationContextLabel(
     return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}…`;
   }
   const fallback = msg("Preview annotation");
-  return annotation.pageTitle?.trim() || (resolve ?? mFallback)(fallback);
+  return annotation.pageTitle?.trim() || (resolve ?? mSource)(fallback);
 }
 
 export function terminalContextReference(context: TerminalContextDraft): ComposerContextReference {
@@ -432,17 +437,40 @@ export function environmentContextReference(
   return { kind: "environment", contextId: record.contextId, label: record.label };
 }
 
-export function environmentContextRecord(
-  environmentId: EnvironmentId,
-  label: string,
-): EnvironmentContextRecord {
-  return {
-    version: 1,
-    kind: "environment",
-    contextId: toKindScopedComposerContextId("environment", environmentId),
-    label: sanitizeComposerContextLabel(label, "environment"),
-    environmentId,
+export function issueContextReference(record: IssueContextRecord): ComposerContextReference {
+  return { kind: "issue", contextId: record.contextId, label: record.label };
+}
+
+const isIssueContextRecord = Schema.is(IssueContextRecord);
+
+/** One record per issue, keyed like thread links; `null` when a field is past the wire bounds. */
+export function issueContextRecord(
+  issue: Pick<
+    IssueSummary,
+    "tracker" | "host" | "scope" | "key" | "displayKey" | "title" | "url" | "state"
+  >,
+): IssueContextRecord | null {
+  const record = {
+    version: 1 as const,
+    kind: "issue" as const,
+    contextId: toKindScopedComposerContextId("issue", threadIssueKeyOf(issue)),
+    label: sanitizeComposerContextLabel(`${issue.displayKey} ${issue.title}`, "issue"),
+    tracker: issue.tracker,
+    host: issue.host,
+    scope: issue.scope,
+    key: issue.key,
+    displayKey: issue.displayKey,
+    title: issue.title.slice(0, COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS),
+    url: issue.url,
+    state: {
+      category: issue.state.category,
+      name: issue.state.name.slice(0, 255).trim(),
+      ...(issue.state.closeReason === undefined
+        ? {}
+        : { closeReason: issue.state.closeReason.slice(0, 255).trim() }),
+    },
   };
+  return isIssueContextRecord(record) ? record : null;
 }
 
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {
@@ -565,7 +593,7 @@ export function fileContextReference(file: ComposerFileAttachment): ComposerCont
   return {
     kind: "file",
     contextId: toKindScopedComposerContextId("file", file.id),
-    label: file.name,
+    label: voiceMessageDuration(file) === null ? file.name : mSource(msg("Voice")),
   };
 }
 
@@ -641,6 +669,7 @@ export function buildMessageContext(input: {
   previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
+  issueContexts?: ReadonlyArray<IssueContextRecord>;
   replyTo?: ResponseContextRecord | null;
   attachments?: ReadonlyArray<BoundComposerAttachment>;
 }): OrchestrationMessageContext | undefined {
@@ -654,6 +683,7 @@ export function buildMessageContext(input: {
     ...input.reviewComments.map(reviewCommentContextRecord),
     ...(input.threadContexts ?? []),
     ...(input.environmentContexts ?? []),
+    ...(input.issueContexts ?? []),
     ...(input.replyTo ? [input.replyTo] : []),
     ...input.previewAnnotations.map((annotation) =>
       previewAnnotationContextRecord(annotation, {

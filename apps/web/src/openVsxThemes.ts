@@ -1,7 +1,15 @@
 import { sha256 } from "@noble/hashes/sha2";
 import { msg } from "gt-react";
 
-import { m } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
+import {
+  isVsCodeThemeFile,
+  numberedThemeName,
+  pairVsCodeThemes,
+  parseVsCodeThemeFile,
+  resolveThemeLabelCollisions,
+  truncateThemeName,
+} from "@noli/shared/vscodeThemeImport";
 import {
   fetchOpenVsxBytes,
   fetchOpenVsxJson,
@@ -16,14 +24,6 @@ import {
 import type { PackagedTheme } from "./openVsxThemePackage";
 import type { ThemePackageRequest, ThemePackageResponse } from "./openVsxThemePackage.worker";
 import { getCustomThemes, type ThemeDefinition } from "./themePalette";
-import {
-  isVsCodeThemeFile,
-  numberedThemeName,
-  pairVsCodeThemes,
-  parseVsCodeThemeFile,
-  resolveThemeLabelCollisions,
-  truncateThemeName,
-} from "./vscodeThemeImport";
 
 /** The licenses upstream accepted for redistributed themes; others are named, not hidden. */
 export const OPEN_VSX_SUPPORTED_LICENSES: ReadonlySet<string> = new Set([
@@ -479,38 +479,36 @@ export function createOpenVsxSession(signal: AbortSignal) {
 
 export type OpenVsxSession = ReturnType<typeof createOpenVsxSession>;
 
-const ERROR_MESSAGES: Readonly<Record<OpenVsxErrorCode, () => string>> = {
-  destination: () => m(msg("Open VSX pointed to a server Noli does not contact.")),
-  unavailable: () => m(msg("Open VSX is unavailable right now. Try again in a moment.")),
-  timeout: () => m(msg("Open VSX took too long to respond.")),
-  "response-too-large": () => m(msg("Open VSX returned an unexpectedly large response.")),
-  "response-unreadable": () => m(msg("Open VSX returned an unreadable response.")),
-  "package-too-large": () => m(msg("That theme extension is too large to import safely.")),
-  "checksum-invalid": () => m(msg("That Open VSX theme has an invalid checksum.")),
-  "checksum-mismatch": () => m(msg("That Open VSX theme failed its integrity check.")),
-  "archive-unreadable": () => m(msg("That Open VSX extension package could not be opened.")),
-  "archive-unsafe": () =>
-    m(msg("That extension package has unsafe paths or entries, so it was not opened.")),
-  "archive-too-large": () => m(msg("That extension package expands beyond the safe import limit.")),
-  "manifest-missing": () => m(msg("That Open VSX extension has no readable manifest.")),
-  "manifest-invalid": () => m(msg("That Open VSX extension has no readable manifest.")),
-  "manifest-mismatch": () =>
-    m(msg("That extension package does not match the selected Open VSX theme.")),
-  "license-mismatch": () => m(msg("That extension package does not match its advertised license.")),
-  "no-themes": () =>
-    m(msg("That extension has no color themes. It may be an icon theme or another kind of theme.")),
-  "too-many-themes": () =>
-    m(msg("That extension contains too many color themes to import safely.")),
-  "theme-invalid": () =>
-    m(msg("One or more color themes in that extension could not be imported safely.")),
-  "include-cycle": () => m(msg("Theme includes contain a cycle.")),
-  "include-too-deep": () => m(msg("Theme includes are nested too deeply.")),
-  "too-many-theme-files": () => m(msg("That extension references too many theme files.")),
-  "too-many-token-rules": () =>
-    m(msg("That extension has too many syntax color rules to import safely.")),
+const ERROR_MESSAGES: Readonly<Record<OpenVsxErrorCode, string>> = {
+  destination: msg("Open VSX pointed to a server Noli does not contact."),
+  unavailable: msg("Open VSX is unavailable right now. Try again in a moment."),
+  timeout: msg("Open VSX took too long to respond."),
+  "response-too-large": msg("Open VSX returned an unexpectedly large response."),
+  "response-unreadable": msg("Open VSX returned an unreadable response."),
+  "package-too-large": msg("That theme extension is too large to import safely."),
+  "checksum-invalid": msg("That Open VSX theme has an invalid checksum."),
+  "checksum-mismatch": msg("That Open VSX theme failed its integrity check."),
+  "archive-unreadable": msg("That Open VSX extension package could not be opened."),
+  "archive-unsafe": msg(
+    "That extension package has unsafe paths or entries, so it was not opened.",
+  ),
+  "archive-too-large": msg("That extension package expands beyond the safe import limit."),
+  "manifest-missing": msg("That Open VSX extension has no readable manifest."),
+  "manifest-invalid": msg("That Open VSX extension has no readable manifest."),
+  "manifest-mismatch": msg("That extension package does not match the selected Open VSX theme."),
+  "license-mismatch": msg("That extension package does not match its advertised license."),
+  "no-themes": msg(
+    "That extension has no color themes. It may be an icon theme or another kind of theme.",
+  ),
+  "too-many-themes": msg("That extension contains too many color themes to import safely."),
+  "theme-invalid": msg("One or more color themes in that extension could not be imported safely."),
+  "include-cycle": msg("Theme includes contain a cycle."),
+  "include-too-deep": msg("Theme includes are nested too deeply."),
+  "too-many-theme-files": msg("That extension references too many theme files."),
+  "too-many-token-rules": msg("That extension has too many syntax color rules to import safely."),
 };
 
 /** Text for an Open VSX failure; null for anything else, which callers word themselves. */
-export function openVsxErrorMessage(cause: unknown): string | null {
-  return isOpenVsxError(cause) ? ERROR_MESSAGES[cause.code]() : null;
+export function openVsxErrorMessage(cause: unknown, m: MessageResolver): string | null {
+  return isOpenVsxError(cause) ? m(ERROR_MESSAGES[cause.code]) : null;
 }

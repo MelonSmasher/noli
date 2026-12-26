@@ -400,6 +400,33 @@ describe("provider projection", () => {
     expect(projected).not.toMatch(/https?:/);
   });
 
+  it("projects a referenced issue as its identity and a read_issue call, never its body", () => {
+    const url = "https://github.com/acme/app/issues/12";
+    const projected = projectComposerContextForProvider({
+      text: "Fix [#12 Checkout fails](noli-context://v1/issue/issue_12)",
+      records: [
+        {
+          version: 1,
+          kind: "issue",
+          contextId: ctx("issue_12"),
+          label: "#12 Checkout fails",
+          tracker: "github" as never,
+          host: "github.com",
+          scope: "acme/app",
+          key: "12",
+          displayKey: "#12",
+          title: "Checkout fails",
+          url,
+          state: { category: "open", name: "Open" },
+        },
+      ],
+    });
+    expect(projected.startsWith("Fix [Issue: #12 Checkout fails; ref=issue_12]")).toBe(true);
+    expect(projected).toContain('<context kind="issue" id="issue_12">');
+    expect(projected).toContain("issue: #12 (github, acme/app)");
+    expect(projected).toContain(`read_issue({"url":"${url}"})`);
+  });
+
   it("keeps fenced context link examples literal while projecting prose references", () => {
     const link = "[example](noli-context://v1/file/demo)";
     const fenced = `\`\`\`md\n${link}\n\`\`\``;
@@ -408,6 +435,11 @@ describe("provider projection", () => {
     expect(projectComposerContextForProvider({ text: withControl, records: [] })).toBe(
       `${fenced}\n[File: example; ref=demo]\n\n<noli_context version="1">\n<context kind="file" id="demo" unavailable="true"/>\n</noli_context>`,
     );
+    const mixed = `${link}\n\n> ~~~md\n> ${link}\n> ~~~\n\n${link}`;
+    expect(collectComposerContextReferences(mixed).map((ref) => ref.start)).toEqual([
+      0,
+      mixed.lastIndexOf(link),
+    ]);
     // An unclosed fence ends with its list item, and a four-space indent opens no fence.
     for (const before of ["- ~~~md\n  example", "    ~~~"]) {
       expect(projectComposerContextForProvider({ text: `${before}\n\n${link}`, records: [] })).toBe(
@@ -424,6 +456,8 @@ describe("provider projection", () => {
     expect(projectComposerContextForProvider({ text: threeSpaceCloser, records: [] })).toBe(
       threeSpaceCloser,
     );
+    const crlf = `\`\`\`md\r\n${link}\r\n${link}\r\n\`\`\``;
+    expect(projectComposerContextForProvider({ text: crlf, records: [] })).toBe(crlf);
   });
 });
 

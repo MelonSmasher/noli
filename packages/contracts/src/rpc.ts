@@ -208,7 +208,9 @@ import {
   ProviderMcpSignInStartInput,
   ProviderMcpSignInStartResult,
   McpGatewayServerInput,
+  McpGatewaySignOutInput,
   McpGatewayServers,
+  McpGatewayServersInput,
   McpServerIcons,
   McpGatewaySignInCompleteInput,
   McpGatewaySignInStartResult,
@@ -231,6 +233,8 @@ import {
   IssueReactionInput,
   IssueScopeRef,
   IssueSetStateInput,
+  IssueSummariesInput,
+  IssueSummary,
   IssueTemplateList,
   IssueTrackerBindProjectInput,
   IssueTrackerConnectInput,
@@ -246,6 +250,8 @@ import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
   PullRequestActivity,
+  PullRequestArtifacts,
+  PullRequestArtifactsInput,
   PullRequestChangeBreakdown,
   PullRequestCommentInput,
   PullRequestCommentUpdateInput,
@@ -464,8 +470,19 @@ import {
   ScheduledTaskUpsertInput,
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
-import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
-import { MeshError, MeshServerInput, MeshStatus, MeshUpdateStatus } from "./mesh.ts";
+import {
+  SecretRequestAnswerInput,
+  SecretRequestError,
+  SecretStorePastedInput,
+  SecretStorePastedResult,
+} from "./secretRequest.ts";
+import {
+  MeshError,
+  MeshStatus,
+  MeshRequestUpdateInput,
+  MeshUpdateInput,
+  MeshUpdateStatus,
+} from "./mesh.ts";
 import { MeshPresence } from "./meshPresence.ts";
 import {
   ThreadReferenceActivateInput,
@@ -524,6 +541,50 @@ import { FleetUsageError, FleetUsageOverview, FleetUsageQuery } from "./fleetUsa
 import { ThreadStats, ThreadStatsError, ThreadStatsSubscribeInput } from "./threadStats.ts";
 import { HostMetricsSample, HostMetricsSubscribeInput } from "./hostMetrics.ts";
 import {
+  DockerAccessList,
+  DockerActionResult,
+  DockerApplyCleanupInput,
+  DockerCleanupAccepted,
+  DockerCleanupInput,
+  DockerCleanupPlan,
+  DockerContainerActionInput,
+  DockerProjectRemovalInput,
+  DockerProjectRemovalPreview,
+  DockerRemoveInput,
+  DockerScheduleRemovalInput,
+  DockerThreadDeletionInput,
+  DockerThreadDeletionPreview,
+  DockerActionRefused,
+  DockerAdoptInput,
+  DockerAdoptPreview,
+  DockerAnswerApprovalInput,
+  DockerApprovalUnavailable,
+  DockerError,
+  DockerListAccessInput,
+  DockerOwnershipError,
+  DockerReleaseInput,
+  DockerRevokeAccessInput,
+  DockerRevokePreview,
+  DockerSetKeepInput,
+  DockerLaneActionAccepted,
+  DockerLaneActionInput,
+  DockerListInput,
+  DockerListResult,
+  DockerLogsChunk,
+  DockerLogsInput,
+  DockerRefreshDiskUseInput,
+  DockerResourcesEvent,
+  DockerResourcesSubscribeInput,
+  DockerStatsEvent,
+  DockerStatsSubscribeInput,
+  DockerSummary,
+  DockerSummaryInput,
+  DockerCloseVolumeFilesInput,
+  DockerVolumeFile,
+  DockerVolumeFilesInput,
+  DockerVolumeListing,
+} from "./docker.ts";
+import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -535,6 +596,8 @@ import {
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
   SourceControlDiscoveryResult,
+  SourceControlPublishHostInput,
+  SourceControlPublishHostResult,
   SourceControlPublishRepositoryInput,
   SourceControlPublishRepositoryResult,
   SourceControlRepositoryError,
@@ -640,6 +703,32 @@ export const WS_METHODS = {
   deviceShutdown: "device.shutdown",
   deviceDetail: "device.detail",
   deviceAction: "device.action",
+
+  dockerSummary: "docker.summary",
+  dockerList: "docker.list",
+  dockerRefreshDiskUse: "docker.refreshDiskUse",
+  dockerAnswerApproval: "docker.answerApproval",
+  dockerPreviewAdopt: "docker.previewAdopt",
+  dockerAdopt: "docker.adopt",
+  dockerRelease: "docker.release",
+  dockerSetKeep: "docker.setKeep",
+  dockerListAccess: "docker.listAccess",
+  dockerPreviewRevoke: "docker.previewRevoke",
+  dockerRevokeAccess: "docker.revokeAccess",
+  dockerStop: "docker.stop",
+  dockerStart: "docker.start",
+  dockerRestart: "docker.restart",
+  dockerRemove: "docker.remove",
+  dockerStopLane: "docker.stopLane",
+  dockerStartLane: "docker.startLane",
+  dockerScheduleRemoval: "docker.scheduleRemoval",
+  dockerPreviewThreadDeletion: "docker.previewThreadDeletion",
+  dockerPreviewProjectRemoval: "docker.previewProjectRemoval",
+  dockerPreviewCleanup: "docker.previewCleanup",
+  dockerApplyCleanup: "docker.applyCleanup",
+  dockerListVolumeFiles: "docker.listVolumeFiles",
+  dockerReadVolumeFile: "docker.readVolumeFile",
+  dockerCloseVolumeFiles: "docker.closeVolumeFiles",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -756,6 +845,7 @@ export const WS_METHODS = {
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
+  secretsStorePasted: "secrets.storePasted",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -771,6 +861,7 @@ export const WS_METHODS = {
   pullRequestsPreview: "pullRequests.preview",
   pullRequestsChecks: "pullRequests.checks",
   pullRequestsActivity: "pullRequests.activity",
+  pullRequestsArtifacts: "pullRequests.artifacts",
   pullRequestsReviewGuide: "pullRequests.reviewGuide",
   pullRequestsGenerateReviewGuide: "pullRequests.generateReviewGuide",
   pullRequestsThreadComments: "pullRequests.threadComments",
@@ -798,6 +889,7 @@ export const WS_METHODS = {
   // Issue tracking methods
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
+  issuesSummaries: "issues.summaries",
   issuesComments: "issues.comments",
   issuesTemplates: "issues.templates",
   issuesCandidates: "issues.candidates",
@@ -814,6 +906,7 @@ export const WS_METHODS = {
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
   sourceControlPublishRepository: "sourceControl.publishRepository",
+  sourceControlPublishHost: "sourceControl.publishHost",
   sourceControlStarred: "sourceControl.starred",
   sourceControlStar: "sourceControl.star",
   projectCloneStart: "projectClone.start",
@@ -831,6 +924,9 @@ export const WS_METHODS = {
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
   subscribeDiscoveredLocalServers: "subscribeDiscoveredLocalServers",
   subscribeDeviceState: "subscribeDeviceState",
+  subscribeDockerResources: "subscribeDockerResources",
+  subscribeDockerLogs: "subscribeDockerLogs",
+  subscribeDockerStats: "subscribeDockerStats",
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
@@ -1012,7 +1108,10 @@ export type ThreadHandoffOption = typeof ThreadHandoffOption.Type;
 
 const WsThreadHandoffOptionsRpc = Rpc.make(WS_METHODS.threadHandoffOptions, {
   payload: Schema.Struct({ threadId: ThreadId }),
-  success: Schema.Struct({ options: Schema.Array(ThreadHandoffOption) }),
+  success: Schema.Struct({
+    options: Schema.Array(ThreadHandoffOption),
+    scratch: Schema.optionalKey(Schema.Boolean),
+  }),
   error: Schema.Union([ThreadHandoffError, EnvironmentAuthorizationError]),
 });
 
@@ -1055,16 +1154,16 @@ const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabas
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
 });
 
-/** Asks a paired server, over Mesh, whether it can update itself and how its update is going. */
+/** Asks this server, or a paired one over Mesh, whether it can update and how that is going. */
 const WsMeshUpdateStatusRpc = Rpc.make(WS_METHODS.meshUpdateStatus, {
-  payload: MeshServerInput,
+  payload: MeshUpdateInput,
   success: MeshUpdateStatus,
   error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
 });
 
-/** Tells a paired server to update itself; answers once its update has started. */
+/** Tells this server, or a paired one, to update itself; answers once its update has started. */
 const WsMeshRequestUpdateRpc = Rpc.make(WS_METHODS.meshRequestUpdate, {
-  payload: MeshServerInput,
+  payload: MeshRequestUpdateInput,
   success: MeshUpdateStatus,
   error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
 });
@@ -1666,6 +1765,12 @@ const WsPullRequestsActivityRpc = Rpc.make(WS_METHODS.pullRequestsActivity, {
   error: PullRequestRpcError,
 });
 
+const WsPullRequestsArtifactsRpc = Rpc.make(WS_METHODS.pullRequestsArtifacts, {
+  payload: PullRequestArtifactsInput,
+  success: PullRequestArtifacts,
+  error: PullRequestRpcError,
+});
+
 const WsPullRequestsReviewGuideRpc = Rpc.make(WS_METHODS.pullRequestsReviewGuide, {
   payload: PullRequestRef,
   success: PullRequestReviewGuideResult,
@@ -1824,6 +1929,12 @@ const WsIssuesListRpc = Rpc.make(WS_METHODS.issuesList, {
   error: IssueRpcError,
 });
 
+const WsIssuesSummariesRpc = Rpc.make(WS_METHODS.issuesSummaries, {
+  payload: IssueSummariesInput,
+  success: Schema.Array(IssueSummary),
+  error: IssueRpcError,
+});
+
 const WsIssuesDetailRpc = Rpc.make(WS_METHODS.issuesDetail, {
   payload: IssueDetailInput,
   success: IssueDetail,
@@ -1973,6 +2084,12 @@ const WsSubscribeProjectClonesRpc = Rpc.make(WS_METHODS.subscribeProjectClones, 
 const WsSourceControlPublishRepositoryRpc = Rpc.make(WS_METHODS.sourceControlPublishRepository, {
   payload: SourceControlPublishRepositoryInput,
   success: SourceControlPublishRepositoryResult,
+  error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
+});
+
+const WsSourceControlPublishHostRpc = Rpc.make(WS_METHODS.sourceControlPublishHost, {
+  payload: SourceControlPublishHostInput,
+  success: SourceControlPublishHostResult,
   error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
 });
 
@@ -2185,7 +2302,7 @@ const WsProviderMcpSignInCompleteRpc = Rpc.make(WS_METHODS.providerMcpSignInComp
 });
 
 const WsMcpGatewayServersRpc = Rpc.make(WS_METHODS.mcpGatewayServers, {
-  payload: Schema.Struct({}),
+  payload: McpGatewayServersInput,
   success: McpGatewayServers,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
@@ -2209,7 +2326,7 @@ const WsMcpGatewaySignInCompleteRpc = Rpc.make(WS_METHODS.mcpGatewaySignInComple
 });
 
 const WsMcpGatewaySignOutRpc = Rpc.make(WS_METHODS.mcpGatewaySignOut, {
-  payload: McpGatewayServerInput,
+  payload: McpGatewaySignOutInput,
   success: Schema.Void,
   error: Schema.Union([ProviderMcpSignInError, EnvironmentAuthorizationError]),
 });
@@ -2503,6 +2620,192 @@ const WsDeviceActionRpc = Rpc.make(WS_METHODS.deviceAction, {
 const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   payload: Schema.Struct({}),
   success: DeviceServiceState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** The engine, counts per owner and the last disk count: one read when the Docker page opens. */
+const WsDockerSummaryRpc = Rpc.make(WS_METHODS.dockerSummary, {
+  payload: DockerSummaryInput,
+  success: DockerSummary,
+  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+});
+
+/** A page of one lane's resources of one kind, for a lane or "+N" the client expanded. */
+const WsDockerListRpc = Rpc.make(WS_METHODS.dockerList, {
+  payload: DockerListInput,
+  success: DockerListResult,
+  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+});
+
+/** Counts disk use with `/system/df`, which is slow on large stores, and answers the new summary. */
+const WsDockerRefreshDiskUseRpc = Rpc.make(WS_METHODS.dockerRefreshDiskUse, {
+  payload: DockerRefreshDiskUseInput,
+  success: DockerSummary,
+  error: Schema.Union([DockerError, EnvironmentAuthorizationError]),
+});
+
+/** Answers a Docker approval in a thread; Always for this project is also a policy write. */
+const WsDockerAnswerApprovalRpc = Rpc.make(WS_METHODS.dockerAnswerApproval, {
+  payload: DockerAnswerApprovalInput,
+  error: Schema.Union([DockerApprovalUnavailable, EnvironmentAuthorizationError]),
+});
+
+const dockerOwnershipError = Schema.Union([DockerOwnershipError, EnvironmentAuthorizationError]);
+
+/** What Adopt would move and what each item's config breaks under policy. */
+const WsDockerPreviewAdoptRpc = Rpc.make(WS_METHODS.dockerPreviewAdopt, {
+  payload: DockerAdoptInput,
+  success: DockerAdoptPreview,
+  error: dockerOwnershipError,
+});
+
+/** Moves resources of yours (one, or a compose stack) to a thread or project. */
+const WsDockerAdoptRpc = Rpc.make(WS_METHODS.dockerAdopt, {
+  payload: DockerAdoptInput,
+  error: dockerOwnershipError,
+});
+
+/** Returns adopted resources to Yours. */
+const WsDockerReleaseRpc = Rpc.make(WS_METHODS.dockerRelease, {
+  payload: DockerReleaseInput,
+  error: dockerOwnershipError,
+});
+
+/** Pins or unpins a thread's or project's resource. */
+const WsDockerSetKeepRpc = Rpc.make(WS_METHODS.dockerSetKeep, {
+  payload: DockerSetKeepInput,
+  error: dockerOwnershipError,
+});
+
+/** The resources of yours threads have access to. */
+const WsDockerListAccessRpc = Rpc.make(WS_METHODS.dockerListAccess, {
+  payload: DockerListAccessInput,
+  success: DockerAccessList,
+  error: Schema.Union([DockerError, DockerActionRefused, EnvironmentAuthorizationError]),
+});
+
+/** The thread's own containers Revoke would stop, for its confirmation. */
+const WsDockerPreviewRevokeRpc = Rpc.make(WS_METHODS.dockerPreviewRevoke, {
+  payload: DockerRevokeAccessInput,
+  success: DockerRevokePreview,
+  error: dockerOwnershipError,
+});
+
+/** Ends a thread's access at once; answers the containers it stopped. */
+const WsDockerRevokeAccessRpc = Rpc.make(WS_METHODS.dockerRevokeAccess, {
+  payload: DockerRevokeAccessInput,
+  success: DockerRevokePreview,
+  error: dockerOwnershipError,
+});
+
+/** Your stop, start and restart of a container; start rechecks its bind sources. */
+const WsDockerStopRpc = Rpc.make(WS_METHODS.dockerStop, {
+  payload: DockerContainerActionInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+const WsDockerStartRpc = Rpc.make(WS_METHODS.dockerStart, {
+  payload: DockerContainerActionInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+const WsDockerRestartRpc = Rpc.make(WS_METHODS.dockerRestart, {
+  payload: DockerContainerActionInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+
+/** Your Stop or Start on a lane: answered once accepted, each container acted on after. */
+const WsDockerStopLaneRpc = Rpc.make(WS_METHODS.dockerStopLane, {
+  payload: DockerLaneActionInput,
+  success: DockerLaneActionAccepted,
+  error: dockerOwnershipError,
+});
+const WsDockerStartLaneRpc = Rpc.make(WS_METHODS.dockerStartLane, {
+  payload: DockerLaneActionInput,
+  success: DockerLaneActionAccepted,
+  error: dockerOwnershipError,
+});
+
+/** A Thread or Project volume's folder, read through a helper that is never started. */
+const WsDockerListVolumeFilesRpc = Rpc.make(WS_METHODS.dockerListVolumeFiles, {
+  payload: DockerVolumeFilesInput,
+  success: DockerVolumeListing,
+  error: dockerOwnershipError,
+});
+/** The first 256 KB of a file in a Thread or Project volume, as text, or its size. */
+const WsDockerReadVolumeFileRpc = Rpc.make(WS_METHODS.dockerReadVolumeFile, {
+  payload: DockerVolumeFilesInput,
+  success: DockerVolumeFile,
+  error: dockerOwnershipError,
+});
+const WsDockerCloseVolumeFilesRpc = Rpc.make(WS_METHODS.dockerCloseVolumeFiles, {
+  payload: DockerCloseVolumeFilesInput,
+  error: dockerOwnershipError,
+});
+
+/** Your removal of one resource; an image follows the tag rule. */
+const WsDockerRemoveRpc = Rpc.make(WS_METHODS.dockerRemove, {
+  payload: DockerRemoveInput,
+  success: DockerActionResult,
+  error: dockerOwnershipError,
+});
+
+/** Thread or project resources removed by Noli's maintenance now, in order, each rechecked. */
+const WsDockerScheduleRemovalRpc = Rpc.make(WS_METHODS.dockerScheduleRemoval, {
+  payload: DockerScheduleRemovalInput,
+  error: dockerOwnershipError,
+});
+
+/** What deleting a thread would leave to its project, for the delete prompt. */
+const WsDockerPreviewThreadDeletionRpc = Rpc.make(WS_METHODS.dockerPreviewThreadDeletion, {
+  payload: DockerThreadDeletionInput,
+  success: DockerThreadDeletionPreview,
+  error: dockerOwnershipError,
+});
+
+/** What removing a project removes, and its volumes, which it removes only when asked. */
+const WsDockerPreviewProjectRemovalRpc = Rpc.make(WS_METHODS.dockerPreviewProjectRemoval, {
+  payload: DockerProjectRemovalInput,
+  success: DockerProjectRemovalPreview,
+  error: dockerOwnershipError,
+});
+
+/** Prune or Clean up: the plan and a single-use token for exactly its ticked items. */
+const WsDockerPreviewCleanupRpc = Rpc.make(WS_METHODS.dockerPreviewCleanup, {
+  payload: DockerCleanupInput,
+  success: DockerCleanupPlan,
+  error: dockerOwnershipError,
+});
+
+/** Accepts a plan; the removals run after the answer and finish with a notice on the lanes. */
+const WsDockerApplyCleanupRpc = Rpc.make(WS_METHODS.dockerApplyCleanup, {
+  payload: DockerApplyCleanupInput,
+  success: DockerCleanupAccepted,
+  error: dockerOwnershipError,
+});
+
+/** The map's lanes: a bounded snapshot, then coalesced updates while subscribed. */
+const WsSubscribeDockerResourcesRpc = Rpc.make(WS_METHODS.subscribeDockerResources, {
+  payload: DockerResourcesSubscribeInput,
+  success: DockerResourcesEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** A container's last lines, then new ones while subscribed when `follow` is set. */
+const WsSubscribeDockerLogsRpc = Rpc.make(WS_METHODS.subscribeDockerLogs, {
+  payload: DockerLogsInput,
+  success: DockerLogsChunk,
+  error: dockerOwnershipError,
+  stream: true,
+});
+
+/** CPU, memory and network of the running containers in the lanes on screen, every window. */
+const WsSubscribeDockerStatsRpc = Rpc.make(WS_METHODS.subscribeDockerStats, {
+  payload: DockerStatsSubscribeInput,
+  success: DockerStatsEvent,
   error: EnvironmentAuthorizationError,
   stream: true,
 });
@@ -2846,6 +3149,12 @@ const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsSecretsStorePastedRpc = Rpc.make(WS_METHODS.secretsStorePasted, {
+  payload: SecretStorePastedInput,
+  success: SecretStorePastedResult,
+  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -2901,6 +3210,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   WsIssuesListRpc,
+  WsIssuesSummariesRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,
   WsIssuesTemplatesRpc,
@@ -3030,6 +3340,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
+  WsSecretsStorePastedRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
@@ -3045,6 +3356,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsPreviewRpc,
   WsPullRequestsChecksRpc,
   WsPullRequestsActivityRpc,
+  WsPullRequestsArtifactsRpc,
   WsPullRequestsReviewGuideRpc,
   WsPullRequestsGenerateReviewGuideRpc,
   WsPullRequestsThreadCommentsRpc,
@@ -3071,6 +3383,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
+  WsSourceControlPublishHostRpc,
   WsSourceControlStarredRpc,
   WsSourceControlStarRpc,
   WsProjectCloneStartRpc,
@@ -3163,6 +3476,34 @@ export const WsRpcGroup = RpcGroup.make(
   WsDeviceDetailRpc,
   WsDeviceActionRpc,
   WsSubscribeDeviceStateRpc,
+  WsDockerSummaryRpc,
+  WsDockerListRpc,
+  WsDockerRefreshDiskUseRpc,
+  WsDockerAnswerApprovalRpc,
+  WsDockerPreviewAdoptRpc,
+  WsDockerAdoptRpc,
+  WsDockerReleaseRpc,
+  WsDockerSetKeepRpc,
+  WsDockerListAccessRpc,
+  WsDockerPreviewRevokeRpc,
+  WsDockerRevokeAccessRpc,
+  WsDockerStopRpc,
+  WsDockerStartRpc,
+  WsDockerRestartRpc,
+  WsDockerRemoveRpc,
+  WsDockerStopLaneRpc,
+  WsDockerStartLaneRpc,
+  WsDockerScheduleRemovalRpc,
+  WsDockerPreviewThreadDeletionRpc,
+  WsDockerPreviewProjectRemovalRpc,
+  WsDockerPreviewCleanupRpc,
+  WsDockerApplyCleanupRpc,
+  WsDockerListVolumeFilesRpc,
+  WsDockerReadVolumeFileRpc,
+  WsDockerCloseVolumeFilesRpc,
+  WsSubscribeDockerResourcesRpc,
+  WsSubscribeDockerLogsRpc,
+  WsSubscribeDockerStatsRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

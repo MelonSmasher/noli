@@ -8,17 +8,17 @@ import {
   type OrchestrationProjectShell,
   type ServerProvider,
 } from "@noli/contracts";
-import { formatModelSlugName, resolveSelectableModel } from "@noli/shared/model";
+import { formatModelSlugName, modelMaker, resolveSelectableModel } from "@noli/shared/model";
 import { fileDisplayName } from "@noli/shared/path";
 import { graphemeCutIndex, trimCutPrefix } from "@noli/shared/String";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export function subagentGroupSummary(
   members: ReadonlyArray<{ readonly status: OrchestrationV2TurnItemStatus }>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const active = members.some(
     ({ status }) => status === "pending" || status === "running" || status === "waiting",
@@ -58,7 +58,7 @@ const SUBAGENT_STATUS_COUNTS = {
 
 export function summarizeSubagentStatuses(
   statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const counts = { working: 0, done: 0, failed: 0, stopped: 0, idle: 0 };
   for (const status of statuses) {
@@ -138,7 +138,7 @@ export function resolveSubagentMetadata(
       | null
       | undefined;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const model = input.model?.trim() || input.modelSelection?.model.trim();
   const slug = input.provider
@@ -155,7 +155,10 @@ export function resolveSubagentMetadata(
     ? reportedLabel
         .replace(
           new RegExp(
-            `^${qualifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*[.:/-]\\s*|\\s+)`,
+            // "Mistral 5 Nano" under Mistral is the model's whole name, unlike "Mistral: 5 Nano".
+            `^${qualifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${
+              modelMaker(slug) === null ? "(?:\\s*[.:/-]\\s*|\\s+)" : "\\s*[:/]\\s*"
+            }`,
             "iu",
           ),
           "",
@@ -239,6 +242,7 @@ const CHILD_TASK_ENDED = /^Child task ended with status\b/i;
  * runs before anything joins the lines: after that a `#` in a sentence looks like a heading.
  */
 function markdownText(markdown: string): string {
+  if (!/[[#*`_-]/.test(markdown)) return markdown;
   return (
     markdown
       .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")

@@ -5,13 +5,13 @@ import { part, plural, useGT } from "gt-react";
 import { CpuIcon, HardDriveIcon, MemoryStickIcon, NetworkIcon } from "lucide-react";
 import { use, useState, useSyncExternalStore } from "react";
 
-import { BRAILLE_CELL } from "~/brand/braille";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
 import {
   HOST_DISK_TRACE_FLOOR_BYTES,
   HOST_GAUGE_CELLS,
   HOST_NETWORK_TRACE_FLOOR_BYTES,
   HOST_TRACE_CELLS,
-} from "~/brand/meter";
+} from "@noli/shared/brand/meter";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { formatBytes } from "~/lib/formatBytes";
@@ -31,8 +31,8 @@ import {
   hostTraceLevels,
   isHostMetricsShown,
   TRACE_COLUMNS,
+  tracePath,
 } from "./StatusBarHostMetrics.logic";
-import { tracePath } from "./StatusBarTrace.logic";
 
 /**
  * The status bar footer's room for machine load. It starts closed, so a narrow bar never

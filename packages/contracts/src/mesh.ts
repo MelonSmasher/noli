@@ -1,7 +1,8 @@
 import * as Schema from "effect/Schema";
 
 import { EditorId, LaunchEditorInput } from "./editor.ts";
-import { ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
+import { ForwardCompatibleOptional } from "./baseSchemas.ts";
+import { EnvironmentMachineKind, ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
 import { MeshClientKind } from "./meshPresence.ts";
 
 /** A Noli application the Mesh helper found on the tailnet. */
@@ -159,12 +160,14 @@ export const selectMeshProtocolVersion = (
 
 /**
  * What a controller sends on `POST /api/mesh/session`. An older controller sends no body, or
- * one without `clientKind`.
+ * one without `clientKind` or `machine`. `machine` is the icon the controller shows for itself,
+ * so the server shows the same; a kind this build lacks reads as absent.
  */
 export const MeshSessionRequest = Schema.Struct({
   protocol: MeshProtocolRange,
   clientVersion: Schema.String,
   clientKind: Schema.optionalKey(MeshClientKind),
+  machine: ForwardCompatibleOptional(EnvironmentMachineKind),
 });
 export type MeshSessionRequest = typeof MeshSessionRequest.Type;
 
@@ -176,6 +179,12 @@ export const MeshSessionGrant = Schema.Struct({
   bearerToken: Schema.String,
   protocolVersions: Schema.optionalKey(Schema.Array(Schema.Number)),
   serverVersion: Schema.optionalKey(Schema.String),
+  /**
+   * Present while this server's Mesh helper passes the forwarded mark through and so refuses
+   * identity-only paths to forwarded streams. A client that forwards a loopback port for any app
+   * on its device (the phone) forwards only when it is present.
+   */
+  forwardedGuard: Schema.optionalKey(Schema.Literal(true)),
 });
 export type MeshSessionGrant = typeof MeshSessionGrant.Type;
 
@@ -210,21 +219,40 @@ export type MeshRoute = typeof MeshRoute.Type;
 export const MeshServerInput = Schema.Struct({ instanceId: Schema.String });
 export type MeshServerInput = typeof MeshServerInput.Type;
 
+/** The paired server to update, or without `instanceId` the server asked, which needs no Mesh. */
+export const MeshUpdateInput = Schema.Struct({ instanceId: Schema.optionalKey(Schema.String) });
+export type MeshUpdateInput = typeof MeshUpdateInput.Type;
+
+/**
+ * The version whose Update was clicked. A server that offers another one by then starts nothing
+ * and answers with the new offer. Older controllers name none and get what is offered.
+ */
+export const MeshUpdateRequest = Schema.Struct({
+  release: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+});
+export type MeshUpdateRequest = typeof MeshUpdateRequest.Type;
+
+export const MeshRequestUpdateInput = Schema.Struct({
+  ...MeshUpdateInput.fields,
+  ...MeshUpdateRequest.fields,
+});
+export type MeshRequestUpdateInput = typeof MeshRequestUpdateInput.Type;
+
 /** The OpenSSH alias this machine wrote for a paired server, e.g. `noli-build-box`. */
 export const MeshSshAlias = Schema.Struct({ instanceId: Schema.String, host: Schema.String });
 export type MeshSshAlias = typeof MeshSshAlias.Type;
 
 /**
- * Whether `~/.ssh/config` reads the aliases. `absent`: Noli adds its block only after the user
- * agrees. `moved` (the block is not first) and `linked` (the file is a link): Noli leaves the
- * file alone, and the user puts `includeLines` at its top.
+ * Whether `~/.ssh/config` reads the aliases. `absent` and `moved` (the block is not first, or was
+ * changed): Noli puts its block at the top only after the user agrees. `linked` (the file is a
+ * link): Noli leaves the file alone, and the user puts `includeLines` at its top.
  */
 export const MeshSshConfigState = Schema.Literals(["included", "absent", "moved", "linked"]);
 export type MeshSshConfigState = typeof MeshSshConfigState.Type;
 
 /** This machine's managed OpenSSH aliases for its paired servers. */
 export const MeshSshStatus = Schema.Struct({
-  /** False where this machine cannot use them (Windows). */
+  /** False only on Windows, from a Noli that could not write them there yet. */
   supported: Schema.Boolean,
   config: MeshSshConfigState,
   /** The block that goes first in `~/.ssh/config`. */
@@ -243,7 +271,7 @@ export const MeshOpenInEditorInput = Schema.Struct({
 });
 export type MeshOpenInEditorInput = typeof MeshOpenInEditorInput.Type;
 
-/** Opens a terminal on this machine with a login shell in a folder on a paired server, over SSH. */
+/** Opens a terminal on this machine with a shell in a folder on a paired server, over SSH. */
 export const MeshOpenTerminalInput = Schema.Struct({
   instanceId: Schema.String,
   /** Absolute and exact, on the paired server. */
@@ -273,6 +301,8 @@ export const MeshUpdateStatus = Schema.Struct({
    * `health_failed` and `interrupted` (both resolved on that machine).
    */
   attempt: Schema.optionalKey(Schema.Struct({ phase: Schema.String, to: Schema.String })),
+  /** The desktop app runs this server and updates it, so `noli update` does not apply there. */
+  desktop: Schema.optionalKey(Schema.Boolean),
 });
 export type MeshUpdateStatus = typeof MeshUpdateStatus.Type;
 
@@ -286,18 +316,135 @@ const FINAL_UPDATE_PHASES: Record<string, true> = {
 export const meshUpdateRunning = (status: MeshUpdateStatus) =>
   status.attempt !== undefined && !Object.hasOwn(FINAL_UPDATE_PHASES, status.attempt.phase);
 
+/**
+ * The QR pairing hint names this machine for a phone's discovery; it never pairs, and the emoji
+ * comparison and approval still run. The instance id is the key's SHA-256, which Mesh Core checks
+ * at pairing, so no fingerprint or name is carried. Version 1 was Noli 0.1's, with a name.
+ */
+export const MESH_PAIRING_HINT_VERSION = 2;
+/** The longest payload a scanner reads, in characters. A valid hint is 131, all ASCII. */
+export const MESH_PAIRING_HINT_MAX_LENGTH = 512;
+export const MESH_PAIRING_HINT_LIFETIME_MS = 10 * 60 * 1000;
+/** How far the scanning device's clock may run behind the machine's. */
+export const MESH_PAIRING_HINT_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+export interface MeshPairingHint {
+  readonly instanceId: string;
+  readonly expiresMs: number;
+}
+
+/**
+ * Why a scanned code was refused: `oversized`; `not_noli` (another kind of code); `outdated` (Noli
+ * 0.1's hint); `unknown_version` (a newer Noli's); `malformed`; `expired`; `future` (valid for
+ * longer than any hint lives, so a clock is wrong or Noli did not make it).
+ */
+export type MeshPairingHintProblem =
+  | "oversized"
+  | "not_noli"
+  | "outdated"
+  | "unknown_version"
+  | "malformed"
+  | "expired"
+  | "future";
+
+export type DecodedMeshPairingHint =
+  | { readonly ok: true; readonly hint: MeshPairingHint }
+  | { readonly ok: false; readonly problem: MeshPairingHintProblem };
+
+const PAIRING_HINT_INSTANCE_ID = /^[0-9a-f]{64}$/;
+const PAIRING_HINT_FIELDS = "expires_ms,instance_id,noli_pairing_hint";
+
+/** Whether `instanceId` is one a hint can name: 64 lowercase hex, as Mesh Core reports it. */
+export const isMeshPairingHintInstanceId = (instanceId: string) =>
+  PAIRING_HINT_INSTANCE_ID.test(instanceId);
+
+/** The payload for this machine's instance id, valid from `nowMs`; null for an id Mesh Core never reports. */
+export function encodeMeshPairingHint(
+  instanceId: string,
+  nowMs: number,
+): { readonly text: string; readonly expiresMs: number } | null {
+  if (!isMeshPairingHintInstanceId(instanceId) || !Number.isSafeInteger(nowMs)) return null;
+  const expiresMs = nowMs + MESH_PAIRING_HINT_LIFETIME_MS;
+  const text = JSON.stringify({
+    noli_pairing_hint: MESH_PAIRING_HINT_VERSION,
+    instance_id: instanceId,
+    expires_ms: expiresMs,
+  });
+  return { text, expiresMs };
+}
+
+/**
+ * Reads a scanned code at `nowMs`, strictly: only the encoder's exact text, so a code carries
+ * nothing beside its three fields, not even a repeated key. Matching it against discovery is the
+ * scanner's job, by instance id and never by name.
+ */
+export function decodeMeshPairingHint(text: string, nowMs: number): DecodedMeshPairingHint {
+  const refuse = (problem: MeshPairingHintProblem): DecodedMeshPairingHint => ({
+    ok: false,
+    problem,
+  });
+  // A hint is ASCII, so its length bounds the parse; anything else fails the exact-text check.
+  if (text.length > MESH_PAIRING_HINT_MAX_LENGTH) return refuse("oversized");
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return refuse("not_noli");
+  }
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !Object.hasOwn(value, "noli_pairing_hint")
+  ) {
+    return refuse("not_noli");
+  }
+  const record = value as Record<string, unknown>;
+  const version = record.noli_pairing_hint;
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
+    return refuse("malformed");
+  }
+  if (version < MESH_PAIRING_HINT_VERSION) return refuse("outdated");
+  if (version > MESH_PAIRING_HINT_VERSION) return refuse("unknown_version");
+  const { instance_id: instanceId, expires_ms: expiresMs } = record;
+  if (
+    Object.keys(record).sort().join() !== PAIRING_HINT_FIELDS ||
+    typeof instanceId !== "string" ||
+    !isMeshPairingHintInstanceId(instanceId) ||
+    typeof expiresMs !== "number" ||
+    !Number.isSafeInteger(expiresMs)
+  ) {
+    return refuse("malformed");
+  }
+  // JSON.parse keeps the last of a repeated key: only the canonical text is a hint.
+  if (
+    text !==
+    JSON.stringify({ noli_pairing_hint: version, instance_id: instanceId, expires_ms: expiresMs })
+  ) {
+    return refuse("malformed");
+  }
+  // A clock that isn't a time fails closed rather than passing every comparison below.
+  if (!Number.isSafeInteger(nowMs) || expiresMs <= nowMs) return refuse("expired");
+  if (expiresMs > nowMs + MESH_PAIRING_HINT_LIFETIME_MS + MESH_PAIRING_HINT_CLOCK_SKEW_MS) {
+    return refuse("future");
+  }
+  return { ok: true, hint: { instanceId, expiresMs } };
+}
+
 export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
   /**
-   * `denied`: the paired server no longer holds a grant for this device; only pairing again helps.
-   * `chat_only`: its grant for this device is chat only, so it refuses SSH.
-   * `ssh_config_consent`: the aliases need Noli's block in `~/.ssh/config`, which the user has
-   * not agreed to add yet.
+   * `denied`: that server dropped its grant for this device, so pair again. `chat_only`: the grant
+   * allows no SSH or updates. `rejected`: any other helper refusal, even an unreachable server.
+   * `ssh_config_consent`: the user has to agree to Noli's block at the top of `~/.ssh/config`,
+   * for the first time or because something moved it.
    */
   reason: Schema.Literals([
     "unavailable",
     "rejected",
     "denied",
     "chat_only",
+    // That server's helper has no SSH: a Windows one that needs an update.
+    "ssh_unsupported",
     "ssh_config_consent",
     "protocol",
     "not_local",

@@ -1,5 +1,5 @@
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { seedDefaultAutoEffort } from "../../lib/seedDraftModelSelection";
+import { useMessages, msg } from "gt-react";
 import type { EnvironmentProject } from "@noli/client-runtime/state/shell";
 import type { UnifiedSettings } from "@noli/contracts";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -36,6 +36,7 @@ interface PullRequestDraftThreadInput {
  * worktree on the project's draft thread, reusing the one already open when there is one.
  */
 export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
+  const m = useMessages();
   const {
     routeKind,
     draftId,
@@ -123,6 +124,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
       interactionMode: DEFAULT_INTERACTION_MODE,
       ...input,
     });
+    seedDefaultAutoEffort(nextDraftId, activeProjectRef);
     await navigate({
       to: "/draft/$draftId",
       params: buildDraftThreadRouteParams(nextDraftId),

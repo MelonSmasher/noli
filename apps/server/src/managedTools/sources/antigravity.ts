@@ -1,10 +1,8 @@
 /**
  * Antigravity from Google's updater manifest and `.tar.gz` payload, ported from Noli's
  * `provider_cli_updates/antigravity.rs` with the fork's payload path rule. The manifest names
- * only its latest version, so when that is above the ceiling the offer is the fork's pinned
- * ceiling build (`CEILING_PIN`), whose versioned payload Google's bucket keeps serving.
+ * only its latest version, which is the offer unless it is withheld.
  */
-import { compareSemverVersions } from "@noli/shared/semver";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -12,6 +10,7 @@ import { digestFromHex } from "../managedToolFetch.ts";
 import { makeOffer } from "../offer.ts";
 import {
   escapeRegExp,
+  executableName,
   fetchJson,
   type ManagedToolSource,
   ManagedToolSourceError,
@@ -28,7 +27,15 @@ const PLATFORMS: Record<
   { readonly manifest: string; readonly folder: string; readonly file: string }
 > = {
   "linux-x64": { manifest: "linux_amd64", folder: "linux-x64", file: "cli_linux_x64.tar.gz" },
+  "linux-arm64": { manifest: "linux_arm64", folder: "linux-arm", file: "cli_linux_arm64.tar.gz" },
+  "darwin-x64": { manifest: "darwin_amd64", folder: "darwin-x64", file: "cli_mac_x64.tar.gz" },
   "darwin-arm64": { manifest: "darwin_arm64", folder: "darwin-arm", file: "cli_mac_arm64.tar.gz" },
+  "win32-x64": { manifest: "windows_amd64", folder: "windows-x64", file: "cli_windows_x64.exe" },
+  "win32-arm64": {
+    manifest: "windows_arm64",
+    folder: "windows-arm",
+    file: "cli_windows_arm64.exe",
+  },
 };
 
 const decodeManifest = Schema.decodeEffect(
@@ -36,32 +43,6 @@ const decodeManifest = Schema.decodeEffect(
     Schema.Struct({ version: Schema.String, url: Schema.String, sha512: Schema.String }),
   ),
 );
-
-/**
- * The ceiling's own build, offered while the manifest is ahead. It MUST move with Antigravity's
- * ceiling in `../tool-compatibility.json`; a pin for any other version is ignored. Paths are
- * under the payloads endpoint; the SHA-512s are the ones the spikes verified.
- */
-export const CEILING_PIN: {
-  readonly version: string;
-  readonly payloads: Record<ManagedToolTarget, { readonly path: string; readonly sha512: string }>;
-} = {
-  version: "1.5.29",
-  payloads: {
-    "linux-x64": {
-      path: "1.5.29-4984632496750592/linux-x64/cli_linux_x64.tar.gz",
-      sha512:
-        "c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26",
-    },
-    "darwin-arm64": {
-      path: "1.5.29-4984632496750592/darwin-arm/cli_mac_arm64.tar.gz",
-      sha512:
-        "262f2eaadd97abf27d27a313240c83a05179ea1904c85ab9454d8c0da13ec4ff5dc40d7d1e0ce7ea158805c8c1c5c6ac57b57361199d11f4ece618b23da590b5",
-    },
-  },
-};
-
-let warnedStalePin = false;
 
 const sha512Digest = (hex: string) =>
   /^[0-9a-f]{128}$/u.test(hex) ? digestFromHex("sha512", hex) : null;
@@ -92,37 +73,12 @@ export const antigravitySource: ManagedToolSource = {
     if (host === null) {
       return yield* new ManagedToolSourceError({ tool: TOOL, reason: "unsupported_platform" });
     }
-    const manifest = yield* fetchJson(TOOL, context, {
+    const build = yield* fetchJson(TOOL, context, {
       url: `${context.endpoints.antigravityManifests}/${PLATFORMS[host].manifest}.json`,
       redirects: "none",
       limit: MANIFEST_LIMIT,
       decode: decodeManifest,
     });
-    const ceiling = context.compatibility.ceiling(TOOL);
-    let build = manifest;
-    if (
-      /^\d+\.\d+\.\d+$/u.test(manifest.version) &&
-      ceiling !== null &&
-      compareSemverVersions(manifest.version, ceiling) > 0
-    ) {
-      if (CEILING_PIN.version !== ceiling) {
-        if (!warnedStalePin) {
-          warnedStalePin = true;
-          yield* Effect.logWarning("Ignoring an Antigravity pin that is not the ceiling", {
-            pin: CEILING_PIN.version,
-            ceiling,
-          });
-        }
-        return null;
-      }
-      const pinned = CEILING_PIN.payloads[host];
-      build = {
-        version: CEILING_PIN.version,
-        url: `${context.endpoints.antigravityPayloads}${pinned.path}`,
-        sha512: pinned.sha512,
-      };
-    }
-    // A pinned build passes the same identity checks as the manifest's own.
     const digest = sha512Digest(build.sha512);
     if (
       !/^\d+\.\d+\.\d+$/u.test(build.version) ||
@@ -146,9 +102,11 @@ export const antigravitySource: ManagedToolSource = {
         redirects: "none",
         digest,
         maxBytes: PAYLOAD_LIMIT,
-        // The archive's one entry, `antigravity`, is its own top level.
-        payload: { _tag: "Archive", format: "tar.gz", top: "antigravity" },
-        executable: "antigravity",
+        // The archive's one entry, `antigravity`, is its own top level. Windows gets the bare file.
+        payload: PLATFORMS[host].file.endsWith(".exe")
+          ? { _tag: "Executable" }
+          : { _tag: "Archive", format: "tar.gz", top: "antigravity" },
+        executable: executableName(host, "antigravity"),
         // The same forms the fork's existing `agy --version` parser accepts.
         versionOutput: new RegExp(`^(?:v|agy_acp_server_)?${escapeRegExp(version)}$`, "u"),
       },

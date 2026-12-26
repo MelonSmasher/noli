@@ -13,12 +13,11 @@ import {
   squashAtomCommandFailure,
 } from "@noli/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
 import { Button } from "../components/ui/button";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { accounts } from "../state/accounts";
 import { serverEnvironment } from "../state/server";
@@ -86,6 +85,7 @@ export function AccountsStep({
   readonly onImportSourceEnabled: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const addAccount = useAtomCommand(accounts.add, { reportFailure: false });
   const canAdd = useEnvironmentScope(environmentId, AuthProvidersManageScope);

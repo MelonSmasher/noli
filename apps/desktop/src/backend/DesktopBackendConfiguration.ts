@@ -349,15 +349,6 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
   const wslServerTree = yield* DesktopWslServerTree.DesktopWslServerTree;
   const fileSystem = yield* FileSystem.FileSystem;
 
-  const wslAvailable = yield* wslEnv.isAvailable;
-  if (!wslAvailable) {
-    return {
-      _tag: "Failed",
-      reason: "WSL is not available on this system",
-      fatal: false,
-    } as const;
-  }
-
   const distroProbe = yield* wslEnv.probeDistros.pipe(
     Effect.map((distros) => ({ _tag: "Success", distros }) as const),
     Effect.catch((error) => Effect.succeed({ _tag: "Failure", error } as const)),
@@ -604,6 +595,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   | FileSystem.FileSystem
 > {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const wslEnvironment = yield* DesktopWslEnvironment.DesktopWslEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const env = yield* HostProcess.Environment;
 
@@ -640,18 +632,26 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     );
   }
 
-  const preflight = yield* runWslPreflight({
-    distro: input.distro,
-    runtimeArchive:
-      archiveHash === null
-        ? null
-        : {
-            windowsPath: archivePath,
-            runtimeId: `sha256-${archiveHash}`,
-            sha256: archiveHash,
-          },
-    allowBuild: !environment.isPackaged,
-  });
+  // Rechecked on every start: each step below runs wsl.exe, which prompts to install a missing WSL.
+  const wslAvailable = yield* wslEnvironment.recheckAvailability;
+  const preflight = wslAvailable
+    ? yield* runWslPreflight({
+        distro: input.distro,
+        runtimeArchive:
+          archiveHash === null
+            ? null
+            : {
+                windowsPath: archivePath,
+                runtimeId: `sha256-${archiveHash}`,
+                sha256: archiveHash,
+              },
+        allowBuild: !environment.isPackaged,
+      })
+    : ({
+        _tag: "Failed",
+        reason: "WSL is not available on this system",
+        fatal: false,
+      } satisfies WslPreflightFailure);
 
   // Pin the preflight distro so a default change cannot race backend startup.
   const runningDistro = preflight._tag === "Ready" ? preflight.runningDistro : null;
@@ -823,7 +823,9 @@ export const make = Effect.gen(function* () {
   const buildWslPrimaryConfig = Effect.gen(function* () {
     const persistedSettings = yield* settings.get;
     const shared = yield* sharedInputs;
-    yield* wslEnvironment.preWarm(persistedSettings.wslDistro);
+    if (yield* wslEnvironment.recheckAvailability) {
+      yield* wslEnvironment.preWarm(persistedSettings.wslDistro);
+    }
     return yield* resolveWslStartConfig({
       ...shared,
       port: yield* Ref.get(primaryPort),

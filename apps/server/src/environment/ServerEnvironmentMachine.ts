@@ -1,11 +1,16 @@
-import { EnvironmentMachineKind } from "@noli/contracts";
+import { EnvironmentMachineKind, type ServerSettingsError } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
 
 const DMI_ROOT = "/sys/class/dmi/id";
 const KERNEL_RELEASE_PATH = "/proc/sys/kernel/osrelease";
@@ -169,3 +174,42 @@ export const detectServerEnvironmentMachineKind = Effect.fn("detectServerEnviron
     }
   },
 );
+
+/**
+ * This machine's kind as every surface shows it: the icon chosen in its settings, else the kind its
+ * hardware reads as, else a server. Probed once per process; Mesh sessions and fleet statements
+ * carry the icon so other machines show the same.
+ */
+export class ServerMachine extends Context.Service<
+  ServerMachine,
+  {
+    /** What the hardware reads as, or null when it says nothing. */
+    readonly detected: Effect.Effect<EnvironmentMachineKind | null>;
+    /** Fails when settings cannot be read, so no caller signs a substitute for the chosen icon. */
+    readonly icon: Effect.Effect<EnvironmentMachineKind, ServerSettingsError>;
+    /** The icon after each settings change that changed it; the first may repeat the current one. */
+    readonly iconChanges: Stream.Stream<EnvironmentMachineKind>;
+  }
+>()("noli/environment/ServerEnvironmentMachine/ServerMachine") {}
+
+// Probes spawn OS commands, so they start with the server and every reader joins the one run.
+export const layer = Layer.effect(
+  ServerMachine,
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const detected = Fiber.join(yield* Effect.forkScoped(detectServerEnvironmentMachineKind()));
+    const iconOf = (chosen: EnvironmentMachineKind | null) =>
+      Effect.map(detected, (kind) => chosen ?? kind ?? "server");
+    return ServerMachine.of({
+      detected,
+      // The strict read: a malformed settings file must not sign the defaults' icon.
+      icon: Effect.flatMap(settings.credentialSettings, (current) =>
+        iconOf(current.environmentIcon),
+      ),
+      iconChanges: settings.streamChanges.pipe(
+        Stream.mapEffect((current) => iconOf(current.environmentIcon)),
+        Stream.changes,
+      ),
+    });
+  }),
+).pipe(Layer.provide(ProcessRunner.layer));

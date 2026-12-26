@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // `test` for web scenarios: e2e's web test plus `noli`, which seeds state and opens the signed-in
 // app. `noli-mobile.ts` is the same for the iOS app.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -5,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { test as base, type Cookie } from "@e2e-dev/web";
 import {
+  type ClientSettings,
   CommandId,
   EnvironmentHttpApi,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -66,7 +68,10 @@ export interface Noli extends NoliState {
    * Opens the app, signed in, at a path or on a thread `noli.thread` returned. Opening the thread
    * by its link is the reliable way to reach it: a sidebar row covers its own title text.
    */
-  readonly open: (target?: string | NoliThread) => Promise<void>;
+  readonly open: (
+    target?: string | NoliThread,
+    settings?: Partial<ClientSettings>,
+  ) => Promise<void>;
 }
 
 /** e2e's fixtures are promise functions; this is the one place an Effect becomes a promise. */
@@ -348,7 +353,13 @@ export const test = base.extend<{ noli: Noli }>({
     await use({
       ...state,
       trackProject,
-      open: async (target = "/") => {
+      open: async (target = "/", settings) => {
+        if (settings) {
+          await browser.addInitScript(
+            (value) => localStorage.setItem("noli:client-settings:v1", value),
+            JSON.stringify(settings),
+          );
+        }
         const baseUrl = app.baseUrl ?? "";
         await browser.setCookies(await runPromise(signIn(baseUrl)));
         await app.open(

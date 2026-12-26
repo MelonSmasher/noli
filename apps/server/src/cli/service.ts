@@ -21,10 +21,11 @@ const withService = <A>(
     Effect.provide(UserService.layer.pipe(Layer.provide(ProcessRunner.layer))),
   );
 
-const logHint = (manager: "systemd" | "launchd") =>
-  manager === "systemd"
-    ? "Logs: journalctl --user -u noli"
-    : "Logs: ~/Library/Logs/codes.noli.server.log";
+const LOG_HINTS: Record<UserService.UserServiceManager, string> = {
+  systemd: "Logs: journalctl --user -u noli",
+  launchd: "Logs: ~/Library/Logs/codes.noli.server.log",
+  schtasks: "If it does not start, run `noli.exe serve` in a window to see why.",
+};
 
 const installCommand = Command.make("install").pipe(
   Command.withDescription(
@@ -37,7 +38,12 @@ const installCommand = Command.make("install").pipe(
       yield* Console.log(
         [
           `${result.replaced ? "Updated" : "Installed"} the Noli service (${result.unitPath}) and ${result.replaced ? "restarted" : "started"} it.`,
-          logHint(result.manager),
+          LOG_HINTS[result.manager],
+          ...(result.manager === "schtasks"
+            ? [
+                "It runs while you are signed in to Windows, from the folder this noli.exe is in. If you move the folder, run this again.",
+              ]
+            : []),
           ...(result.lingerOff
             ? [
                 "Lingering is off for this user, so the service stops when you log out.",
@@ -73,7 +79,7 @@ const statusCommand = Command.make("status").pipe(
       Effect.flatMap((status) =>
         Console.log(
           [
-            `Service file: ${status.unitPath} (${
+            `${status.manager === "schtasks" ? "Scheduled task" : "Service file"}: ${status.unitPath} (${
               status.unit === "managed"
                 ? "installed"
                 : status.unit === "absent"
@@ -87,7 +93,7 @@ const statusCommand = Command.make("status").pipe(
             ...(status.linger === undefined
               ? []
               : [`Keeps running after logout (linger): ${status.linger ? "yes" : "no"}`]),
-            ...(status.unit === "managed" ? [logHint(status.manager)] : []),
+            ...(status.unit === "managed" ? [LOG_HINTS[status.manager]] : []),
             "",
           ].join("\n"),
         ),
@@ -107,7 +113,7 @@ const restartCommand = Command.make("restart").pipe(
 
 export const serviceCommand = Command.make("service").pipe(
   Command.withDescription(
-    "Run Noli as a per-user background service (systemd on Linux, launchd on macOS).",
+    "Run Noli as a per-user background service (systemd on Linux, launchd on macOS, Task Scheduler on Windows).",
   ),
   Command.withSubcommands([installCommand, uninstallCommand, statusCommand, restartCommand]),
 );

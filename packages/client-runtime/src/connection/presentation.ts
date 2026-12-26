@@ -1,7 +1,7 @@
 import type { ServerConfig } from "@noli/contracts";
 import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
 import * as Option from "effect/Option";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
@@ -57,21 +57,28 @@ function failureError(
   };
 }
 
-/** The presentation of an entry the registry has paused as incompatible, or null when it has not. */
-export function presentUnsupportedEntry(
+/**
+ * The presentation of an entry the registry has paused, or null when it has not. Paused as
+ * incompatible outranks suspended by its platform, which reads as offline unless switched off.
+ */
+export function presentPausedEntry(
   entry: ConnectionCatalogEntry,
 ): EnvironmentConnectionPresentation | null {
-  if (entry.unsupportedReason === undefined) return null;
-  return {
-    phase: "unsupported",
-    error: entry.unsupportedReason,
-    traceId: null,
-    ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
-  };
+  if (entry.unsupportedReason !== undefined) {
+    return {
+      phase: "unsupported",
+      error: entry.unsupportedReason,
+      traceId: null,
+      ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
+    };
+  }
+  return entry.enabled && entry.suspended === true
+    ? { phase: "offline", error: null, traceId: null }
+    : null;
 }
 
 /** Names the machine that runs the older Noli. */
-export function versionSkewHeadline(skew: ConnectionVersionSkew, resolve: M = mFallback): string {
+export function versionSkewHeadline(skew: ConnectionVersionSkew, resolve: M = mSource): string {
   const host = skew.serverLabel;
   const version = skew.serverVersion;
   return skew.behind === "server"
@@ -80,7 +87,7 @@ export function versionSkewHeadline(skew: ConnectionVersionSkew, resolve: M = mF
 }
 
 /** The headline plus what to do on the machine that is behind. */
-export function versionSkewSummary(skew: ConnectionVersionSkew, resolve: M = mFallback): string {
+export function versionSkewSummary(skew: ConnectionVersionSkew, resolve: M = mSource): string {
   const host = skew.serverLabel;
   const version = skew.serverVersion;
   return skew.behind === "server"
@@ -126,7 +133,7 @@ export function presentConnectionState(
 /** The connection's error in the active language, or null when it has none. */
 export function connectionErrorText(
   connection: Pick<EnvironmentConnectionPresentation, "error" | "i18nError">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (connection.error === null) return null;
   return connection.i18nError !== undefined
@@ -136,7 +143,7 @@ export function connectionErrorText(
 
 export function connectionStatusText(
   connection: EnvironmentConnectionPresentation,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
@@ -165,7 +172,7 @@ export function connectionStatusText(
 
 export function connectionStatusTitle(
   connection: EnvironmentConnectionPresentation,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (connection.phase === "reconnecting" && connection.error) {
     return resolve(msg("Failed to connect. Reconnecting..."));

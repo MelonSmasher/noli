@@ -266,6 +266,31 @@ const make = Effect.gen(function* () {
 
   const endpointsShared = policy.supports("accounts.endpoint", FLEET_ACCOUNTS_DOMAIN);
 
+  /**
+   * An endpoint's context windows wait until every member reads them. Once in the group's journal
+   * they stay: operations replicate in order, so leaving them out later would clear them for
+   * everyone without reaching a member that cannot read them.
+   */
+  const publishable = Effect.fnUntraced(function* (
+    accountId: AccountId,
+    fields: FleetAccountFields,
+  ) {
+    if (
+      fields.endpoint?.contextWindows === undefined ||
+      (yield* policy.supports("accounts.endpoint.windows", FLEET_ACCOUNTS_DOMAIN))
+    ) {
+      return fields;
+    }
+    const { group } = yield* policy.authority;
+    const published = (yield* headsOf(accountId)).some((head) => {
+      const value = head.group_id === group ? valueOf(parseStored(head.payload_json)) : undefined;
+      return value?.op === "upsert" && value.account.endpoint?.contextWindows !== undefined;
+    });
+    if (published) return fields;
+    const { contextWindows: _unread, ...endpoint } = fields.endpoint;
+    return { ...fields, endpoint };
+  });
+
   // Solo operations are never offered to peers; once paired, this machine's solo heads are signed
   // again in the group. Restart-safe: a solo head is dropped in the transaction that republishes it.
   const promoteLocked = Effect.fnUntraced(function* () {
@@ -288,21 +313,28 @@ const make = Effect.gen(function* () {
         shareEndpoints ??= yield* endpointsShared;
         if (!shareEndpoints) continue;
       }
-      yield* appendLocked(accountId, value, [head]);
+      yield* appendLocked(
+        accountId,
+        value.op === "upsert"
+          ? { ...value, account: yield* publishable(accountId, value.account) }
+          : value,
+        [head],
+      );
       promoted = true;
     }
     return promoted;
   });
 
   const publish: FleetAccounts["Service"]["publish"] = Effect.fn("FleetAccounts.publish")(
-    function* (accountId, fields) {
+    function* (accountId, shared) {
       yield* lock.withPermits(1)(
         Effect.gen(function* () {
           const current = (yield* Ref.get(snapshotRef)).get(accountId);
           if (current?.tombstone) return;
-          if (fields.endpoint !== undefined && !(yield* endpointsShared)) {
+          if (shared.endpoint !== undefined && !(yield* endpointsShared)) {
             return yield* new FleetAccountsOutdatedError({ accountId });
           }
+          const fields = yield* publishable(accountId, shared);
           if (
             current !== undefined &&
             current.withdrawnBy === undefined &&

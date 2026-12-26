@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL } from "../../brand/braille";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
 import { SUN_ARC_CELLS, sunArc } from "./DayNightArc";
 
 const SUNRISE = 6 * 60;

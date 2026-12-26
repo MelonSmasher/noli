@@ -18,6 +18,8 @@ import {
   type SourceControlCloneRepositoryResult,
   type SourceControlCloneProtocol,
   SourceControlProviderKind,
+  type SourceControlPublishHostInput,
+  type SourceControlPublishHostResult,
   type SourceControlPublishRepositoryInput,
   type SourceControlPublishRepositoryResult,
   type SourceControlRepositoryCloneUrls,
@@ -63,6 +65,9 @@ export class SourceControlRepositoryService extends Context.Service<
     readonly publishRepository: (
       input: SourceControlPublishRepositoryInput,
     ) => Effect.Effect<SourceControlPublishRepositoryResult, SourceControlRepositoryError>;
+    readonly publishHost: (
+      input: SourceControlPublishHostInput,
+    ) => Effect.Effect<SourceControlPublishHostResult, SourceControlRepositoryError>;
   }
 >()("noli/sourceControl/SourceControlRepositoryService") {}
 
@@ -600,10 +605,12 @@ export const make = Effect.gen(function* () {
         provider: input.provider,
       });
       const provider = yield* providers.get(providerKind);
+      // Both name the destination the user confirmed; the repository is created there or not at all.
+      const host = input.host ?? input.expectedHost;
       const create = provider.createRepository({
-        ...(input.host &&
+        ...(host &&
         (providerKind === "forgejo" || providerKind === "gitlab" || providerKind === "github")
-          ? { host: input.host }
+          ? { host }
           : {}),
         cwd: input.cwd,
         repository: input.repository.trim(),
@@ -688,6 +695,13 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const publishHost = Effect.fn("SourceControlRepositoryService.publishHost")(function* (
+    input: SourceControlPublishHostInput,
+  ) {
+    const provider = yield* providers.get(input.provider);
+    return { host: provider.publishHost ? yield* provider.publishHost({ cwd: input.cwd }) : null };
+  });
+
   // Forwarders retain the underlying operation spans.
   return SourceControlRepositoryService.of({
     lookupRepository: Effect.fnUntraced(function* (input) {
@@ -743,6 +757,9 @@ export const make = Effect.gen(function* () {
         Effect.provideService(writeRevision, selection?.revision),
         mapRepositoryError("publishRepository", input.provider),
       );
+    }),
+    publishHost: Effect.fnUntraced(function* (input) {
+      return yield* publishHost(input).pipe(mapRepositoryError("publishHost", input.provider));
     }),
   });
 });

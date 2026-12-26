@@ -51,6 +51,7 @@ const make = Effect.gen(function* () {
       text: `${situation} Read it with noli_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
       notification: {
         source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
+        ...(task.runId === null ? {} : { sourceRunId: task.runId }),
         outcome: "updated",
         summary: `Delegated task${label === undefined ? "" : ` "${label}"`} has a question`,
       },
@@ -65,7 +66,9 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     requestIds: ReadonlyArray<RuntimeRequestId>,
   ) {
-    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"]);
+    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"], {
+      runStatuses: ["queued"],
+    });
     for (const requestId of requestIds) {
       const key = `${parentThreadId}:${requestId}`;
       const messageId = MessageId.make(`message:delegated-task-question:${key}`);
@@ -97,28 +100,30 @@ const make = Effect.gen(function* () {
     function* (event) {
       if (event.type === "run.updated") {
         if (!["completed", "failed", "waiting"].includes(event.payload.status)) return;
-        const parent = yield* projections.getThreadRecords(event.threadId, ["subagents"]);
+        const parent = yield* projections.getThreadRecords(event.threadId, ["subagents"], {
+          subagentRunIds: [event.payload.id],
+          subagentStatuses: ["idle", "pending", "running", "waiting"],
+        });
         if (parent.thread.archivedAt !== null || parent.thread.deletedAt !== null) return;
         for (const task of parent.subagents) {
           if (
             task.origin !== "app_owned" ||
-            task.runId !== event.payload.id ||
             task.completionWake !== "settled_only" ||
             task.completionDelivery?.state === "disposed" ||
-            task.childThreadId === null ||
-            ["completed", "failed", "cancelled", "interrupted"].includes(task.status)
+            task.childThreadId === null
           ) {
             continue;
           }
-          const child = yield* projections.getThreadRecords(task.childThreadId, [
-            "runtimeRequests",
-          ]);
+          // A question can arrive after the parent read, so check each child separately.
+          const child = yield* projections.getThreadRecords(
+            task.childThreadId,
+            ["runtimeRequests"],
+            {
+              runtimeRequestStatuses: ["pending"],
+            },
+          );
           for (const request of child.runtimeRequests) {
-            if (
-              request.kind !== "user_input" ||
-              request.status !== "pending" ||
-              request.responseCapability.type !== "live"
-            ) {
+            if (request.kind !== "user_input" || request.responseCapability.type !== "live") {
               continue;
             }
             yield* wakeParent(task, request).pipe(

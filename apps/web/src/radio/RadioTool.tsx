@@ -17,7 +17,7 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
-import { BRAILLE_CELL, ICON_DOT_RADIUS, brailleDots } from "~/brand/braille";
+import { BRAILLE_CELL, ICON_DOT_RADIUS, brailleDots } from "@noli/shared/brand/braille";
 import { BrailleMeter } from "../components/motion/BrailleMeter";
 
 import { Button } from "../components/ui/button";

@@ -32,6 +32,40 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Other built-in themes
+
+The other built-in themes are derived from these VS Code themes, each used under the
+MIT License above:
+
+Ayu 1.6.0 (https://github.com/ayu-theme/vscode-ayu)
+  Copyright (c) 2016 Ike Kurghinyan
+Catppuccin 3.19.0 (https://github.com/catppuccin/vscode)
+  Copyright (c) 2021 Catppuccin
+Dracula 2.25.1 (https://github.com/dracula/visual-studio-code)
+  Copyright (c) 2016 Dracula Theme
+GitHub Theme 6.8.0 (https://github.com/primer/github-vscode-theme)
+  Copyright (c) 2020 Primer
+Gruvbox 1.29.2 (https://github.com/jdinhify/vscode-theme-gruvbox)
+  Copyright (c) 2017 JD
+Night Owl 2.1.1 (https://github.com/sdras/night-owl-vscode-theme)
+  Copyright (c) 2018 Sarah Drasner
+Nord 0.19.0 (https://github.com/arcticicestudio/nord-visual-studio-code)
+  Copyright (c) 2017-present Arctic Ice Studio (https://www.arcticicestudio.com)
+  Copyright (c) 2017-present Sven Greb (https://www.svengreb.de)
+Nord Light 1.0.1 (https://github.com/nord-light/vscode)
+  Copyright (c) 2026 Nord Light
+Atom One Light 2.3.0 (https://github.com/akamud/vscode-theme-onelight)
+  Copyright (c) 2015 Mahmoud Ali
+One Dark Pro 3.20.7 (https://github.com/Binaryify/OneDark-Pro)
+  Copyright (c) 2013-2022 Binaryify
+Rosé Pine 2.15.2 (https://github.com/rose-pine/vscode)
+  Copyright (c) 2021 Rosé Pine
+Solarized Light and Solarized Dark 1.95.3 (https://github.com/microsoft/vscode)
+  Copyright (c) 2015 - present Microsoft Corporation
+  Copyright (c) 2011 Ethan Schoonover (https://github.com/altercation/solarized)
+Tokyo Night 1.1.2 (https://github.com/enkia/tokyo-night-vscode-theme)
+  Copyright (c) 2018-present Enkia
+
 Time zone reference points
 
 The Day and night appearance estimates daylight from the IANA time zone

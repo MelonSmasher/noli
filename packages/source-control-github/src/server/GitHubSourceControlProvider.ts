@@ -33,11 +33,7 @@ import * as HostProcess from "@noli/shared/HostProcess";
 import { decodeJsonResult } from "@noli/shared/schemaJson";
 import { isSshRemoteUrl } from "@noli/shared/sourceControl";
 
-import {
-  ACCESS_HINT_STAKES,
-  GH_PROCESS_CONCURRENCY,
-  refreshGitHubLogin,
-} from "./GitHubCredentials.ts";
+import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubChangeRequestTemplate from "./gitHubChangeRequestTemplate.ts";
@@ -248,7 +244,8 @@ export const makeDiscovery = Effect.gen(function* () {
         tool: "gh",
         cwd,
         process: {
-          run: (input) => process.run({ ...input, concurrency: GH_PROCESS_CONCURRENCY }),
+          run: (input) =>
+            process.run({ ...input, concurrency: GitHubCredentials.GH_PROCESS_CONCURRENCY }),
         },
         spec: { ...discovery, parseAuth: (input) => parseGitHubAuth(input, settings) },
       });
@@ -275,7 +272,13 @@ export const makeDiscovery = Effect.gen(function* () {
       }
       const viewer = yield* api
         .rest({ host: "github.com", operation: "discovery", path: "user" })
-        .pipe(Effect.provideService(GitHubRequestPolicy.GitHubCheckout, cwd), Effect.result);
+        .pipe(
+          Effect.provideService(
+            GitHubRequestPolicy.GitHubCheckout,
+            GitHubCredentials.GitHubCheckoutPath.make(cwd),
+          ),
+          Effect.result,
+        );
       const login = Result.isSuccess(viewer)
         ? Option.getOrUndefined(decodeViewer(viewer.success.body))?.login
         : undefined;
@@ -336,8 +339,11 @@ export const makeDiscovery = Effect.gen(function* () {
       },
       (operation, cwd, host) =>
         operation.pipe(
-          Effect.provideService(GitHubRequestPolicy.GitHubCheckout, cwd),
-          Effect.provideService(refreshGitHubLogin, true),
+          Effect.provideService(
+            GitHubRequestPolicy.GitHubCheckout,
+            GitHubCredentials.GitHubCheckoutPath.make(cwd),
+          ),
+          Effect.provideService(GitHubCredentials.refreshGitHubLogin, true),
           Effect.orElseSucceed(() => ({ auth: providerAuth({ status: "unknown", host }) })),
         ),
     ),
@@ -455,7 +461,7 @@ function fromGitHubApiError(
       return failure(
         error.accessHint === undefined
           ? notFound
-          : `${notFound} ${error.accessHint} ${ACCESS_HINT_STAKES}`,
+          : `${notFound} ${error.accessHint} ${GitHubCredentials.ACCESS_HINT_STAKES}`,
         error,
         "not-found",
       );
@@ -1139,6 +1145,7 @@ export const make = Effect.gen(function* () {
           ? [ownerHeadSelector]
           : headSelectors.filter((selector) => !selector.includes(":")),
         limit: 100,
+        batches: !ownerHeadSelector,
       }),
       readChangeRequestTemplate: Effect.fn("GitHubSourceControlProvider.readChangeRequestTemplate")(
         function ({ cwd, treeish }) {
@@ -1206,9 +1213,8 @@ export const make = Effect.gen(function* () {
       },
       listChangeRequests: Effect.fn("GitHubSourceControlProvider.listChangeRequests")(
         function (input) {
-          return (
-            input.state === "open" ? Effect.succeed(true) : SourceControlRateLimit.Interactive
-          ).pipe(
+          // Background branch refreshes also look up open PRs. Only user actions may use the reserve.
+          return SourceControlRateLimit.Interactive.pipe(
             Effect.flatMap((allowReserve) =>
               listByHead({
                 cwd: input.cwd,

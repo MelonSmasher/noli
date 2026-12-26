@@ -1,7 +1,8 @@
 /**
  * Managed tools: read-only checks (jittered, every 15 minutes, and on request) and installs of an
  * exact offer, ported from Noli's `schedule_provider_cli_install` and `run_provider_cli_install`.
- * A tool's swap waits for the provider sessions that run it (`ProviderInstallationGate`).
+ * A tool's swap waits for provider work that is starting (`ProviderInstallationGate`). Open sessions
+ * keep the release they started on, which its lease keeps on disk.
  */
 import {
   isQualifiedDriver,

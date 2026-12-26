@@ -19,6 +19,7 @@ export * as EnvironmentSupervisor from "./supervisor.ts";
 export * as Wakeups from "./wakeups.ts";
 
 export {
+  advertiseDockerApprovals,
   meshUpdateRequiredError,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";

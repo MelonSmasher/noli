@@ -88,11 +88,6 @@ describe("autoPrewalkCandidate", () => {
     expect(choseSelectionForTurn([earlier, run()], run())).toBe(false);
   });
 
-  it("never arms a thread on Auto model", () => {
-    const autoThread = { ...earlier, autoModel: {} } as OrchestrationV2Run;
-    expect(candidate({ runs: [autoThread, run()] })).toBeUndefined();
-  });
-
   it("arms nothing when off, for a turn that is not a new task, or one already armed", () => {
     expect(candidate({ policy: { auto: "off" } })).toBeUndefined();
     expect(candidate({ newUserTask: false })).toBeUndefined();

@@ -10,6 +10,7 @@ import { digestFromNpmIntegrity } from "../managedToolFetch.ts";
 import { makeOffer } from "../offer.ts";
 import { newestOfferable } from "../toolCompatibility.ts";
 import {
+  executableName,
   fetchJson,
   type ManagedToolSource,
   ManagedToolSourceError,
@@ -25,7 +26,11 @@ const ABBREVIATED = "application/vnd.npm.install-v1+json";
 
 const PLATFORMS: Record<ManagedToolTarget, { readonly os: string; readonly cpu: string }> = {
   "linux-x64": { os: "linux", cpu: "x64" },
+  "linux-arm64": { os: "linux", cpu: "arm64" },
+  "darwin-x64": { os: "darwin", cpu: "x64" },
   "darwin-arm64": { os: "darwin", cpu: "arm64" },
+  "win32-x64": { os: "win32", cpu: "x64" },
+  "win32-arm64": { os: "win32", cpu: "arm64" },
 };
 
 // Entries are decoded only for the chosen version; an odd old one must not break the list.
@@ -33,6 +38,7 @@ const decodePackument = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
+      "dist-tags": Schema.Struct({ latest: Schema.String }),
       versions: Schema.Record(Schema.String, Schema.Unknown),
     }),
   ),
@@ -63,7 +69,7 @@ export const opencodeSource: ManagedToolSource = {
     }
     const registry = context.endpoints.npm;
     const identity = () => new ManagedToolSourceError({ tool: TOOL, reason: "identity" });
-    const name = `${SCOPE}-${host}`;
+    const name = `${SCOPE}-${host.replace("win32", "windows")}`;
     const packument = yield* fetchJson(TOOL, context, {
       url: `${registry}/${name}`,
       redirects: "none",
@@ -72,7 +78,12 @@ export const opencodeSource: ManagedToolSource = {
       decode: decodePackument,
     });
     if (packument.name !== name) return yield* identity();
-    const version = newestOfferable(context.compatibility, TOOL, Object.keys(packument.versions));
+    const version = newestOfferable(
+      context.compatibility,
+      TOOL,
+      Object.keys(packument.versions),
+      packument["dist-tags"].latest,
+    );
     if (version === null) return null;
 
     const metadata = yield* fetchJson(TOOL, context, {
@@ -107,7 +118,7 @@ export const opencodeSource: ManagedToolSource = {
         digest,
         maxBytes: PAYLOAD_LIMIT,
         payload: { _tag: "Archive", format: "tar.gz", top: "package" },
-        executable: "package/bin/opencode",
+        executable: executableName(host, "package/bin/opencode"),
         manifest: { path: "package/package.json", fields: { name, version } },
         versionOutput: `opencode v${version}`,
       },

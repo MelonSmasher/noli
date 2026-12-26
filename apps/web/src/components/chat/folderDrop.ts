@@ -1,4 +1,4 @@
-import type { PreparedConnection } from "@noli/client-runtime/connection";
+import { isMeshConnectionTarget, type PreparedConnection } from "@noli/client-runtime/connection";
 import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type EnvironmentId,
@@ -41,12 +41,16 @@ export function folderDropTarget(input: {
     : "remote";
 }
 
-// A saved loopback connection shares the desktop’s filesystem.
+// A saved loopback connection shares the desktop’s filesystem; a paired machine’s Mesh forward does not.
 function isSavedLoopbackConnection({
   target,
   httpBaseUrl,
 }: Pick<PreparedConnection, "target" | "httpBaseUrl">): boolean {
-  if (target._tag !== "BearerConnectionTarget" || isDesktopLocalConnectionTarget(target)) {
+  if (
+    target._tag !== "BearerConnectionTarget" ||
+    isMeshConnectionTarget(target) ||
+    isDesktopLocalConnectionTarget(target)
+  ) {
     return false;
   }
   try {

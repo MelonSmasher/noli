@@ -1,7 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as HostProcess from "@noli/shared/HostProcess";
 
@@ -62,7 +64,12 @@ const INSTANCE_TOKEN = {
   id_token_email: "person@example.com",
 };
 
+const tokenWithoutEmail = (accessToken: string) =>
+  JSON.stringify({ token: { access_token: accessToken } });
+
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+const writeLoginLog = `echo 'I1213 18:43:30.899282       1 server_oauth.go:314] applyAuthResult: email=person@x.com, authMethod=consumer, quotaProject=' > "$2"`;
 
 const probeWith = Effect.fn("probeWith")(function* (input: {
   readonly script: string;
@@ -92,7 +99,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
       version: input.version === undefined ? "1.5.22" : input.version,
     }),
   });
-  return yield* usage.probe;
+  return { ...usage, profileDirectory };
 });
 
 describe("Antigravity quota groups", () => {
@@ -147,26 +154,38 @@ describe("Antigravity quota groups", () => {
 
 // The fake agy is a POSIX shell script.
 describe("Antigravity usage limits", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))((it) => {
     it.effect("reads `agy usage --json` with the instance's sign-in", () =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
-        const limits = yield* probeWith({
+        const usage = yield* probeWith({
           script: [
-            `[ "$1 $2" = "usage --json" ] || exit 9`,
+            `[ "$1 $3 $4" = "--log-file usage --json" ] || exit 9`,
+            `[ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = "1" ] || exit 6`,
             'token="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"',
             `grep -q '"access_token":"instance-token"' "$token" || exit 8`,
             // `agy usage` never gets a refresh token outside the refresher's profile.
             `! grep -q refresh_token "$token" || exit 7`,
+            writeLoginLog,
             `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
           ].join("\n"),
         });
+        const limits = yield* usage.probe;
         expect(limits.unavailable).toBeUndefined();
+        expect(yield* usage.accountEmail).toBe("person@x.com");
+        // The CLI's address belongs to the sign-in it read with, so replacing that drops it.
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.writeFileString(
+          path.join(usage.profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
+          tokenWithoutEmail("another-token"),
+        );
+        expect(yield* usage.accountEmail).toBeUndefined();
         expect(limits.windows).toEqual([
           {
             id: "gemini-5h",
             kind: "session",
-            label: "Gemini Models · 5-hour",
+            label: "Session",
             usedPercent: 100,
             resetsAt: "2026-12-02T20:37:12.000Z",
             windowDurationMins: 300,
@@ -174,7 +193,7 @@ describe("Antigravity usage limits", () => {
           {
             id: "gemini-weekly",
             kind: "weekly",
-            label: "Gemini Models · Weekly",
+            label: "Weekly",
             usedPercent: expect.closeTo(56.72, 2),
             resetsAt: "2026-12-08T06:54:52.000Z",
             windowDurationMins: 10080,
@@ -182,11 +201,47 @@ describe("Antigravity usage limits", () => {
           {
             id: "3p-5h",
             kind: "session",
-            label: "Claude and GPT models · 5-hour",
+            label: "Claude and GPT session",
             usedPercent: 0,
             windowDurationMins: 300,
           },
         ]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("discards an in-flight reading when an email-less token is replaced", () =>
+      Effect.gen(function* () {
+        if (yield* HostProcess.isWindows) return;
+        const usage = yield* probeWith({
+          script: [
+            'if grep -q instance-token "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; then',
+            `  echo ${shellQuote(tokenWithoutEmail("replacement"))} > "$(dirname "$0")/profile/antigravity-acp/antigravity-oauth-token"`,
+            `  printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
+            "else",
+            "  echo 'Please sign in' >&2; exit 1",
+            "fi",
+          ].join("\n"),
+        });
+        const result = yield* usage.probe;
+        expect(result.windows).toEqual([]);
+        expect(result.unavailable?.message).toContain("Sign in");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("requires sign-in without probing the user's home when no profile token exists", () =>
+      Effect.gen(function* () {
+        if (yield* HostProcess.isWindows) return;
+        const usage = yield* probeWith({
+          signedIn: false,
+          script: "exit 9",
+        });
+        const limits = yield* usage.probe;
+        expect(limits.windows).toEqual([]);
+        expect(limits.unavailable).toMatchObject({
+          reason: "unsupported",
+          message: expect.stringContaining("Sign in"),
+        });
+        expect(yield* usage.accountEmail).toBeUndefined();
       }).pipe(Effect.scoped),
     );
 
@@ -223,14 +278,15 @@ describe("Antigravity usage limits", () => {
             },
           },
         };
-        const limits = yield* probeWith({
+        const usage = yield* probeWith({
           script: `printf '%s' ${shellQuote(JSON.stringify(payload))}`,
         });
+        const limits = yield* usage.probe;
         expect(limits.windows.map((window) => [window.id, window.label])).toEqual([
-          ["gemini-5h", "Gemini Models · 5-hour"],
-          ["gemini-weekly", "Gemini Models · Weekly"],
-          ["3p-5h", "Claude and GPT models · 5-hour"],
-          ["3p-weekly", "Claude and GPT models · Weekly"],
+          ["gemini-5h", "Session"],
+          ["gemini-weekly", "Weekly"],
+          ["3p-5h", "Claude and GPT session"],
+          ["3p-weekly", "Claude and GPT weekly"],
         ]);
       }).pipe(Effect.scoped),
     );
@@ -266,7 +322,8 @@ describe("Antigravity usage limits", () => {
     ])("reports $name as unavailable", ({ script, version, expected }) =>
       Effect.gen(function* () {
         if (yield* HostProcess.isWindows) return;
-        const limits = yield* probeWith({ script, ...(version === undefined ? {} : { version }) });
+        const usage = yield* probeWith({ script, ...(version === undefined ? {} : { version }) });
+        const limits = yield* usage.probe;
         expect(limits.windows).toEqual([]);
         expect(limits.unavailable).toMatchObject(expected);
       }).pipe(Effect.scoped),

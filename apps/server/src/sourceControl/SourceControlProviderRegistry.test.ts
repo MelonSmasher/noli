@@ -1,8 +1,8 @@
 import { repositoryOwner } from "./profileEnvironment.ts";
 import { ProjectId, SourceControlProviderKind } from "@noli/contracts";
 import { assert, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -25,11 +25,10 @@ import { SpawnExecutableResolution } from "@noli/shared/shell";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
-import type * as VcsDriver from "../vcs/VcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 
-const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
 const kind = SourceControlProviderKind.make;
 
 const linkSubject = (host: string) => () =>
@@ -93,24 +92,30 @@ function makeRegistry(input: {
   readonly run?: SourceControlHost.SourceControlHost["Service"]["process"]["run"];
   readonly settings?: Partial<ServerSettings.ServerSettingsService["Service"]>;
 }) {
-  const driver = {
-    listRemotes: () =>
-      Effect.sync(() => {
-        input.onListRemotes?.();
-        return {
-          remotes: input.remotes.map((remote) => ({
-            ...remote,
-            pushUrl: Option.none(),
-            isPrimary: remote.name === "origin",
-          })),
-          freshness: {
-            source: "live-local" as const,
-            observedAt: TEST_EPOCH,
-            expiresAt: Option.none(),
-          },
-        };
-      }),
-  } satisfies Partial<VcsDriver.VcsDriver["Service"]>;
+  const vcsProcessLayer = Layer.succeed(
+    VcsProcess.VcsProcess,
+    VcsProcess.VcsProcess.of({
+      run: (processInput) => {
+        const args = processInput.args[0] === "-C" ? processInput.args.slice(2) : processInput.args;
+        if (args[0] === "rev-parse") {
+          return Effect.succeed(
+            TestSourceControlHost.processOutput(`true\n${processInput.cwd}\n\n`),
+          );
+        }
+        if (args[0] === "remote" && args[1] === "-v") {
+          input.onListRemotes?.();
+          const stdout = input.remotes
+            .map(
+              (remote) =>
+                `${remote.name}\t${remote.url} (fetch)\n${remote.name}\t${remote.url} (push)\n`,
+            )
+            .join("");
+          return Effect.succeed(TestSourceControlHost.processOutput(stdout));
+        }
+        return Effect.succeed(TestSourceControlHost.processOutput(""));
+      },
+    }),
+  );
 
   const discovery = input.discovery ?? [claimingCli("gitlab")];
   return SourceControlProviderRegistry.makeWithProviders(
@@ -133,23 +138,10 @@ function makeRegistry(input: {
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
-          resolve: () =>
-            Effect.succeed({
-              kind: "git",
-              repository: {
-                kind: "git",
-                rootPath: "/repo",
-                metadataPath: null,
-                freshness: {
-                  source: "live-local" as const,
-                  observedAt: TEST_EPOCH,
-                  expiresAt: Option.none(),
-                },
-              },
-              driver: driver as unknown as VcsDriver.VcsDriver["Service"],
-            }),
-        }),
+        VcsDriverRegistry.layer.pipe(
+          Layer.provide(vcsProcessLayer),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
         TestSourceControlHost.layer({
           projectOf: input.projectOf,
           resolveCheckout: input.resolveCheckout,
@@ -159,7 +151,15 @@ function makeRegistry(input: {
           },
         }),
         input.settings
-          ? Layer.mock(ServerSettings.ServerSettingsService)(input.settings)
+          ? Layer.effect(
+              ServerSettings.ServerSettingsService,
+              Effect.map(ServerSettings.ServerSettingsService, (base) =>
+                ServerSettings.ServerSettingsService.of({
+                  ...base,
+                  ...input.settings,
+                }),
+              ),
+            ).pipe(Layer.provide(ServerSettings.ServerSettingsService.layerTest()))
           : ServerSettings.ServerSettingsService.layerTest(),
         ServerConfig.layerTest(process.cwd(), {
           prefix: "noli-source-control-registry-test-",
@@ -169,7 +169,7 @@ function makeRegistry(input: {
   );
 }
 
-const signedIn = (host: string) => () =>
+const signedIn = (host: string) =>
   Effect.succeed(TestSourceControlHost.processOutput(`  ✓ Logged in to ${host} as user\n`));
 
 it.effect("routes an unknown remote to the integration that claims its server", () =>
@@ -179,7 +179,7 @@ it.effect("routes an unknown remote to the integration that claims its server", 
       remotes: [{ name: "origin", url: "git@self-hosted.example.test:group/project.git" }],
       run: (input) => {
         asked.push([input.command, ...input.args].join(" "));
-        return signedIn("self-hosted.example.test")();
+        return signedIn("self-hosted.example.test");
       },
     });
 
@@ -192,7 +192,7 @@ it.effect("routes an unknown remote to the integration that claims its server", 
       baseUrl: "https://self-hosted.example.test",
     });
     assert.deepStrictEqual(asked, ["gitlab-cli auth status --hostname self-hosted.example.test"]);
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );
 
 it.effect("asks only the host that claims a remote to place it", () =>
@@ -212,7 +212,7 @@ it.effect("asks only the host that claims a remote to place it", () =>
       ],
       run: (input) => {
         asked.push(input.command);
-        return signedIn("codeberg.org")();
+        return signedIn("codeberg.org");
       },
     });
 
@@ -227,31 +227,31 @@ it.effect("asks only the host that claims a remote to place it", () =>
 
     assert.strictEqual(handle.provider.kind, "forgejo");
     assert.deepStrictEqual(asked, ["forgejo"]);
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );
 
-it.effect("leaves a remote no integration claims unknown, with its server's address", () =>
+it.effect("leaves an unknown remote at its server's address without running a missing CLI", () =>
   Effect.gen(function* () {
     const registry = yield* makeRegistry({
       remotes: [{ name: "origin", url: "git@code.example.test:team/project.git" }],
+      run: () => Effect.die("A missing CLI must not be launched"),
     });
     const handle = yield* registry.resolveHandle({ cwd: "/repo" });
     assert.strictEqual(handle.provider.kind, kind("unknown"));
     assert.strictEqual(handle.context?.provider.baseUrl, "https://code.example.test");
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, () => undefined)),
 );
 
-it.effect.each([["github.com:team/project.git", "github"]] as const)(
-  "reads the host of an SSH remote that leaves its user to ssh config: %s",
-  ([url, expected]) =>
-    Effect.gen(function* () {
-      const registry = yield* makeRegistry({ remotes: [{ name: "origin", url }] });
+it.effect("reads the host of an SSH remote that leaves its user to ssh config", () =>
+  Effect.gen(function* () {
+    const url = "github.com:team/project.git";
+    const registry = yield* makeRegistry({ remotes: [{ name: "origin", url }] });
 
-      const handle = yield* registry.resolveHandle({ cwd: "/repo" });
+    const handle = yield* registry.resolveHandle({ cwd: "/repo" });
 
-      assert.strictEqual(handle.provider.kind, kind(expected));
-      assert.strictEqual(handle.context?.remoteUrl, url);
-    }),
+    assert.strictEqual(handle.provider.kind, kind("github"));
+    assert.strictEqual(handle.context?.remoteUrl, url);
+  }),
 );
 
 it.effect("falls back to a non-origin remote when origin is not configured", () =>
@@ -381,6 +381,72 @@ it.effect(
       login = "machine";
       assert.notEqual((yield* confirm())?.stamp, offered.publishRevision);
     }),
+);
+
+it.effect("suggests the GitLab server the checkout belongs to, and still offers the others", () =>
+  Effect.gen(function* () {
+    const hosts = ["home.example.test", "gitlab.com", "work.example.test", "lab.example.test"];
+    const auth = (host: string) => ({
+      status: "authenticated" as const,
+      account: Option.some("me@" + host),
+      host: Option.some(host),
+      detail: Option.none<string>(),
+    });
+    const offered = Effect.fnUntraced(function* (
+      remotes: ReadonlyArray<string>,
+      defaultHost: string | null,
+    ) {
+      const registry = yield* makeRegistry({
+        remotes: [],
+        run: ({ command, args }) => {
+          assert.deepEqual([command, ...args], ["git", "remote", "-v"]);
+          const lines = remotes.map((url) => `origin\t${url} (push)\n`);
+          return Effect.succeed(TestSourceControlHost.processOutput(lines.join("")));
+        },
+        discovery: [
+          {
+            ...managedCli("gitlab", () => Effect.succeed(null)),
+            probe: () =>
+              Effect.succeed({
+                kind: kind("gitlab"),
+                label: "GitLab",
+                installHint: "Install glab",
+                status: "available" as const,
+                version: Option.none(),
+                detail: Option.none(),
+                auth: auth(hosts[0]!),
+              }),
+            publishHosts: () => Effect.succeed(hosts),
+            defaultPublishHost: () => Effect.succeed(defaultHost),
+            probeHost: (_, host) => Effect.succeed({ auth: auth(host) }),
+          },
+        ],
+      });
+      const items = (yield* registry.discover.pipe(
+        Effect.provideService(SourceControlProviderRegistry.publishCheckout, "/work"),
+      )).filter((item) => item.kind === "gitlab");
+      assert.isTrue(items.every((item) => item.publishRevision !== undefined));
+      return items.map((item) => Option.getOrThrow(item.auth.host));
+    });
+    const work = "git@work.example.test:team/app.git";
+    assert.deepEqual(yield* offered([work], "lab.example.test"), [
+      "work.example.test",
+      "home.example.test",
+      "gitlab.com",
+      "lab.example.test",
+    ]);
+    // Without remotes, glab's own default; without either, the order is left alone.
+    assert.equal((yield* offered([], "lab.example.test"))[0], "lab.example.test");
+    assert.deepEqual(yield* offered([], null), hosts);
+    // Remotes that disagree, or a server nobody is signed in to, suggest nothing, not the default.
+    const other = "https://gitlab.com/team/app.git";
+    const lab = "lab.example.test";
+    assert.deepEqual(yield* offered([work, other], lab), hosts);
+    assert.deepEqual(yield* offered(["git@elsewhere.example.test:a/b.git"], lab), hosts);
+    // One remote may push to several servers.
+    assert.deepEqual(yield* offered([work, other, work], lab), hosts);
+    assert.equal((yield* offered(["git@altssh.gitlab.com:a/b.git"], lab))[0], "gitlab.com");
+  }),
 );
 
 it.effect("confirms each Forgejo publish destination with its own account", () =>
@@ -658,7 +724,7 @@ it.effect("asks once for every checkout of a server no integration claims", () =
     yield* TestClock.adjust("1 minute");
     yield* resolveUnknown(registry, "a");
     assert.deepStrictEqual(asked, [...once, ...once]);
-  }),
+  }).pipe(Effect.provideService(SpawnExecutableResolution, onPath)),
 );
 
 it.effect("asks again once Settings change", () =>

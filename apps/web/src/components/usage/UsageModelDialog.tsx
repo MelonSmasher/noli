@@ -1,8 +1,12 @@
 import { T, useGT, useLocale, Var, plural, part } from "gt-react";
+import { formatModelSlugName } from "@noli/shared/model";
 import { formatPercent, formatTokens, formatUsd } from "@noli/shared/usageFormat";
 import { isModelCostUnknown, type ModelTotals } from "@noli/shared/usageMerge";
 
-import { mergeAnsweredUsage, type EnvironmentUsageStatus } from "../../state/usage";
+import {
+  mergeAnsweredUsage,
+  type EnvironmentUsageStatus,
+} from "@noli/client-runtime/state/usage-selection";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import {
@@ -82,12 +86,13 @@ export function UsageModelDialog({
             <ProviderInstanceIcon
               driverKind={presentation.driverKind}
               displayName={presentation.label}
+              model={model.model}
               iconClassName="size-5"
             />
-            <DialogTitle>{model.model}</DialogTitle>
+            <DialogTitle>{formatModelSlugName(model.model)}</DialogTitle>
           </div>
           <DialogDescription>
-            {presentation.label}
+            {presentation.label} · {model.model}
             {costUnknown
               ? ""
               : ` · ${gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost`}`}

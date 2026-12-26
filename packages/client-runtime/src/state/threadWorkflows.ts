@@ -1,12 +1,12 @@
 import {
   type ChatAttachment,
   isCompactionCommandMessage,
-  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
 } from "@noli/contracts";
 import { copySorted } from "@noli/shared/Array";
 import { isSlashCommand } from "@noli/shared/composerTrigger";
-import { mFallback, msg } from "gt-i18n";
+import { usageLimitBlockedRun } from "@noli/shared/orchestrationV2ThreadError";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";
@@ -23,6 +23,14 @@ const MERGE_BACK_BLOCKING_RUN_STATUSES = new Set<Run["status"]>([
   "preparing",
   "starting",
   "running",
+]);
+/** The server forks only from a run in one of these; `waiting` is provider-finished. */
+const FORKABLE_RUN_STATUSES = new Set<Run["status"]>([
+  "waiting",
+  "completed",
+  "interrupted",
+  "failed",
+  "cancelled",
 ]);
 
 export interface QueuedThreadRun {
@@ -47,6 +55,8 @@ export interface ThreadQueueWorkflowState {
   /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
   readonly canSendNow: boolean;
+  /** The first message starts once the turn that hit its usage limit moved on or was given up. */
+  readonly waitsForLimitedRun: boolean;
 }
 
 export function resolveActiveThreadRun(projection: Pick<Projection, "runs">): Run | null {
@@ -76,8 +86,10 @@ export function resolveLatestMergeBackRun(projection: Projection): Run | null {
   return hasNewerActiveRun ? null : latestProviderFinishedRun;
 }
 
-function resolveThreadProviderSession(projection: Projection): ProviderSession | null {
-  const activeRun = resolveActiveThreadRun(projection);
+function resolveThreadProviderSession(
+  projection: Projection,
+  activeRun = resolveActiveThreadRun(projection),
+): ProviderSession | null {
   const providerThreadId = activeRun?.providerThreadId ?? projection.thread.activeProviderThreadId;
   const activeProviderThread =
     providerThreadId === null
@@ -188,15 +200,16 @@ export function getUserQueuedThreadRuns(
 
 export function deriveThreadQueueWorkflowState(
   projection: Projection,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ThreadQueueWorkflowState {
   const activeRun = resolveActiveThreadRun(projection);
-  const session = resolveThreadProviderSession(projection);
+  const session = resolveThreadProviderSession(projection, activeRun);
   const capabilities = session?.capabilities.turns;
   const canSteer = capabilities !== undefined && supportsSteering(capabilities);
-  const activeMessage = projection.messages.find(
-    (message) => message.id === activeRun?.userMessageId,
-  );
+  const activeMessage =
+    activeRun === null
+      ? undefined
+      : projection.messages.find((message) => message.id === activeRun.userMessageId);
   const promoteSkipsCompaction =
     activeMessage !== undefined && isCompactionCommandMessage(activeMessage);
   const hasSteerableProviderTurn =
@@ -240,6 +253,11 @@ export function deriveThreadQueueWorkflowState(
         (capabilities === undefined || canSteer)) ||
       (hasSteerableProviderTurn && canSteer),
     promoteSkipsCompaction,
+    waitsForLimitedRun:
+      activeRun === null &&
+      queuedRuns.length > 0 &&
+      queuedRuns[0]!.run.queueHeld !== true &&
+      usageLimitBlockedRun(projection.runs, projection.turnItems, null) !== null,
   };
 }
 
@@ -247,7 +265,7 @@ export function deriveThreadQueueWorkflowState(
 export function queuedRunMoves(
   queued: ReadonlyArray<{ readonly run: Pick<Run, "id"> }>,
   index: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   if (queued.length < 2 || !queued[index]) return [];
   return [
@@ -260,8 +278,12 @@ export function queuedRunMoves(
   ] as const;
 }
 
+export function canForkFromRun(run: Pick<Run, "status">): boolean {
+  return FORKABLE_RUN_STATUSES.has(run.status);
+}
+
 export function canForkProjectedAssistantItem(input: {
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: Projection["visibleTurnItems"][number];
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
 }): boolean {
   const item = input.projectedItem.item;

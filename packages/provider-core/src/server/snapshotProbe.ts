@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { readCustomModelEntries } from "@noli/shared/model";
+import { readCustomModelEntries, withModelLabels } from "@noli/shared/model";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { createProviderVersionAdvisory } from "./maintenanceResolver.ts";
 import { collectUint8StreamText } from "./collectStreamText.ts";
@@ -202,12 +202,19 @@ export function parseCliVersionResult(
   return result.code === 0 ? parse(`${result.stdout}\n${result.stderr}`) : null;
 }
 
+/** A driver passes its models' names as its CLI reports them; raw ids are labelled here. */
 export function providerModelsFromSettings(
-  builtInModels: ReadonlyArray<ServerProviderModel>,
+  reportedModels: ReadonlyArray<ServerProviderModel>,
   customModels: ReadonlyArray<CustomModelSetting>,
   customModelCapabilities: ModelCapabilities | null,
 ): ReadonlyArray<ServerProviderModel> {
   const entries = readCustomModelEntries(customModels);
+  // An entry that only adds capabilities to a reported model names nothing.
+  const reported = new Set(reportedModels.map((model) => model.slug));
+  const typedNames = entries
+    .filter((entry) => entry.name !== entry.slug || !reported.has(entry.slug))
+    .map((entry) => entry.name);
+  const builtInModels = withModelLabels(reportedModels, typedNames);
   if (entries.length === 0) return builtInModels;
 
   const nameOverrides = new Map(

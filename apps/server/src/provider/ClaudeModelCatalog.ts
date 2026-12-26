@@ -1,15 +1,18 @@
 import {
+  AUTO_EFFORT_CHOICE_ID,
   type CustomModelSetting,
   type ModelCapabilities,
   type ModelSelection,
   ProviderDriverKind,
   type ServerProviderModel,
   type ServerProviderUpdateRequiredModel,
+  type SelectProviderOptionDescriptor,
   withAutoEffortChoice,
 } from "@noli/contracts";
 import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import * as Option from "effect/Option";
 import {
+  formatOptionIdLabel,
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
@@ -53,7 +56,10 @@ function tryResolveClaudeModelCatalog(
     if (Option.isNone(profile) || Option.isNone(adapter)) return null;
     const model = ModelCatalog.catalogServerModel(resolved, entry);
     models.push({
-      model: { ...model, capabilities: withUltracodeToggle(model.capabilities) },
+      model: {
+        ...model,
+        capabilities: withAutoEffort(withUltracodeToggle(model.capabilities), model.slug),
+      },
       runtime: profile.value.claudeCode ?? {},
       compatibility: adapter.value.claudeCode ?? {},
     });
@@ -61,6 +67,43 @@ function tryResolveClaudeModelCatalog(
 
   return {
     models,
+  };
+}
+
+/**
+ * Whether Claude Code changes effort in a message after the cached prompt, which it does from
+ * Opus, Sonnet and Haiku 5.5 and Fable 5.1 on. On other models each level has its own cache.
+ */
+export function claudeEffortChangeKeepsCache(modelId: string): boolean {
+  const [, family, major, minor = "0"] =
+    /claude-([a-z]+)-(\d+)(?!\d)(?:-(\d{1,2})(?!\d))?/i.exec(modelId) ?? [];
+  if (family === undefined) return false;
+  const since = /^(?:fable|mythos)$/i.test(family) ? 1 : 5;
+  return Number(major) > 5 || (Number(major) === 5 && Number(minor) >= since);
+}
+
+function withClaudeAutoEffortChoice(
+  descriptor: SelectProviderOptionDescriptor,
+  modelId: string,
+): SelectProviderOptionDescriptor {
+  return {
+    ...withAutoEffortChoice(descriptor),
+    ...(claudeEffortChangeKeepsCache(modelId) ? { effortChangeKeepsCache: true } : {}),
+  };
+}
+
+function withAutoEffort(
+  capabilities: ModelCapabilities | null,
+  modelId: string,
+): ModelCapabilities | null {
+  if (!capabilities?.optionDescriptors) return capabilities;
+  return {
+    ...capabilities,
+    optionDescriptors: capabilities.optionDescriptors.map((descriptor) =>
+      descriptor.id === "effort" && descriptor.type === "select"
+        ? withClaudeAutoEffortChoice(descriptor, modelId)
+        : descriptor,
+    ),
   };
 }
 
@@ -176,10 +219,68 @@ function stripClaudeContextWindowSuffix(value: string): string {
   return value.replace(/\[[^\]]*\]$/, "").trim();
 }
 
+/** The fields of Claude Code's model rows that Noli reads; a row can come from an older CLI. */
+export type ClaudeReportedModel = Pick<ClaudeModelInfo, "value"> &
+  Partial<
+    Pick<
+      ClaudeModelInfo,
+      | "resolvedModel"
+      | "displayName"
+      | "supportsEffort"
+      | "supportedEffortLevels"
+      | "supportsFastMode"
+    >
+  >;
+
+const CLAUDE_MODEL_ID = /^claude-[a-z]+-\d/i;
+const REPORTED_CLAUDE_RUNTIME: ClaudeCodeProfile = {
+  // Not levels Claude Code takes: sending none leaves the choice to it.
+  effortMap: { default: null, ultrathink: null },
+};
+
+function claudeReportedCapabilities(slug: string, info: ClaudeReportedModel): ModelCapabilities {
+  const efforts = info.supportsEffort ? (info.supportedEffortLevels ?? []) : [];
+  const isClaude = CLAUDE_MODEL_ID.test(slug);
+  return {
+    optionDescriptors: [
+      ...(efforts.length
+        ? [
+            withClaudeAutoEffortChoice(
+              {
+                id: "effort",
+                label: "Reasoning",
+                type: "select",
+                // `default` is not an effort, so choosing it sends none and Claude Code picks.
+                options: [
+                  { id: "default", label: "Default", isDefault: true },
+                  ...efforts.map((id) => ({
+                    id,
+                    label: CLAUDE_EFFORT_LABELS[id] ?? formatOptionIdLabel(id),
+                  })),
+                  // A prompt keyword Claude Code acts on for every model, so no row mentions it.
+                  ...(isClaude ? [{ id: "ultrathink", label: "Ultrathink" }] : []),
+                ],
+                ...(isClaude ? { promptInjectedValues: ["ultrathink"] } : {}),
+              },
+              info.resolvedModel?.trim() || slug,
+            ),
+          ]
+        : []),
+      // Rows do not mention Ultracode either; Claude Code 2.1.354 has it where a model takes xhigh.
+      ...(isClaude && efforts.includes("xhigh")
+        ? [{ id: "ultracode", label: "Ultracode", type: "boolean" as const }]
+        : []),
+      ...(isClaude && info.supportsFastMode
+        ? [{ id: "fastMode", label: "Fast Mode", type: "boolean" as const }]
+        : []),
+    ],
+  };
+}
+
 export function claudeReportedModels(
   catalog: ClaudeModelCatalog,
   customModels: ReadonlyArray<CustomModelSetting>,
-  reported: ReadonlyArray<ClaudeModelInfo> | undefined,
+  reported: ReadonlyArray<ClaudeReportedModel> | undefined,
 ): { models: ReadonlyArray<ServerProviderModel>; hasNonCatalogModels: boolean } {
   if (!reported?.length) return { models: [], hasNonCatalogModels: false };
   const catalogIds = new Set(
@@ -193,6 +294,15 @@ export function claudeReportedModels(
     ),
   );
   const known = new Set([...catalogIds, ...customIds]);
+  // A family row's target can also be listed on its own with a modelPicker label.
+  const labels = new Map<string, string>();
+  for (const info of reported) {
+    const value = info.value.trim();
+    const id = stripClaudeContextWindowSuffix(value).toLowerCase();
+    const label = info.displayName?.trim();
+    if (CLAUDE_CODE_FAMILY_ALIASES.has(id) || !label || label === value || labels.has(id)) continue;
+    labels.set(id, label);
+  }
   let hasNonCatalogModels = false;
   const models: Array<ServerProviderModel> = [];
   for (const info of reported) {
@@ -225,27 +335,14 @@ export function claudeReportedModels(
     const rowIds = routedModel ? [resolvedId] : ids;
     if (rowIds.some((id) => known.has(id))) continue;
     for (const id of rowIds) known.add(id);
-    const efforts = info.supportsEffort ? (info.supportedEffortLevels ?? []) : [];
+    const modelSlug = routedModel ?? slug;
     models.push({
-      slug: routedModel ?? slug,
-      name: routedModel ?? (info.displayName.trim() || slug),
+      slug: modelSlug,
+      name: routedModel
+        ? (labels.get(resolvedId) ?? routedModel)
+        : info.displayName?.trim() || slug,
       isCustom: false,
-      capabilities: {
-        optionDescriptors: efforts.length
-          ? [
-              withAutoEffortChoice({
-                id: "effort",
-                label: "Reasoning",
-                type: "select",
-                // `default` is not an effort, so choosing it sends none and Claude Code picks.
-                options: [
-                  { id: "default", label: "Default", isDefault: true },
-                  ...efforts.map((id) => ({ id, label: CLAUDE_EFFORT_LABELS[id] ?? id })),
-                ],
-              }),
-            ]
-          : [],
-      },
+      capabilities: claudeReportedCapabilities(modelSlug, info),
     });
   }
   return { models, hasNonCatalogModels };
@@ -301,6 +398,21 @@ export function withClaudeCodeModelRoutes(
       return apiModel ? { ...entry, apiModel } : entry;
     }),
   };
+}
+
+/** Adds the Claude models the manifest lacks, so a turn applies the options the picker offered. */
+export function withUnlistedClaudeModels(
+  catalog: ClaudeModelCatalog,
+  customModels: ReadonlyArray<CustomModelSetting>,
+  reportedModels: ReadonlyArray<ClaudeReportedModel>,
+): ClaudeModelCatalog {
+  const unlisted = claudeReportedModels(catalog, customModels, reportedModels).models.flatMap(
+    (model) =>
+      CLAUDE_MODEL_ID.test(model.slug)
+        ? [{ model, runtime: REPORTED_CLAUDE_RUNTIME, compatibility: {} }]
+        : [],
+  );
+  return unlisted.length === 0 ? catalog : { models: [...catalog.models, ...unlisted] };
 }
 
 export function resolveClaudeModelSlug(catalog: ClaudeModelCatalog, slugOrAlias: string): string {
@@ -585,7 +697,8 @@ export function normalizeClaudeCatalogEffort(
   effort: string | null | undefined,
   model: string | null | undefined,
 ): string | undefined {
-  if (!effort) return undefined;
+  // Auto is Noli's own choice, resolved before a turn; Claude Code has no such level.
+  if (!effort || effort === AUTO_EFFORT_CHOICE_ID) return undefined;
   const effortMap = resolveClaudeCatalogModel(catalog, model)?.runtime.effortMap;
   if (!effortMap || !Object.prototype.hasOwnProperty.call(effortMap, effort)) return effort;
   return effortMap[effort] ?? undefined;

@@ -22,6 +22,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { PullRequestRoutingPermissions } from "../connection/pullRequestRoutingPermissions.ts";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
+import { isMeshConnectionTarget } from "../connection/mesh.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import {
   requestGuarded as request,
@@ -37,6 +38,7 @@ const reads = new Set<string>([
   WS_METHODS.pullRequestsPreview,
   WS_METHODS.pullRequestsChecks,
   WS_METHODS.pullRequestsActivity,
+  WS_METHODS.pullRequestsArtifacts,
   WS_METHODS.pullRequestsThreadComments,
   WS_METHODS.pullRequestsDiffFileContents,
   WS_METHODS.pullRequestsFilesViewed,
@@ -127,6 +129,8 @@ function shareMetadataRead<A, R>(
 }
 
 function isLocal(entry: ConnectionCatalogEntry): boolean {
+  // A paired machine is reached through its Mesh helper's loopback port, but it is not this one.
+  if (isMeshConnectionTarget(entry.target)) return false;
   const url =
     entry.target._tag === "PrimaryConnectionTarget"
       ? entry.target.httpBaseUrl
@@ -439,8 +443,10 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
           if (!(yield* routingAllowed(registry, origin.target.environmentId, id, writes.has(tag))))
             return yield* visit(index + 1);
           // An older server would discard expectedAccountId. Verify it implements the guard first.
+          // The repository picks the account on a host that signs in per repository owner.
           const alternateProbe = request(WS_METHODS.pullRequestsRoutingIdentity, {
             host: identity.host,
+            repository: ref.repository,
           }).pipe(
             Effect.timeout("2 seconds"),
             Effect.catchCause((cause) =>
@@ -451,7 +457,11 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
             .run(
               id,
               reads.has(tag)
-                ? shareMetadataRead(pendingIdentities, identity.host.toLowerCase(), alternateProbe)
+                ? shareMetadataRead(
+                    pendingIdentities,
+                    encodeKey([identity.host.toLowerCase(), ref.repository.toLowerCase()]),
+                    alternateProbe,
+                  )
                 : alternateProbe,
             )
             .pipe(

@@ -30,6 +30,10 @@ const toggleVariants = cva(
           "border-input bg-background not-dark:bg-clip-padding shadow-xs/5 not-disabled:not-active:not-data-pressed:before:shadow-[0_1px_--theme(--color-black/4%)] dark:bg-input/32 dark:data-pressed:bg-input dark:hover:bg-input/64 dark:not-disabled:not-active:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/6%)] dark:not-disabled:not-data-pressed:before:shadow-[0_-1px_--theme(--color-white/2%)] [:disabled,:active,[data-pressed]]:shadow-none",
         segmented:
           "border-transparent font-chrome text-muted-foreground shadow-none transition-colors before:shadow-none hover:bg-input/32 hover:text-foreground data-pressed:bg-input/48 data-pressed:text-foreground data-pressed:inset-shadow-[0_-2px_0_var(--instrument-lit)] dark:hover:bg-input/32 dark:data-pressed:bg-input/48",
+        // A rule's latched key: inverse video, lit for allow, hot for refuse. `data-inherited` outlines
+        // the value a key would fall back to while nothing here is latched.
+        latch:
+          "border-transparent font-chrome text-muted-foreground shadow-none transition-colors before:shadow-none hover:bg-input/32 hover:text-foreground data-inherited:border-dashed data-inherited:border-muted-foreground data-inherited:text-foreground data-pressed:bg-foreground data-pressed:text-background data-pressed:hover:bg-foreground data-pressed:hover:text-background data-[tone=allow]:data-pressed:bg-(--instrument-lit) data-[tone=allow]:data-pressed:text-(--instrument-lit-foreground) data-[tone=refuse]:data-pressed:bg-destructive data-[tone=refuse]:data-pressed:text-white",
       },
     },
   },

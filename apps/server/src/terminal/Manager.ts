@@ -47,6 +47,7 @@ import {
   type TerminalSummary,
   type TerminalWriteInput,
   ProviderInstanceId,
+  ThreadId,
 } from "@noli/contracts";
 import { makeKeyedCoalescingWorker } from "@noli/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@noli/shared/KeyedLock";
@@ -55,7 +56,7 @@ import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { SpawnExecutableResolution, mergePathEntries } from "@noli/shared/shell";
 
-import { acpRegistryManagedBinaryDirectories } from "@noli/provider-acp-registry/server";
+import { acpRegistryManagedBinaryDirectories } from "@noli/provider-acp-registry/server/AcpRegistrySupport";
 import { getTerminalLabel } from "@noli/shared/terminalLabels";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -84,6 +85,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import { writeTerminalBrowserCommand } from "./browserCommand.ts";
 import {
   type ManagedTerminalEnvironmentInput,
   makeManagedTerminalEnvironmentInput,
@@ -92,8 +94,10 @@ import {
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
+import * as AgentThreadEnvironment from "@noli/provider-core/server/AgentThreadEnvironment";
 import { expandHomeVariable } from "@noli/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
+import * as WindowsProcessTable from "../process/windowsProcessTable.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
@@ -1148,6 +1152,10 @@ const windowsProcessTableSnapshot = Effect.fn("terminal.windowsProcessTableSnaps
   TerminalSubprocessCheckError,
   ProcessRunner.ProcessRunner
 > {
+  const native = yield* WindowsProcessTable.readWindowsProcessTableNative();
+  if (native !== null) {
+    return processTableSnapshotFromProcesses(native);
+  }
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const powershell = windowsPowerShellPath(yield* HostProcess.Environment);
   const command =
@@ -1629,6 +1637,9 @@ function findEscapeSequenceEndIndex(input: string, start: number): number | null
 // libghostty prints UTF-8 C1 code points (U+0080-U+009F) as text, so only ESC starts a sequence.
 const HISTORY_SEQUENCE_START = /\u001b/;
 const NEXT_HISTORY_SEQUENCE_START = new RegExp(HISTORY_SEQUENCE_START.source, "g");
+// Most output only colours text: a chunk whose every sequence is a whole CSI that history keeps
+// passes through as it came.
+const UNKEPT_SEQUENCE_START = /\u001b(?!\[[\x20-\x3f]*[\x40-\x7e](?<![nRcpyqu]))/;
 
 // Clients keep this much output and drop a sequence their trim cuts through, so none of them
 // could replay a longer string or CSI whole.
@@ -1700,7 +1711,7 @@ export function sanitizeTerminalHistoryChunk(
   data: string,
   omitted?: string[],
 ): { visibleText: string; pendingControlSequence: string } {
-  if (pendingControlSequence.length === 0 && !HISTORY_SEQUENCE_START.test(data)) {
+  if (pendingControlSequence.length === 0 && !UNKEPT_SEQUENCE_START.test(data)) {
     return { visibleText: data, pendingControlSequence: "" };
   }
 
@@ -1934,7 +1945,8 @@ function createTerminalSpawnEnv(
   runtimeEnv: Record<string, string> | null | undefined,
   platform: NodeJS.Platform,
   home: string,
-  threadId: string,
+  threadEnvironment: Readonly<Record<string, string>>,
+  browserCommand: string | undefined,
 ): NodeJS.ProcessEnv {
   const spawnEnv: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
@@ -1963,7 +1975,11 @@ function createTerminalSpawnEnv(
       );
     }
   }
-  spawnEnv[PortScanner.AGENT_THREAD_ENV] = threadId;
+  Object.assign(spawnEnv, threadEnvironment);
+  // A BROWSER the user or provider set, even an empty one, wins over Noli's browser.
+  if (browserCommand !== undefined && !Object.hasOwn(spawnEnv, "BROWSER")) {
+    spawnEnv.BROWSER = browserCommand;
+  }
   // launchd starts the background service with no locale; shells in the C locale mismeasure non-ASCII prompts.
   if (platform === "darwin" && !spawnEnv.LC_ALL && !spawnEnv.LC_CTYPE && !spawnEnv.LANG) {
     spawnEnv.LC_CTYPE = "en_US.UTF-8";
@@ -2006,6 +2022,8 @@ interface TerminalManagerOptions {
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
   profileCliDirectories?: readonly string[];
+  /** What integrated terminals get as BROWSER unless they already have one. */
+  browserCommand?: string;
   subprocessInspector?: TerminalSubprocessInspector;
   processTable?: Effect.Effect<
     ReadonlyArray<ResourceMonitorProcessTableEntry>,
@@ -2025,6 +2043,11 @@ interface TerminalManagerOptions {
     readonly threadId: string;
     readonly terminalId: string;
   }) => Effect.Effect<void>;
+  /** The thread's own variables, held for the terminal until `unregisterTerminal`. */
+  threadEnvironment?: (input: {
+    readonly threadId: string;
+    readonly terminalId: string;
+  }) => Effect.Effect<Readonly<Record<string, string>>>;
   profileSessions?: ServerSettings.CredentialState["profileSessions"];
   notifyMachineLogin?: ServerSettings.ServerSettingsService["Service"]["notifyMachineLogin"];
   notifySourceControlLogin?: ((id: string) => Effect.Effect<void>) | undefined;
@@ -2079,12 +2102,14 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 export const make = Effect.fn("TerminalManager.make")(function* (
   deriveConfigMap: typeof deriveProviderInstanceConfigMap,
 ) {
-  const { terminalLogsDir, providerStatusCacheDir, baseDir, stateDir } =
-    yield* ServerConfig.ServerConfig;
+  const config = yield* ServerConfig.ServerConfig;
+  const { terminalLogsDir, providerStatusCacheDir, baseDir, stateDir } = config;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const agentThreadEnvironment = yield* AgentThreadEnvironment.AgentThreadEnvironment;
+  const terminalHolder = (terminalId: string) => `terminal:${terminalId}`;
   const { profileSessions } = yield* serverSettings.credentialState;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
@@ -2101,6 +2126,13 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       env,
     });
   });
+  const browserCommand = yield* writeTerminalBrowserCommand(config).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("terminal BROWSER command unavailable", { cause }).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
   return yield* makeWithOptions({
     logsDir: terminalLogsDir,
     ptyAdapter,
@@ -2116,8 +2148,22 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       currentToolDirectory(baseDir, "gt"),
       path.join(currentToolDirectory(baseDir, "cafe"), "package"),
     ],
+    ...(browserCommand === undefined ? {} : { browserCommand }),
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
-    unregisterTerminal: portDiscovery.unregisterTerminal,
+    // Every way a terminal's shell ends comes through here, so it lets go of the thread's socket.
+    unregisterTerminal: (input) =>
+      portDiscovery
+        .unregisterTerminal(input)
+        .pipe(
+          Effect.andThen(
+            agentThreadEnvironment.release(
+              ThreadId.make(input.threadId),
+              terminalHolder(input.terminalId),
+            ),
+          ),
+        ),
+    threadEnvironment: (input) =>
+      agentThreadEnvironment.hold(ThreadId.make(input.threadId), terminalHolder(input.terminalId)),
     resolveProviderInstanceEnvironment,
     profileSessions,
     notifyMachineLogin: serverSettings.notifyMachineLogin,
@@ -2356,6 +2402,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     options.maxRetainedInactiveSessions ?? DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS;
   const registerTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
   const unregisterTerminal = options.unregisterTerminal ?? (() => Effect.void);
+  const threadEnvironment =
+    options.threadEnvironment ??
+    ((input: { readonly threadId: string }) =>
+      Effect.succeed({ [PortScanner.AGENT_THREAD_ENV]: input.threadId }));
 
   yield* fileSystem.makeDirectory(logsDir, { recursive: true }).pipe(Effect.orDie);
 
@@ -2871,6 +2921,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const persistedHistory = new WeakMap<BoundedTerminalHistory, TerminalHistoryPersistenceCursor>();
   const closedHistories = new WeakSet<BoundedTerminalHistory>();
+  const liveHistories = new WeakMap<BoundedTerminalHistory, Deferred.Deferred<void>>();
+  const finishOutput = (history: BoundedTerminalHistory) => {
+    const stopped = liveHistories.get(history);
+    if (!stopped) return;
+    liveHistories.delete(history);
+    Deferred.doneUnsafe(stopped, Effect.void);
+  };
   // Flushes run outside the worker's dispatcher; writes stay one at a time, as when it ran them
   // all. Distinct terminal ids can also share a file on case-insensitive filesystems.
   const historyWrites = yield* Semaphore.make(1);
@@ -2892,8 +2949,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (closedHistories.has(request.history)) {
         return;
       }
-      if (!request.immediate) {
-        yield* Effect.sleep(DEFAULT_PERSIST_DEBOUNCE_MS);
+      // Waiting for more output after the PTY stops holds evicted histories in
+      // the queue and stalls close or reopen for the full debounce interval.
+      const stopped = liveHistories.get(request.history);
+      if (!request.immediate && stopped) {
+        yield* Deferred.await(stopped).pipe(Effect.timeoutOption(DEFAULT_PERSIST_DEBOUNCE_MS));
       }
       if (closedHistories.has(request.history)) {
         return;
@@ -3277,6 +3337,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         cleanupProcessHandles(session);
         session.process = null;
         releasePaste(process);
+        finishOutput(session.history);
         session.pid = null;
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
@@ -3352,6 +3413,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       cleanupProcessHandles(session);
       session.process = null;
       releasePaste(process);
+      finishOutput(session.history);
       session.pid = null;
       session.hasRunningSubprocess = false;
       session.childCommandLabel = null;
@@ -3541,9 +3603,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 session.runtimeEnv,
                 platform,
                 yield* HostProcess.HomeDirectory,
-                session.threadId,
+                yield* threadEnvironment(session),
+                options.browserCommand,
               ),
             );
+            const delimiter = platform === "win32" ? ";" : ":";
+            const pathKey =
+              platform === "win32"
+                ? (Object.keys(terminalEnv).find(
+                    (candidate) => candidate.toLowerCase() === "path",
+                  ) ?? "PATH")
+                : "PATH";
             // Append managed install directories so agent commands resolve without shadowing user/system tools.
             if (
               options.managedBinaryCacheDir !== undefined &&
@@ -3561,13 +3631,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 Effect.catchTags({ TimeoutError: () => Effect.succeed([]) }),
               );
               if (managedDirectories.length > 0) {
-                const delimiter = platform === "win32" ? ";" : ":";
-                const pathKey =
-                  platform === "win32"
-                    ? (Object.keys(terminalEnv).find(
-                        (candidate) => candidate.toLowerCase() === "path",
-                      ) ?? "PATH")
-                    : "PATH";
                 const merged = mergePathEntries(
                   terminalEnv[pathKey],
                   managedDirectories.join(delimiter),
@@ -3580,13 +3643,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
             if (
               (session.machineLogin || session.sourceControlLogin) &&
-              options.profileCliDirectories &&
-              platform !== "win32"
+              options.profileCliDirectories
             ) {
-              terminalEnv.PATH = [
+              terminalEnv[pathKey] = [
                 ...options.profileCliDirectories,
-                terminalEnv.PATH ?? "/usr/bin:/bin",
-              ].join(":");
+                terminalEnv[pathKey] ?? (platform === "win32" ? "" : "/usr/bin:/bin"),
+              ].join(delimiter);
             }
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
             ptyProcess = spawnResult.process;
@@ -3604,6 +3666,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               session.shell = spawnResult.shell;
               session.pid = processPid;
               session.status = "running";
+              liveHistories.set(session.history, Deferred.makeUnsafe<void>());
               // onExit may replay an exit immediately; accept it before subscribing.
               session.unsubscribeData = spawnResult.process.onData((data) => {
                 if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {

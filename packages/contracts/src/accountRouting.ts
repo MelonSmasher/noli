@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AccountId, type AccountKind } from "./accounts.ts";
-import { AutoEffortPolicy, AutoModelPolicy, isAutoModelSelection } from "./autoSelection.ts";
+import { AutoEffortPolicy } from "./autoSelection.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
@@ -85,7 +85,7 @@ export const RoutingRoles = Schema.Struct({
 });
 export type RoutingRoles = typeof RoutingRoles.Type;
 
-/** Noli's role fallback: review uses the main model when unset; a council seat is only itself. Auto is never a role model. */
+/** Noli's role fallback: review uses the main model when unset; a council seat is only itself. */
 export const resolveRoutingRole = (
   policy: RoutingPolicy,
   defaultModelSelection: ModelSelection | null,
@@ -93,19 +93,14 @@ export const resolveRoutingRole = (
 ): { readonly selection: ModelSelection; readonly inherited: boolean } | undefined => {
   const own = policy.roles[role];
   if (own !== undefined) return { selection: own, inherited: false };
-  if (
-    role !== "review" ||
-    defaultModelSelection === null ||
-    isAutoModelSelection(defaultModelSelection)
-  ) {
-    return undefined;
-  }
+  if (role !== "review" || defaultModelSelection === null) return undefined;
   return { selection: defaultModelSelection, inherited: true };
 };
 
 /**
  * Automatic prewalk (plan §6.6): the judge that rates effort also routes the task. `on` arms a
- * turn it routes to `prewalk` as Plan first would; `suggest` offers Plan first instead.
+ * turn it routes to `prewalk` as Plan first would; `suggest` offers Plan first instead. Off while
+ * the `autoEffortEnabled` setting is.
  */
 export const AutoPrewalkMode = Schema.Literals(["off", "suggest", "on"]);
 export type AutoPrewalkMode = typeof AutoPrewalkMode.Type;
@@ -138,7 +133,6 @@ export const RoutingPolicy = Schema.Struct({
   roles: RoutingRoles.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   prewalk: PrewalkPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   autoEffort: AutoEffortPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  autoModel: AutoModelPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type RoutingPolicy = typeof RoutingPolicy.Type;
 

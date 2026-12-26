@@ -1,6 +1,8 @@
 import * as Console from "effect/Console";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -22,6 +24,10 @@ const flags = {
     Flag.withDescription("Update or roll back without asking first."),
     Flag.withDefault(false),
   ),
+  release: Flag.String("release").pipe(
+    Flag.withDescription("Install only this version; do nothing when the latest is another one."),
+    Flag.optional,
+  ),
   rollback: Flag.Boolean("rollback").pipe(
     Flag.withDescription(
       "Switch back to the previous version and restart the service. Restore the database copy a failed update names first.",
@@ -41,7 +47,7 @@ const stepText = (version: string): Record<HeadlessUpdate.UpdateStep, string> =>
   unpack: "Unpacking and checking it...",
   switch: `Switching ~/.local/lib/noli/current to ${version}...`,
   restart: "Restarting the Noli service...",
-  health: `Waiting for the server to report ${version} (up to 3 minutes)...`,
+  health: `Waiting for the server to report ${version} (up to ${Duration.toMinutes(HeadlessUpdate.HEALTH_TIMEOUT)} minutes; a first start may migrate the database)...`,
 });
 
 /** Asks in a terminal; elsewhere only `--yes` answers. */
@@ -73,6 +79,12 @@ const rollBack = Effect.fn("update.rollBack")(function* (yes: boolean) {
   const status = yield* updates.status;
   if (status.unresolved !== null) yield* Console.log(`${status.unresolved.message}\n`);
   if (status.previous !== null) {
+    if (status.unresolved === null) {
+      const { dbPath } = yield* ServerConfig.ServerConfig;
+      yield* Console.log(
+        `If a newer Noli than ${status.previous} migrated your database, ${status.previous} may not start on it. Stop the service and copy ${dbPath}.pre-migration-v<number> over ${dbPath} first; once that worked, delete ${dbPath}-wal and ${dbPath}-shm. That loses anything done since the copy.\n`,
+      );
+    }
     const ok = yield* confirmed(yes, `Switch Noli back to ${status.previous} and restart it?`);
     if (!ok) return yield* Console.log("Nothing changed.");
   }
@@ -89,6 +101,7 @@ const rollBack = Effect.fn("update.rollBack")(function* (yes: boolean) {
 const update = Effect.fn("update.update")(function* (input: {
   readonly check: boolean;
   readonly yes: boolean;
+  readonly release: Option.Option<string>;
 }) {
   const updates = yield* HeadlessUpdate.HeadlessUpdate;
   const status = yield* updates.status;
@@ -104,6 +117,12 @@ const update = Effect.fn("update.update")(function* (input: {
       yield* Console.log("This release has no update package for this machine.");
     }
     return;
+  }
+  if (Option.isSome(input.release) && input.release.value !== offer.version) {
+    return yield* new CliError.UserError({
+      cause: null,
+      userMessage: `Noli ${offer.version} is the latest, not ${input.release.value}. Nothing changed.`,
+    });
   }
   if (offer.payload !== null) {
     const ok = yield* confirmed(input.yes, `Update to Noli ${offer.version} and restart it?`);
@@ -154,7 +173,7 @@ export const updateCommand = Command.make("update", flags).pipe(
             Layer.provide(UserService.layer),
             Layer.provide(ProcessRunner.layer),
             Layer.provide(FetchHttpClient.layer),
-            Layer.provide(ServerConfig.layer(config)),
+            Layer.provideMerge(ServerConfig.layer(config)),
           ),
         ),
       );

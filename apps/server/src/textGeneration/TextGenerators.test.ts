@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import {
   AccountId,
@@ -9,7 +11,6 @@ import {
   TextGeneratorConfig,
 } from "@noli/contracts";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
-import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,7 +27,7 @@ import * as TextGenerators from "./TextGenerators.ts";
 const ID = ProviderInstanceId.make("router");
 
 const layer = (generator: Partial<TextGeneratorConfig>, policy?: ManagedPolicySummary) =>
-  Layer.effect(TextGenerators.TextGenerators, TextGenerators.make).pipe(
+  TextGenerators.layer.pipe(
     Layer.provideMerge(
       ServerSettings.layerTest(
         {
@@ -38,7 +39,8 @@ const layer = (generator: Partial<TextGeneratorConfig>, policy?: ManagedPolicySu
       ),
     ),
     Layer.provide(FetchHttpClient.layer),
-    Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
+    Layer.provide(NodeServices.layer),
+    Layer.provide(NodeCrypto.layer),
   );
 
 const request = {

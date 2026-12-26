@@ -1,13 +1,16 @@
-import type { EnvironmentThreadShell } from "@noli/client-runtime/state/models";
+import { formatModelSlugName } from "@noli/shared/model";
+import { useAtomValue } from "@effect/atom-react";
+import type { ScopedThreadRef } from "@noli/contracts";
 import { resolveProviderInstanceDisplayName } from "@noli/client-runtime/state/provider-instance-display";
+import { Atom } from "effect/reactivity";
 import { CircleAlertIcon, GitBranchIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
-import type { useProject } from "~/state/entities";
-import { useEnvironmentProviders } from "~/state/environments";
+import { useQuietThreadShell, type useProject } from "~/state/entities";
+import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "~/state/server";
 import { textDirection } from "~/textDirection";
-import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
+import { getTriggerDisplayModelName, modelOnInstance } from "./chat/providerIconUtils";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadHoverCard } from "./ThreadHoverCard";
@@ -16,32 +19,38 @@ import { MiddleTruncate } from "./ui/middle-truncate";
 
 type ChipProject = NonNullable<ReturnType<typeof useProject>>;
 
+const EMPTY_PROVIDERS_ATOM = Atom.make(EMPTY_SERVER_PROVIDERS).pipe(
+  Atom.withLabel("web-thread-chip-hover-card-empty-providers"),
+);
+
 export function ThreadChipHoverCard(props: {
+  threadRef: ScopedThreadRef;
   title: string;
   project: ChipProject | null;
-  shell: EnvironmentThreadShell | null;
+  iconFallbacks: ReadonlyArray<ChipProject>;
   unreadable: boolean;
 }) {
   const gt = useGT();
-  const { shell } = props;
-  const providers = useEnvironmentProviders();
+  const shell = useQuietThreadShell(props.threadRef);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(
     shell?.environmentId ?? null,
   );
   const instanceId = shell
     ? (shell.runtime?.providerInstanceId ?? shell.modelSelection.instanceId)
     : null;
-  const provider =
+  const provider = useAtomValue(
     shell && instanceId
-      ? (providers.get(shell.environmentId)?.find((entry) => entry.instanceId === instanceId) ??
-        null)
-      : null;
+      ? providersIgnoringCheckedAtAtom(shell.environmentId)
+      : EMPTY_PROVIDERS_ATOM,
+    (providers) =>
+      instanceId ? (providers.find((entry) => entry.instanceId === instanceId) ?? null) : null,
+  );
   const model = shell
     ? provider?.models.find((entry) => entry.slug === shell.modelSelection.model)
     : undefined;
   const modelLabel = model
     ? getTriggerDisplayModelName(model, provider?.driver)
-    : shell?.modelSelection.model.trim();
+    : shell && formatModelSlugName(shell.modelSelection.model.trim());
   return (
     <ThreadHoverCard
       title={props.title}
@@ -59,7 +68,11 @@ export function ThreadChipHoverCard(props: {
     >
       {props.project ? (
         <div className="flex min-w-0 items-center gap-2">
-          <ProjectFavicon project={props.project} className="size-3 shrink-0" />
+          <ProjectFavicon
+            project={props.project}
+            fallbackProjects={props.iconFallbacks}
+            className="size-3 shrink-0"
+          />
           <div
             className="min-w-0 truncate text-foreground/75"
             dir={textDirection(props.project.title)}
@@ -79,6 +92,7 @@ export function ThreadChipHoverCard(props: {
           <ProviderInstanceIcon
             driverKind={provider.driver}
             displayName={resolveProviderInstanceDisplayName(provider)}
+            model={shell ? modelOnInstance(shell.modelSelection, instanceId) : undefined}
             acpRegistryIconUrl={provider.iconUrl}
             iconClassName="size-3 shrink-0 opacity-60"
           />

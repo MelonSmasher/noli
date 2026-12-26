@@ -1,8 +1,8 @@
-import { pipe } from "effect/Function";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -12,6 +12,17 @@ import * as Stream from "effect/Stream";
 
 import * as CodexClient from "./client.ts";
 import * as CodexError from "./errors.ts";
+
+// Per thread and per machine: the thread's id and its Docker socket (DockerProxy's variables).
+const THREAD_SHELL_ENVIRONMENT = new Set(
+  [
+    "NOLI_THREAD_ID",
+    "DOCKER_HOST",
+    "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE",
+    "TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED",
+    "TESTCONTAINERS_RYUK_DISABLED",
+  ].map((name) => `shell_environment_policy.set.${name}`),
+);
 
 export const CodexAppServerReplayEntry = Schema.Union([
   Schema.Struct({
@@ -286,7 +297,7 @@ function normalizeThreadRequest(frame: unknown, ignoredConfigKeys: ReadonlySet<s
       ([key]) =>
         key !== "mcp_servers" &&
         !key.startsWith("mcp_servers.") &&
-        key !== "shell_environment_policy.set.NOLI_THREAD_ID",
+        !THREAD_SHELL_ENVIRONMENT.has(key),
     ),
   );
   for (const key of ignoredConfigKeys) delete owned[key];
@@ -298,13 +309,21 @@ function sameFrame(
   right: unknown,
   ignoredConfigKeys: ReadonlySet<string> = new Set(),
 ): boolean {
-  const normalize = (frame: unknown) =>
-    pipe(
-      normalizeReplayFrame(frame),
-      (request) => normalizeThreadRequest(request, ignoredConfigKeys),
-      stableStringify,
-    );
-  return normalize(left) === normalize(right);
+  const expected = normalizeThreadRequest(normalizeReplayFrame(left), ignoredConfigKeys);
+  const actual = normalizeThreadRequest(normalizeReplayFrame(right), ignoredConfigKeys);
+  // Older recordings predate turn triggers. Keep comparing any trigger the recorder captured.
+  if (
+    Predicate.isObject(expected) &&
+    expected.method === "turn/start" &&
+    Predicate.isObject(expected.params) &&
+    !("turnTrigger" in expected.params) &&
+    Predicate.isObject(actual) &&
+    actual.method === "turn/start" &&
+    Predicate.isObject(actual.params)
+  ) {
+    delete actual.params.turnTrigger;
+  }
+  return stableStringify(expected) === stableStringify(actual);
 }
 
 function normalizeLegacyInboundFrame(value: unknown): unknown {

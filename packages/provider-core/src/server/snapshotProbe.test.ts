@@ -36,6 +36,30 @@ const OPENCODE_CUSTOM_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabil
 });
 
 describe("providerModelsFromSettings", () => {
+  it("never gives a reported model a name the user typed for another", () => {
+    const model = (slug: string) => ({
+      slug,
+      name: slug.slice(slug.indexOf("/") + 1),
+      isCustom: false,
+      capabilities: null,
+    });
+    const capabilities = createModelCapabilities({ optionDescriptors: [] });
+    const models = providerModelsFromSettings(
+      [model("ollama/qwen3-coder"), model("ollama/qwen3")],
+      [
+        { slug: "mine/coder", name: "Qwen3 Coder" },
+        // Capabilities alone leave the model its built name.
+        { slug: "ollama/qwen3", capabilities },
+      ],
+      null,
+    );
+    expect(models.map(({ slug, name }) => [slug, name])).toEqual([
+      ["ollama/qwen3-coder", "qwen3-coder"],
+      ["ollama/qwen3", "Qwen3"],
+      ["mine/coder", "Qwen3 Coder"],
+    ]);
+  });
+
   it("keeps an entry's own name and capabilities over the driver default", () => {
     const capabilities = createModelCapabilities({
       optionDescriptors: [{ id: "fastMode", label: "Fast Mode", type: "boolean" }],
@@ -54,6 +78,26 @@ describe("providerModelsFromSettings", () => {
         capabilities: OPENCODE_CUSTOM_MODEL_CAPABILITIES,
       },
       { slug: "named", name: "Named", isCustom: true, capabilities },
+    ]);
+  });
+
+  it("labels reported raw ids, and leaves the names the user typed", () => {
+    const reported = ["claude-synthetic-98-7", "grok-98"].map((slug) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+    }));
+    const models = providerModelsFromSettings(
+      reported,
+      [{ slug: "grok-98", name: "gpt-98-mine" }, "gpt-98-custom"],
+      null,
+    );
+
+    expect(models.map(({ name }) => name)).toEqual([
+      "Claude Synthetic 98.7",
+      "gpt-98-mine",
+      "gpt-98-custom",
     ]);
   });
 });

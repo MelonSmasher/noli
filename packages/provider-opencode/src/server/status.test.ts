@@ -217,9 +217,11 @@ it.effect(
         );
         NodeAssert.deepEqual(authorizations, requested);
         NodeAssert.deepEqual(yield* fs.readFile(`${dataHome}/opencode/opencode.db`), before);
-        NodeAssert.equal(
-          limits.unavailable?.reason,
-          consoleStatus === 500 ? "probeFailed" : undefined,
+        NodeAssert.deepEqual(
+          limits.unavailable,
+          consoleStatus === 500
+            ? { reason: "probeFailed", message: "OpenCode Go usage request failed (HTTP 500)." }
+            : undefined,
         );
         NodeAssert.equal(limits.windows.length, consoleStatus === 500 ? 0 : 3);
         NodeAssert.equal(
@@ -331,9 +333,11 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         : Effect.succeed({ stdout: runtimeMock.state.versionStdout, stderr: "", code: 0 }),
   createOpenCodeSdkClient: (input) => {
     runtimeMock.state.sdkClientInputs.push(input);
-    return {} as unknown as ReturnType<
-      OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]
-    >;
+    return Effect.succeed(
+      {} as unknown as Effect.Success<
+        ReturnType<OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]>
+      >,
+    );
   },
   loadOpenCodeInventory: () =>
     runtimeMock.state.inventoryError
@@ -605,7 +609,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
         ?.capabilities?.optionDescriptors?.[0];
       NodeAssert.deepEqual(
         variant?.type === "select" ? variant.options.map((option) => option.id) : [],
-        [DEFAULT_VARIANT_CHOICE_ID, "low", "medium", "high", "xhigh"],
+        ["auto", DEFAULT_VARIANT_CHOICE_ID, "low", "medium", "high", "xhigh"],
       );
       NodeAssert.equal(
         variant?.type === "select"
@@ -618,7 +622,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
       )?.capabilities?.optionDescriptors?.[0];
       const goVariantIds =
         goVariant?.type === "select" ? goVariant.options.map((option) => option.id) : [];
-      NodeAssert.deepEqual(goVariantIds, [DEFAULT_VARIANT_CHOICE_ID, "low", "high", "max"]);
+      NodeAssert.deepEqual(goVariantIds, ["auto", DEFAULT_VARIANT_CHOICE_ID, "low", "high", "max"]);
       NodeAssert.equal(
         goVariant?.type === "select"
           ? goVariant.options.find((option) => option.isDefault)?.id

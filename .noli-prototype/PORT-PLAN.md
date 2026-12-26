@@ -18,7 +18,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   7. A review for what the plan misses added section 17.
   8. The owner turned review gaps 1 to 6 into workstreams and decided voice: sections 5.4, 6.7 to 6.9, 8.4, 11.2 and 14.
   9. The owner cut the harness list to the three that can be qualified: Claude Code, Codex and Antigravity. Sections 5.4, 5.6, 6.1, 6.8 and 15 follow.
-  10. The owner cut the systems the same way: macOS on Apple silicon and Linux on x86-64. Sections 5.2, 5.3, 8, 9 and 15 follow.
+  10. The systems were cut to two, macOS on Apple silicon and Linux on x86-64. **This misread the owner and is reversed (2026-12-26):** the limit is for QA builds only. Section 9 has the rule; sections 5.2, 5.3, 8 and 15 were written under the mistake.
   11. The owner said Mesh Core changes are made as needed, without asking: section 5.2.
   12. The owner set how the work is run: fast, with tests written per change and run in bulk at promotion. Section 18 is new.
   13. The owner said build caches are kept between trains. Sections 18.1 and 18.2 are new.
@@ -41,7 +41,7 @@ Each is argued in the section named. Section 16 records what the owner has decid
 11. **Keep work moving.** When a provider runs out, the request continues on the next one with a quiet notice, not an error and a halt (section 6.3). Forge writes ask for no approval (section 7).
 12. **New code goes in new directories**, with thin seams in upstream files (section 14).
 13. **Mobile is built outside this repository**, on T3's mobile app (section 10).
-14. **Two systems: macOS on Apple silicon and Linux on x86-64.** They are the machines the owner has, so they are the ones that can be qualified. Nothing is released for Windows, Intel Macs or Linux on ARM (section 9).
+14. **A release ships for every system; a QA build for two.** Releases cover macOS and Linux on both architectures and Windows on both, desktop and headless, tested or not, with best-effort support (owner, 2026-12-26). QA builds stay on macOS on Apple silicon and Linux on x86-64, the machines the owner tests on (section 9).
 15. **Speed first.** Tests are written with each change and not run then. They run in bulk when a train of commits is promoted. Nothing between promotions stops forward progress (section 18).
 
 ## 2. The structural difference
@@ -78,14 +78,14 @@ What follows from this:
 | AR  | Account replication                                                                                     | L    | FJ, AC                                                  | 6.2            |
 | FB  | Fallback routing                                                                                        | M    | AC                                                      | 6.3            |
 | AE  | Auto effort                                                                                             | S    | JD                                                      | 6.4            |
-| AM  | Auto model selection                                                                                    | M    | AC, JD                                                  | 6.5            |
+| AM  | Auto model selection (removed 2026-12-22, section 6.5)                                                  | M    | AC, JD                                                  | 6.5            |
 | PW  | Prewalk                                                                                                 | M    | FB (shares the handoff path); JD for the automatic kind | 6.6            |
 | FG  | Forge on managed `gh` and `glab`                                                                        | L    | MT, AR                                                  | 7              |
 | RA  | Radio                                                                                                   | S    | B                                                       | 11.1           |
 | VO  | Voice input: local speech-to-text as in Noli; cloud engines optional                                    | S    | B                                                       | 11.2           |
 | UA  | Upstream: take every stable release within two days, audit every merge, make each release cheaper       | M    | B                                                       | 14, UPSTREAM   |
 | HL  | Headless and remote machines: server package, service, terminal enrolment, remote update                | L    | U                                                       | 8.4            |
-| VC  | Ceiling on client versions for managed tools                                                            | S    | MT                                                      | 5.4            |
+| VC  | Managed-tool versions: newest release unless withdrawn, as in T3                                        | S    | MT                                                      | 5.4            |
 | CS  | Credentials inside agent processes: threat model and environment scrubbing                              | M    | AC                                                      | 6.8            |
 | JD  | Judge calls: fast small completions                                                                     | M    | AC                                                      | 6.7            |
 | DL  | Delegation across providers; review and council                                                         | M    | FB                                                      | 6.9            |
@@ -107,13 +107,13 @@ What follows from this:
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M0                | B (including the Noli identity change), UA, HS (removal only), and spikes S1, S2, S4, S6, S9, S14 and S15 (section 15)                                                                                                      | The prototype under Noli's identity, on upstream's latest stable release, with the unsupported drivers gone, CI green, every merge audited and the risky assumptions tested                                                       |
 | M1                | P, U, HL                                                                                                                                                                                                                    | A signed, self-updating desktop app on Linux x86-64 and Apple-silicon macOS that pairs over Mesh. Headless servers install as a service and update on request                                                                     |
-| M2                | MR, MT, VC, FJ (policy domain only)                                                                                                                                                                                         | Paired machines share settings; tools install themselves, never past a version the fork supports                                                                                                                                  |
+| M2                | MR, MT, VC, FJ (policy domain only)                                                                                                                                                                                         | Paired machines share settings; tools install themselves, never at a version marked broken or unsupported                                                                                                                         |
 | M3                | AC, AR, CS, HS (managed homes and settings)                                                                                                                                                                                 | Sign in once, in Noli; every paired machine can use the account; harness settings live in Noli; switch accounts by hand                                                                                                           |
 | M4                | JD first, then FB, AE, AM, PW, DL                                                                                                                                                                                           | Turns move to another account or model by themselves; review and council run across providers                                                                                                                                     |
 | M5                | FG                                                                                                                                                                                                                          | `gh` and `glab` work on every paired machine with no local login                                                                                                                                                                  |
 | M6                | RN first, then RA, FR, TR, SK, US, FS. Decided by the owner, 2026-12-12: these must come over. FR moved up: a fresh install's Welcome page cannot set up any harness, because harness instances now come only from accounts | A token renewal no longer breaks a turn; Noli's radio, skills, cross-machine thread references and fleet usage are in the fork; settings follow the fleet with local overrides; a new user is guided from install to a first turn |
 | M7                | Wave A: LC (with the role resolver), RC, ES, LP. Wave B: PR (shares ES's files). Decided by the owner, 2026-12-13: these are musts                                                                                          | Reviews and councils run read-only on other providers from a button; VS Code or a terminal opens on a paired machine; Flatpak and `.deb`; every machine list shows presence; Lowest cost is offered                               |
-| ST                | Noli's style in upstream's UI. Decided by the owner, 2026-12-13: keep upstream's UI and when it shows things; swap in Noli's look. Motion follows Noli's optimizations (AGENTS.md, Taste)                                   | Evergruv is the default theme with a Day and night mode; the themable Noli logo heads the sidebar; spinners, task states, the running dot and the effort control use Noli's braille glyphs and brain; sub-agents use the ghost    |
+| ST                | Noli's style in upstream's UI. Decided by the owner, 2026-12-13: keep upstream's UI and when it shows things; swap in Noli's look. Motion follows Noli's optimizations (AGENTS.md, Taste)                                   | Evergruv is the default theme with a Day and night mode; the themable Noli logo heads the sidebar; spinners, task states, the running dot and the effort control use Noli's braille dots and meter; sub-agents use the ghost      |
 | Any time after M0 | VO                                                                                                                                                                                                                          | Voice. Covered by upstream's local engine (owner question, 2026-12-13); Noli's multilingual default model is a one-line option, not taken unless asked                                                                            |
 
 M1 comes before the feature work because every later milestone ships through the updater, and because macOS shapes the signing and packaging choices.
@@ -171,7 +171,7 @@ The fork pins the helper by release URL and manifest digest (`mesh/mesh-core.loc
 
 `apps/server/src/auth/ServerSecretStore.ts` writes files with mode 0600 in a 0700 directory. `apps/server/src/provider/ProviderCredentialStore.ts:12-16` already keeps managed Codex sign-ins there under `provider-auth-<sha256(driver, instanceId)>`. Use it as the vault for every account in this plan.
 
-Both shipped systems honour these file modes. Windows does not, and would need an owner-only access list or Credential Manager, as Noli uses (`noli:crates/noli-platform/src/credentials.rs`). That is part of bringing Windows back (section 9).
+macOS and Linux honour these file modes. Windows does not, so there the directory gets an access list that names only the user (section 9).
 
 ### 5.4 Managed tools (workstream MT)
 
@@ -204,14 +204,14 @@ T3's maintenance code (`apps/server/src/provider/providerMaintenanceRunner.ts:58
 
 Noli's Gateway notes say managed client upgrades must be coordinated across the fleet, because a credential written by a newer client may not load in an older one. Show version skew in Settings and offer "Update all machines".
 
-**A ceiling on client versions (workstream VC).** The managed service offers a client version only if the fork supports it.
+**Client versions (workstream VC).** The owner removed the ceiling on 2026-12-21: these clients release more than once a day, and one person cannot qualify each release. The managed service follows T3.
 
-- T3's adapters follow each vendor client closely, and the fork takes only upstream's stable releases. Without a ceiling, a vendor's newest client can outrun the adapter the fork ships.
-- T3 carries compatibility data per client version in its bundled model manifest (`apps/server/src/provider/ModelManifest.ts:51,87-93`, `packages/contracts/src/server.ts:208-222`). The fork reads only the bundled copy. Its ranges have open upper bounds (Codex `>=0.156.0`, Claude `>=2.1.280`), so on their own they cap nothing.
-- The ceiling is therefore a fork-owned table, `apps/server/src/managedTools/tool-compatibility.json`, in the same `ProviderCompatibilityPolicy` form, with a closed upper bound for every tool: the newest client version the fork has qualified. It starts at the versions the spikes pinned (Claude Code 2.1.346, Codex 0.177.3, Antigravity 1.5.29, `gh` 2.107.0, `glab` 1.138.0). Upstream's data still supplies floors and withdrawn versions.
-- The offer is the newest client version under the ceiling that both mark compatible, and nothing newer. npm lists every version; a GitHub release can be fetched by its tag, so when `releases/latest` is above the ceiling the offer is the ceiling's own tag. A source that names only its latest version (Google's Antigravity manifest) cannot name the ceiling's build, so the fork pins it: version, payload path per platform and SHA-512 (`CEILING_PIN` in `apps/server/src/managedTools/sources/antigravity.ts`, moved with the ceiling). While the manifest is above the ceiling, the offer is the pinned build, checked like a manifest build; a pin for any version other than the ceiling is ignored with a warning, and there is no offer.
-- The ceiling moves when an upstream stable release is merged and its clients are qualified (section 14).
-- Noli does this for OMP with one hard ceiling (`noli:crates/noli-server/src/managed_omp.rs:28-32`).
+- A release is offered unless the fork's table (`apps/server/src/managedTools/tool-compatibility.json`) or, for the provider CLIs, upstream's bundled model manifest (`apps/server/src/provider/ModelManifest.ts`) rates it `broken` or `unsupported`. Releases those tables rate `graceful`, `unknown` or not at all are offered, as T3 offers them. Only plain `X.Y.Z` versions are offered.
+- The fork's table holds floors and withdrawals, not ceilings: OpenCode's `<2.0.18` floor, and a `broken` range for any release found to break the fork's adapter. Withdrawing a release is the one manual step, done when a release breaks. The tool table only withholds the offer; an installed copy keeps running unless upstream's manifest also rates it `broken`.
+- An npm source offers the newest offerable version at or below the package's `latest` dist-tag, so another channel's build (Claude Code's `next`) is never offered. glab lists its recent releases and falls back the same way. Codex and gh read GitHub's `releases/latest`, and Antigravity Google's manifest; when that release is withheld they offer nothing.
+- The profile CLIs (origin, cafe, gt) have no feed that names a latest release, so the table pins each to one version.
+- **Tools never update by themselves** (owner, 2026-12-22). Noli checks automatically and shows a notice outside Settings that names the tool; the user clicks it to update, or ignores it, as with the app's own update. The same notice covers paired machines, their tools and their Noli, updated with a click from the machine the user is on, and it appears only where the user has permission to do it. Do not add or propose automatic tool updates, opt-in ones included, and drop upstream's (`ProviderAutoUpdate`, `autoUpdateProviders`) at every sync.
+- Accepted: a release that breaks the adapter is offered until it is marked `broken`; a click is more often answered with a newer offer; "Update all machines" can reinstall a release a machine rolled back from.
 
 ### 5.5 Fleet journal (workstream FJ)
 
@@ -314,9 +314,9 @@ What the fork should take from it:
 - **Use Noli's profile method in T3's driver.** T3 signs in with `agy acp --login` and pretends to be an SSH session so the client avoids the keyring, because the switch it sets, `AGY_ACP_FORCE_FILE_STORAGE`, is ignored by the 1.5 client (`apps/server/src/provider/antigravityAuthSupport.ts:226-232`). Noli's private `HOME` with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` did the same job on a real account without the pretence.
 - **Google does not rotate the refresh token.** Two machines holding it do not invalidate each other, so the refresh lease is here for containment, not correctness. The cost is on the other side: a machine removed from the fleet keeps a working refresh token, so removing one means signing the account in again. Noli marks the account `credential_replacement_required` (`agy:crates/noli-gateway/src/auth/refresh.rs`).
 - **Tokens last one hour.** In Noli each renewal retired the worker and forced a slow history replay. In the fork the conversation lives in the client's own profile, so a relaunch between turns resumes natively. Renew before a turn starts when little time is left.
-- **A 429 from Google is not always a spent quota.** On 2026-12-11 Google answered `RESOURCE_EXHAUSTED` to requests whose system prompt contained certain passages of OMP's prompt, on an account with almost unused quota (`agy:docs/gateway/antigravity-prompt.md`). T3 appends its own instructions to this client's system prompt, and prewalk will add more. Before the fallback router cools an Antigravity account on a 429, read `usage --json`; if no group is spent, report a refused prompt, not a limit.
+- **A 429 from Google is not always a spent quota.** On 2026-12-11 Google answered `RESOURCE_EXHAUSTED` to requests whose system prompt contained certain passages of OMP's prompt, on an account with almost unused quota (`agy:docs/gateway/antigravity-prompt.md`). T3 appends its own instructions to this client's system prompt, and prewalk will add more. Before the fallback router cools an Antigravity account on a 429, read `usage --json` for the group that meters the failed model (`gemini-*` for Gemini, `3p-*` for the rest). If that group has quota left, report a refused prompt, not a limit. Google stops a group short of 100% used (`gemini-weekly` read 99.58% while agy showed its quota message), so a group at 95% or more counts as spent, and the limit cools only the failed model on that account. A read with no group for the model cannot tell and keeps the limit (#311). Exception (owner, 2026-12-16, #282): agy's own "Individual quota reached … Resets in <duration>" is a spent group and skips the read.
 - **The client drops tool definitions past about 22,000 tokens without saying so** (`agy:docs/gateway/inventory.md`, "Known gaps"). T3 gives the client its MCP tools, so a large tool set can lose tools silently.
-- **These are client internals, not documented interfaces:** the token file's path and format and the `AGY_CLI_*` switches. Pin the client version and fail closed when a release changes them.
+- **These are client internals, not documented interfaces:** the token file's path and format and the `AGY_CLI_*` switches. Any release can change them; one that does is marked `broken` in the tool table (section 5.4).
 - **Terms.** Noli's notes record that Google's terms restrict this use, and that the owner accepted that for their own accounts, which is not Google's permission (`agy:docs/gateway/inventory.md:283-287`). That carries over unchanged.
 
 **How the fork adopts it.** The copied worker is plain JavaScript on Node built-ins, and its 24 tests pass from the reference directory. Port its sign-in half into the account service of section 6.1 and carry its four sign-in tests along.
@@ -482,7 +482,7 @@ RoutingPolicy {
   switchBack: next_turn | when_available | never
   patience { maxWaitSeconds }
   chains: role -> { primary, effort, fallbacks[] }
-  autoEffort, autoModel, prewalk          (sections 6.4 to 6.6)
+  autoEffort, prewalk                     (sections 6.4 and 6.6)
 }
 ```
 
@@ -510,7 +510,9 @@ Roles in the fork: `default` (threads), `title` and `commit` (today's `textGener
 - No error notification is sent for a turn that was moved.
 - The `onUsageLimit` setting (Settings → Threads → Usage limits; owner, 2026-12-14) chooses what a usage limit does: move (default), ask first, or wait. Ask records an offer that upstream's limit banner shows as one more action; it asks once per user turn, and the turn's later moves follow that answer. Delegated and scheduled threads never ask. Stop ends a wait or an offer. A rate limit follows `switchWhen.limitReached` regardless.
 - When nothing serves now and another account of the harness frees up before the failed one, the thread waits for it and moves then. Otherwise upstream's recovery (resume at reset, snooze) takes the turn exactly as before. Noli adds to it and never switches it off, so a turn Noli does not move always has an owner.
-- A thread pinned to an account that is out starts its next turn, wake or queued run on another account of the harness, and returns to the pin when the pin can serve. Under Ask this needs a move the user already accepted on that thread.
+- A thread pinned to an account that is out starts its next turn or queued run on another account of the harness, and returns to the pin when the pin can serve. Under Ask this needs a move the user already accepted on that thread. A wake that replays what its own session holds stays on that session's account.
+- Wakes, resumes and delegated results move like a message the user wrote. A move never waits for the session it leaves (owner, 2026-12-23): it ends that session, starts once the session is confirmed gone, and fails the turn when that cannot be confirmed. Only an automatic move waits, for at most two minutes, and only for a command the agent said it waits for. When Claude runs out while work goes on and another subscription serves the same model, Noli hands the running process that account's sign-in instead, so the work goes on; where the process does not take it, the move ends the session as usual. The next turn is told what was cut off and what had finished unseen. When nothing forces a move, the account that runs the thread's background work keeps the thread until that work ends. While a Claude session is held by its limit, a wake that only hits the limit again becomes no turn (`apps/server/src/orchestration-v2/Adapters/claudeLimitHold.ts`).
+- Queued messages keep their order. After a failed turn the fallback worker decides when the queue goes on: behind the turn if it moves, after the answer if it is offered, and at once if nothing will move it. While the latest turn is on its limit, the first queued message says it waits for it.
 
 T3 today ends such a turn as failed, with class `usage_limit`, and shows it as an error. That presentation is the part that changes: a moved turn does not set the thread's last error (`apps/server/src/orchestration-v2/ProjectionStore.ts:2510,6055`).
 
@@ -520,7 +522,7 @@ T3 today ends such a turn as failed, with class `usage_limit`, and shows it as a
 - Skip a fallback that cannot serve: all its accounts refuse, or it cannot be routed. The failure that triggered the fallback stays the reported one (`noli:crates/noli-gateway/src/exec/engine.rs:326-335`).
 - No fallback on `validation_error`, with one exception to carry over. Anthropic answers an API key that has no credit with HTTP 400 `invalid_request_error`. Noli treats that as quota exhausted and moves to another account (`noli:crates/noli-gateway/src/exec/error.rs:103-118`). Classify it as `usage_limit` in the Claude adapter.
 - No fallback on `permission_error` that is not an auth failure.
-- A cross-driver handoff is refused while the thread has live background work (`Orchestrator.ts:9024-9042`). Wait for that work, then move, without asking. The quiet row says it is waiting.
+- A cross-driver handoff ends the thread's live background work, as every move does.
 - If nothing is eligible, T3's wait-for-reset behaviour applies, as described above, unless another account frees up first.
 - Switch back: at the next user turn the resolver returns to the primary once its cooldown has passed, unless `switchBack` is `never`.
 
@@ -536,29 +538,21 @@ In Noli, `SwitchBack` and `RouterConfig::fallbacks` have no effect inside the ga
 - New `apps/server/src/routing/AutoEffort.ts`. For each new user turn it asks the `judge` role for `{effort, confidence}` through `TextGeneration.generate` (`TextGeneration.ts:80`), whose runner accepts an `outputSchema`.
 - Choices are the model's own levels, capped by a "highest automatic effort" setting.
 - Run it in the resolver of section 6.1, in parallel with the rest of turn setup. Record the resolved level on the run; the adapters already translate a level (`CodexAdapterV2.ts:984`, `ClaudeAdapterV2.ts:2723`).
-- Classify only new user-written tasks. Skip steering, acknowledgements and automatic continuations (OMP's rules).
-- Fail open: a timeout (4 s), an error or a malformed answer leaves the model's default level.
+- Classify only new user-written tasks. Skip steering and automatic continuations (OMP's rules).
+- Fail open: a late, failed or unsure answer keeps the thread's last automatic level, or the model's default on a first turn. A late or failed answer to a new task uses the higher of the two, so an outage cannot hold a thread on a low level. The judge reads only the new message, so "yes, go ahead" after a hard plan is unsure, and the hard plan's level is the right one.
+- **A Labs setting, off by default (owner, 2026-12-22).** `autoEffortEnabled` turns on everything the effort judge does: Auto effort as a level in the effort list, "Use as default effort" for new threads, the highest automatic level, the judge model and its fallback, and automatic prewalk (section 6.6). Off asks no judge. One switch covers every harness.
+- **Judge fallback (owner, 2026-12-22).** A second judge model is asked at once when the first cannot answer, and beside it after 2 s. A turn never waits more than 4 s in all.
+- A usage fallback to another model keeps Auto effort on the thread when that model offers it.
 
-**Risk.** Changing effort between turns must not restart the native session or discard the provider's prompt cache. Check what each adapter's `planSelectionTransition` returns for an effort-only change before shipping.
+**Once per thread where a new level loses the prompt cache (owner, 2026-12-23).** An effort change keeps the cache only where the harness sends the new level after the cached prompt: Claude Code on Opus, Sonnet and Haiku 5.5 and Fable 5.1 or later, and Codex on GPT-6 or later. Those models are rated for each new task. Every other model holds the level its thread first sent, a default that stood in included: older Claude and Codex models, OpenCode (not measured) and Antigravity, where Google documents that a new thinking level invalidates the whole prefix. A fresh context, or a level picked by hand in between, starts a new pick.
 
-### 6.5 Auto model selection (workstream AM)
+**The composer shows effort as an icon (owner, 2026-12-23).** A wand for Auto effort and the model picker's braille meter for every level, at one width. The owner rejected the brain it first used: web and desktop draw effort only as the meter, in the composer, status bar and timeline. Appearance can still show the level's name. The choice has its own setting key: older devices all hold the old default, and an older fleet member refuses an exchange that carries a value it does not know.
 
-Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark snapshot `noli:crates/noli-gateway/src/benchmarks/bundled/{models.json,provenance.json}` (464 KB) with `benchmarks/schema.rs`.
+### 6.5 Auto model selection (workstream AM): removed
 
-**What it does.** Once, before a thread's first launch, it chooses a model and an effort together:
+**Removed 2026-12-22 (owner).** Noli shipped a port of Noli's auto model: a judge chose a model and an effort once per thread from the Pareto frontier of benchmark intelligence against task cost. The frontier was almost all small OpenAI models and the judge preferred the cheaper pair, so threads started on models the owner would not have chosen. The user picks the model; Auto effort (section 6.4) picks the level. An older client or thread that still names Auto runs on the default model.
 
-1. Candidates are models on signed-in accounts that have quota left and fit the task (context size, images). Claude Code's own shortcuts (`default`, `opus`) are not candidates (`auto_model.rs:123,300`).
-2. Build the Pareto frontier of intelligence against cost per task from the snapshot, at most 24 entries. Token prices are deliberately not used.
-3. A judge picks `{candidate, reason}` from the frontier, given at most 12 KiB of the task. Timeout 20 s.
-4. On any failure the thread uses the default selection.
-
-**In the fork.**
-
-- New `apps/server/src/routing/AutoModel.ts`, called by the resolver when a thread's selection is "Auto" and the thread has no run.
-- The result is stored as the thread's concrete selection, with the reason shown as a read-only timeline row. Later turns do not re-choose.
-- Add "Auto" to the model picker and a "use Auto for new threads" setting (Noli: `AutoModelPolicy{enabled, default_for_new_threads}`).
-- When Auto chose the effort, auto effort does not run on that first turn. Prewalk is off while a thread is on Auto (Noli's rule, `noli:app/src/lib/chat-defaults.ts:79`).
-- **The snapshot, as Noli does it (owner, 2026-12-12).** The fork commits Noli's bundled `models.json` and `provenance.json` byte for byte. It refreshes from `MelonSmasher/model-data` every 8 hours, checking the Ed25519 signature against the pinned key, and keeps the last good copy under the state directory (`noli:crates/noli-gateway/src/benchmarks/mod.rs`). A release build bundles the newest signed snapshot (`noli:app/scripts/benchmarks/prepare.ts`). That is one call-out, to `raw.githubusercontent.com`, on the outbound allowlist.
+- **The snapshot, as Noli does it (owner, 2026-12-12).** The fork commits Noli's bundled `models.json` and `provenance.json` byte for byte. It refreshes from `MelonSmasher/model-data` every 8 hours, checking the Ed25519 signature against the pinned key, and keeps the last good copy under the state directory (`noli:crates/noli-gateway/src/benchmarks/mod.rs`). A release build bundles the newest signed snapshot (`noli:app/scripts/benchmarks/prepare.ts`). That is one call-out, to `raw.githubusercontent.com`, on the outbound allowlist. Usage reads model prices from it, so it stays.
 
 ### 6.6 Prewalk (workstream PW)
 
@@ -573,7 +567,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
   2. When it ends with a proposed plan, the server dispatches the implementation turn on the target model with `sourcePlanRef` and an implementation checklist (`packages/provider-core/src/server/runtimeInstructions.ts`).
   3. Within one driver this is a model switch inside the session. Across drivers it is a transcript handoff, which costs a replay; default the target to the same driver.
 - **Settings:** `prewalk{enabled, from, into, auto: off | suggest | on}`. Noli's default target is `@smol`.
-- **Auto-prewalk:** the same judge call as auto effort, with OMP's three routes (`prewalk`, `primary`, `direct`), the 0.70 threshold, and fail open.
+- **Auto-prewalk:** set in Labs under Auto effort, and off with it: the same judge call as auto effort, with OMP's three routes (`prewalk`, `primary`, `direct`), the 0.70 threshold, and fail open.
 - **Manual selections win.** Choosing a model or effort during the handoff cancels it.
 - **Later, for Claude only:** switch model inside a running turn at the first edit, if the Agent SDK allows a model change on a live query `[INFERENCE]`. Spike S5.
 
@@ -581,7 +575,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
 
 ### 6.7 Judge calls (workstream JD)
 
-**The problem.** Auto effort, auto model selection, automatic prewalk, thread titles, commit messages and transcript clean-up each need one small model call. Through a vendor client, T3 starts a new client process for every call, with a 180 s timeout (`apps/server/src/textGeneration/ClaudeTextGeneration.ts:45,335-380`, `CodexTextGeneration.ts:41,341-377`). A judge that slow either delays every turn or always misses its deadline.
+**The problem.** Auto effort, automatic prewalk, thread titles, commit messages and transcript clean-up each need one small model call. Through a vendor client, T3 starts a new client process for every call, with a 180 s timeout (`apps/server/src/textGeneration/ClaudeTextGeneration.ts:45,335-380`, `CodexTextGeneration.ts:41,341-377`). A judge that slow either delays every turn or always misses its deadline.
 
 **Design.**
 
@@ -589,7 +583,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
 2. **One judge service**, `apps/server/src/routing/Judge.ts`, in front of `TextGeneration`. Every caller gives a deadline. A late or failed answer returns "no opinion", and the caller proceeds with its default.
 3. **A warm session per harness.** Keep one idle client session alive for judging and close it after a quiet period. A session that grows history is replaced after a fixed number of calls.
 4. **A second source: a managed API key.** T3 can generate text through a plain model API (`openaiCompatible`, `anthropic`: `apps/server/src/textGeneration/textGeneratorDrivers.ts:266-269`). Give the judge an API-key account from the vault, replicated like any other account. The routing policy's `judge` role says which source leads.
-5. **Deadlines come from the measurement.** The fixed 4 s in section 6.4 is replaced by what S14 finds: 1 s for a Claude source, 2.5 s for Codex, 4 s for Antigravity, keyed by the source that answers. The judge starts with the turn and runs while its session opens. The turn waits for the answer only until the source's deadline; past it, the turn proceeds at the default level. A session that is already open would otherwise drop nearly every answer, and auto effort is opt-in per harness, so this bounded wait is its accepted cost.
+5. **Deadlines come from the measurement.** The fixed 4 s in section 6.4 is replaced by what was measured: 2.5 s for a Claude source (`evals/auto-effort`, 2026-12-22; S14's 1 s dropped nearly half of its answers in use), and S14's 2.5 s for Codex and 4 s for Antigravity, keyed by the source that answers. The judge starts with the turn and runs while its session opens. The turn waits for the answer only until the source's deadline; past it, the turn proceeds at the level section 6.4 names. A session that is already open would otherwise drop nearly every answer, and Auto effort is opt-in, so this bounded wait is its accepted cost.
 6. **Cost is visible.** Judge calls spend subscription allowance. Record them under their own purpose in usage.
 
 If a harness cannot answer fast enough by either route, its automatic features stay off and Settings says why.
@@ -746,7 +740,7 @@ Keep the contract and replace the Tauri parts.
 | Linux AppImage | Write the verified file beside the target, sync it, rename it over the target, sync the directory, relaunch with the AppImage variables removed                     | Low. Base T3 found that Electron leaks the AppImage runtime's descriptors into the relaunched process and worked around it (`base:apps/desktop/src/electron/ElectronUpdater.ts`, `CLOSE_INHERITED_FDS_THEN_EXEC`). Carry that over |
 | macOS          | Unpack the `.app.tar.gz` beside the bundle, check its code signature and team, swap the bundles, relaunch. Ask for an administrator when the bundle is not writable | High. Node has no atomic swap call. It needs a small native addon, or two renames guarded by the journal `[INFERENCE]`                                                                                                             |
 
-Linux first, then macOS. Windows is not shipped (section 9), so its installer step is not written.
+Linux first, then macOS. Windows ships too (section 9); its installer step is part of workstream P.
 
 **Why not `electron-updater`.** Base T3 used it with an unsigned `latest*.yml` feed, and on Linux nothing but that feed's checksum `[INFERENCE]`. It has no journal and no health check, and base T3 already had to reach into its private methods. If the macOS install proves too costly, the fallback is `electron-updater` for that one system, with Noli's manifest check run on the downloaded file first.
 
@@ -778,28 +772,31 @@ Section 5.4. Noli shows them in the same **Software updates** surface as the app
 
 - **Updater key.** A minisign key pair, separate from system code signing. The private key and its password live only in the `release-signing` environment, with an offline backup. Losing or rotating the key forces one manual upgrade. Planned: reuse Noli's existing key, since the releases stay in the same repository.
 - **macOS.** Noli signs with a Developer ID and does not notarise. An in-app update carries no quarantine flag, so it relies on the updater signature and the bundle's signature. Notarisation matters for the first install.
-- **Windows.** Not shipped (section 9).
+- **Windows.** Shipped unsigned until there is a certificate, so SmartScreen warns; the release notes say so (section 9).
 - **Call-outs.** `api.github.com` and `github.com` for the app, anonymously, on the schedule above, and the publishers of each managed tool. Add a setting that turns the checks off.
 
 ## 9. Systems (workstream P)
 
-**Decided by the owner.** Two systems are qualified and released: **macOS on Apple silicon** and **Linux on x86-64**. They are the machines the owner has. As with harnesses, what cannot be qualified is not shipped.
+**Decided by the owner (2026-12-26).** A tagged release ships for every system T3 ships for, and for every one Noli 0.1.2 did. The owner does not test them all: support is best effort, users report what breaks, and fixes go into follow-up releases. **Never drop a system from a release because nobody here can test it.**
 
-| System               | State                                    |
-| -------------------- | ---------------------------------------- |
-| Linux x86-64         | Shipped. The prototype already runs here |
-| macOS arm64          | Shipped. The work is below               |
-| macOS x86-64 (Intel) | Not built, not released                  |
-| Linux arm64          | Not built, not released                  |
-| Windows              | Not built, not released                  |
+QA builds are separate and stay on two systems, because those are the machines the owner runs them on. An earlier version of this section applied that limit to releases; that was a misreading.
 
-Upstream T3 builds all of these (`PLATFORM_CONFIG` at `scripts/build-desktop-artifact.ts:152`), and Noli's own pipeline qualifies five targets on hosted CI runners. A hosted runner can build and smoke-test a system, but it cannot sign in to a subscription or stand in for a machine the owner uses. So the rule is the owner's machines.
+| System        | QA build           | Release                                                              |
+| ------------- | ------------------ | -------------------------------------------------------------------- |
+| macOS arm64   | app                | app, headless                                                        |
+| macOS x64     | none               | app, headless                                                        |
+| Linux x64     | AppImage, headless | AppImage, Flatpak, desktop `.deb`, headless archive, headless `.deb` |
+| Linux arm64   | none               | AppImage, Flatpak, desktop `.deb`, headless archive, headless `.deb` |
+| Windows x64   | none               | installer, headless                                                  |
+| Windows arm64 | none               | installer, headless; the Mesh helper is the x64 one, emulated        |
 
-**Shipping the Mesh helper, both systems.**
+A system no one here owns is built, started and updated on a hosted runner before it is published. That is the bar for release, not a sign-in to a real subscription.
+
+**Shipping the Mesh helper.**
 
 - The packaged server runs from inside the app's archive (`apps/desktop/src/app/DesktopEnvironment.ts:162-166`). A helper beside the server bundle would sit in that archive and could not be executed `[INFERENCE]`. Ship it as an extra resource, as the resource monitor is: `DESKTOP_EXTRA_RESOURCES` (`:1031`), `stageResourceMonitor` (`:2025`), `LINUX_REQUIRED_RESOURCE_EXECUTABLES` (`:1059`), the payload validators (`:3221`, `:3301`), and the runtime lookup in `apps/desktop/src/backend/DesktopBackendConfiguration.ts:166-191`.
 - Pass the path to the server as `resourceMonitorPath` is passed (`apps/server/src/config.ts:99`). `apps/server/src/mesh/MeshHelper.ts:38-52` looks in `NOLI_MESH_BINARY`, beside the bundle, then `mesh/staged/`.
-- `mesh/stage-helper.ts:330` already stages by target. The lock holds five targets; the fork stages `darwin-arm64` and `linux-amd64`.
+- `mesh/stage-helper.ts:330` already stages by target. A build stages the target it ships. Windows on ARM runs the x86-64 helper through Windows' emulation until the lock pins a Mesh Core release with `windows-arm64` (0.2.1).
 
 **macOS on Apple silicon.**
 
@@ -812,9 +809,9 @@ Upstream T3 builds all of these (`PLATFORM_CONFIG` at `scripts/build-desktop-art
 | Keychain       | Electron's `safeStorage` works here. The prototype's keyring gap is Linux only: `DesktopConnectionCatalogStore.set` fails without one. Add a file fallback or a clear message |
 | Updater        | The bundle swap of section 8.2 is the hardest single piece on this system                                                                                                     |
 
-**CI.** Restore the base workflows with two jobs: macOS arm64 and Linux amd64. On each, run the prototype's checks against the packaged app: `.noli-prototype/checks/mesh-api.mjs` pair, route, revoke and helper-stop.
+**CI.** Everyday checks and promotions run on two systems, macOS arm64 and Linux amd64; the release workflow builds and checks the rest. On each, run the prototype's checks against the packaged app: `.noli-prototype/checks/mesh-api.mjs` pair, route, revoke and helper-stop.
 
-**Bringing a system back** means, for Windows: named pipes in `MeshPaths.ts`, `MeshControl.ts` and `MeshIngress.ts` under the contract in `noli:crates/noli-platform/src/ipc.rs`; the secret store of section 5.3; the installer step of the updater; and a refusal to run elevated. For an Intel Mac or Linux on ARM it is a build target, a helper target and a qualification run. None of it is planned.
+**What Windows needed**, now that releases include it: named pipes in `MeshPaths.ts`, `MeshControl.ts` and `MeshIngress.ts` under Mesh Core's Windows contract; folders only the user can open, for the secret store of section 5.3 and the helper's state; tool links that need no symlink rights; and a plain message when Noli runs elevated, which the helper refuses. The background service is upstream's scheduled task. Still open: updates install from the release page, not in the app, and the headless server has no `noli update`.
 
 ## 10. Mobile (outside this repository)
 
@@ -956,7 +953,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
 - **Keep additions apart.** New directories: `apps/server/src/{mesh,fleet,accounts,routing,managedTools,references,skills,usageLedger}`, `apps/web/src/{mesh,radio,firstRun,references,skills,usageLedger}`. Each upstream file gets one call into fork code. The resolver of section 6.1 is one line in `Orchestrator.ts`.
 - **Own storage.** A separate SQLite file for fork tables (section 5.5).
 - **Contracts.** Prefer optional fields to new variants in shared schemas.
-- **At each stable release:** import the tag, run the script, merge, run the audit below, raise the client ceilings (section 5.4), release. Keep `git rerere` on.
+- **At each stable release:** import the tag, run the script, merge, run the audit below, release. Keep `git rerere` on.
 - **Audit every merge (workstream UA).** Upstream adds telemetry events, relay dependencies and remote fetches continuously. A merge is not finished until three things pass in CI:
   1. The removal and rename gates (`.noli-prototype/checks/gate.mjs`).
   2. The identity check of section 5.7.
@@ -1014,7 +1011,7 @@ Each is small, and each can change a design above.
 | Antigravity sign-in                | Kept in this repository and adopted by the fork's driver (section 5.6)                                                                                                                                                             |
 | Review gaps 1 to 6                 | Each is a workstream: JD, HL, VC, CS, DL and UA                                                                                                                                                                                    |
 | Voice                              | Local speech-to-text as in Noli, on T3's engine. T3's cloud engines stay as an option                                                                                                                                              |
-| Systems                            | macOS on Apple silicon and Linux on x86-64. Nothing is released for Windows, Intel Macs or Linux on ARM                                                                                                                            |
+| Systems                            | Releases: macOS, Linux and Windows on both architectures, best effort. QA builds: macOS on Apple silicon and Linux on x86-64 (section 9)                                                                                           |
 | How the work is run                | Fast and forward. Tests are written with each change and run in bulk at promotion, not per change                                                                                                                                  |
 | Build caches                       | Kept from one train to the next (section 18.1)                                                                                                                                                                                     |
 | OpenCode default model             | The endpoint's first listed model; no default-model field and no last-used memory (2026-12-13)                                                                                                                                     |
@@ -1040,7 +1037,7 @@ A review of this plan against both codebases, made after the decisions above.
 | --- | ----------------------------------------------------------- | ---------- | ------- |
 | 1   | Small model calls are slow through a vendor client          | JD         | 6.7     |
 | 2   | Headless and remote machines have no install or update path | HL         | 8.4     |
-| 3   | No ceiling on client versions                               | VC         | 5.4     |
+| 3   | No ceiling on client versions (ceiling removed 2026-12-21)  | VC         | 5.4     |
 | 4   | Credentials sit inside processes the agent controls         | CS         | 6.8     |
 | 5   | More is lost with the gateway than section 13 says          | DL         | 6.9     |
 | 6   | Upstream is not re-audited at each merge                    | UA         | 14      |
@@ -1087,7 +1084,7 @@ A review of this plan against both codebases, made after the decisions above.
 
 **A promotion** takes one fixed commit of `staging` to `main` and runs everything on it at once:
 
-- every test suite, and the typecheck and lint of the whole repository;
+- every test suite, and the typecheck and lint of the whole repository. Test suites run on Linux only, as upstream's CI runs them. Builds cover macOS, Windows and Linux; every other system's leg formats, lints, typechecks, builds and checks the built app's identity. Decided 2026-12-16 (owner); the Windows build is not wired yet;
 - the Mesh end-to-end checks (`.noli-prototype/checks/mesh-api.mjs`);
 - the audit of section 14: removal gates, identity check, outbound capture;
 - for a release, the updater qualification of section 8.1.
@@ -1121,7 +1118,7 @@ A review of this plan against both codebases, made after the decisions above.
 | Mesh helper                      | `mesh/staged/`                                                                                                                                                                                                                   | `mesh/mesh-core.lock.json` |
 | Native resource monitor          | Its Rust `target/`                                                                                                                                                                                                               | Its `Cargo.lock`           |
 
-**Run promotions on the owner's two machines.** They are the two shipped systems (section 9). On a machine that is not wiped, every cache above is a directory that is simply still there for the next train. It also means a promotion qualifies on the real machines. Use them as self-hosted runners, or run the promotion as one local script. Only promotion branches of this repository may run there, never a pull request from a fork. The release-signing job stays on a hosted runner, because it needs the protected signing environment (section 8.5).
+**Run promotions on the owner's two machines.** They are the systems QA builds cover (section 9). On a machine that is not wiped, every cache above is a directory that is simply still there for the next train. It also means a promotion qualifies on the real machines. Use them as self-hosted runners, or run the promotion as one local script. Only promotion branches of this repository may run there, never a pull request from a fork. The release-signing job stays on a hosted runner, because it needs the protected signing environment (section 8.5).
 
 **If a hosted runner is used anyway**, two rules keep the caches alive:
 

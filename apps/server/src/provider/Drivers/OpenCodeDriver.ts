@@ -43,7 +43,7 @@ import {
   withOpenCode2Catalog,
 } from "@noli/provider-opencode/server/status";
 import type { OpenCodeUsageReaderEnv } from "@noli/provider-opencode/server/usage";
-import * as OpenCode2AdapterV2 from "@noli/provider-opencode/server/v2/adapter";
+import * as OpenCode2Adapter from "@noli/provider-opencode/server/v2/adapter";
 import * as OpenCode2Client from "@noli/provider-opencode/server/v2/OpenCode2Client";
 import * as OpenCode2Server from "@noli/provider-opencode/server/v2/OpenCode2Server";
 import * as OpenCode2TextGeneration from "@noli/provider-opencode/server/v2/textGeneration";
@@ -94,6 +94,7 @@ const noLegacyServer = OpenCodeServerOwner.OpenCodeServerOwner.of({
     return yield* Effect.die(new Error("OpenCode 1.x never starts a server here."));
   }),
   closeIdle: Effect.void,
+  isRunning: Effect.succeed(false),
 });
 
 export type OpenCodeDriverEnv =
@@ -174,7 +175,7 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.mapError((cause) => driverError("Could not write OpenCode's skills.", cause)),
     );
 
-    const binaryPath = currentExecutablePath(store, "opencode");
+    const binaryPath = currentExecutablePath(store, "opencode", yield* HostProcess.Platform);
     // Upstream's status helpers read its settings shape; Noli always runs its own server.
     const effectiveConfig: OpenCodeSettings = {
       enabled,
@@ -227,7 +228,7 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     );
     const orchestrationAdapter = withEndpointFailures(
-      yield* OpenCode2AdapterV2.make(instanceId).pipe(
+      yield* OpenCode2Adapter.make(instanceId).pipe(
         Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server),
       ),
     );

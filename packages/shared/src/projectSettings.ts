@@ -1,5 +1,8 @@
 import {
+  DEFAULT_DOCKER_CLEANUP_RULES,
+  DOCKER_CLEANUP_OFF,
   type DisabledSkills,
+  type DockerCleanupRules,
   type DisabledSkillsProjectOverride,
   type McpServerConfig,
   type McpServerProjectOverrides,
@@ -320,4 +323,15 @@ export function resolveWorktreeCleanup(
     worktreeOnDelete,
     worktreeUnchanged,
   };
+}
+
+/** The Docker deletion rules a thread of this project is deleted or archived under. */
+export function resolveDockerCleanup(
+  settings: ServerSettings,
+  projectId: ProjectId | null,
+): DockerCleanupRules {
+  const policy = resolveProjectSettings(settings, projectId).settings.dockerCleanup;
+  if (policy?.mode === "custom") return policy.rules;
+  if (policy?.mode === "off") return DOCKER_CLEANUP_OFF;
+  return DEFAULT_DOCKER_CLEANUP_RULES;
 }

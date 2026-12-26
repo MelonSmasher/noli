@@ -16,7 +16,7 @@ import {
 import { meshInstanceId } from "./connection/mesh.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { connectionRoutes } from "./connection/routes.ts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export type LinkRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>;
@@ -80,7 +80,7 @@ export const linkDestination = (address: string): string => originOf(address) ??
 /** What the card calls the other environment: where the address asked for leads, never a name it answers with. */
 export const linkRequestTargetName = (
   item: Pick<LinkRequestItem, "url">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string => (item.url === undefined ? resolve(msg("a machine")) : linkDestination(item.url));
 
 /** A machine the user could link a thread's environment to. */
@@ -128,6 +128,43 @@ export function linkableMachines(input: {
       }),
     }))
     .filter((machine) => machine.urls.length > 0);
+}
+
+/** Whether a server lets a full-control Mesh controller answer a link request by linking itself. */
+export const offersControllerLinkAnswers = (
+  config: Pick<ServerConfig, "environment" | "managedPolicy"> | null | undefined,
+): boolean =>
+  offersMeshLinks(config) && config?.environment.capabilities.meshControllerLinkAnswers === true;
+
+/**
+ * The machine a controller's answer links: this client's own server, which opened the Mesh route
+ * the thread's environment is reached through. Null when that environment is reached any other
+ * way, or when the client has no server of its own (a phone only dials out).
+ */
+export function controllerLinkMachine(input: {
+  readonly thread: EnvironmentPresentation | null;
+  readonly local: (EnvironmentPresentation & { readonly environmentId: EnvironmentId }) | null;
+}): LinkableMachine | null {
+  const { thread, local } = input;
+  if (
+    thread === null ||
+    local === null ||
+    local.entry.target.environmentId === thread.entry.target.environmentId ||
+    !connectionRoutes(thread.entry).some((route) => meshInstanceId(route.target) !== null)
+  ) {
+    return null;
+  }
+  return {
+    environmentId: local.environmentId,
+    label: local.entry.target.label,
+    machine: resolveEnvironmentMachineKind(local.serverConfig),
+    connected: local.connection.phase === "connected",
+    connectOnly: false,
+    // The server answers with a live link as it is; the client does not ask first.
+    linked: false,
+    // The server takes the address from the connection, never from the answer.
+    urls: [],
+  };
 }
 
 /** The words a card matches machines by: the agent's hint, else the host of an address it named. */
@@ -217,7 +254,7 @@ export function linkRequestTarget(
   item: Pick<LinkRequestItem, "environmentId" | "url">,
   machines: ReadonlyArray<LinkableMachine>,
   choice: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): LinkRequestTarget {
   const asked = item.url === undefined ? undefined : originOf(item.url);
   // Two machines on separate networks can share a private address.
@@ -262,7 +299,7 @@ export function linkRequestDisplay(
   item: Pick<LinkRequestItem, "linkStatus" | "url" | "linkedLabel" | "linkedAccess" | "failure">,
   visibility: "local" | "inherited" | "synthetic",
   accessLabel: (access: AuthMcpClientAccess) => string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): LinkRequestDisplay {
   switch (item.linkStatus) {
     case "pending":
@@ -322,6 +359,7 @@ export function linkRequestAnswerInput(
         readonly pairingCode?: string;
       }
     | { readonly type: "use-existing"; readonly environmentId: EnvironmentId }
+    | { readonly type: "link-controller"; readonly access: AuthMcpClientAccess }
     | { readonly type: "decline" },
 ): PeerLinkRequestAnswerInput | null {
   const base = { threadId: item.threadId, turnItemId: item.id };
@@ -359,12 +397,59 @@ const USER_FACING_FAILURE_TAGS = new Set([
   "PeerPairingCodeError",
 ]);
 
+/** What the card says when the thread's environment refuses a controller's answer. */
+const controllerRefusal = (
+  failure: object,
+  environment: string,
+  resolve: M,
+): string | undefined => {
+  if (!("_tag" in failure) || failure._tag !== "PeerLinkRequestError" || !("reason" in failure)) {
+    return undefined;
+  }
+  switch (failure.reason) {
+    case "not_a_controller":
+      return resolve(
+        msg`Only a machine with full control of ${{ environment }} over Noli Mesh can link itself to it.`,
+      );
+    case "controller_not_paired": {
+      // A name that is not one safe word would change the command it is pasted into.
+      const meshName =
+        "meshName" in failure &&
+        typeof failure.meshName === "string" &&
+        /^(?!-)[\p{L}\p{N}._-]+$/u.test(failure.meshName)
+          ? failure.meshName
+          : "";
+      return meshName === ""
+        ? resolve(
+            msg`Pair ${{ environment }} with this machine first: in a terminal on ${{ environment }}, run noli mesh discover, then noli mesh pair with this machine's name. Approve it here with full control, then confirm on ${{ environment }}.`,
+          )
+        : resolve(
+            msg`Pair ${{ environment }} with this machine first: in a terminal on ${{ environment }}, run ${{ command: `noli mesh pair ${meshName}` }}. Approve it here with full control, then confirm on ${{ environment }}.`,
+          );
+    }
+    case "mesh_unavailable":
+      return resolve(msg`Noli Mesh is not answering on ${{ environment }}. Try again.`);
+    default:
+      return undefined;
+  }
+};
+
 /**
  * Inline error copy for a failed answer. Only known errors pass their message
  * through: anything else (transport or encoding failures) gets the generic
- * copy, so the pairing code can never surface in the UI.
+ * copy, so the pairing code can never surface in the UI. `environment` names
+ * the thread's environment in a refusal of a controller's answer.
  */
-export function linkRequestFailureMessage(failure: unknown, resolve: M = mFallback): string {
+export function linkRequestFailureMessage(
+  failure: unknown,
+  resolve: M = mSource,
+  environment?: string,
+): string {
+  const refusal =
+    typeof failure === "object" && failure !== null && environment !== undefined
+      ? controllerRefusal(failure, environment, resolve)
+      : undefined;
+  if (refusal !== undefined) return refusal;
   if (
     typeof failure === "object" &&
     failure !== null &&

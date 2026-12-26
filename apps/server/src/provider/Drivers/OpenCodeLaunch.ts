@@ -42,8 +42,8 @@ const rateLimited = (failure: OrchestrationV2ProviderFailure): OrchestrationV2Pr
   failure.reason === "usage_limit" ? { ...failure, reason: "rate_limited" } : failure;
 
 export const endpointFailureEvent = (
-  event: ProviderAdapter.ProviderAdapterV2Event,
-): ProviderAdapter.ProviderAdapterV2Event => {
+  event: ProviderAdapter.ProviderAdapterEvent,
+): ProviderAdapter.ProviderAdapterEvent => {
   if (event.type === "turn.terminal" && event.status === "failed") {
     return { ...event, failure: rateLimited(event.failure) };
   }
@@ -58,8 +58,8 @@ export const endpointFailureEvent = (
 
 /** The adapter with every session's failures read as an endpoint's. */
 export const withEndpointFailures = (
-  adapter: ProviderAdapter.ProviderAdapterV2["Service"],
-): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+  adapter: ProviderAdapter.ProviderAdapter["Service"],
+): ProviderAdapter.ProviderAdapter["Service"] => ({
   ...adapter,
   openSession: (input) =>
     adapter.openSession(input).pipe(
@@ -71,10 +71,11 @@ export const withEndpointFailures = (
           ...(subscribeEvents === undefined
             ? {}
             : {
-                subscribeEvents: Effect.map(subscribeEvents, (subscription) => ({
-                  ...subscription,
-                  events: Stream.map(subscription.events, endpointFailureEvent),
-                })),
+                subscribeEvents: (accept) =>
+                  Effect.map(subscribeEvents(accept), (subscription) => ({
+                    ...subscription,
+                    events: Stream.map(subscription.events, endpointFailureEvent),
+                  })),
               }),
         };
       }),

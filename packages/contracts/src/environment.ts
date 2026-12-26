@@ -23,6 +23,13 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+/**
+ * Docker approvals (`requestKind: "docker"`, `responseCapability: { type: "server" }`): a client
+ * without it never receives them and sees a system notice in their place.
+ */
+export const DOCKER_APPROVALS_CAPABILITY = "dockerApprovals";
+/** A Docker approval's `asks`, which a client without it never receives. */
+export const DOCKER_APPROVAL_ASKS_CAPABILITY = "dockerApprovalAsks";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",
@@ -81,12 +88,15 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   pullRequests: Schema.optionalKey(Schema.Boolean),
   pullRequestChecks: Schema.optionalKey(Schema.Boolean),
   issues: Schema.optionalKey(Schema.Boolean),
+  /** Accepts `issue` message context records; older servers drop them. */
+  issueReferences: Schema.optionalKey(Schema.Boolean),
   /** Side chats: hidden `lineage.sideChat` forks. Older servers ignore the fork flag. */
   sideChats: Schema.optionalKey(Schema.Boolean),
   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),
   /** Every protocol-2 server sends this; older mobile builds still read it. */
   inlineMessageContext: Schema.optionalKey(Schema.Boolean),
   requiredWorktreeBootstrap: Schema.optionalKey(Schema.Boolean),
+  worktreeLaunchWithoutBaseRef: Schema.optionalKey(Schema.Boolean),
   threadSettlement: Schema.optionalKey(Schema.Boolean),
   threadAutoSettlement: Schema.optionalKey(Schema.Boolean),
   storageCleanup: Schema.optionalKey(Schema.Boolean),
@@ -102,6 +112,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   otlpEndpointCheck: Schema.optionalKey(Schema.Boolean),
   /** Settings patches take `{ update }` text generator entries; older servers reject them. */
   textGeneratorUpdates: Schema.optionalKey(Schema.Boolean),
+  agentMcpServerUpdates: Schema.optionalKey(Schema.Boolean),
+  /** Keeps `machineOnly` MCP servers off the fleet; older servers drop the flag and share them. */
+  mcpServerMachineOnly: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.checkSecretSource`; hide the secret check where it is absent. */
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
@@ -134,6 +147,14 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadStats: Schema.optionalKey(Schema.Boolean),
   /** Serves `hostMetrics.subscribe`. */
   hostMetrics: Schema.optionalKey(Schema.Boolean),
+  /** Serves `docker.*` and `subscribeDockerResources` for this machine's Docker engine. */
+  docker: Schema.optionalKey(Schema.Boolean),
+  /** Serves `subscribeDockerStats`: live CPU, memory and network of agents' containers. */
+  dockerStats: Schema.optionalKey(Schema.Boolean),
+  /** Sends a thread's access digest on `subscribeDockerResources` when asked with `access`. */
+  dockerAccessDigest: Schema.optionalKey(Schema.Boolean),
+  /** Serves browsing a thread's or project's Docker volume, read-only. */
+  dockerVolumeFiles: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
   threadVisitedTracking: Schema.optionalKey(Schema.Boolean),
@@ -155,6 +176,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   ignoredFileListing: Schema.optionalKey(Schema.Boolean),
   /** projects.listIgnoredFiles honors `query`. Older servers ignore it. */
   ignoredFileSearch: Schema.optionalKey(Schema.Boolean),
+  /** Opens Windows drive paths (`C:/x`): on Windows, and on Linux under WSL. Older servers omit it. */
+  windowsDrivePaths: Schema.optionalKey(Schema.Boolean),
   environmentIcon: Schema.optionalKey(Schema.Boolean),
   /** Settings accept `environmentName`, and the descriptor's label follows it live. */
   environmentName: Schema.optionalKey(Schema.Boolean),
@@ -168,6 +191,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   peerLinks: Schema.optionalKey(Schema.Boolean),
   /** Serves `threadReferences.*`: its threads can be referenced live from another machine's. */
   threadReferences: Schema.optionalKey(Schema.Boolean),
+  /** Thread shells carry `handoffBlocked`. Older servers hide held runs from the shell and never
+      send it, so its absence there does not mean a move would be accepted. */
+  threadHandoffBlocked: Schema.optionalKey(Schema.Boolean),
   /** Server has the Thread groups beta and its `threadGroupsEnabled` setting. */
   threadGroups: Schema.optionalKey(Schema.Boolean),
   /** Server's `/mcp` narrows an OAuth client's modes from `Noli-Mode-Limit`, so
@@ -191,14 +217,22 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Links to and from paired servers over Noli Mesh with no pairing code: a full-control
       Mesh grant approves the link's sign-in (`{ _tag: "mesh" }` decisions). */
   meshLinks: Schema.optionalKey(Schema.Boolean),
+  /** A link request may be declined by any session that runs threads, and a full-control Mesh
+      controller may answer it by linking its own machine (`link-controller`). */
+  meshControllerLinkAnswers: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */
   oneTimeSchedules: Schema.optionalKey(Schema.Boolean),
+  /** Server refuses a settings patch whose `accountRoutingExpected` no longer matches the routing
+      policy clients see (`routing-changed`); older servers ignore the field and replace it. */
+  routingCompareAndSet: Schema.optionalKey(Schema.Boolean),
   /** Server honors `freshContext` on sends; older servers ignore it and keep the old context. */
   freshContext: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
+  /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */
+  scheduledTaskSendMode: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */
@@ -217,6 +251,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   linkedThreadRefreshes: Schema.optionalKey(Schema.Boolean),
   /** Answers `issues.linkedThreads`, the threads an issue is linked to. */
   issueLinkedThreads: Schema.optionalKey(Schema.Boolean),
+  /** Reads linked GitLab issues through `issues.summaries`. */
+  gitLabIssueSummaries: Schema.optionalKey(Schema.Boolean),
   /** Keeps more than one account per standalone issue tracker; older servers keep one. */
   issueTrackerAccounts: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */

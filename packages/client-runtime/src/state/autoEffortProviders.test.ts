@@ -55,30 +55,44 @@ const effortOptionIds = (entry: ServerConfig["providers"][number] | undefined) =
 };
 
 describe("autoEffortProvidersAtom", () => {
-  it("offers Auto only for harnesses with auto effort on, keeping unchanged identities", () => {
+  it("offers Auto effort only while the setting is on, keeping unchanged identities", () => {
     const codex = provider("codex");
-    const claude = provider("claudeAgent");
-    const providers = Atom.make<ServerConfig["providers"] | null>([codex, claude]);
-    const settings = Atom.make<ServerConfig["settings"] | null>({
-      ...DEFAULT_SERVER_SETTINGS,
-      accountRouting: {
-        ...DEFAULT_SERVER_SETTINGS.accountRouting,
-        autoEffort: {
-          ...DEFAULT_SERVER_SETTINGS.accountRouting.autoEffort,
-          enabled: { [ProviderDriverKind.make("codex")]: true },
-        },
-      },
-    });
+    const providers = Atom.make<ServerConfig["providers"] | null>([codex]);
+    const settings = Atom.make<ServerConfig["settings"] | null>(DEFAULT_SERVER_SETTINGS);
     const family = autoEffortProvidersAtom(
       () => providers,
       () => settings,
     );
     const registry = AtomRegistry.make();
+    const stop = registry.subscribe(family(environmentId), () => {});
 
     const shown = registry.get(family(environmentId));
-    expect(shown?.[0]).toBe(codex);
-    expect(effortOptionIds(shown?.[1])).toEqual({ options: ["high"], current: undefined });
+    expect(effortOptionIds(shown?.[0])).toEqual({ options: ["high"], current: undefined });
+    registry.set(settings, { ...DEFAULT_SERVER_SETTINGS, threadGroupsEnabled: true });
     expect(registry.get(family(environmentId))).toBe(shown);
+
+    registry.set(settings, { ...DEFAULT_SERVER_SETTINGS, autoEffortEnabled: true });
+    expect(registry.get(family(environmentId))?.[0]).toBe(codex);
+    stop();
+  });
+
+  it("drops Auto from the models a folder replaces the machine's with", () => {
+    const { models, ...machine } = provider("opencode");
+    const folder = { cwd: "/project", checkedAt: machine.checkedAt, slashCommands: [], skills: [] };
+    const entry = { ...machine, models: [], workspaceSnapshots: [{ ...folder, models }, folder] };
+    const providers = Atom.make<ServerConfig["providers"] | null>([entry]);
+    const settings = Atom.make<ServerConfig["settings"] | null>(DEFAULT_SERVER_SETTINGS);
+    const family = autoEffortProvidersAtom(
+      () => providers,
+      () => settings,
+    );
+
+    const snapshots = AtomRegistry.make().get(family(environmentId))?.[0]?.workspaceSnapshots;
+    expect(effortOptionIds({ ...entry, models: snapshots?.[0]?.models ?? [] })).toEqual({
+      options: ["high"],
+      current: undefined,
+    });
+    expect(snapshots?.[1]).toBe(folder);
   });
 
   it("returns the providers as they are when none offers Auto", () => {

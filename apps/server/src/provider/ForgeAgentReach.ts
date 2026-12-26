@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
+import { managedClientSwitches } from "../forge/clientSwitches.ts";
 import { readForgeCredential, writeForgeProfile } from "../forge/ForgeCredential.ts";
 import {
   forgeGitCredentialConfig,
@@ -32,7 +33,11 @@ import {
   DEFAULT_FORGE_HOSTS,
   ForgeProfiles,
 } from "../forge/ForgeProfiles.ts";
-import { ensureForgeShims, forgeShimDirectory } from "../managedTools/forgeShims.ts";
+import {
+  ensureForgeShims,
+  forgeShimDirectory,
+  windowsForgeShimDirectory,
+} from "../managedTools/forgeShims.ts";
 import * as ManagedToolStore from "../managedTools/ManagedToolStore.ts";
 import { scrubForgeTokens } from "./harnessEnvironment.ts";
 
@@ -63,6 +68,15 @@ export interface ForgeAgentBindings {
   /** The access-only profile directory of each client bound for the session. */
   readonly configDirectories: Partial<Record<ManagedCliTool, string>>;
   readonly guardMachineClients?: boolean;
+  /** Windows only, where `PATH` is composed per client (`windowsForgePath`). */
+  readonly windows?: {
+    /** The folder of each managed client's own executable. */
+    readonly clientDirectories: Record<ManagedCliTool, string>;
+    /** The folder of each client's shims. */
+    readonly shimDirectories: Record<ManagedCliTool, string>;
+    /** The clients whose profile is an account's, not the blocked one. */
+    readonly accountTools: ReadonlyArray<ManagedCliTool>;
+  };
   /** `credential.https://<host>.helper` entries, a reset before each helper. */
   readonly gitConfig: ReadonlyArray<readonly [key: string, value: string]>;
 }
@@ -70,6 +84,37 @@ export interface ForgeAgentBindings {
 const CONFIG_VARIABLES: Record<ManagedCliTool, string> = {
   gh: "GH_CONFIG_DIR",
   glab: "GLAB_CONFIG_DIR",
+};
+
+/**
+ * `PATH` on Windows, where a `.cmd` shim cuts an argument at a line break, such as a pull request's
+ * body. An account's client is therefore run itself, its shim behind it only to say it is missing.
+ * A blocked or guarded client gets the shim, and any other keeps the machine's, else the managed one.
+ */
+const windowsForgePath = (
+  environment: NodeJS.ProcessEnv,
+  binDirectory: string,
+  windows: NonNullable<ForgeAgentBindings["windows"]>,
+  tools: ReadonlyArray<ManagedCliTool>,
+) => {
+  const { clientDirectories, shimDirectories, accountTools } = windows;
+  const own = [binDirectory, clientDirectories.gh, clientDirectories.glab].map((directory) =>
+    directory.toLowerCase(),
+  );
+  const key = Object.keys(environment).findLast((name) => name.toUpperCase() === "PATH") ?? "PATH";
+  const machine = (environment[key] ?? "").split(";").filter((entry) => {
+    const lower = entry.toLowerCase();
+    return entry && !own.some((dir) => lower === dir || lower.startsWith(`${dir}\\`));
+  });
+  const first: Array<string> = [];
+  const last: Array<string> = [];
+  for (const tool of ["gh", "glab"] as const) {
+    if (accountTools.includes(tool)) first.push(clientDirectories[tool], shimDirectories[tool]);
+    else if (tools.includes(tool) || environment[`NOLI_${tool.toUpperCase()}_DENIED_HOSTS`]) {
+      first.push(shimDirectories[tool]);
+    } else last.push(clientDirectories[tool]);
+  }
+  return { key, machine, value: [...first, ...machine, ...last].join(";") };
 };
 
 /**
@@ -86,7 +131,18 @@ export const forgeAgentEnvironment = (
   );
   if (tools.length === 0 && bindings.gitConfig.length === 0) return environment;
   const next = scrubForgeTokens(tools, environment);
-  if (tools.length || bindings.guardMachineClients) {
+  if (bindings.windows !== undefined && (tools.length || bindings.guardMachineClients)) {
+    const path = windowsForgePath(next, bindings.binDirectory, bindings.windows, tools);
+    next[path.key] = path.value;
+    for (const tool of ["gh", "glab"] as const) {
+      const key = "NOLI_" + tool.toUpperCase() + "_MACHINE_PATH";
+      if (tools.includes(tool)) delete next[key];
+      else next[key] = path.machine.join(";");
+    }
+    for (const tool of bindings.windows.accountTools) {
+      Object.assign(next, managedClientSwitches(tool));
+    }
+  } else if (tools.length || bindings.guardMachineClients) {
     const rest = (next.PATH ?? "")
       .split(":")
       .filter(
@@ -131,6 +187,13 @@ export const layer = Layer.effect(
     const path = yield* Path.Path;
     const platform = yield* HostProcess.Platform;
     const binDirectory = forgeShimDirectory(path, config.stateDir);
+    const clientDirectory = (tool: ManagedCliTool) =>
+      path.join(store.currentDirectory(tool), "bin");
+    /** What git runs for a bound host. Windows has no version in the path, so no shim is needed. */
+    const helperExecutable = (tool: ManagedCliTool) =>
+      platform === "win32"
+        ? path.join(clientDirectory(tool), `${tool}.exe`)
+        : path.join(binDirectory, tool);
     // Written on the first bound session, so a machine with no forge account writes nothing. A
     // failed write is retried by the next session; until then git's helper and the PATH entry
     // find nothing, which leaves the client signed out rather than on the host's login.
@@ -248,6 +311,7 @@ export const layer = Layer.effect(
         return true;
       };
       const configDirectories: Partial<Record<ManagedCliTool, string>> = {};
+      const accountTools: Array<ManagedCliTool> = [];
       for (const tool of ["gh", "glab"] as const) {
         const binding = yield* profiles.bind(tool, { cwd });
         if (binding.kind === "own" || (binding.kind === "none" && !binding.blocked))
@@ -259,6 +323,7 @@ export const layer = Layer.effect(
         if (binding.kind !== "account") continue;
         const profile = yield* agentProfile(tool, binding.accountId);
         configDirectories[tool] = profile[tool];
+        accountTools.push(tool);
       }
       const hosts: Array<Pick<ForgeBoundHost, "host" | "tool" | "profile">> = [];
       for (const bound of yield* profiles.boundHosts({ cwd })) {
@@ -319,6 +384,18 @@ export const layer = Layer.effect(
         {
           binDirectory,
           guardMachineClients: deny.size > 0,
+          ...(platform === "win32"
+            ? {
+                windows: {
+                  accountTools,
+                  clientDirectories: { gh: clientDirectory("gh"), glab: clientDirectory("glab") },
+                  shimDirectories: {
+                    gh: windowsForgeShimDirectory(path, binDirectory, "gh"),
+                    glab: windowsForgeShimDirectory(path, binDirectory, "glab"),
+                  },
+                },
+              }
+            : {}),
           configDirectories,
           gitConfig: forgeGitCredentialConfig([
             ...hosts.map(({ host, tool, profile }) => ({
@@ -327,7 +404,7 @@ export const layer = Layer.effect(
                 tool === null
                   ? ""
                   : forgeGitCredentialHelper({
-                      executable: path.join(binDirectory, tool),
+                      executable: helperExecutable(tool),
                       profile,
                       path,
                       platform,

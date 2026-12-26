@@ -4,17 +4,18 @@ import { rewindFileRestore } from "@noli/client-runtime/state/thread-repositorie
 import { rewindToMessage } from "./chat/chatViewSend";
 import * as session from "../state/session";
 import {
-  environmentContextRecord,
   environmentContextReference,
   reviewCommentContextRecord,
   terminalContextRecord,
   threadContextReference,
 } from "../lib/composerContextRecords";
-import { threadContextRecord } from "@noli/shared/composerContextReferences";
+import {
+  environmentContextRecord,
+  threadContextRecord,
+} from "@noli/shared/composerContextReferences";
 import {
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
-  deriveThreadPendingBackgroundTasks,
   hasThreadStartCheckpoint,
   snapshotComposerSend,
   resolveProactiveSubagentsOfferRevision,
@@ -23,12 +24,12 @@ import {
   deriveProactiveSubagentsKey,
   reconcileProjectedSubagent,
 } from "./chat/threadSubagentsPanel.logic";
-import { NodeId } from "@noli/contracts";
+import { NodeId, TurnItemId } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 import { resolveThreadErrorBanner } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@noli/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
-import { ensureInlineContextReferences } from "../lib/composerContextReferences";
+import { ensureInlineContextReferences } from "@noli/client-runtime/composer-editor/inline-context-references";
 import {
   CheckpointId,
   CheckpointScopeId,
@@ -42,7 +43,6 @@ import {
   ProviderThreadId,
   ThreadId,
   RunId,
-  TurnItemId,
 } from "@noli/contracts";
 import * as Option from "effect/Option";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -54,7 +54,6 @@ import type { Thread } from "../types";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture, makeThreadProjectionFixture } from "../test-fixtures";
 import {
-  composerSessionCandidate,
   getAntigravitySendBlockReason,
   resolveComposerProviderSelection,
   peekRememberedThreadTimeline,
@@ -358,16 +357,12 @@ describe("resolveComposerProviderSelection", () => {
     const resolve = (threadInstanceId: ProviderInstanceId) =>
       resolveComposerProviderSelection({
         entries: [anyAccount, account],
-        candidateInstanceIds: [
-          composerSessionCandidate(account.instanceId, threadInstanceId),
-          threadInstanceId,
-        ],
+        candidateInstanceIds: [threadInstanceId, account.instanceId],
         lockedProvider: null,
         lockedInstanceId: account.instanceId,
       }).selectedProviderEntry?.instanceId;
 
     expect(resolve(anyAccount.instanceId)).toBe(anyAccount.instanceId);
-    expect(resolve(ProviderInstanceId.make("claude_work"))).toBe(account.instanceId);
   });
 
   it("keeps a signed-out selection instead of silently switching providers", () => {
@@ -716,6 +711,9 @@ describe("planComposerTurn", () => {
       planComposerTurn({ ...base, activeThreadBranch: null, projectIsGitRepo: false }),
     ).toMatchObject({ missingWorktreeBaseBranch: false, baseBranchForWorktree: "HEAD" });
     expect(
+      planComposerTurn({ ...base, activeThreadBranch: null, projectIsGitRepo: undefined }),
+    ).toMatchObject({ missingWorktreeBaseBranch: false, baseBranchForWorktree: undefined });
+    expect(
       planComposerTurn({ ...base, activeThreadBranch: null, isScratchProject: true }),
     ).toMatchObject({
       missingWorktreeBaseBranch: false,
@@ -751,6 +749,10 @@ describe("planComposerTurn", () => {
     expect(planComposerTurn({ ...running, dispatchMode: "queue" }).shouldQueueBehindActiveRun).toBe(
       true,
     );
+    expect(
+      planComposerTurn({ ...running, phase: "connecting", dispatchMode: "queue" })
+        .shouldQueueBehindActiveRun,
+    ).toBe(true);
     expect(planComposerTurn({ ...running, dispatchMode: "steer" })).toMatchObject({
       shouldQueueBehindActiveRun: false,
       baseBranchForWorktree: null,
@@ -968,74 +970,6 @@ describe("deriveAvailableRevertTurnCounts", () => {
   });
 });
 
-describe("deriveThreadPendingBackgroundTasks", () => {
-  const base = makeThreadProjectionFixture();
-  const run = (ordinal: number, status: string) => ({
-    id: RunId.make(`run-${ordinal}`),
-    ordinal,
-    status,
-  });
-  const item = (ordinal: number, type: string, nativeId: string, input: string) => ({
-    id: TurnItemId.make(`item-${nativeId}`),
-    type,
-    status: "running",
-    title: null,
-    runId: RunId.make(`run-${ordinal}`),
-    nativeItemRef: { nativeId },
-    input,
-  });
-  const projection = (overrides: object) =>
-    ({ ...base, ...overrides }) as unknown as ReturnType<typeof makeThreadProjectionFixture>;
-
-  it("uses the server's full background roster when older subagent rows are outside loaded history", () => {
-    const pendingBackgroundTasks = [
-      { taskId: "older-child-1", kind: "subagent" },
-      { taskId: "older-child-2", kind: "subagent" },
-      { taskId: "recent-child", kind: "subagent" },
-      { taskId: "shell-1", kind: "command", awaited: true },
-    ] as const;
-    const detail = projection({
-      runs: [run(3, "completed")],
-      turnItems: [item(3, "subagent", "recent-child", "")],
-    });
-
-    expect(
-      deriveThreadPendingBackgroundTasks(detail, { pendingBackgroundTasks, runtime: null }),
-    ).toEqual(pendingBackgroundTasks);
-    expect(
-      deriveThreadPendingBackgroundTasks(detail, { pendingBackgroundTasks: [], runtime: null }),
-    ).toEqual([]);
-  });
-
-  it.each(["queued", "preparing", "running"] as const)(
-    "keeps an earlier run's background shell while a %s follow-up run has a foreground command",
-    (followUpStatus) => {
-      expect(
-        deriveThreadPendingBackgroundTasks(
-          projection({
-            runs: [run(1, "completed"), run(2, followUpStatus)],
-            turnItems: [
-              item(1, "command_execution", "shell-1", "sleep 600"),
-              item(2, "command_execution", "shell-2", "sleep 15"),
-            ],
-          }),
-          {
-            pendingBackgroundTasks: [],
-            runtime: {
-              status: followUpStatus,
-              activeRunId: followUpStatus === "queued" ? null : RunId.make("run-2"),
-              providerInstanceId: base.thread.providerInstanceId,
-              providerName: null,
-              lastError: null,
-              updatedAt: now,
-            },
-          },
-        ),
-      ).toEqual([{ taskId: "shell-1", description: "sleep 600", kind: "command" }]);
-    },
-  );
-});
-
 describe("resolveThreadErrorBanner", () => {
   const base = {
     isServerThread: true,
@@ -1080,6 +1014,7 @@ describe("snapshotComposerSend", () => {
     reviewComments: [],
     threadContexts: [],
     environmentContexts: [],
+    issueContexts: [],
     replyTo: null,
   });
 

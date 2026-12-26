@@ -43,7 +43,7 @@ import {
 } from "@noli/provider-core/server/snapshotSettings";
 
 import { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
-import { createLocalAcpAdapterV2, type LocalAcpAdapterV2DriverEnv } from "./adapter.ts";
+import { createLocalAcpAdapter, type LocalAcpAdapterDriverEnv } from "./adapter.ts";
 import { makeLocalAcpAuth } from "./auth.ts";
 import { inspectLocalAcp, type LocalAcpInspection } from "./launch.ts";
 import {
@@ -321,7 +321,7 @@ export function applyLocalAcpLiveConfiguration(
   };
 }
 
-export type LocalAcpDriverEnv = LocalAcpAdapterV2DriverEnv | ProviderHost.ProviderHost;
+export type LocalAcpDriverEnv = LocalAcpAdapterDriverEnv | ProviderHost.ProviderHost;
 
 export const LocalAcpDriver: ProviderDriver<LocalAcpSettings, LocalAcpDriverEnv> = {
   driverKind: DRIVER_KIND,
@@ -389,7 +389,7 @@ export const LocalAcpDriver: ProviderDriver<LocalAcpSettings, LocalAcpDriverEnv>
     );
     const invalidateProbe = Ref.set(probed, null);
 
-    const orchestrationAdapter = yield* createLocalAcpAdapterV2(
+    const orchestrationAdapter = yield* createLocalAcpAdapter(
       { instanceId, displayName, accentColor, environment, enabled, config },
       {
         onAvailableCommands: (commands) =>

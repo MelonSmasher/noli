@@ -10,6 +10,7 @@ import {
   MANIFEST_SCHEMA,
   MAX_MANIFEST_BYTES,
   MAX_PAYLOAD_BYTES,
+  NIGHTLY_PUBLIC_KEY,
   PRODUCTION_PUBLIC_KEY,
   UPDATE_REPOSITORY,
   UpdateManifestError,
@@ -17,19 +18,24 @@ import {
   type GithubRelease,
   type UpdateManifest,
   type UpdateTarget,
+  checkManifestBinding,
   checkPackage,
   checkPublicKey,
   compareVersions,
   createPayloadVerifier,
+  currentUpdateTarget,
   evaluateRelease,
   feedUrls,
   parseGithubRelease,
+  parseGithubReleases,
   parseManifest,
   parseRfc3339Ms,
+  pickNightlyRelease,
   selectPayload,
   serializeManifest,
   targetAssetName,
   targetAssetVersion,
+  updateChannelOf,
   verifyPayload,
 } from "./updateManifest.ts";
 
@@ -158,6 +164,104 @@ describe("release discovery", () => {
     expect(parseRfc3339Ms("2016-12-30T23:59:60Z")).toBeNull();
     expect(parseRfc3339Ms("2026-02-29T00:00:00Z")).toBeNull();
     expect(parseRfc3339Ms("2026-01-01T00:00:00")).toBeNull();
+  });
+});
+
+describe("nightly channel", () => {
+  const NIGHTLY = "2.0.0-nightly.20261221.10";
+  const TAG = `qa-${NIGHTLY}`;
+  const nightly = (version: string, overrides: Partial<GithubRelease> = {}) => {
+    const tagName = `qa-${version}`;
+    const url = official.asset(tagName, MANIFEST_ASSET);
+    return github({
+      tagName,
+      prerelease: true,
+      htmlUrl: official.releasePage(tagName),
+      assets: [{ name: MANIFEST_ASSET, size: 42, state: "uploaded", browserDownloadUrl: url }],
+      ...overrides,
+    });
+  };
+
+  it("tells a QA build's version from every other", () => {
+    expect(updateChannelOf(NIGHTLY)).toBe("nightly");
+    for (const version of [
+      "2.0.0",
+      "2.0.0-rc.1",
+      "2.0.0-preview.20261221.1",
+      "2.0.0-nightly.2026122.1",
+      "2.0.0-nightly.20261221.01",
+      "2.0.0-nightly.20261221.1+ci",
+    ]) {
+      expect(updateChannelOf(version)).toBe("stable");
+    }
+  });
+
+  it("picks the highest signed QA build, whatever order GitHub lists them in", () => {
+    const picked = pickNightlyRelease([
+      github({ tagName: "v3.0.0", htmlUrl: official.releasePage("v3.0.0") }),
+      nightly("2.0.0-nightly.20261221.9"),
+      nightly(NIGHTLY),
+      // Higher, but without a manifest: a manual run off the qa branch, which is not signed.
+      nightly("2.0.0-nightly.20261221.11", { assets: [] }),
+      nightly("2.0.0-nightly.20261221.12", { draft: true }),
+      nightly("2.0.0-rc.1"),
+    ]);
+    expect(picked?.tagName).toBe(TAG);
+    expect(pickNightlyRelease([github()])).toBeNull();
+  });
+
+  it("offers QA builds only on the nightly channel, and stable releases only on stable", () => {
+    const offer = evaluateRelease(
+      nightly(NIGHTLY),
+      "2.0.0-nightly.20261220.3",
+      DEFAULT_FEED_BASES,
+      "nightly",
+    );
+    expect(offer?.version).toBe(NIGHTLY);
+    expect(evaluateRelease(nightly(NIGHTLY), NIGHTLY, DEFAULT_FEED_BASES, "nightly")).toBeNull();
+    expectCode(() => evaluateRelease(nightly(NIGHTLY), "1.0.0"), "prerelease");
+    expectCode(
+      () => evaluateRelease(github(), "1.0.0", DEFAULT_FEED_BASES, "nightly"),
+      "not_prerelease",
+    );
+    expectCode(
+      () => evaluateRelease(github({ prerelease: true }), "1.0.0", DEFAULT_FEED_BASES, "nightly"),
+      "nightly_tag",
+    );
+  });
+
+  it("binds a manifest to its channel both ways", () => {
+    const manifest: UpdateManifest = {
+      version: NIGHTLY,
+      notes: official.releasePage(TAG),
+      pub_date: DATE,
+      platforms: {},
+      noli: {
+        schema: MANIFEST_SCHEMA,
+        repository: UPDATE_REPOSITORY,
+        tag: TAG,
+        channel: "nightly",
+      },
+    };
+    checkManifestBinding(manifest, TAG, NIGHTLY, "nightly");
+    expectCode(() => checkManifestBinding(manifest, TAG, NIGHTLY), "manifest_binding");
+    const stable = { ...manifest, noli: { ...manifest.noli, channel: "stable" } };
+    expectCode(() => checkManifestBinding(stable, TAG, NIGHTLY, "nightly"), "manifest_binding");
+  });
+
+  it("reads the release list under one limit", () => {
+    const entry = {
+      tag_name: TAG,
+      draft: false,
+      prerelease: true,
+      html_url: official.releasePage(TAG),
+      assets: [],
+    };
+    expect(parseGithubReleases(JSON.stringify([entry])).map((release) => release.tagName)).toEqual([
+      TAG,
+    ]);
+    expectCode(() => parseGithubReleases(JSON.stringify(entry)), "release_json");
+    expectCode(() => parseGithubReleases(JSON.stringify([JSON.stringify(entry)])), "release_json");
   });
 });
 
@@ -455,14 +559,32 @@ describe("package checks", () => {
     const gzip = new Uint8Array(64);
     gzip.set([0x1f, 0x8b]);
     checkPackage("darwin-aarch64-server", gzip);
+    checkPackage("linux-aarch64-server", gzip);
     expect(targetAssetName("darwin-aarch64-server", "2.0.0")).toBe(
       "noli-2.0.0-darwin-arm64.tar.gz",
     );
     expect(targetAssetVersion("linux-x86_64-server", "noli-2.0.0-linux-x64.tar.gz")).toBe("2.0.0");
   });
 
+  it("names the headless payload of each system by its own CPU", () => {
+    const payload = (platform: string, arch: string) => {
+      const target = currentUpdateTarget(platform, arch, "server");
+      return target && targetAssetName(target, "2.0.0");
+    };
+    expect(payload("linux", "x64")).toBe("noli-2.0.0-linux-x64.tar.gz");
+    expect(payload("linux", "arm64")).toBe("noli-2.0.0-linux-arm64.tar.gz");
+    expect(payload("darwin", "x64")).toBe("noli-2.0.0-darwin-x64.tar.gz");
+    expect(payload("darwin", "arm64")).toBe("noli-2.0.0-darwin-arm64.tar.gz");
+    expect(payload("win32", "x64")).toBeNull();
+  });
+
   it("pins the production key Noli's desktop app ships", () => {
     checkPublicKey(PRODUCTION_PUBLIC_KEY);
     expect(unwrap(PRODUCTION_PUBLIC_KEY)).toContain("minisign public key: 44A2B2BC677555B2");
+  });
+
+  it("pins the nightly key QA builds are signed with", () => {
+    checkPublicKey(NIGHTLY_PUBLIC_KEY);
+    expect(unwrap(NIGHTLY_PUBLIC_KEY)).toContain("minisign public key: 3A0C0877F8F04881");
   });
 });

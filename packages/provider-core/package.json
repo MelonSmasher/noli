@@ -27,6 +27,10 @@
       "types": "./src/server/attachmentPrompt.ts",
       "import": "./src/server/attachmentPrompt.ts"
     },
+    "./server/promptSuggestion": {
+      "types": "./src/server/promptSuggestion.ts",
+      "import": "./src/server/promptSuggestion.ts"
+    },
     "./server/compatibility": {
       "types": "./src/server/compatibility.ts",
       "import": "./src/server/compatibility.ts"
@@ -67,6 +71,10 @@
       "types": "./src/server/instanceIdentity.ts",
       "import": "./src/server/instanceIdentity.ts"
     },
+    "./server/lazyAdapter": {
+      "types": "./src/server/lazyAdapter.ts",
+      "import": "./src/server/lazyAdapter.ts"
+    },
     "./server/maintenance": {
       "types": "./src/server/maintenance.ts",
       "import": "./src/server/maintenance.ts"
@@ -78,6 +86,10 @@
     "./server/managedProvider": {
       "types": "./src/server/managedProvider.ts",
       "import": "./src/server/managedProvider.ts"
+    },
+    "./server/AgentThreadEnvironment": {
+      "types": "./src/server/AgentThreadEnvironment.ts",
+      "import": "./src/server/AgentThreadEnvironment.ts"
     },
     "./server/McpProviderSessions": {
       "types": "./src/server/McpProviderSessions.ts",

@@ -5,6 +5,7 @@ import {
   isProviderDriverKind,
   ProviderDriverKind,
 } from "@noli/contracts";
+import { modelMaker } from "@noli/shared/model";
 import { acpRegistryClient } from "@noli/provider-acp-registry/client";
 import type { ProviderIcon } from "@noli/provider-core/client";
 import { modelShortName } from "@noli/provider-core/modelShortName";
@@ -86,9 +87,15 @@ export function getProviderClient(driver: string | null | undefined) {
 }
 
 export function resolveModelShortName(
-  model: { readonly name: string; readonly shortName?: string | undefined },
+  model: {
+    readonly slug: string;
+    readonly name: string;
+    readonly shortName?: string | undefined;
+  },
   driverKind: ProviderDriverKind | null | undefined,
 ): string | undefined {
+  // These run under another provider's name, so only the whole name says what they are.
+  if (modelMaker(model.slug) !== null) return undefined;
   if (model.shortName) return model.shortName;
   const families = driverKind ? providerClients.get(driverKind)?.modelFamilies : undefined;
   return modelShortName(model.name, families ?? []);

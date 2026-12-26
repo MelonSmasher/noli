@@ -9,6 +9,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   ProjectId,
+  ProviderThreadId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -143,6 +144,8 @@ export type ServerProviderSkill = typeof ServerProviderSkill.Type;
 
 export const ServerProviderWorkspaceSnapshot = Schema.Struct({
   cwd: TrimmedNonEmptyString,
+  /** The directory scanned in place of `cwd` while its folder was missing. */
+  fallbackCwd: Schema.optionalKey(TrimmedNonEmptyString),
   checkedAt: IsoDateTime,
   slashCommands: Schema.Array(ServerProviderSlashCommand),
   slashCommandsPending: Schema.optional(Schema.Boolean),
@@ -261,7 +264,20 @@ export const ServerProviderUpdateState = Schema.Struct({
 });
 export type ServerProviderUpdateState = typeof ServerProviderUpdateState.Type;
 
+export const McpStartupFailure = Schema.Struct({
+  name: Schema.String,
+  canDisable: Schema.Boolean,
+  definedBy: Schema.Literals(["agent", "settings", "project"]),
+  projectId: Schema.NullOr(ProjectId),
+  // An agent's OAuth flow needs the session that reported the failure.
+  signIn: Schema.optionalKey(
+    Schema.Struct({ threadId: ThreadId, providerThreadId: ProviderThreadId }),
+  ),
+});
+export type McpStartupFailure = typeof McpStartupFailure.Type;
+
 export const ServerProvider = Schema.Struct({
+  mcpStartupFailures: Schema.optionalKey(Schema.Array(McpStartupFailure)),
   // Only instanceId is stable enough for provider routing.
   instanceId: ProviderInstanceId,
   driver: ProviderDriverKind,
@@ -276,6 +292,8 @@ export const ServerProvider = Schema.Struct({
   supportedRuntimeModes: Schema.optional(ForwardCompatibleArray(RuntimeMode)),
   supportsConversationRollback: Schema.optional(Schema.Boolean),
   supportsTextGeneration: Schema.optional(Schema.Boolean),
+  /** Its text generation can read a checkout, which review guides need. */
+  investigatesCheckout: Schema.optional(Schema.Boolean),
   setup: Schema.optional(
     Schema.Struct({
       canAuthenticate: Schema.Boolean,
@@ -408,12 +426,17 @@ export function compactProviderModelCapabilities<T extends ProviderWithModelCata
 } {
   const counts = new Map<string, number>();
   const descriptorsByKey = new Map<string, ReadonlyArray<ProviderOptionDescriptor>>();
+  const keyByDescriptors = new Map<ReadonlyArray<ProviderOptionDescriptor>, string>();
   const visitModels = (models: ReadonlyArray<ServerProviderModel> | undefined) => {
     if (models === undefined) return;
     for (const model of models) {
       const descriptors = model.capabilities?.optionDescriptors;
       if (descriptors === undefined || descriptors.length === 0) continue;
-      const key = JSON.stringify(descriptors);
+      let key = keyByDescriptors.get(descriptors);
+      if (key === undefined) {
+        key = JSON.stringify(descriptors);
+        keyByDescriptors.set(descriptors, key);
+      }
       counts.set(key, (counts.get(key) ?? 0) + 1);
       if (!descriptorsByKey.has(key)) descriptorsByKey.set(key, descriptors);
     }
@@ -446,7 +469,8 @@ export function compactProviderModelCapabilities<T extends ProviderWithModelCata
     const next = models.map((model) => {
       const descriptors = model.capabilities?.optionDescriptors;
       if (descriptors === undefined || descriptors.length === 0) return model;
-      const profileId = profileIdByKey.get(JSON.stringify(descriptors));
+      const key = keyByDescriptors.get(descriptors);
+      const profileId = key === undefined ? undefined : profileIdByKey.get(key);
       if (profileId === undefined) return model;
       changed = true;
       const { optionDescriptors: _omitted, ...restCapabilities } = model.capabilities!;
@@ -721,6 +745,10 @@ export const isProviderAvailable = (snapshot: ServerProvider): boolean =>
 /** Legacy producers omit this field and support text generation. */
 export const isProviderTextGenerationCapable = (snapshot: ServerProvider): boolean =>
   snapshot.supportsTextGeneration !== false;
+
+/** Legacy servers omit this field; keep existing behavior until the server reports it. */
+export const isProviderCheckoutInvestigationCapable = (snapshot: ServerProvider): boolean =>
+  snapshot.investigatesCheckout !== false;
 
 export const OtlpEndpointSource = Schema.Literals(["environment", "bootstrap", "settings"]);
 export type OtlpEndpointSource = typeof OtlpEndpointSource.Type;
@@ -1075,7 +1103,6 @@ export type ServerEventLoopStall = typeof ServerEventLoopStall.Type;
 /** The boolean `NOLI_FEATURE_FLAGS` a server started with. Unset flags are off. */
 export const ServerFeatureFlags = Schema.Struct({
   secretProviders: Schema.optionalKey(Schema.Boolean),
-  tanstackSource: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerFeatureFlags = typeof ServerFeatureFlags.Type;
 
@@ -1085,6 +1112,8 @@ export const ServerConfig = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   /** The machine's own name, which file URIs from its shells may carry. Older servers omit it. */
   hostname: Schema.optionalKey(Schema.String),
+  /** The server user's home folder, which `~/` file links name. Older servers omit it. */
+  homeDirectory: Schema.optionalKey(Schema.String),
   keybindingsConfigPath: TrimmedNonEmptyString,
   keybindings: ResolvedKeybindingsConfig,
   issues: ServerConfigIssues,
@@ -1124,8 +1153,8 @@ export const ServerConfig = Schema.Struct({
   secretRequestReferences: Schema.optionalKey(Schema.Boolean),
   /** The server builds test-only drivers (Local ACP), so Add provider may offer them. */
   testDrivers: Schema.optionalKey(Schema.Boolean),
-  /** This build has the benchmark data Auto chooses a model from, so clients may offer Auto. */
-  autoModel: Schema.optionalKey(Schema.Boolean),
+  /** `secrets.storePasted` keeps a key pasted into the composer out of chat. */
+  pastedSecretFiles: Schema.optionalKey(Schema.Boolean),
   scratchWorkspaceRoot: Schema.optionalKey(TrimmedNonEmptyString),
   newProjectsRoot: Schema.optionalKey(TrimmedNonEmptyString),
   /**
@@ -1468,6 +1497,7 @@ export type ServerProviderUpdatedPayload = typeof ServerProviderUpdatedPayload.T
 export const DatabaseMigrationProgress = Schema.Struct({
   current: Schema.Int.check(Schema.isGreaterThan(0)),
   total: Schema.Int.check(Schema.isGreaterThan(0)),
+  long: Schema.optionalKey(Schema.Boolean),
 });
 export type DatabaseMigrationProgress = typeof DatabaseMigrationProgress.Type;
 

@@ -139,6 +139,19 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
       { threadId: "thread-3", title: "review pr 413", environmentId: "environment-2" },
     ],
   },
+  issue: {
+    ...base,
+    kind: "issue",
+    label: "ENG-12 Checkout fails offline",
+    tracker: "linear",
+    host: "linear.app",
+    scope: "ENG",
+    key: "ENG-12",
+    displayKey: "ENG-12",
+    title: "Checkout fails offline",
+    url: "https://linear.app/acme/issue/ENG-12/checkout-fails-offline",
+    state: { category: "open", name: "Todo" },
+  },
 };
 
 describe("ComposerContextRecord", () => {

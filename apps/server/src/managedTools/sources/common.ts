@@ -1,6 +1,6 @@
 /**
  * What every managed-tool source shares: the host it resolves for, the publisher endpoints (a
- * test points them all at one loopback origin), the ceiling, and the result S3 offers.
+ * test points them all at one loopback origin), the compatibility rules, and the result S3 offers.
  */
 import type { UpdateFeed } from "@noli/shared/updateFeed";
 import * as Effect from "effect/Effect";
@@ -17,14 +17,23 @@ import {
 import type { ManagedToolInstallPlan } from "../ManagedToolStore.ts";
 import type { ManagedToolCompatibility, ManagedToolKey } from "../toolCompatibility.ts";
 
-/** The shipped systems. Every other host reports the tool unsupported. */
-export type ManagedToolTarget = "linux-x64" | "darwin-arm64";
+/** The systems a release ships for. Every other host reports the tool unsupported. */
+const MANAGED_TOOL_TARGETS = [
+  "linux-x64",
+  "linux-arm64",
+  "darwin-x64",
+  "darwin-arm64",
+  "win32-x64",
+  "win32-arm64",
+] as const;
+export type ManagedToolTarget = (typeof MANAGED_TOOL_TARGETS)[number];
 
-export function managedToolTarget(host: ManagedToolHost): ManagedToolTarget | null {
-  if (host.platform === "linux" && host.arch === "x64") return "linux-x64";
-  if (host.platform === "darwin" && host.arch === "arm64") return "darwin-arm64";
-  return null;
-}
+export const managedToolTarget = (host: ManagedToolHost): ManagedToolTarget | null =>
+  MANAGED_TOOL_TARGETS.find((target) => target === `${host.platform}-${host.arch}`) ?? null;
+
+/** `name` as the publisher's package holds it for `target`. */
+export const executableName = (target: ManagedToolTarget, name: string) =>
+  target.startsWith("win32-") ? `${name}.exe` : name;
 
 export interface ManagedToolHost {
   readonly platform: NodeJS.Platform;

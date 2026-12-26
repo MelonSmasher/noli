@@ -5,7 +5,7 @@ import { part, plural, useGT } from "gt-react";
 import { use } from "react";
 import { ChevronUpIcon, FootprintsIcon } from "lucide-react";
 
-import { BRAILLE_CELL } from "~/brand/braille";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -18,14 +18,13 @@ import { BrailleMeter } from "../motion/BrailleMeter";
 import { IdlePair } from "../motion/BrailleGlyph";
 import { BrailleSpinner } from "../motion/BrailleSpinner";
 import { HiddenThreadContext } from "./backgroundThread";
-import { EffortBrain } from "../motion/EffortBrain";
+import { EffortMeter } from "../motion/EffortMeter";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveEffortGlyph } from "./runEffort";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { formatStatusBarClock, type StatusBarModel } from "./StatusBar.logic";
 import { StatusBarHostMetrics, useHostMetricsTier } from "./StatusBarHostMetrics";
-import { StatusBarTrace } from "./StatusBarTrace";
 
 /** Context meter width in braille cells: 32 columns, about 3% a column. */
 const CONTEXT_METER_CELLS = 16;
@@ -42,7 +41,6 @@ function ActivitySegment(props: {
   readonly activity: StatusBarModel["activity"];
   readonly workStartedAt: string | null;
   readonly environmentId: EnvironmentId;
-  readonly threadRef: ScopedThreadRef | null;
   readonly offscreen: boolean;
 }) {
   const gt = useGT();
@@ -90,9 +88,6 @@ function ActivitySegment(props: {
           )}
         />
       ) : null}
-      {startedAt !== null && props.threadRef !== null ? (
-        <StatusBarTrace threadRef={props.threadRef} live={!hidden && !props.offscreen} />
-      ) : null}
     </SharedTooltipTrigger>
   );
 }
@@ -101,7 +96,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
   const gt = useGT();
   const glyph = resolveEffortGlyph(effort.descriptor, effort.current);
   const tooltip = effort.auto
-    ? gt`Effort: ${{ level: effort.label }}, chosen by Auto`
+    ? gt`Effort: ${{ level: effort.label }}, chosen by Auto effort`
     : gt`Effort: ${{ level: effort.label }}`;
   return (
     <SharedTooltipTrigger
@@ -116,7 +111,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
       }
     >
       {glyph && glyph.special === null ? (
-        <EffortBrain rank={glyph.rank} size={14} />
+        <EffortMeter rank={glyph.rank} size={14} />
       ) : (
         <span>{effort.label}</span>
       )}
@@ -163,6 +158,7 @@ function ModelSegment({ model }: { readonly model: NonNullable<StatusBarModel["m
         <ProviderInstanceIcon
           driverKind={model.entry.driverKind}
           displayName={model.entry.displayName}
+          model={model.slug}
           accentColor={model.entry.accentColor}
           acpRegistryAgentId={model.entry.acpRegistryAgentId}
           acpRegistryIconUrl={model.entry.acpRegistryIconUrl}
@@ -313,12 +309,7 @@ function ContextSegment(props: {
 }
 
 /** `lowerBound`: the amount reads "at least", so it rounds down, never past the true cost. */
-function formatCost(
-  micros: number | null,
-  locale: string | undefined,
-  lowerBound = false,
-): string | null {
-  if (micros === null) return null;
+function formatCost(micros: number, locale: string | undefined, lowerBound = false): string {
   const usd = micros / 1_000_000;
   // Cents would round most single turns to $0.00, which reads as free.
   if (usd > 0 && usd < 0.01) return costFormatter(locale, "subCent", lowerBound).format(usd);
@@ -350,7 +341,7 @@ function costFormatter(
   return formatter;
 }
 
-/** The latest response's output rate, beside the turn clock and trace it describes. */
+/** The latest response's output rate, beside the turn clock. */
 function ThroughputSegment({ tokensPerSecond }: { readonly tokensPerSecond: number }) {
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -391,10 +382,14 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
   const total = formatCost(cost.total.micros, locale, cost.workPartial);
   const amountOf = (amount: ThreadCostAmount) => {
     // Rounded like the total when that is a lower bound, so no line reads above it.
+    if (amount.micros === null) return gt`unpriced`;
     const value = formatCost(amount.micros, locale, amount.partial || cost.workPartial);
-    return value === null ? gt`unpriced` : amount.partial ? gt`≥${{ amount: value }}` : value;
+    return amount.partial ? gt`≥${{ amount: value }}` : value;
   };
-  const provisional = formatCost(cost.provisionalMicros, locale, cost.workPartial);
+  const provisional =
+    cost.provisionalMicros === null
+      ? null
+      : formatCost(cost.provisionalMicros, locale, cost.workPartial);
   const count = cost.unaccountedTurns;
   const late = cost.lateUsageTurns;
   const historyFrom =
@@ -403,16 +398,11 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
       : new Date(cost.historyFromMs).toLocaleDateString(formatLocale(locale), {
           dateStyle: "medium",
         });
-  const summary =
-    total !== null
-      ? cost.workPartial
-        ? gt`This thread's cost: at least ${{ amount: total }}, estimated at API prices`
-        : historyFrom !== null
-          ? gt`This thread's cost since ${{ date: historyFrom }}: ${{ amount: total }}, estimated at API prices`
-          : gt`This thread's cost: ${{ amount: total }}, estimated at API prices`
-      : count > 0
-        ? gt`This thread's cost is not known: its turns could not be counted.`
-        : gt`This thread's cost is not known: its usage or its model's price was not reported.`;
+  const summary = cost.workPartial
+    ? gt`This thread's cost: at least ${{ amount: total }}, estimated at API prices`
+    : historyFrom !== null
+      ? gt`This thread's cost since ${{ date: historyFrom }}: ${{ amount: total }}, estimated at API prices`
+      : gt`This thread's cost: ${{ amount: total }}, estimated at API prices`;
   const breakdown = [
     cost.apiEstimate && gt`Paid per token (API): ${{ amount: amountOf(cost.apiEstimate) }}`,
     cost.subscriptionValue &&
@@ -424,8 +414,7 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
       (provisional === null
         ? gt`Some turns are still settling, and the cost may change`
         : gt`${{ amount: provisional }} is from turns still settling, and may change`),
-    total !== null &&
-      cost.pricePartial &&
+    cost.pricePartial &&
       gt`Some work is unpriced or partly counted, so the true cost may be higher`,
     count > 0 &&
       gt`${plural(
@@ -444,9 +433,7 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
         },
       )}`,
     historyFrom !== null &&
-      (total === null
-        ? gt`Counts turns since ${{ date: historyFrom }}; earlier turns are not included`
-        : gt`Counts turns since ${{ date: historyFrom }}; any earlier turns are not included, so the true cost may be higher`),
+      gt`Counts turns since ${{ date: historyFrom }}; any earlier turns are not included, so the true cost may be higher`,
   ].filter((line) => typeof line === "string");
   return (
     <SharedTooltipTrigger
@@ -475,10 +462,10 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
     >
       {/* A total still settling is an estimate, so it dims (after a delay) until it settles. */}
       <span className="text-foreground/80" data-cost-settling={cost.settling ? "" : undefined}>
-        {total ?? gt({ context: "cost not known" })`$?`}
+        {total}
       </span>
       {/* A lower bound: some work is unpriced. */}
-      {total !== null && cost.total.partial ? <span aria-hidden>+</span> : null}
+      {cost.total.partial ? <span aria-hidden>+</span> : null}
     </SharedTooltipTrigger>
   );
 }
@@ -487,7 +474,7 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
 export function StatusBar(props: {
   readonly model: StatusBarModel;
   readonly environmentId: EnvironmentId;
-  /** The open thread, for the output trace; null for a draft. */
+  /** The open thread, for its rate and cost; null for a draft. */
   readonly threadRef?: ScopedThreadRef | null;
   readonly onCompact: (() => void) | null;
   readonly compactDisabled: boolean;
@@ -514,7 +501,6 @@ export function StatusBar(props: {
         activity={model.activity}
         workStartedAt={model.workStartedAt}
         environmentId={props.environmentId}
-        threadRef={props.threadRef ?? null}
         offscreen={props.offscreen}
       />
       {stats.tokensPerSecond === null ? null : (

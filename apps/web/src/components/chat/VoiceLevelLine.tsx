@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { VOICE_DOT_PITCH_X, VOICE_DOT_PITCH_Y, VOICE_DOT_RADIUS } from "~/brand/meter";
+import { VOICE_DOT_PITCH_X, VOICE_DOT_PITCH_Y, VOICE_DOT_RADIUS } from "@noli/shared/brand/meter";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
@@ -16,7 +16,7 @@ const NEW_EDGE_FADE = 0.06;
 
 interface DrawInput {
   readonly history: Float32Array;
-  readonly fadeEdges: boolean;
+  readonly fadeEdges: boolean | "symmetric";
   readonly still: boolean;
   /** Dictation's history gets upstream's gain and curve; a fed level is drawn as given. */
   readonly boost: boolean;
@@ -57,10 +57,15 @@ function drawLevels(canvas: HTMLCanvasElement, scale: number, input: DrawInput) 
     // Reduced motion holds a still dotted line and lets only its brightness follow the voice.
     const level = still ? 0 : lift(history[history.length - columns + column] ?? 0);
     const position = columns > 1 ? column / (columns - 1) : 1;
-    const edge = fadeEdges
-      ? Math.min(1, position / OLD_EDGE_FADE, (1 - position) / NEW_EDGE_FADE)
-      : 1;
-    const reach = level < SILENCE ? 0 : Math.max(1, Math.round(level * halfRows));
+    const symmetric = fadeEdges === "symmetric";
+    const edge =
+      fadeEdges === true
+        ? Math.min(1, position / OLD_EDGE_FADE, (1 - position) / NEW_EDGE_FADE)
+        : 1;
+    // 0 at either end, 1 at the center: the columns shorten toward the capsule's rounded ends.
+    const center = Math.max(0, 1 - Math.abs(2 * position - 1));
+    const taper = symmetric ? 0.33 + 0.67 * Math.sqrt(center) : 1;
+    const reach = level < SILENCE ? 0 : Math.max(1, Math.round(level * taper * halfRows));
     context.globalAlpha = (still ? 0.3 + current * 0.6 : reach === 0 ? QUIET_ALPHA : 1) * edge;
     const x = column * pitchX + Math.floor((pitchX - dot) / 2);
     context.beginPath();
@@ -80,26 +85,30 @@ const OWN_HISTORY = 512;
 
 /**
  * Braille dot columns that scroll the microphone level across the row, in the inherited text
- * color; silence leaves only a dim middle row. It draws when a level arrives or the row resizes,
- * never on a timer. Fed a `level` at a time, it keeps its own history.
+ * color; silence leaves only a dim middle row. It draws `history` (newest last) when it mounts,
+ * each time `subscribe` notifies and when the row resizes, outside React and never on a timer.
+ * Fed a `level` at a time, it keeps its own history.
  */
 export function VoiceLevelLine(
   props: (
     | {
-        /** Changes whenever `history` (newest last, mutated in place) gains a level. */
-        revision: number;
+        /** Notifies whenever `history`, which is mutated in place, gains a level. Absent, the dots hold still. */
+        subscribe?: ((listener: () => void) => () => void) | undefined;
         history: Float32Array;
       }
     | { level: number }
   ) & {
-    /** Dots dissolve toward both ends, the older end more slowly, so a full-width row has no hard edge. */
-    fadeEdges?: boolean;
+    /**
+     * Dots dissolve toward both ends, the older end more slowly, so a full-width row has no hard
+     * edge. `symmetric` instead shortens the columns toward both ends, as a capsule does.
+     */
+    fadeEdges?: boolean | "symmetric";
     className?: string;
   },
 ) {
   const fadeEdges = props.fadeEdges ?? false;
   const level = "level" in props ? props.level : null;
-  const revision = "revision" in props ? props.revision : 0;
+  const subscribe = "history" in props ? props.subscribe : undefined;
   const history = "history" in props ? props.history : null;
   const still = useMediaQuery("(prefers-reduced-motion: reduce)");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -117,25 +126,28 @@ export function VoiceLevelLine(
     own[own.length - 1] = level;
   }, [level]);
 
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- draws each microphone level on the canvas as it arrives
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- draws each microphone level on the canvas as it arrives, without a React render
   useEffect(() => {
     const canvas = canvasRef.current;
     const drawn = history ?? ownHistoryRef.current;
-    // Reading the revision is what ties this draw to each new dictation level.
-    if (!canvas || !drawn || revision < 0) return;
-    // A fed level is already scaled for this meter; dictation history gets the boost.
-    inputRef.current = { history: drawn, fadeEdges, still, boost: level === null };
-    // A pop-out window has its own pixel ratio, and zoom or a move to another screen changes it
-    // without resizing the element: only then, refit from the fractional box before drawing.
-    const scale = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
-    if (sizedScaleRef.current !== scale) {
-      const box = canvas.getBoundingClientRect();
-      canvas.width = Math.round(box.width * scale);
-      canvas.height = Math.round(box.height * scale);
-      sizedScaleRef.current = scale;
-    }
-    drawLevels(canvas, scale, inputRef.current);
-  }, [still, history, revision, level, fadeEdges]);
+    if (!canvas || !drawn) return;
+    const draw = () => {
+      // A fed level is already scaled for this meter; dictation history gets the boost.
+      inputRef.current = { history: drawn, fadeEdges, still, boost: level === null };
+      // A pop-out window has its own pixel ratio, and zoom or a move to another screen changes it
+      // without resizing the element: only then, refit from the fractional box before drawing.
+      const scale = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
+      if (sizedScaleRef.current !== scale) {
+        const box = canvas.getBoundingClientRect();
+        canvas.width = Math.round(box.width * scale);
+        canvas.height = Math.round(box.height * scale);
+        sizedScaleRef.current = scale;
+      }
+      drawLevels(canvas, scale, inputRef.current);
+    };
+    draw();
+    return subscribe?.(draw);
+  }, [still, history, subscribe, level, fadeEdges]);
 
   // The backing store follows the device-pixel box, so a held frame stays sharp through a resize.
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- sizes the canvas backing store to the element's device pixels

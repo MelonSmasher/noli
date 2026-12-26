@@ -18,17 +18,23 @@ const RUNTIME_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 const PACKAGING = NodePath.join(import.meta.dirname, "..", "packaging", "flatpak");
 /** AppImage-only parts of the extracted image; the Flatpak brings its own sandbox and entry. */
 const APPIMAGE_ONLY = ["AppRun", ".DirIcon", "usr", "noli.desktop", "noli.png", "chrome-sandbox"];
-const USAGE = `Usage: node scripts/package-flatpak.ts --appimage <Noli_<v>_amd64.AppImage>
-  --archive <noli-<v>-linux-x64.tar.gz> --version <X.Y.Z> --date <YYYY-MM-DD> --output-dir <dir>`;
+const USAGE = `Usage: node scripts/package-flatpak.ts --appimage <Noli_<v>_<cpu>.AppImage>
+  --archive <noli-<v>-linux-<cpu>.tar.gz> --version <X.Y.Z> --date <YYYY-MM-DD> --output-dir <dir>
+Builds for this machine's CPU, x86-64 or ARM; both inputs must match it.`;
 
-export const flatpakBundleName = (version: string) => `Noli_${version}_x86_64.flatpak`;
+/** Flatpak's words for Node's CPU names. */
+export const FLATPAK_ARCH = { x64: "x86_64", arm64: "aarch64" } as const;
+export type FlatpakArch = (typeof FLATPAK_ARCH)[keyof typeof FLATPAK_ARCH];
 
-export const renderMetadata = () =>
+export const flatpakBundleName = (version: string, arch: FlatpakArch) =>
+  `Noli_${version}_${arch}.flatpak`;
+
+export const renderMetadata = (arch: FlatpakArch) =>
   [
     "[Application]",
     `name=${APP_ID}`,
-    `runtime=org.freedesktop.Platform/x86_64/${RUNTIME_BRANCH}`,
-    `sdk=org.freedesktop.Sdk/x86_64/${RUNTIME_BRANCH}`,
+    `runtime=org.freedesktop.Platform/${arch}/${RUNTIME_BRANCH}`,
+    `sdk=org.freedesktop.Sdk/${arch}/${RUNTIME_BRANCH}`,
     "command=noli-desktop",
     "",
   ].join("\n");
@@ -49,6 +55,7 @@ async function packageFlatpak(input: {
   readonly version: string;
   readonly date: string;
   readonly outputDir: string;
+  readonly arch: FlatpakArch;
 }) {
   const baseApp = NodePath.join(
     (await run("flatpak", ["info", "--show-location", BASE_APP])).trim(),
@@ -123,7 +130,7 @@ async function packageFlatpak(input: {
       NodePath.join(share, "licenses", APP_ID, "LICENSE"),
     );
 
-    await NodeFSP.writeFile(NodePath.join(build, "metadata"), renderMetadata());
+    await NodeFSP.writeFile(NodePath.join(build, "metadata"), renderMetadata(input.arch));
     const permissions = JSON.parse(
       await NodeFSP.readFile(NodePath.join(PACKAGING, "permissions.json"), "utf8"),
     ) as ReadonlyArray<string>;
@@ -133,15 +140,15 @@ async function packageFlatpak(input: {
     await run("flatpak", [
       "build-export",
       "--disable-sandbox",
-      "--arch=x86_64",
+      `--arch=${input.arch}`,
       repository,
       build,
       BRANCH,
     ]);
-    const bundle = NodePath.join(input.outputDir, flatpakBundleName(input.version));
+    const bundle = NodePath.join(input.outputDir, flatpakBundleName(input.version, input.arch));
     await run("flatpak", [
       "build-bundle",
-      "--arch=x86_64",
+      `--arch=${input.arch}`,
       `--runtime-repo=${RUNTIME_REPO}`,
       repository,
       bundle,
@@ -166,11 +173,14 @@ if (import.meta.main) {
   });
   const { appimage, archive, version, date } = values;
   const outputDir = values["output-dir"];
-  if (!appimage || !archive || !version || !date || !outputDir) {
+  // oxlint-disable-next-line noli/no-global-process-runtime -- Standalone Node tooling has no Effect runtime.
+  const host = process.arch;
+  const arch = host === "x64" || host === "arm64" ? FLATPAK_ARCH[host] : null;
+  if (!appimage || !archive || !version || !date || !outputDir || !arch) {
     process.stderr.write(`${USAGE}\n`);
     process.exitCode = 1;
   } else {
-    packageFlatpak({ appImage: appimage, archive, version, date, outputDir }).then(
+    packageFlatpak({ appImage: appimage, archive, version, date, outputDir, arch }).then(
       (bundle) => process.stdout.write(`Wrote ${bundle}\n`),
       (error: unknown) => {
         process.stderr.write(

@@ -148,7 +148,7 @@ describe("GitHubCredentials", () => {
     const { layer, switchLogin } = harness();
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      const get = credentials.get("github.com");
+      const get = credentials.get("github.com", null);
       expect((yield* get).account).toBe("personal");
       switchLogin("work");
       expect((yield* get).account).toBe("personal");
@@ -164,7 +164,7 @@ describe("GitHubCredentials", () => {
     const { layer, calls } = harness({ "github.com": { account: "work" } });
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      const credential = yield* credentials.get("github.com");
+      const credential = yield* credentials.get("github.com", null);
       expect(Redacted.value(credential.token)).toBe("from-env");
       expect(credential.source).toBe("env");
       expect(calls).toEqual([]);
@@ -176,7 +176,7 @@ describe("GitHubCredentials", () => {
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
-      const active = yield* credentials.get("github.com");
+      const active = yield* credentials.get("github.com", null);
       expect(Redacted.value(active.token)).toBe("active-token");
       // gh names its active login, so an error can say whose token was refused.
       expect(active.account).toBe("personal");
@@ -189,7 +189,7 @@ describe("GitHubCredentials", () => {
           github: { hosts: { "github.com": { account: "work", enabled: true } } },
         },
       });
-      const picked = yield* credentials.get("github.com");
+      const picked = yield* credentials.get("github.com", null);
       expect(Redacted.value(picked.token)).toBe("token-for-work");
       expect(picked.account).toBe("work");
       const hint = GitHubCredentials.credentialAccessHint(picked);
@@ -199,12 +199,14 @@ describe("GitHubCredentials", () => {
       yield* settings.update({
         sourceControlHosts: { github: { hosts: { "github.com": { enabled: false } } } },
       });
-      expect((yield* Effect.flip(credentials.get("github.com")))._tag).toBe(
+      expect((yield* Effect.flip(credentials.get("github.com", null)))._tag).toBe(
         "GitHubHostDisabledError",
       );
 
       yield* settings.update({ sourceControlHosts: { github: { hosts: {} } } });
-      expect(Redacted.value((yield* credentials.get("github.com")).token)).toBe("active-token");
+      expect(Redacted.value((yield* credentials.get("github.com", null)).token)).toBe(
+        "active-token",
+      );
       expect(calls).toHaveLength(3);
     }).pipe(Effect.provide(layer));
   });
@@ -213,7 +215,7 @@ describe("GitHubCredentials", () => {
     const { layer, calls } = harness({ "github.com": { account: "gone" } }, ["gone"]);
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      const credential = yield* credentials.get("github.com");
+      const credential = yield* credentials.get("github.com", null);
       expect(Redacted.value(credential.token)).toBe("active-token");
       // The active login served the token, so the pinned one must not be reported as used.
       expect(credential.account).toBe("personal");
@@ -231,7 +233,7 @@ describe("GitHubCredentials", () => {
       const { layer } = harness({}, [], {}, answer);
       return Effect.gen(function* () {
         const credentials = yield* GitHubCredentials.GitHubCredentials;
-        const credential = yield* credentials.get("github.com");
+        const credential = yield* credentials.get("github.com", null);
         expect(credential.account).toBeUndefined();
         expect(GitHubCredentials.credentialAccessHint(credential)).toContain(
           "the active gh account for github.com",
@@ -246,13 +248,13 @@ describe("GitHubCredentials", () => {
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       for (let i = 0; i < 3; i++) {
-        const error = yield* Effect.flip(credentials.get("github.com"));
+        const error = yield* Effect.flip(credentials.get("github.com", null));
         expect(error._tag).toBe("GitHubCliTimeoutError");
       }
       expect(tokenRuns()).toBe(1);
 
       yield* TestClock.adjust("10 seconds");
-      yield* Effect.flip(credentials.get("github.com"));
+      yield* Effect.flip(credentials.get("github.com", null));
       expect(tokenRuns()).toBe(2);
     }).pipe(Effect.provide(layer));
   });
@@ -263,7 +265,7 @@ describe("GitHubCredentials", () => {
     });
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
-      const error = yield* Effect.flip(credentials.get("github.com"));
+      const error = yield* Effect.flip(credentials.get("github.com", null));
       expect(error._tag).toBe("GitHubNotSignedInError");
       expect(blocked.calls).toEqual([]);
     }).pipe(Effect.provide(blocked.layer));
@@ -280,7 +282,7 @@ describe("GitHubCredentials", () => {
     const own = harness();
     return Effect.gen(function* () {
       const fromBound = yield* GitHubCredentials.GitHubCredentials.pipe(
-        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.flatMap((credentials) => credentials.get("github.com", null)),
         Effect.provide(bound.layer),
       );
       expect(Redacted.value(fromBound.token)).toBe("gho_bound");
@@ -289,13 +291,13 @@ describe("GitHubCredentials", () => {
       expect(bound.calls).toEqual([]);
 
       const fromSettings = yield* GitHubCredentials.GitHubCredentials.pipe(
-        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.flatMap((credentials) => credentials.get("github.com", null)),
         Effect.provide(saved.layer),
       );
       expect(fromSettings.source).toBe("settings");
 
       const fromEnv = yield* GitHubCredentials.GitHubCredentials.pipe(
-        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.flatMap((credentials) => credentials.get("github.com", null)),
         Effect.provide(own.layer),
       );
       expect(fromEnv.source).toBe("env");
@@ -310,7 +312,7 @@ describe("GitHubCredentials", () => {
     });
     return Effect.gen(function* () {
       const error = yield* GitHubCredentials.GitHubCredentials.pipe(
-        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.flatMap((credentials) => credentials.get("github.com", null)),
         Effect.flip,
         Effect.provide(none.layer),
       );
@@ -321,7 +323,7 @@ describe("GitHubCredentials", () => {
 
       // A token the user saved in Settings is not this machine's login, so it still serves.
       const fromSettings = yield* GitHubCredentials.GitHubCredentials.pipe(
-        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.flatMap((credentials) => credentials.get("github.com", null)),
         Effect.provide(saved.layer),
       );
       expect(fromSettings.source).toBe("settings");
@@ -334,7 +336,7 @@ describe("GitHubCredentials", () => {
     return Effect.gen(function* () {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       const settings = yield* TestSourceControlHost.TestSourceControlHostSettings;
-      const credential = yield* credentials.get("github.com");
+      const credential = yield* credentials.get("github.com", null);
       expect(Redacted.value(credential.token)).toBe("saved-token");
       expect(credential.source).toBe("settings");
 
@@ -355,7 +357,7 @@ describe("GitHubCredentials", () => {
           },
         },
       });
-      const error = yield* Effect.flip(credentials.get("github.com"));
+      const error = yield* Effect.flip(credentials.get("github.com", null));
       expect(error._tag).toBe("SettingsSecretUnresolvedError");
       expect(error.message).toContain('"Work vault"');
       expect(calls).toEqual([]);
@@ -370,9 +372,9 @@ describe("GitHubCredentials", () => {
       const { layer } = harness();
       return Effect.gen(function* () {
         const credentials = yield* GitHubCredentials.GitHubCredentials;
-        const other = yield* credentials.get("git.other.example");
+        const other = yield* credentials.get("git.other.example", null);
         expect(Redacted.value(other.token)).toBe("active-token");
-        const own = yield* credentials.get("ghe.corp.example");
+        const own = yield* credentials.get("ghe.corp.example", null);
         expect(Redacted.value(own.token)).toBe("enterprise-secret");
       }).pipe(Effect.provide(layer));
     },
@@ -385,7 +387,9 @@ describe("GitHubCredentials", () => {
       const credentials = yield* GitHubCredentials.GitHubCredentials;
       for (const host of ["evil.com#.ghe.com", "evil.com/.ghe.com", "user@x.ghe.com"]) {
         expect(GitHubCredentials.environmentToken(host, { GH_TOKEN: "env-token" })).toBeNull();
-        expect((yield* Effect.flip(credentials.get(host)))._tag).toBe("GitHubNotSignedInError");
+        expect((yield* Effect.flip(credentials.get(host, null)))._tag).toBe(
+          "GitHubNotSignedInError",
+        );
       }
       expect(calls).toEqual([]);
     }).pipe(Effect.provide(layer));

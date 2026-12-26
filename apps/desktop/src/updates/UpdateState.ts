@@ -4,6 +4,7 @@
  * `DesktopUpdates.ts`, so these decisions are testable without Electron.
  */
 import type {
+  DesktopAppUpdateStatus,
   DesktopUpdateInstallResult,
   DesktopUpdatePhase,
   DesktopUpdateView,
@@ -65,6 +66,59 @@ const recoveryView = (attempt: Attempt): NonNullable<DesktopUpdateView["recovery
   } ${m(msg`Your backup stays at ${{ path: attempt.backup_path }} after you acknowledge this attempt.`)}`,
   backupPath: attempt.backup_path,
   docsUrl: DOCS_URL,
+});
+
+/** The phases of `MeshUpdateStatus`, which a paired machine already knows how to show. */
+const MESH_PHASES: Record<DesktopUpdatePhase, string> = {
+  downloading: "downloading",
+  verifying: "downloading",
+  saving_drafts: "swapping",
+  installing: "swapping",
+  restarting: "restarting",
+  confirming: "health_check",
+};
+
+/** What the bundled server answers a paired machine about this app's update. */
+export function appUpdateStatus(view: DesktopUpdateView): DesktopAppUpdateStatus {
+  const { install, offer, operation, recovery, failure } = view;
+  return {
+    version: 1,
+    type: "appUpdate",
+    // A failure that cannot be retried is settled on that machine; an install would be refused.
+    canInstall:
+      install.kind === "self" &&
+      !install.requiresAdmin &&
+      offer?.selfInstall !== false &&
+      failure?.retryable !== false,
+    offer: offer?.version ?? null,
+    attempt:
+      operation !== null
+        ? { phase: MESH_PHASES[operation.phase], to: operation.version }
+        : recovery !== null
+          ? {
+              phase: recovery.state === "interrupted" ? "interrupted" : "health_failed",
+              to: recovery.toVersion,
+            }
+          : failure !== null && failure.version !== null
+            ? { phase: failure.retryable ? "failed" : "interrupted", to: failure.version }
+            : null,
+  };
+}
+
+/**
+ * Installs the release a paired machine's user clicked, and only while it is still the one this
+ * app offers. Its session was checked by the bundled server.
+ */
+export const installRequestedRelease = Effect.fn("UpdateState.installRequestedRelease")(function* (
+  release: string,
+  state: UpdateState,
+  install: (offerId: string) => Effect.Effect<DesktopUpdateInstallResult>,
+) {
+  const offer = state.view.offer;
+  if (offer === null || offer.version !== release) {
+    return { ok: false, code: "offer_changed" } satisfies DesktopUpdateInstallResult;
+  }
+  return yield* install(offer.id);
 });
 
 export class UpdateState {
@@ -140,7 +194,8 @@ export class UpdateState {
       checkedMs: nowMs,
       checkError: null,
       offer: result.offer?.view ?? null,
-      ...(changed ? { failure: null } : {}),
+      // A failure only that machine can settle still stands, whatever is offered next.
+      ...(changed && this.view.failure?.retryable !== false ? { failure: null } : {}),
     });
   }
 

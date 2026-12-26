@@ -11,6 +11,7 @@ import { digestFromNpmIntegrity } from "../managedToolFetch.ts";
 import { makeOffer } from "../offer.ts";
 import { newestOfferable } from "../toolCompatibility.ts";
 import {
+  executableName,
   fetchJson,
   type ManagedToolSource,
   ManagedToolSourceError,
@@ -27,7 +28,11 @@ const ABBREVIATED = "application/vnd.npm.install-v1+json";
 
 const PLATFORMS: Record<ManagedToolTarget, { readonly os: string; readonly cpu: string }> = {
   "linux-x64": { os: "linux", cpu: "x64" },
+  "linux-arm64": { os: "linux", cpu: "arm64" },
+  "darwin-x64": { os: "darwin", cpu: "x64" },
   "darwin-arm64": { os: "darwin", cpu: "arm64" },
+  "win32-x64": { os: "win32", cpu: "x64" },
+  "win32-arm64": { os: "win32", cpu: "arm64" },
 };
 
 const Dist = Schema.Struct({ tarball: Schema.String, integrity: Schema.String });
@@ -36,6 +41,7 @@ const decodePackument = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
       name: Schema.String,
+      "dist-tags": Schema.Struct({ latest: Schema.String }),
       versions: Schema.Record(Schema.String, Schema.Unknown),
     }),
   ),
@@ -81,7 +87,12 @@ export const claudeCodeSource: ManagedToolSource = {
       decode: decodePackument,
     });
     if (packument.name !== WRAPPER) return yield* identity();
-    const version = newestOfferable(context.compatibility, TOOL, Object.keys(packument.versions));
+    const version = newestOfferable(
+      context.compatibility,
+      TOOL,
+      Object.keys(packument.versions),
+      packument["dist-tags"].latest,
+    );
     if (version === null) return null;
     const wrapper = yield* decodeWrapperVersion(packument.versions[version]).pipe(
       Effect.mapError(
@@ -135,7 +146,7 @@ export const claudeCodeSource: ManagedToolSource = {
         digest,
         maxBytes: PAYLOAD_LIMIT,
         payload: { _tag: "Archive", format: "tar.gz", top: "package" },
-        executable: "package/claude",
+        executable: executableName(host, "package/claude"),
         manifest: { path: "package/package.json", fields: { name: native, version } },
         versionOutput: `${version} (Claude Code)`,
       },

@@ -129,6 +129,37 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect("persists and revokes one Codex tool approval without losing another", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const approval = {
+        projectId: ProjectId.make("project-first"),
+        instanceId: ProviderInstanceId.make("codex"),
+        server: "noli-code-direct",
+        tool: "delegate_task",
+      } as const;
+      const other = { ...approval, projectId: ProjectId.make("project-other") };
+      yield* Effect.all(
+        [
+          service.updateSettings({ rememberCodexMcpToolApproval: approval }),
+          service.updateSettings({ rememberCodexMcpToolApproval: other }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+      assert.sameDeepMembers([...saved.codexMcpToolApprovals], [approval, other]);
+      const secondTool = { ...approval, tool: "noli_thread_wait" };
+      yield* service.updateSettings({ rememberCodexMcpToolApproval: secondTool });
+      yield* service.updateSettings({ revokeCodexMcpToolApprovals: [approval, secondTool] });
+      const revoked = yield* decodeServerSettingsJson(
+        yield* fs.readFileString(config.settingsPath),
+      );
+      assert.deepEqual(revoked.codexMcpToolApprovals, [other]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("persists and broadcasts model preferences to other connected clients", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -305,6 +336,64 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         ),
       );
     }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("replaces the routing policy only while it is still the one the write expected", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const before = (yield* serverSettings.getSettings).accountRouting;
+      const mine = { ...before, apiKeyFallback: !before.apiKeyFallback };
+      // Built on the policy as stored: applied.
+      const saved = yield* serverSettings.updateSettings({
+        accountRouting: mine,
+        accountRoutingExpected: before,
+      });
+      assert.deepEqual(saved.accountRouting, mine);
+      // Built on the policy as it was before that write: refused, and nothing else applies.
+      const error = yield* Effect.flip(
+        serverSettings.updateSettings({
+          accountRouting: { ...before, apiKeyFallback: before.apiKeyFallback },
+          accountRoutingExpected: before,
+          observability: { otlpTracesUrl: "http://localhost:4318/v1/traces" },
+        }),
+      );
+      assert.equal(error.operation, "routing-changed");
+      const after = yield* serverSettings.getSettings;
+      assert.deepEqual(after.accountRouting, mine);
+      assert.equal(
+        after.observability.otlpTracesUrl,
+        DEFAULT_SERVER_SETTINGS.observability.otlpTracesUrl,
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("compares a routing write with the policy as clients see it, locks included", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      // What a client reads: the organization's lock laid over the stored policy.
+      const seen = (yield* serverSettings.getSettings).accountRouting;
+      assert.equal(seen.apiKeyFallback, !DEFAULT_SERVER_SETTINGS.accountRouting.apiKeyFallback);
+      // Built on that, changing only an unlocked part, nothing in between: applied.
+      const mine = { ...seen, schedules: { ...seen.schedules, codex: "lowest_cost" as const } };
+      const saved = yield* serverSettings.updateSettings({
+        accountRouting: mine,
+        accountRoutingExpected: seen,
+      });
+      assert.deepEqual(saved.accountRouting.schedules, mine.schedules);
+    }).pipe(
+      Effect.provide(
+        layerServerSettings({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          settings: {
+            "accountRouting.apiKeyFallback": {
+              value: !DEFAULT_SERVER_SETTINGS.accountRouting.apiKeyFallback,
+              locked: true,
+            },
+          },
+        }),
+      ),
+    ),
   );
 
   it.effect(
@@ -1970,6 +2059,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           docs: { enabled: false },
         },
       });
+
+      const removal = { removeProjectMcpServer: { projectId: project, name: "linear" } };
+      yield* serverSettings.updateProjectMcpServer(project, "docs", null);
+      const removed = yield* serverSettings.updateSettings(removal);
+      assert.deepStrictEqual(removed.projectSettingsOverrides[project], {
+        defaultAutoPull: false,
+        mcpServers: {},
+      });
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
@@ -1996,6 +2093,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               command: "npx",
               args: ["-y", "docs-mcp"],
               env: { DOCS_TOKEN: "${DOCS_TOKEN}" },
+              disabled: true,
             },
           },
           projectSettingsOverrides: {
@@ -2030,7 +2128,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             },
           },
           docs: {
-            enabled: true,
+            enabled: false,
             transport: {
               type: "stdio",
               command: "npx",

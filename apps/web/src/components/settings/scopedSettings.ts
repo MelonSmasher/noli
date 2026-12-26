@@ -23,17 +23,18 @@ import { resolveServerBackgroundActivitySettings } from "@noli/shared/background
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,
+  resolveDockerCleanup,
   resolveWorktreeCleanup,
   type ProjectSettingSource,
 } from "@noli/shared/projectSettings";
+import { compareSemverVersions } from "@noli/shared/semver";
 import { applyServerSettingsPatch } from "@noli/shared/serverSettings";
 import * as Equal from "effect/Equal";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
-import { msg } from "gt-react";
+import { type M, mSource, getMessages, msg } from "gt-react";
 
-import { m } from "../../i18n/messages";
-
+import { APP_VERSION } from "../../branding";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type ScopedSettingsPatch = ServerSettingsPatch & ClientSettingsPatch;
@@ -44,6 +45,7 @@ interface ScopedSettingsEnvironment {
   readonly connection: { readonly phase: EnvironmentConnectionPhase };
   readonly serverConfig: {
     readonly settings: ServerSettings;
+    readonly environment?: { readonly serverVersion: string };
   } | null;
 }
 
@@ -265,6 +267,7 @@ export function scopedSettingsSource(
 interface ScopedServerWrite {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly serverVersion: string | undefined;
   readonly patch: ServerSettingsPatch;
   readonly previous: ServerSettings;
   /**
@@ -296,6 +299,7 @@ function projectOverrideWrites(
     writes.set(member.environmentId, {
       environmentId: member.environmentId,
       label: environment.label,
+      serverVersion: environment.serverConfig.environment?.serverVersion,
       previous: settings,
       patch: {
         projectSettingsOverrides: {
@@ -398,6 +402,7 @@ export function planScopedSettingsPatch(
     readonly fleetRoute?: FleetWriteRoute | null;
     readonly primaryEnvironmentId?: EnvironmentId | null;
   },
+  m: M = mSource,
 ) {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const refusesClientKeys = isProjectScope && options?.deviceOnly !== true;
@@ -431,6 +436,19 @@ export function planScopedSettingsPatch(
               const effective = resolveProjectSettings(settings, projectId).settings;
               const next: Record<string, unknown> = { ...current };
               for (const [key, value] of Object.entries<unknown>(serverPatch)) {
+                if (key === "dockerCleanup" && serverPatch.dockerCleanup != null) {
+                  next[key] =
+                    serverPatch.dockerCleanup.mode === "custom"
+                      ? {
+                          mode: "custom",
+                          rules: {
+                            ...resolveDockerCleanup(settings, projectId),
+                            ...serverPatch.dockerCleanup.rules,
+                          },
+                        }
+                      : { mode: "off" };
+                  continue;
+                }
                 if (key === "worktreeCleanup" && serverPatch.worktreeCleanup != null) {
                   next[key] =
                     serverPatch.worktreeCleanup.mode === "custom"
@@ -510,6 +528,7 @@ export function planScopedSettingsPatch(
                 {
                   environmentId: environment.environmentId,
                   label: environment.label,
+                  serverVersion: environment.serverConfig?.environment?.serverVersion,
                   previous,
                   ...(fleetScope === undefined ? {} : { fleetScope }),
                   patch: forDestination(
@@ -611,6 +630,7 @@ export function planScopedSettingsClear(
   environments: readonly ScopedSettingsEnvironment[],
   keys: readonly ProjectScopedServerSettingKey[],
   field?: SettingField,
+  m: M = mSource,
 ) {
   const serverWrites =
     scope.kind === "project" || scope.kind === "checkout"
@@ -674,6 +694,7 @@ export function planProjectOverridesClear(
   entries: readonly ProjectOverrideEntry[],
   keys: readonly ProjectScopedServerSettingKey[],
   field?: SettingField,
+  m: M = mSource,
 ) {
   const byId = new Map(environments.map((environment) => [environment.environmentId, environment]));
   const writes = new Map<EnvironmentId, ScopedServerWrite>();
@@ -685,6 +706,7 @@ export function planProjectOverridesClear(
     writes.set(environmentId, {
       environmentId,
       label: environment.label,
+      serverVersion: environment.serverConfig.environment?.serverVersion,
       previous: settings,
       patch: {
         projectSettingsOverrides: {
@@ -887,6 +909,7 @@ async function persistScopedSettingsPlan(
 ) {
   if (plan.hasClientWrite) persistClient(plan.clientPatch);
   const results = await Promise.allSettled(plan.serverWrites.map(persistWrite));
+  const m = await getMessages();
   // A queued write is replanned before it is sent, so judge the write that was sent.
   const writes = results.map((result, index) =>
     result.status === "fulfilled" ? result.value.write : plan.serverWrites[index]!,
@@ -906,7 +929,12 @@ async function persistScopedSettingsPlan(
       return [
         {
           ...environment,
-          message: m(msg("This environment does not support this setting. Update Noli on it.")),
+          // A newer server drops keys it retired, so only an older one is fixed by updating it.
+          message:
+            environment.serverVersion !== undefined &&
+            compareSemverVersions(environment.serverVersion, APP_VERSION) >= 0
+              ? m(msg("This setting no longer exists in the Noli version this environment runs."))
+              : m(msg("This environment does not support this setting. Update Noli on it.")),
         },
       ];
     }

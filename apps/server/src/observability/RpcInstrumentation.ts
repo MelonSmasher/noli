@@ -164,6 +164,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: "scheduledTasks",
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: "scheduledTasks",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
+  [WS_METHODS.secretsStorePasted]: "secrets",
   [WS_METHODS.pullRequestsList]: "pull-requests",
   [WS_METHODS.pullRequestsListStats]: "pull-requests",
   [WS_METHODS.pullRequestsFilterOptions]: "pull-requests",
@@ -176,6 +177,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.pullRequestsPreview]: "pull-requests",
   [WS_METHODS.pullRequestsChecks]: "pull-requests",
   [WS_METHODS.pullRequestsActivity]: "pull-requests",
+  [WS_METHODS.pullRequestsArtifacts]: "pull-requests",
   [WS_METHODS.pullRequestsReviewGuide]: "pull-requests",
   [WS_METHODS.pullRequestsGenerateReviewGuide]: "pull-requests",
   [WS_METHODS.pullRequestsThreadComments]: "pull-requests",
@@ -200,6 +202,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.pullRequestsLabelCandidates]: "pull-requests",
   [WS_METHODS.pullRequestsSetLabels]: "pull-requests",
   [WS_METHODS.issuesList]: "issues",
+  [WS_METHODS.issuesSummaries]: "issues",
   [WS_METHODS.issuesDetail]: "issues",
   [WS_METHODS.issuesComments]: "issues",
   [WS_METHODS.issuesTemplates]: "issues",
@@ -216,6 +219,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.sourceControlLookupRepository]: "source-control",
   [WS_METHODS.sourceControlCloneRepository]: "source-control",
   [WS_METHODS.sourceControlPublishRepository]: "source-control",
+  [WS_METHODS.sourceControlPublishHost]: "source-control",
   [WS_METHODS.sourceControlStarred]: "source-control",
   [WS_METHODS.sourceControlStar]: "source-control",
   [WS_METHODS.projectCloneStart]: "source-control",
@@ -301,6 +305,34 @@ const RPC_AGGREGATES = {
   [WS_METHODS.deviceDetail]: "device",
   [WS_METHODS.deviceAction]: "device",
   [WS_METHODS.subscribeDeviceState]: "device",
+  [WS_METHODS.dockerSummary]: "docker",
+  [WS_METHODS.dockerList]: "docker",
+  [WS_METHODS.dockerRefreshDiskUse]: "docker",
+  [WS_METHODS.dockerAnswerApproval]: "docker",
+  [WS_METHODS.dockerPreviewAdopt]: "docker",
+  [WS_METHODS.dockerAdopt]: "docker",
+  [WS_METHODS.dockerRelease]: "docker",
+  [WS_METHODS.dockerSetKeep]: "docker",
+  [WS_METHODS.dockerListAccess]: "docker",
+  [WS_METHODS.dockerPreviewRevoke]: "docker",
+  [WS_METHODS.dockerRevokeAccess]: "docker",
+  [WS_METHODS.dockerStop]: "docker",
+  [WS_METHODS.dockerStopLane]: "docker",
+  [WS_METHODS.dockerStartLane]: "docker",
+  [WS_METHODS.dockerStart]: "docker",
+  [WS_METHODS.dockerRestart]: "docker",
+  [WS_METHODS.dockerRemove]: "docker",
+  [WS_METHODS.dockerScheduleRemoval]: "docker",
+  [WS_METHODS.dockerPreviewThreadDeletion]: "docker",
+  [WS_METHODS.dockerPreviewProjectRemoval]: "docker",
+  [WS_METHODS.dockerPreviewCleanup]: "docker",
+  [WS_METHODS.dockerApplyCleanup]: "docker",
+  [WS_METHODS.dockerListVolumeFiles]: "docker",
+  [WS_METHODS.dockerReadVolumeFile]: "docker",
+  [WS_METHODS.dockerCloseVolumeFiles]: "docker",
+  [WS_METHODS.subscribeDockerResources]: "docker",
+  [WS_METHODS.subscribeDockerLogs]: "docker",
+  [WS_METHODS.subscribeDockerStats]: "docker",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
@@ -325,34 +357,49 @@ export class RpcInstrumentation extends RpcMiddleware.Service<RpcInstrumentation
   "noli/server/RpcInstrumentation",
 ) {}
 
-export const rpcInstrumentationLayer = Layer.succeed(RpcInstrumentation)((effect, { rpc }) => {
-  const method = rpc._tag;
-  const measured = effect.pipe(
-    withMetrics({ counter: rpcRequestsTotal, timer: rpcRequestDuration, attributes: { method } }),
-  );
+const MAX_USER_AGENT_LENGTH = 256;
 
-  if (RPC_METHODS_WITH_TRACING_DISABLED.has(method)) {
-    return measured.pipe(Effect.provideService(References.TracerEnabled, false));
-  }
-  // The ambient span is the socket's `GET /ws` request, open for the whole connection. Parenting
-  // every call to it grows one trace past the collector's per-trace limit, which then drops it.
-  return Effect.currentParentSpan.pipe(
-    Effect.option,
-    Effect.flatMap((connection) =>
-      measured.pipe(
-        Effect.withSpan(`${RPC_SPAN_PREFIX}.${method}`, {
-          root: true,
-          links: Option.match(connection, {
-            onNone: () => [],
-            onSome: (span) => [{ span, attributes: {} }],
+/** Built once per socket so every call's span names the client that sent it. */
+export const makeRpcInstrumentationLayer = (client: {
+  readonly userAgent: string | undefined;
+  readonly surface: string | undefined;
+}) => {
+  const connectionAttributes = {
+    ...DEFAULT_RPC_SPAN_ATTRIBUTES,
+    ...(client.userAgent
+      ? { "user_agent.original": client.userAgent.slice(0, MAX_USER_AGENT_LENGTH) }
+      : {}),
+    ...(client.surface === undefined ? {} : { "noli.client.surface": client.surface }),
+  };
+  return Layer.succeed(RpcInstrumentation)((effect, { rpc }) => {
+    const method = rpc._tag;
+    const measured = effect.pipe(
+      withMetrics({ counter: rpcRequestsTotal, timer: rpcRequestDuration, attributes: { method } }),
+    );
+
+    if (RPC_METHODS_WITH_TRACING_DISABLED.has(method)) {
+      return measured.pipe(Effect.provideService(References.TracerEnabled, false));
+    }
+    // The ambient span is the socket's `GET /ws` request, open for the whole connection. Parenting
+    // every call to it grows one trace past the collector's per-trace limit, which then drops it.
+    return Effect.currentParentSpan.pipe(
+      Effect.option,
+      Effect.flatMap((connection) =>
+        measured.pipe(
+          Effect.withSpan(`${RPC_SPAN_PREFIX}.${method}`, {
+            root: true,
+            links: Option.match(connection, {
+              onNone: () => [],
+              onSome: (span) => [{ span, attributes: {} }],
+            }),
+            attributes: {
+              ...connectionAttributes,
+              "rpc.method": method,
+              "rpc.aggregate": RPC_AGGREGATES[method as WsRpcMethod],
+            },
           }),
-          attributes: {
-            ...DEFAULT_RPC_SPAN_ATTRIBUTES,
-            "rpc.method": method,
-            "rpc.aggregate": RPC_AGGREGATES[method as WsRpcMethod],
-          },
-        }),
+        ),
       ),
-    ),
-  );
-});
+    );
+  });
+};

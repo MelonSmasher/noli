@@ -488,6 +488,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         );
         // A helper that names no role leaves the session as issued.
         expect((yield* over()).scopes).toEqual(MeshSessions.meshControllerScopes("control"));
+        // The connection's controller stays on the session, through a socket ticket too: a link
+        // request answered from it links that controller's machine.
+        expect((yield* over("control")).meshController).toEqual({ controllerId, role: "control" });
+        const ticket = yield* sessions.issueWebSocketToken(issued.sessionId, { audience: "rpc" });
+        const socket = yield* serverAuth.authenticateWebSocketUpgrade(
+          {
+            url: `/ws?wsTicket=${ticket.token}`,
+            cookies: {},
+            headers: { "x-mesh-controller": controllerId, "x-mesh-controller-role": "control" },
+          } as never,
+          "rpc",
+        );
+        expect(socket.meshController).toEqual({ controllerId, role: "control" });
 
         // Issued under chat only, then raised: refused, so the device opens a new session.
         const chatOnly = yield* sessions.issue({
@@ -718,6 +731,45 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             owner.sessionId,
           ]);
         }
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("leaves a revoked device no code to come back with", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const owner = yield* serverAuth.issueSession();
+        const access = "approval-required";
+        const spends = (code: string) =>
+          serverAuth.consumeMcpApprovalCode(code, access).pipe(Effect.isSuccess);
+
+        const revokeOne = (target: typeof owner) =>
+          serverAuth.revokeClientSession(owner.sessionId, target.sessionId);
+        const revokeOthers = () => serverAuth.revokeOtherClientSessions(owner.sessionId);
+        for (const revoke of [revokeOne, revokeOthers]) {
+          const device = yield* serverAuth.issueSession();
+          const kept = yield* serverAuth.issueMcpApprovalCode({ access }, device.sessionId);
+          const code = yield* serverAuth.issueMcpApprovalCode({ access }, device.sessionId);
+          expect(yield* spends(kept.credential)).toBe(true);
+          yield* revoke(device);
+
+          expect(yield* spends(code.credential)).toBe(false);
+          // A request the device had already sent makes no new one either.
+          const late = yield* Effect.flip(
+            serverAuth.issueMcpApprovalCode({ access }, device.sessionId),
+          );
+          expect(late._tag).toBe("ServerAuthInvalidCredentialError");
+        }
+
+        // One device's revocation leaves a link meant for another; revoking all others does not.
+        const pairing = yield* serverAuth.issuePairingCredential();
+        yield* revokeOne(yield* serverAuth.issueSession());
+        expect(yield* serverAuth.listPairingLinks()).toHaveLength(1);
+        yield* revokeOthers();
+        expect(yield* serverAuth.listPairingLinks()).toEqual([]);
+        const paired = yield* Effect.result(
+          serverAuth.createBrowserSession(pairing.credential, requestMetadata),
+        );
+        expect(paired._tag).toBe("Failure");
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 

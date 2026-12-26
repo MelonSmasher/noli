@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
+import * as MeshControl from "../mesh/MeshControl.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
 import * as FleetSync from "./FleetSync.ts";
 
@@ -17,8 +18,9 @@ const NO_STORE = { "cache-control": "no-store" };
 
 /**
  * `POST /api/mesh/replica`: one replication frame from a paired controller. Reached only through
- * the Mesh ingress; the ingress gate already required `control_fleet_sync` for this path. The
- * body is bounded before it is decoded, and decoded strictly.
+ * the Mesh ingress, by a controller this server granted `control_fleet_sync`: the ingress gate
+ * requires it, and so does this route. The body is bounded before it is decoded, and decoded
+ * strictly.
  */
 export const layerReplicaRoute = HttpRouter.add(
   "POST",
@@ -26,7 +28,11 @@ export const layerReplicaRoute = HttpRouter.add(
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const peer = (yield* MeshIngress.MeshIngress).peerOf(request);
-    if (Option.isNone(peer) || peer.value.forwarded === true) {
+    if (
+      Option.isNone(peer) ||
+      peer.value.forwarded === true ||
+      !(yield* MeshControl.fleetSyncGranted(peer.value.controllerId))
+    ) {
       return HttpServerResponse.empty({ status: 404 });
     }
     const tooLarge = HttpServerResponse.empty({ status: 413 });

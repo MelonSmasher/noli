@@ -1,11 +1,29 @@
-import type { EnvironmentId, IssueTrackerConnectionList, ScopedThreadRef } from "@noli/contracts";
+import type {
+  EnvironmentId,
+  IssueContextRecord,
+  IssueTrackerConnectionList,
+  ProjectId,
+  ScopedThreadRef,
+} from "@noli/contracts";
 import { resolveIssueLinkTarget } from "@noli/client-runtime/issue-links";
+import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { useNavigate } from "@tanstack/react-router";
+import { msg, useMessages } from "gt-react";
 import type { MouseEvent } from "react";
 
+import { useOpenLink } from "../browser/useOpenLink";
+import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentServerConfigsAtom } from "../state/server";
+
 import { readIssueListPreferences } from "../components/issue/issueListPreferences";
-import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
-import { useProjects, useServerConfigs } from "../state/entities";
+import {
+  ISSUES_PANEL_REF,
+  PULL_REQUESTS_PANEL_REF,
+  rightPanelHostRef,
+  useRightPanelStore,
+} from "../rightPanelStore";
+import { readProjects } from "../state/entities";
 
 /**
  * Opens an issue link beside the thread, and says whether it did. Anything else — a host no
@@ -26,8 +44,6 @@ export function useOpenIssueLink(
   targetEnvironmentId?: EnvironmentId,
   trackers?: IssueTrackerConnectionList,
 ) => boolean {
-  const allProjects = useProjects();
-  const serverConfigs = useServerConfigs();
   const navigate = useNavigate();
   return (event, targetUrl, targetEnvironmentId, trackers) => {
     // Shift and Alt keep their browser meaning (new window, download), as on commit links.
@@ -36,10 +52,12 @@ export function useOpenIssueLink(
     // A list page's panel ref is a placeholder, not an environment; the link names its own.
     const environmentId = threadRef?.environmentId ?? targetEnvironmentId;
     if (resolvedPanelRef === undefined || environmentId === undefined) return false;
+    // Read at click time so config/project pushes do not re-render every mounted markdown block.
+    const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
     if (serverConfigs.get(environmentId)?.environment.capabilities.issues !== true) return false;
     const target = resolveIssueLinkTarget({
       url: targetUrl,
-      projects: allProjects.filter((project) => project.environmentId === environmentId),
+      projects: readProjects().filter((project) => project.environmentId === environmentId),
       trackers,
     });
     if (target === null) return false;
@@ -83,5 +101,52 @@ export function useOpenIssueLink(
       ...surface,
     });
     return true;
+  };
+}
+
+/**
+ * Opens an issue chip's issue beside the thread, read through the thread's project; a modified
+ * click, or a thread with no project or no issues, opens the tracker's page instead.
+ */
+export function useOpenIssueReference(
+  threadRef: ScopedThreadRef | undefined,
+  projectId: ProjectId | undefined,
+) {
+  const m = useMessages();
+  const openLink = useOpenLink(threadRef);
+  return (event: MouseEvent<HTMLElement>, record: IssueContextRecord) => {
+    if (event.button > 1) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const external =
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1;
+    if (
+      !external &&
+      threadRef !== undefined &&
+      projectId !== undefined &&
+      // Read at click time: a chip in history must not re-render for every machine's config change.
+      appAtomRegistry.get(environmentServerConfigsAtom).get(threadRef.environmentId)?.environment
+        .capabilities.issues === true
+    ) {
+      useRightPanelStore.getState().openIssue(rightPanelHostRef(threadRef), {
+        projectId,
+        tracker: record.tracker,
+        host: record.host,
+        scope: record.scope,
+        key: record.key,
+        url: record.url,
+      });
+      return;
+    }
+    void openLink(record.url, { event, threadRef }).catch((error: unknown) => {
+      console.error(error);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Unable to open issue link")),
+          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+        }),
+      );
+    });
   };
 }

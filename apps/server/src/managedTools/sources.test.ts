@@ -19,7 +19,7 @@ import * as ServerConfig from "../config.ts";
 import type { ProviderCompatibilityPolicy } from "../provider/providerCompatibility.ts";
 import { MANAGED_PROVIDER_EXECUTABLES } from "./managedExecutable.ts";
 import * as ManagedToolStore from "./ManagedToolStore.ts";
-import { antigravitySource, CEILING_PIN } from "./sources/antigravity.ts";
+import { antigravitySource } from "./sources/antigravity.ts";
 import { claudeCodeSource } from "./sources/claudeCode.ts";
 import { codexSource } from "./sources/codex.ts";
 import {
@@ -189,7 +189,7 @@ async function publisher(): Promise<Publisher> {
 
 const json = (value: unknown) => JSON.stringify(value);
 
-function publishClaude(p: Publisher, versions: ReadonlyArray<string>) {
+function publishClaude(p: Publisher, versions: ReadonlyArray<string>, latest = versions.at(-1)) {
   const npm = p.endpoints.npm;
   const entries: Record<string, unknown> = {};
   for (const version of versions) {
@@ -233,7 +233,7 @@ function publishClaude(p: Publisher, versions: ReadonlyArray<string>) {
   }
   p.serve(
     "/npm/@anthropic-ai/claude-code",
-    json({ name: "@anthropic-ai/claude-code", versions: entries }),
+    json({ name: "@anthropic-ai/claude-code", "dist-tags": { latest }, versions: entries }),
   );
 }
 
@@ -254,11 +254,11 @@ function codexArchive(version: string, target: string, withRg = true) {
   ]);
 }
 
-function publishCodex(p: Publisher, latest: string, version: string, override?: Buffer) {
+function publishCodex(p: Publisher, version: string, override?: Buffer) {
   p.serve(
     "/github-api/repos/openai/codex/releases/latest",
     json({
-      tag_name: `rust-v${latest}`,
+      tag_name: `rust-v${version}`,
       draft: false,
       prerelease: false,
     }),
@@ -406,57 +406,95 @@ function publishOpenCode(p: Publisher, versions: ReadonlyArray<string>) {
       p.serve(new URL(tarball).pathname, archive);
       p.serve(`/npm/${name}/${version}`, json(metadata));
     }
-    p.serve(`/npm/${name}`, json({ name, versions: entries }));
+    p.serve(
+      `/npm/${name}`,
+      json({ name, "dist-tags": { latest: versions.at(-1) }, versions: entries }),
+    );
   }
 }
 
 describe("tool compatibility", () => {
-  it("caps every tool at the qualified ceiling and honours upstream withdrawals", () => {
+  it("withholds only what either table rates broken or unsupported", () => {
     const compatibility = BUNDLED_TOOL_COMPATIBILITY;
-    expect(compatibility.ceiling("codex")).toBe("0.177.3");
-    expect(compatibility.ceiling("claude-code")).toBe("2.1.346");
-    expect(compatibility.ceiling("antigravity")).toBe("1.5.29");
-    expect(compatibility.ceiling("gh")).toBe("2.107.0");
-    expect(compatibility.ceiling("glab")).toBe("1.138.0");
-    expect(compatibility.ceiling("opencode")).toBe("2.5.1");
-    expect(compatibility.offerable("codex", "0.177.3")).toBe(true);
-    expect(compatibility.offerable("codex", "0.177.4")).toBe(false);
-    // Upstream rates this Codex broken, below the fork's own range.
+    // Nothing caps a tool at a version the fork has qualified.
+    expect(compatibility.offerable("codex", "0.179.0")).toBe(true);
+    expect(compatibility.offerable("claude-code", "2.1.353")).toBe(true);
+    expect(compatibility.offerable("gh", "2.108.0")).toBe(true);
+    expect(compatibility.offerable("glab", "1.140.0")).toBe(true);
+    expect(compatibility.offerable("opencode", "2.6.6")).toBe(true);
+    // Upstream rates no 2.x Antigravity (`unknown`) and this Claude Code only `graceful`; as
+    // upstream's own updater does, neither is withheld.
+    expect(compatibility.offerable("antigravity", "2.0.0")).toBe(true);
+    expect(compatibility.offerable("claude-code", "2.1.200")).toBe(true);
+    // Upstream rates these broken or unsupported.
     expect(compatibility.offerable("codex", "0.140.0")).toBe(false);
-    // Upstream rates this Claude Code only `graceful`.
-    expect(compatibility.offerable("claude-code", "2.1.200")).toBe(false);
-    expect(compatibility.offerable("gh", "2.0.0")).toBe(true);
-    expect(compatibility.offerable("opencode", "2.5.1")).toBe(true);
-    expect(compatibility.offerable("opencode", "2.0.18")).toBe(true);
-    // Below the manifest floor, and the 1.x generation the fork does not drive.
+    expect(compatibility.offerable("codex", "0.150.0")).toBe(false);
+    expect(compatibility.offerable("antigravity", "1.5.0")).toBe(false);
+    // The fork's floor: early 2.x, and the 1.x generation upstream still rates `graceful`.
     expect(compatibility.offerable("opencode", "2.0.17")).toBe(false);
     expect(compatibility.offerable("opencode", "1.14.19")).toBe(false);
-    expect(compatibility.offerable("opencode", "2.5.2")).toBe(false);
+    // A prerelease rates `unknown` but is never offered.
+    expect(compatibility.offerable("codex", "0.180.0-alpha.1")).toBe(false);
+    expect(compatibility.pinnedVersion("cafe")).toBe("0.14.0");
+    expect(compatibility.pinnedVersion("codex")).toBe(null);
   });
 });
 
 // The installed fixtures are POSIX shell executables.
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool sources", () => {
-  it.live("each source resolves a plan for both shipped systems and refuses other hosts", () =>
+  it("offers each tool on the systems its publisher builds for", () => {
+    const everywhere = [
+      "darwin-arm64",
+      "darwin-x64",
+      "linux-arm64",
+      "linux-x64",
+      "win32-arm64",
+      "win32-x64",
+    ];
+    const missing: Partial<Record<string, ReadonlyArray<string>>> = {
+      cafe: ["win32-arm64", "win32-x64"],
+      origin: ["win32-arm64"],
+    };
+    for (const source of [
+      claudeCodeSource,
+      codexSource,
+      ghSource,
+      glabSource,
+      antigravitySource,
+      opencodeSource,
+      ...profileCliSources,
+    ]) {
+      const supported = (["darwin", "linux", "win32", "freebsd"] as const).flatMap((platform) =>
+        ["arm64", "x64", "ia32"]
+          .filter((arch) => source.supports({ platform, arch }))
+          .map((arch) => `${platform}-${arch}`),
+      );
+      expect(supported.toSorted()).toEqual(
+        everywhere.filter((system) => !missing[source.tool]?.includes(system)),
+      );
+    }
+  });
+
+  it.live("each source resolves a plan for its host and refuses one nobody builds for", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      publishClaude(p, ["2.1.345", "2.1.346"]);
-      publishCodex(p, "0.177.3", "0.177.3");
-      publishGh(p, "2.107.0");
-      publishGlab(p, ["1.137.0", "1.138.0"]);
-      publishAntigravity(p, "1.5.29");
-      publishOpenCode(p, ["2.4.5", "2.5.1", "2.6.0"]);
+      publishClaude(p, ["2.1.346", "2.1.353"]);
+      publishCodex(p, "0.179.0");
+      publishGh(p, "2.108.0");
+      publishGlab(p, ["1.138.0", "1.140.0"]);
+      publishAntigravity(p, "1.6.1");
+      publishOpenCode(p, ["2.5.1", "2.6.6"]);
       publishProfileClis(p);
       const expected = {
         origin: "2026.12.10",
         cafe: "0.14.0",
         gt: "2.1.0",
-        "claude-code": "2.1.346",
-        codex: "0.177.3",
-        gh: "2.107.0",
-        glab: "1.138.0",
-        antigravity: "1.5.29",
-        opencode: "2.5.1",
+        "claude-code": "2.1.353",
+        codex: "0.179.0",
+        gh: "2.108.0",
+        glab: "1.140.0",
+        antigravity: "1.6.1",
+        opencode: "2.6.6",
       } as const;
       for (const source of [
         claudeCodeSource,
@@ -473,25 +511,24 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
           expect(release?.plan.offerId).toBe(release?.offer.id);
           expect(release?.plan.tool).toBe(source.tool);
         }
-        expect(source.supports({ platform: "win32", arch: "x64" })).toBe(false);
         expect(
-          yield* Effect.flip(source.check(p.context({ platform: "linux", arch: "arm64" }))),
+          yield* Effect.flip(source.check(p.context({ platform: "freebsd", arch: "x64" }))),
         ).toMatchObject({ reason: "unsupported_platform" });
       }
       const mac = yield* ghSource.check(p.context(MAC));
       expect(mac?.plan.payload).toStrictEqual({
         _tag: "Archive",
         format: "zip",
-        top: "gh_2.107.0_macOS_arm64",
+        top: "gh_2.108.0_macOS_arm64",
       });
       const claude = yield* claudeCodeSource.check(p.context(LINUX));
       expect(claude?.plan.url).toBe(
-        `${p.endpoints.npm}/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.346.tgz`,
+        `${p.endpoints.npm}/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.353.tgz`,
       );
       expect(claude?.plan.digest.algorithm).toBe("sha512");
       const opencode = yield* opencodeSource.check(p.context(MAC));
       expect(opencode?.plan.url).toBe(
-        `${p.endpoints.npm}/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.5.1.tgz`,
+        `${p.endpoints.npm}/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.6.6.tgz`,
       );
       expect(opencode?.plan.digest.algorithm).toBe("sha512");
       expect([...p.requested].some((path) => /^\/npm\/@opencode\/cli(?:\/|$)/u.test(path))).toBe(
@@ -502,68 +539,21 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
     }),
   );
 
-  it.live("a GitHub source above the ceiling offers the ceiling's own release", () =>
+  it.live("an npm build above the `latest` dist-tag is not offered", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      publishCodex(p, "0.200.0", "0.177.3");
-      const release = yield* codexSource.check(p.context(LINUX));
-      expect(release?.offer.version).toBe("0.177.3");
-      expect(release?.plan.url).toContain("/rust-v0.177.3/");
-      expect([...p.requested].some((path) => path.includes("rust-v0.200.0"))).toBe(false);
+      // Claude Code publishes its `next` channel as plain versions above `latest`.
+      publishClaude(p, ["2.1.353", "2.1.354"], "2.1.353");
+      const release = yield* claudeCodeSource.check(p.context(LINUX));
+      expect(release?.offer.version).toBe("2.1.353");
     }),
   );
 
-  it.live("Antigravity offers its pinned ceiling build while the manifest is ahead", () =>
-    Effect.gen(function* () {
-      const p = yield* Effect.promise(publisher);
-      publishAntigravity(p, "1.5.30");
-      for (const [host, target] of [
-        [LINUX, "linux-x64"],
-        [MAC, "darwin-arm64"],
-      ] as const) {
-        const pinned = (yield* antigravitySource.check(p.context(host)))!;
-        expect(pinned.offer.version).toBe("1.5.29");
-        expect(pinned.plan.url).toBe(
-          `${p.endpoints.antigravityPayloads}${CEILING_PIN.payloads[target].path}`,
-        );
-        expect(pinned.plan.digest.algorithm).toBe("sha512");
-        expect(Buffer.from(pinned.plan.digest.value).toString("hex")).toBe(
-          CEILING_PIN.payloads[target].sha512,
-        );
-      }
-
-      // At or below the ceiling, the manifest's own build is the offer.
-      for (const version of ["1.5.29", "1.5.28"]) {
-        publishAntigravity(p, version);
-        const release = (yield* antigravitySource.check(p.context(LINUX)))!;
-        expect(release.offer.version).toBe(version);
-        expect(release.plan.url).toBe(
-          `${p.endpoints.antigravityPayloads}${version}-1234/linux-x64/cli_linux_x64.tar.gz`,
-        );
-      }
-
-      // A pin left behind when the ceiling moved is not offered.
-      publishAntigravity(p, "1.5.30");
-      const lowered = makeToolCompatibility(
-        [
-          ...TOOL_COMPATIBILITY.filter((policy) => policy.driver !== "antigravity"),
-          {
-            driver: "antigravity",
-            noliRange: ">=0.0.0",
-            ranges: [{ range: "<=1.5.28", status: "supported" }],
-          },
-        ],
-        undefined,
-      );
-      expect(yield* antigravitySource.check(p.context(LINUX, lowered))).toBe(null);
-    }),
-  );
-
-  it.live("a withdrawn version is skipped for the newest one still supported", () =>
+  it.live("a withdrawn version is skipped for the newest one still offerable", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
       publishClaude(p, ["2.1.344", "2.1.345", "2.1.346"]);
-      publishGlab(p, ["1.138.0"]);
+      publishGlab(p, ["1.137.0", "1.138.0"]);
       const withdrawn: ReadonlyArray<ProviderCompatibilityPolicy> = [
         {
           driver: "claudeAgent",
@@ -584,22 +574,21 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
           {
             driver: "glab",
             noliRange: ">=0.0.0",
-            ranges: [
-              { range: "=1.138.0", status: "broken" },
-              { range: "<=1.138.0", status: "supported" },
-            ],
+            ranges: [{ range: "=1.138.0", status: "broken" }],
           },
         ],
         undefined,
       );
-      expect(yield* glabSource.check(p.context(LINUX, glabWithdrawn))).toBe(null);
+      // glab lists its recent releases, so it falls back as npm does.
+      const glab = yield* glabSource.check(p.context(LINUX, glabWithdrawn));
+      expect(glab?.offer.version).toBe("1.137.0");
     }),
   );
 
   it.live("installs resolved plans: a rootless Codex package and the macOS gh zip", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      publishCodex(p, "0.177.3", "0.177.3");
+      publishCodex(p, "0.177.3");
       publishGh(p, "2.107.0");
       const baseDir = yield* Effect.promise(() =>
         NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-sources-")),
@@ -676,7 +665,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
   it.live("a payload that does not match its published digest installs nothing", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      publishCodex(p, "0.177.3", "0.177.3", codexArchive("0.177.3", "tampered"));
+      publishCodex(p, "0.177.3", codexArchive("0.177.3", "tampered"));
       const baseDir = yield* Effect.promise(() =>
         NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-sources-")),
       );

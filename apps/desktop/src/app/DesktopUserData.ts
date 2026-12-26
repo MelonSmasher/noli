@@ -4,8 +4,15 @@ import * as Path from "effect/Path";
 
 export const resolveUserDataPath = (
   path: Path.Path,
-  input: { readonly appDataDirectory: string; readonly isDevelopment: boolean },
-) => path.join(input.appDataDirectory, input.isDevelopment ? "noli-dev" : "noli-v2");
+  input: {
+    readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride?: string | undefined;
+    readonly isDevelopment: boolean;
+  },
+) =>
+  input.isDevelopment && input.userDataDirectoryOverride !== undefined
+    ? path.resolve(input.userDataDirectoryOverride)
+    : path.join(input.appDataDirectory, input.isDevelopment ? "noli-dev" : "noli-v2");
 
 const GPU_CACHE_DIRECTORIES = [
   "GPUCache",

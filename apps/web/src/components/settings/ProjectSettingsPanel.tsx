@@ -1,9 +1,17 @@
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
-import { m as resolveMessage } from "../../i18n/messages";
+
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { AuthOrchestrationOperateScope } from "@noli/contracts";
-import { useEnvironmentsWithScope } from "../../state/session";
+import {
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  type DockerProjectRemovalPreview,
+  type DockerProjectVolumesRemoval,
+} from "@noli/contracts";
+import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { dockerProjectRemovalPrompt } from "../../dockerDeletionPrompt";
+import { dockerEnvironment } from "../../state/docker";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { mapAtomCommandResult, settlePromise } from "@noli/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
 import { planProjectRemoval } from "@noli/client-runtime/state/projects";
@@ -34,7 +42,7 @@ import {
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
+import { readThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -66,6 +74,9 @@ import {
 } from "./ProjectSettingsPanel.logic";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentShell } from "../../state/shell";
+import { shellSnapshotSequence } from "@noli/client-runtime/state/shell";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TooltipPath } from "../ui/tooltip";
@@ -114,7 +125,7 @@ function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember 
               title: gt`Could not save grouping rule`,
               description:
                 error instanceof Error
-                  ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+                  ? (thrownErrorMessage(error, m) ?? error.message)
                   : gt`An error occurred.`,
             }),
           );
@@ -272,6 +283,7 @@ function ProjectDetail({
   allMembers: ReadonlyArray<SidebarProjectGroupMember>;
   hasOtherMembers: boolean;
 }) {
+  const resolveMessage = useMessages();
   const gt = useGT();
   const navigate = useNavigate({ from: "/settings" });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -287,8 +299,10 @@ function ProjectDetail({
     group.memberProjects.find(
       (member) => environmentById.get(member.environmentId)?.serverConfig != null,
     ) ?? group.memberProjects[0]!;
-  const threads = useThreadShells();
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
+    reportFailure: false,
+  });
+  const previewDockerRemoval = useAtomCommand(dockerEnvironment.previewProjectRemoval, {
     reportFailure: false,
   });
   const projectNameEditedRef = useRef(false);
@@ -359,26 +373,87 @@ function ProjectDetail({
     group.memberProjects.some((member) => member.title !== SCRATCH_PROJECT_TITLE);
 
   const removeMembers = async (members: ReadonlyArray<SidebarProjectGroupMember>) => {
-    if (checkProjectAccess(members, gt`Failed to remove project`)) return;
+    if (checkProjectAccess(members, gt`Failed to remove project`, resolveMessage)) return;
     const api = readLocalApi();
     if (!api) return;
 
-    const { projectThreads, isWholeGroup, confirmationMessage } = planProjectRemoval(
-      {
-        members,
-        groupMemberCount: group.memberProjects.length,
-        hasOtherMembers,
-        displayName: group.displayName,
-        threads,
-        unloadedThreadCount: readUnloadedThreadCount(members, threads),
-      },
-      resolveMessage,
+    const threads = readThreadShells();
+    const { projectThreads, isWholeGroup, confirmationMessage, confirmedThreads } =
+      planProjectRemoval(
+        {
+          members,
+          groupMemberCount: group.memberProjects.length,
+          hasOtherMembers,
+          displayName: group.displayName,
+          threads,
+          unloadedThreadCount: readUnloadedThreadCount(members, threads),
+          snapshotSequence: (environmentId) =>
+            shellSnapshotSequence(
+              appAtomRegistry.get(environmentShell.stateValueAtom(environmentId)),
+            ),
+        },
+        resolveMessage,
+      );
+    // Its threads' and its own Docker resources go with it; volumes only when asked.
+    const dockerPreviews = new Map<SidebarProjectGroupMember, DockerProjectRemovalPreview>();
+    for (const member of members) {
+      if (
+        environmentById.get(member.environmentId)?.serverConfig?.environment.capabilities.docker !==
+        true
+      ) {
+        continue;
+      }
+      const preview = await previewDockerRemoval({
+        environmentId: member.environmentId,
+        input: { projectId: member.id },
+      });
+      if (preview._tag === "Success") dockerPreviews.set(member, preview.value);
+    }
+    const dockerPrompts = [...dockerPreviews].map(
+      ([member, preview]) =>
+        [
+          member,
+          dockerProjectRemovalPrompt({ preview, projectTitle: member.title }, resolveMessage),
+        ] as const,
+    );
+    const dockerNotes = dockerPrompts.flatMap(([, prompt]) =>
+      prompt.note === null ? [] : [prompt.note],
     );
     const confirmed = await settlePromise(() =>
-      api.dialogs.confirm(confirmationMessage, { variant: "destructive" }),
+      api.dialogs.confirm(
+        dockerNotes.length === 0
+          ? confirmationMessage
+          : [confirmationMessage, "", ...dockerNotes].join("\n"),
+        { variant: "destructive" },
+      ),
     );
     if (confirmed._tag === "Failure" || !confirmed.value) return;
-    if (checkProjectAccess(members, gt`Failed to remove project`)) return;
+    if (checkProjectAccess(members, gt`Failed to remove project`, resolveMessage)) return;
+    // Only the volumes the preview listed, on the engine it read: never one made or reached later.
+    const removeDockerVolumes = new Map<SidebarProjectGroupMember, DockerProjectVolumesRemoval>();
+    for (const dockerPrompt of dockerPrompts) {
+      const [member, { volumes }] = dockerPrompt;
+      if (
+        volumes === null ||
+        !readEnvironmentScope(member.environmentId, AuthTerminalOperateScope)
+      ) {
+        continue;
+      }
+      const answer = await settlePromise(() =>
+        api.dialogs.confirm(volumes.message, {
+          variant: "destructive",
+          confirmLabel: volumes.confirmLabel,
+          cancelLabel: volumes.cancelLabel,
+        }),
+      );
+      const preview = dockerPreviews.get(member);
+      if (answer._tag === "Success" && answer.value && preview !== undefined) {
+        removeDockerVolumes.set(member, {
+          engineId: preview.engineId,
+          volumes: preview.volumes.map(({ name, createdAtMs }) => ({ name, createdAtMs })),
+        });
+      }
+    }
 
     const draftStore = useComposerDraftStore.getState();
     const remainingMember = allMembers.find(
@@ -389,7 +464,8 @@ function ProjectDetail({
         ),
     );
     for (const member of members) {
-      if (checkProjectAccess([member], gt`Failed to remove project`)) return;
+      if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage)) return;
+      const dockerVolumes = removeDockerVolumes.get(member);
       const memberThreads = projectThreads.filter(
         (thread) => thread.environmentId === member.environmentId && thread.projectId === member.id,
       );
@@ -399,12 +475,18 @@ function ProjectDetail({
           input: {
             projectId: member.id,
             force: true,
+            ...confirmedThreads(member),
+            ...(dockerVolumes === undefined ? {} : { dockerVolumes }),
           },
         }),
         () => undefined,
       );
       if (result._tag === "Failure") {
-        reportProjectFailure(gt`Failed to remove "${{ title: member.title }}"`, result);
+        reportProjectFailure(
+          gt`Failed to remove "${{ title: member.title }}"`,
+          result,
+          resolveMessage,
+        );
         return;
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
@@ -583,6 +665,7 @@ function ProjectDetail({
                 key={`${group.projectKey}:${group.displayName}`}
                 size="sm"
                 className="w-full sm:w-64"
+                dir="auto"
                 aria-label={gt`Project name`}
                 disabled={!canEditGroup}
                 defaultValue={group.displayName}

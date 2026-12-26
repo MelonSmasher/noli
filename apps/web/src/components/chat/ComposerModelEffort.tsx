@@ -3,11 +3,16 @@ import {
   getDescriptorStringValue,
   isReasoningControl,
   selectableProviderOptionChoices,
+  serviceTierSpeed,
 } from "@noli/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@noli/contracts";
+import {
+  AUTO_EFFORT_CHOICE_ID,
+  type ProviderOptionDescriptor,
+  type RuntimeMode,
+} from "@noli/contracts";
 import type { EffortDisplay } from "@noli/contracts/settings";
-import { getProviderOptionCurrentLabel } from "@noli/shared/model";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { DEFAULT_VARIANT_CHOICE_ID, getProviderOptionCurrentLabel } from "@noli/shared/model";
+import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -17,7 +22,7 @@ import {
 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import {
   Menu,
@@ -31,9 +36,9 @@ import { Switch } from "../ui/switch";
 import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
-import type { EffortRank } from "~/brand/effort";
+import { type EffortRank, effortRankForName } from "@noli/shared/brand/effort";
 import { EffortMeter } from "../motion/EffortMeter";
-import { EffortGlyph, FastBolt } from "./EffortGlyph";
+import { AutoEffortGlyph, EffortGlyph, FastBolt } from "./EffortGlyph";
 import { resolveEffortGlyph } from "./runEffort";
 import { PlanningTriggerContext } from "./ComposerPlanningModel";
 import { DockedPickerContext } from "./ProviderModelPicker";
@@ -88,16 +93,27 @@ function columnControls(
   return { effort, others: controls.filter((control) => control !== effort) };
 }
 
+const NO_LEVEL_CHOICES = new Set(["default", DEFAULT_VARIANT_CHOICE_ID]);
+
+/** A level's effort rank on any scale; Default leaves it empty. Undefined for a name off the table. */
+function composerEffortRank(descriptor: SelectDescriptor, level: string | null) {
+  if (level === null) return undefined;
+  return (
+    resolveEffortGlyph(descriptor, level)?.rank ??
+    (NO_LEVEL_CHOICES.has(level) ? 0 : effortRankForName(level))
+  );
+}
+
 /**
- * What the model trigger shows after the model name: the effort word (or bars, per the
- * Appearance setting), a bolt for Fast, a workflow icon for Ultracode, and other traits such as a
- * context window.
+ * What the model trigger shows after the model name: a wand for Auto effort, else the effort meter
+ * (or the level's name, per the Appearance setting), a bolt for Fast, a workflow icon for
+ * Ultracode, and other traits such as a context window.
  */
 export function describeComposerEffort(
   traits: TraitsSelectionInput | null,
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): { suffix: ReactNode; detail: string | null } {
   if (!traits) return { suffix: null, detail: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
@@ -122,19 +138,19 @@ export function describeComposerEffort(
     columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
       ?.descriptor ?? null;
   const ultrathink = visibility.ultrathinkPromptControlled && reasoning === primary;
-  const glyph =
-    reasoning?.type === "select"
-      ? resolveEffortGlyph(
-          reasoning,
-          ultrathink
-            ? "ultrathink"
-            : getDescriptorStringValue(reasoning, modelSelection, traits.reportedModelSelection),
-        )
-      : null;
-  // Workflow levels such as Ultracode always show their name; the setting names every level.
-  const word = glyph
-    ? (glyph.special ?? (effortDisplay === "label" ? glyph.label : null))
-    : !reasoning
+  const level =
+    reasoning?.type !== "select"
+      ? null
+      : ultrathink
+        ? "ultrathink"
+        : getDescriptorStringValue(reasoning, modelSelection, traits.reportedModelSelection);
+  const auto = level === AUTO_EFFORT_CHOICE_ID;
+  const rank =
+    reasoning?.type === "select" && !auto && effortDisplay === "icon"
+      ? composerEffortRank(reasoning, level)
+      : undefined;
+  const word =
+    !reasoning || auto || rank !== undefined
       ? null
       : reasoning.type === "boolean"
         ? reasoning.currentValue === true
@@ -147,7 +163,6 @@ export function describeComposerEffort(
               modelSelection,
               traits.reportedModelSelection,
             ) ?? (reasoning.id === "thinking" ? reasoning.label : null));
-  const fast = display.speedLabel === "Fast" || display.speedLabel === "Ultrafast";
   // Agent options such as modes live in the picker; the trigger adds only the context window.
   const contextWindow =
     visibility.contextWindowDescriptor &&
@@ -156,7 +171,12 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
-  if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
+  const effortGlyph = auto ? (
+    <AutoEffortGlyph size={size} />
+  ) : rank !== undefined ? (
+    <EffortGlyph rank={rank} size={size} />
+  ) : null;
+  if (!word && !effortGlyph && !display.speedIcon && !display.ultracode && !contextWindow)
     return { suffix: null, detail: display.label };
   return {
     detail: display.label,
@@ -172,10 +192,10 @@ export function describeComposerEffort(
           <span data-composer-control-label className="max-w-24 truncate">
             {word}
           </span>
-        ) : glyph ? (
-          <EffortGlyph rank={glyph.rank} size={size} />
-        ) : null}
-        {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
+        ) : (
+          effortGlyph
+        )}
+        {display.speedIcon ? <FastBolt ultra={display.speedIcon === "ultrafast"} /> : null}
         {display.ultracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
@@ -209,6 +229,8 @@ function ColumnRow(props: {
   disabled?: boolean;
   /** The level's rank, drawn as a stepped braille meter. */
   effortRank?: EffortRank | null;
+  /** Auto effort: a wand stands where a level's meter does. */
+  auto?: boolean;
   onPick: () => void;
 }) {
   const gt = useGT();
@@ -228,7 +250,11 @@ function ColumnRow(props: {
   const content = (
     <>
       <span className="min-w-0 flex-1 truncate">{props.label}</span>
-      {props.effortRank != null ? <EffortMeter rank={props.effortRank} /> : null}
+      {props.auto ? (
+        <AutoEffortGlyph size="xs" />
+      ) : props.effortRank != null ? (
+        <EffortMeter rank={props.effortRank} />
+      ) : null}
       {props.selected ? (
         <>
           {props.isDefault ? (
@@ -273,7 +299,7 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   const rows = Array.from(
     event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-effort-row]:not(:disabled)"),
   );
-  const index = rows.findIndex((row) => row === document.activeElement);
+  const index = rows.findIndex((row) => row === event.currentTarget.ownerDocument.activeElement);
   const next = arrow
     ? rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))]
     : [...rows.slice(index + 1), ...rows.slice(0, index + 1)].find((row) =>
@@ -380,8 +406,10 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
           label={option.label}
           selected={option.id === value}
           tabStop={shown ? option.id === value : index === 0}
-          description={option.description}
+          // A machine on an older version still describes Auto.
+          description={option.id === AUTO_EFFORT_CHOICE_ID ? undefined : option.description}
           isDefault={option.isDefault}
+          auto={option.id === AUTO_EFFORT_CHOICE_ID}
           disabled={locked}
           effortRank={resolveEffortGlyph(control.descriptor, option.id)?.rank ?? null}
           onPick={() => traits.changeSelect(control.descriptor, option.id)}
@@ -581,9 +609,11 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
                 ? gt({ context: "heading for model options" })`Options`
                 : gt({ context: "heading for reasoning effort levels" })`Effort`)}
           </span>
-          <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
-            {picker.modelLabel}
-          </span>
+          {visibility?.modelIsUnavailable ? null : (
+            <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
+              {picker.modelLabel}
+            </span>
+          )}
         </div>
       </div>
       {/* pt-2.5 puts the first level on the same line as the first model. */}
@@ -604,12 +634,11 @@ const FOOTER_SEGMENT =
 function SpeedSegment(props: {
   checked: boolean;
   label: string;
-  /** The untranslated speed name that picks the bolt, when `label` is translated. */
-  speed?: string;
+  speed: "fast" | "ultrafast" | null;
   description?: string | undefined;
   onPick: () => void;
 }) {
-  const speed = props.speed ?? props.label;
+  const { speed } = props;
   const buttonProps = {
     type: "button",
     role: "radio",
@@ -620,9 +649,7 @@ function SpeedSegment(props: {
   } as const;
   const content = (
     <>
-      {speed === "Fast" || speed === "Ultrafast" ? (
-        <FastBolt ultra={speed === "Ultrafast"} />
-      ) : null}
+      {speed ? <FastBolt ultra={speed === "ultrafast"} /> : null}
       {props.label}
     </>
   );
@@ -653,6 +680,7 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
             <SpeedSegment
               key={option.id}
               checked={option.id === traits.selectValue(speedSelect)}
+              speed={serviceTierSpeed(option)}
               label={option.label}
               description={option.description}
               onPick={() => traits.changeSelect(speedSelect, option.id)}
@@ -663,7 +691,7 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
               <SpeedSegment
                 key={String(value)}
                 checked={(fastToggle.currentValue === true) === value}
-                speed={value ? "Fast" : "Standard"}
+                speed={value ? "fast" : null}
                 label={
                   value
                     ? gt({ context: "response speed" })`Fast`

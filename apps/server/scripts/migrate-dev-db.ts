@@ -19,7 +19,7 @@ import { Command, Flag } from "effect/cli";
 
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import { rebuildMessageSearch } from "../src/orchestration-v2/messageSearchIndex.ts";
-import { runMigrations } from "../src/persistence/Migrations.ts";
+import { runMigrations } from "../src/persistence/NoliMigrations.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 
@@ -224,6 +224,13 @@ const CLEARED_TABLES: ReadonlyArray<string> = [
   "auth_sessions",
   "auth_pairing_links",
   "peer_environment_links",
+  // This machine's Docker engine is shared: a copy that kept these rows would stop and remove the
+  // containers, volumes and images the source still owns.
+  "docker_resources",
+  "docker_access",
+  "docker_helpers",
+  // Turns waiting for the source's fleet ledger, not this one's.
+  "usage_settlement_queue",
 ];
 
 const PROVIDER_SESSIONS_TABLE = "orchestration_v2_projection_provider_sessions";

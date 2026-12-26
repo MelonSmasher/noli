@@ -11,10 +11,10 @@ import type {
   ThreadId,
 } from "@noli/contracts";
 import { collectComposerContextReferences } from "@noli/shared/composerContextReferences";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readThreadShell } from "~/state/entities";
 import { environmentPresentations } from "~/state/presentation";
@@ -36,11 +36,11 @@ function readReferencesThreads(environmentId: EnvironmentId): boolean {
   return servesThreadReferences(readPresentation(environmentId));
 }
 
-function machineLabel(environmentId: EnvironmentId) {
+function machineLabel(environmentId: EnvironmentId, m: MessageResolver) {
   return readPresentation(environmentId)?.entry.target.label ?? m(msg("the other machine"));
 }
 
-function failureText(reason: ThreadReferenceFailure) {
+function failureText(reason: ThreadReferenceFailure, m: MessageResolver) {
   switch (reason) {
     case "denied":
       return m(msg("That machine refused access to this thread."));
@@ -53,6 +53,18 @@ function failureText(reason: ThreadReferenceFailure) {
     case "cancelled":
       return m(msg("The conversation changed before access was granted."));
   }
+}
+
+interface Warning {
+  readonly title: string;
+  readonly description?: string;
+}
+
+/** Shows a warning toast once its text is loaded, and returns that text. */
+async function warn(describe: (m: MessageResolver) => Warning): Promise<Warning> {
+  const warning = describe(await getMessages());
+  toastManager.add(stackedThreadToast({ type: "warning", ...warning }));
+  return warning;
 }
 
 async function call<W, A, E>(command: AtomCommand<W, A, E>, input: W): Promise<A> {
@@ -120,26 +132,23 @@ export function checkThreadReferences(input: {
     (source) => !destinationReferences || !readReferencesThreads(source.environmentId),
   );
   if (blocked !== undefined) {
-    const machine = machineLabel(destinationReferences ? blocked.environmentId : environmentId);
-    toastManager.add(
-      stackedThreadToast({
-        type: "warning",
-        title: m(msg`Update ${{ machine }} to reference its threads`),
-      }),
-    );
+    void warn((m) => {
+      const machine = machineLabel(
+        destinationReferences ? blocked.environmentId : environmentId,
+        m,
+      );
+      return { title: m(msg`Update ${{ machine }} to reference its threads`) };
+    });
     return null;
   }
   const first = found.threads[0];
   if (first !== undefined && !input.singleThread) {
-    toastManager.add(
-      stackedThreadToast({
-        type: "warning",
-        title: m(
-          msg`Couldn't authorize ${{ title: first.title }} on ${{ machine: machineLabel(first.environmentId) }}`,
-        ),
-        description: m(msg("Send it to one model to reference threads on other machines.")),
-      }),
-    );
+    void warn((m) => ({
+      title: m(
+        msg`Couldn't authorize ${{ title: first.title }} on ${{ machine: machineLabel(first.environmentId, m) }}`,
+      ),
+      description: m(msg("Send it to one model to reference threads on other machines.")),
+    }));
     return null;
   }
   // A quote is readable as text without a grant, so a machine that cannot issue one keeps it.
@@ -162,16 +171,12 @@ export function checkThreadReferences(input: {
         },
       });
       if (outcome.ok) return withThreadReferences(records, outcome.grants);
-      const title = m(
-        msg`Couldn't authorize ${{ title: outcome.source.title }} on ${{ machine: machineLabel(outcome.source.environmentId) }}`,
-      );
-      toastManager.add(
-        stackedThreadToast({
-          type: "warning",
-          title,
-          description: failureText(outcome.reason),
-        }),
-      );
+      const { title } = await warn((m) => ({
+        title: m(
+          msg`Couldn't authorize ${{ title: outcome.source.title }} on ${{ machine: machineLabel(outcome.source.environmentId, m) }}`,
+        ),
+        description: failureText(outcome.reason, m),
+      }));
       throw new Error(title);
     },
   };

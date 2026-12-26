@@ -28,7 +28,7 @@ import {
 import {
   connectionStatusText,
   presentConnectionState,
-  presentUnsupportedEntry,
+  presentPausedEntry,
 } from "./presentation.ts";
 
 const descriptor = (orchestrationProtocolVersion?: number): ExecutionEnvironmentDescriptor => ({
@@ -103,7 +103,7 @@ describe("orchestration protocol compatibility", () => {
     });
     expect(decoded.versionSkew).toBeUndefined();
 
-    const connection = presentUnsupportedEntry({
+    const connection = presentPausedEntry({
       target: new PrimaryConnectionTarget({
         environmentId: EnvironmentId.make("environment-remote"),
         label: "Build Mac",
@@ -153,7 +153,7 @@ describe("a paired server's Mesh version refusal", () => {
   };
 
   it("pauses the server with the same version skew as a descriptor mismatch", () => {
-    const serverBehind = presentUnsupportedEntry(
+    const serverBehind = presentPausedEntry(
       connectionRegistrationCatalogEntry(registration("server_update_required")),
     );
     expect(serverBehind).toEqual({
@@ -164,7 +164,7 @@ describe("a paired server's Mesh version refusal", () => {
       versionSkew: { behind: "server", serverLabel: "Build Mac", serverVersion: "9.0.0" },
     });
 
-    const clientBehind = presentUnsupportedEntry(
+    const clientBehind = presentPausedEntry(
       connectionRegistrationCatalogEntry(registration("client_update_required")),
     );
     expect(clientBehind?.versionSkew).toEqual({
@@ -175,5 +175,22 @@ describe("a paired server's Mesh version refusal", () => {
     expect(clientBehind?.error).toBe(
       "This app is older than Build Mac. Update this app to connect.",
     );
+  });
+
+  it("reads a suspended server as offline, unless a version skew also pauses it", () => {
+    const skewed = connectionRegistrationCatalogEntry(registration("server_update_required"));
+    const { unsupportedReason: _reason, versionSkew: _skew, ...compatible } = skewed;
+    expect(presentPausedEntry(compatible)).toBeNull();
+    expect(presentPausedEntry({ ...compatible, suspended: true })).toEqual({
+      phase: "offline",
+      error: null,
+      traceId: null,
+    });
+    // Switched off reads as switched off, suspended or not.
+    expect(presentPausedEntry({ ...compatible, enabled: false, suspended: true })).toBeNull();
+    expect(presentPausedEntry({ ...skewed, suspended: true })).toMatchObject({
+      phase: "unsupported",
+      versionSkew: { behind: "server" },
+    });
   });
 });

@@ -32,6 +32,8 @@ export const SelectProviderOptionDescriptor = Schema.Struct({
    * `thought_level`. `mode` marks the agent's own session mode, which can skip approvals.
    */
   role: Schema.optional(Schema.Literals(["reasoning", "mode"])),
+  /** On an effort control: a new level keeps the prompt cache. Absent, Auto effort holds its first pick. */
+  effortChangeKeepsCache: Schema.optional(Schema.Boolean),
 });
 export type SelectProviderOptionDescriptor = typeof SelectProviderOptionDescriptor.Type;
 
@@ -157,7 +159,7 @@ export const MUSE_DEFAULT_MODEL = "default";
 
 export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
   [CODEX_DRIVER_KIND]: DEFAULT_MODEL,
-  [CLAUDE_DRIVER_KIND]: "claude-opus-5-5",
+  [CLAUDE_DRIVER_KIND]: "claude-opus-5-6",
   [LOCAL_ACP_DRIVER_KIND]: "default",
   [CURSOR_DRIVER_KIND]: "auto",
   [FX_DRIVER_KIND]: "default",

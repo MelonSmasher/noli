@@ -16,15 +16,12 @@ import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
+import { DockerApprovalActions, DockerApprovalQuestion } from "./DockerApproval";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 
 function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
-  const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
-  const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const gt = useGT();
   const messages = useMessages();
-  const [responding, setResponding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const { approval } = entry;
   return (
     <section
@@ -36,7 +33,13 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           Approval needed from <Var>{entry.title}</Var>
         </T>
       </p>
-      {approval.pushHooks ? (
+      {approval.docker ? (
+        <DockerApprovalQuestion
+          detail={approval.docker}
+          prompt={approval.detail}
+          thread={entry.thread}
+        />
+      ) : approval.pushHooks ? (
         <>
           <p className="mb-1">{messages(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
           <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
@@ -45,7 +48,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         <ApprovalText text={approval.detail || approval.requestKind} />
       )}
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
-      {approval.responseCapability !== "live" ? (
+      {approval.responseCapability === "not_resumable" ? (
         <p className="mt-2 text-warning">
           <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
         </p>
@@ -56,8 +59,36 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}
         </p>
       ) : null}
+      {approval.responseCapability === "server" ? (
+        approval.docker ? (
+          <div className="mt-2 flex flex-col gap-2">
+            <DockerApprovalActions
+              thread={entry.thread}
+              requestId={approval.requestId}
+              detail={approval.docker}
+              className="flex flex-wrap gap-2"
+            />
+          </div>
+        ) : null
+      ) : (
+        <ChildProviderApprovalActions entry={entry} />
+      )}
+    </section>
+  );
+}
+
+function ChildProviderApprovalActions({ entry }: { entry: ChildThreadApproval }) {
+  const canRespond = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
+  const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
+  const gt = useGT();
+  const [responding, setResponding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { approval } = entry;
+  return (
+    <>
       <div className="mt-2 flex flex-wrap gap-2">
         <ComposerPendingApprovalActions
+          environmentId={entry.thread.environmentId}
           requestId={approval.requestId}
           isResponding={responding}
           canRespond={approval.responseCapability === "live"}
@@ -89,7 +120,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           {error}
         </p>
       ) : null}
-    </section>
+    </>
   );
 }
 

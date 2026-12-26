@@ -1,20 +1,36 @@
-import { ZapIcon } from "lucide-react";
+import { WandIcon, ZapIcon } from "lucide-react";
 
-import type { EffortRank } from "~/brand/effort";
-import { EffortBrain } from "../motion/EffortBrain";
+import type { EffortRank } from "@noli/shared/brand/effort";
+import { EffortMeter } from "../motion/EffortMeter";
 import type { ComposerControlSize } from "./ComposerControl";
 
 const GLYPH_SIZE_SM = 16;
 const GLYPH_SIZE_XS = 14;
 
-/** The effort brain at the current level's rank. */
+/** The effort meter at the current level's rank. */
 export function EffortGlyph(props: { rank: EffortRank; size?: ComposerControlSize }) {
   return (
-    <EffortBrain
+    <EffortMeter
       rank={props.rank}
       size={props.size === "xs" ? GLYPH_SIZE_XS : GLYPH_SIZE_SM}
-      data-composer-effort-glyph
+      // The control mutes SVGs without a text colour; the meter follows its label on hover.
+      className="text-current"
       // Opts out of the control's negative icon margins, so the row's gaps stay true.
+      data-composer-control-icon
+    />
+  );
+}
+
+/** Auto effort's wand, in the same box as the meter. */
+export function AutoEffortGlyph(props: { size?: ComposerControlSize }) {
+  const size = props.size === "xs" ? GLYPH_SIZE_XS : GLYPH_SIZE_SM;
+  return (
+    <WandIcon
+      aria-hidden="true"
+      // Inline size: the composer control CSS resizes unsized SVGs.
+      style={{ width: size, height: size }}
+      className="shrink-0"
+      data-composer-effort-glyph
       data-composer-control-icon
     />
   );

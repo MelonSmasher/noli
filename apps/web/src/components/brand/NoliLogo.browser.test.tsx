@@ -87,17 +87,6 @@ it("rechecks the accent when the appearance changes", async () => {
   expect(fills(logo)).toEqual([BODY, BODY, BODY, BODY]);
 });
 
-it("turns white over stage artwork", async () => {
-  await using screen = await render(
-    <Stage accent={ACCENT}>
-      <NoliLogo variant="wordmark" title="Noli" tone="white" />
-    </Stage>,
-  );
-
-  const white = "rgb(255, 255, 255)";
-  expect(fills(screen.getByRole("img").element())).toEqual([white, white, white, white]);
-});
-
 it("streams the trail dots only while working, the far dot a quarter cycle behind", async () => {
   await using idle = await render(<NoliLogo variant="wordmark" title="Idle" />);
   expect(idle.getByRole("img").element().getAnimations({ subtree: true })).toEqual([]);

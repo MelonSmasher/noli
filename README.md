@@ -15,7 +15,7 @@ Noli is based on the MIT-licensed source of T3 Code. It is unofficial and is not
 
 ## Systems
 
-macOS on Apple silicon and Linux on x86-64.
+macOS (Apple silicon and Intel), Linux (x86-64 and ARM) and Windows (x86-64 and ARM), each as a desktop app and as a [headless server](./docs/headless.md). Not every system is tested by hand before a release, so support is best effort: please [report](https://github.com/MelonSmasher/noli/issues) what breaks.
 
 ## Build and run from source
 

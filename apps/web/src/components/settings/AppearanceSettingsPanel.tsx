@@ -7,7 +7,6 @@ import {
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
-  type EnvironmentIdentificationMode,
   type InterfaceTexture,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
@@ -16,13 +15,7 @@ import {
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@noli/contracts/settings";
 import { GLASS_OPACITY_FLOOR } from "../../glassOpacity";
-import {
-  resolveSidebarStageBackdropVariant,
-  type SidebarStageBackdropVariant,
-  useEnvironmentStageLabel,
-} from "../SidebarStageBackdrop";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -41,41 +34,10 @@ import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 
-const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
-  artwork: msg("Artwork"),
-  "nightly-artwork": msg("Nightly artwork"),
-  "dev-artwork": msg("Dev artwork"),
+const ENVIRONMENT_IDENTIFICATION_LABELS = {
   pill: msg("Version pill"),
   none: msg("None"),
-};
-
-// The default "artwork" follows the running channel, so it is labeled as that channel's art,
-// or as "None" on Latest. The other channel's art is offered as a fixed choice.
-function environmentIdentificationOptions(
-  stageVariant: SidebarStageBackdropVariant | null,
-): ReadonlyArray<readonly [EnvironmentIdentificationMode, string]> {
-  if (stageVariant === "dev") {
-    return [
-      ["artwork", msg("Dev artwork")],
-      ["nightly-artwork", msg("Nightly artwork")],
-      ["pill", msg("Version pill")],
-      ["none", msg("None")],
-    ];
-  }
-  if (stageVariant === "nightly") {
-    return [
-      ["artwork", msg("Nightly artwork")],
-      ["dev-artwork", msg("Dev artwork")],
-      ["pill", msg("Version pill")],
-      ["none", msg("None")],
-    ];
-  }
-  return [
-    ["artwork", msg("None")],
-    ["nightly-artwork", msg("Nightly artwork")],
-    ["dev-artwork", msg("Dev artwork")],
-  ];
-}
+} as const;
 
 const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
@@ -96,8 +58,8 @@ const INTERFACE_TEXTURE_LABELS: Record<InterfaceTexture, string | Msg> = {
 };
 
 const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
-  label: msg({ context: "show effort as a word" })`Word`,
-  bars: msg({ context: "show effort as bars" })`Bars`,
+  icon: msg({ context: "show effort as an icon" })`Icon`,
+  word: msg({ context: "show effort as a word" })`Word`,
 };
 
 export function AppearanceSettingsPanel() {
@@ -118,29 +80,8 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const environmentStageLabel = useEnvironmentStageLabel();
-  const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
-  const environmentIdentificationOptionList =
-    environmentIdentificationOptions(environmentStageVariant);
-  const environmentIdentificationLabel = m(
-    environmentIdentificationOptionList.find(
-      ([value]) => value === settings.environmentIdentificationMode,
-    )?.[1] ?? ENVIRONMENT_IDENTIFICATION_LABELS[settings.environmentIdentificationMode],
-  );
-  const effectiveEnvironmentIdentificationMode = useEnvironmentIdentificationMode();
-  const themeHidesEnvironmentArtwork =
-    effectiveEnvironmentIdentificationMode === "pill" &&
-    resolveSidebarStageBackdropVariant(
-      environmentStageLabel,
-      settings.environmentIdentificationMode,
-    ) !== null;
-  const environmentIdentificationDescription = themeHidesEnvironmentArtwork
-    ? environmentStageVariant
-      ? gt`Only built-in themes show artwork, so this theme shows the version pill.`
-      : gt`Only built-in themes show artwork.`
-    : environmentStageVariant
-      ? gt`Choose how Dev and Nightly environments are identified.`
-      : gt`Show Dev or Nightly artwork in the sidebar header.`;
+  const environmentIdentification =
+    settings.environmentIdentificationMode === "none" ? "none" : "pill";
   // Stored values below the floor still decode; the slider and the page both read them as the floor.
   const glassOpacity = Math.max(GLASS_OPACITY_FLOOR, settings.glassOpacity);
   const glassOpacityRatio =
@@ -321,6 +262,28 @@ export function AppearanceSettingsPanel() {
         />
 
         <SettingsRow
+          {...searchableSetting("shared-panel-width")}
+          description={gt`Use one right panel width in every thread. When off, each thread keeps its own width.`}
+          resetAction={
+            settings.sharedPanelWidth !== DEFAULT_UNIFIED_SETTINGS.sharedPanelWidth ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset shared panel width to default`}
+                onClick={() =>
+                  updateSettings({ sharedPanelWidth: DEFAULT_UNIFIED_SETTINGS.sharedPanelWidth })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sharedPanelWidth}
+              onCheckedChange={(checked) => updateSettings({ sharedPanelWidth: Boolean(checked) })}
+              aria-label={gt`Use the same right panel width in every thread`}
+            />
+          }
+        />
+
+        <SettingsRow
           {...searchableSetting("chat-width")}
           description={gt`Set how wide messages and the composer can grow on large screens.`}
           resetAction={
@@ -396,13 +359,15 @@ export function AppearanceSettingsPanel() {
         <SidebarRowLayoutRow />
         <SettingsRow
           {...searchableSetting("effort-display")}
-          description={gt`Show reasoning effort in the composer as its name, such as High, or as bars.`}
+          description={gt`Show reasoning effort in the composer as an icon or as its name.`}
           resetAction={
-            settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay ? (
+            settings.composerEffortDisplay !== DEFAULT_UNIFIED_SETTINGS.composerEffortDisplay ? (
               <SettingResetButton
                 ariaLabel={gt`Reset effort display to default`}
                 onClick={() =>
-                  updateSettings({ effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay })
+                  updateSettings({
+                    composerEffortDisplay: DEFAULT_UNIFIED_SETTINGS.composerEffortDisplay,
+                  })
                 }
               />
             ) : null
@@ -410,18 +375,20 @@ export function AppearanceSettingsPanel() {
           control={
             <div className="w-full sm:w-40">
               <Select
-                value={settings.effortDisplay}
+                value={settings.composerEffortDisplay}
                 onValueChange={(value) => {
-                  if (value === "bars" || value === "label")
-                    updateSettings({ effortDisplay: value });
+                  if (value === "icon" || value === "word")
+                    updateSettings({ composerEffortDisplay: value });
                 }}
               >
                 <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Effort display`}>
-                  <SelectValue>{m(EFFORT_DISPLAY_LABELS[settings.effortDisplay])}</SelectValue>
+                  <SelectValue>
+                    {m(EFFORT_DISPLAY_LABELS[settings.composerEffortDisplay])}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="label">{gt`Word (default)`}</SelectItem>
-                  <SelectItem value="bars">{m(EFFORT_DISPLAY_LABELS.bars)}</SelectItem>
+                  <SelectItem value="icon">{gt`Icon (default)`}</SelectItem>
+                  <SelectItem value="word">{m(EFFORT_DISPLAY_LABELS.word)}</SelectItem>
                 </SelectPopup>
               </Select>
             </div>
@@ -512,9 +479,9 @@ export function AppearanceSettingsPanel() {
           />
           <SettingsRow
             {...searchableSetting("environment-identification")}
-            description={environmentIdentificationDescription}
+            description={gt`Choose how Dev and Nightly environments are identified.`}
             resetAction={
-              settings.environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
+              environmentIdentification === "none" ? (
                 <SettingResetButton
                   ariaLabel={gt`Reset environment identification to default`}
                   onClick={() =>
@@ -527,12 +494,11 @@ export function AppearanceSettingsPanel() {
             }
             control={
               <Select
-                value={settings.environmentIdentificationMode}
+                value={environmentIdentification}
                 onValueChange={(value) => {
-                  const option = environmentIdentificationOptionList.find(
-                    ([optionValue]) => optionValue === value,
-                  );
-                  if (option) updateSettings({ environmentIdentificationMode: option[0] });
+                  if (value === "pill" || value === "none") {
+                    updateSettings({ environmentIdentificationMode: value });
+                  }
                 }}
               >
                 <SelectTrigger
@@ -540,12 +506,14 @@ export function AppearanceSettingsPanel() {
                   className="w-full sm:w-40"
                   aria-label={gt`Environment identification`}
                 >
-                  <SelectValue>{environmentIdentificationLabel}</SelectValue>
+                  <SelectValue>
+                    {m(ENVIRONMENT_IDENTIFICATION_LABELS[environmentIdentification])}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  {environmentIdentificationOptionList.map(([value, label]) => (
+                  {(["pill", "none"] as const).map((value) => (
                     <SelectItem hideIndicator key={value} value={value}>
-                      {m(label)}
+                      {m(ENVIRONMENT_IDENTIFICATION_LABELS[value])}
                     </SelectItem>
                   ))}
                 </SelectPopup>

@@ -452,8 +452,11 @@ export const layer = HttpApiBuilder.group(
               if (!session.scopes.has(scope)) return yield* failEnvironmentScopeRequired(scope);
             }
             yield* appendCredentialResponseHeaders;
-            return yield* serverAuth.issueMcpApprovalCode(args.payload);
+            return yield* serverAuth.issueMcpApprovalCode(args.payload, session.sessionId);
           },
+          Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
+            failEnvironmentAuthInvalid(EnvironmentAuth.serverAuthCredentialReason(error)),
+          ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("pairing_credential_issuance_failed", error),
           ),

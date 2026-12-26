@@ -59,11 +59,16 @@ export const cooldownDelayMs = (
   return resetMs === undefined ? delayMs : Math.max(delayMs, resetMs, MIN_RETRY_HINT_MS);
 };
 
-/** Claude's weekly buckets that limit one model; every other window limits the whole account. */
+/**
+ * Windows that cool only the failed model; every other window limits the whole account. Claude's
+ * weekly buckets limit one model. Antigravity's spent quota group (Gemini, or Claude and GPT) is
+ * cooled per model, so the account keeps serving the other group.
+ */
 const MODEL_USAGE_WINDOWS: Record<string, true> = {
   seven_day_opus: true,
   seven_day_sonnet: true,
   seven_day_overage_included: true,
+  antigravity_quota_group: true,
 };
 
 export interface CooldownClass {

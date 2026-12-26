@@ -3,8 +3,8 @@
 // Qualifies a desktop release (port plan 8.1): an older package finds a signed offer on a loopback
 // feed, a real click on "Update and relaunch" installs it, and the new build relaunches with the
 // unsent draft intact. Linux needs xvfb-run, dbus-run-session, xdotool and ss; without FUSE,
-// set APPIMAGE_EXTRACT_AND_RUN=1. macOS runs on Apple silicon in a logged-in session and gives
-// input over DevTools, so it needs no Accessibility permission.
+// set APPIMAGE_EXTRACT_AND_RUN=1. macOS runs in a logged-in session and gives input over
+// DevTools, so it needs no Accessibility permission. Each target runs on its own system and CPU.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -28,12 +28,18 @@ import {
 
 import { run as updateManifest } from "./update-manifest.ts";
 
-const LINUX: UpdateTarget = "linux-x86_64-appimage";
-const MAC: UpdateTarget = "darwin-aarch64-app";
+const HOSTS: { readonly [target: string]: readonly [platform: "linux" | "darwin", arch: string] } =
+  {
+    "linux-x86_64-appimage": ["linux", "x64"],
+    "linux-aarch64-appimage": ["linux", "arm64"],
+    "darwin-aarch64-app": ["darwin", "arm64"],
+    "darwin-x86_64-app": ["darwin", "x64"],
+  };
+const isLinuxTarget = (target: string) => HOSTS[target]?.[0] === "linux";
 const USAGE = [
-  "Usage: node scripts/qualify-desktop-update.ts [--target <target>] --old <older package> --new <release payload> --version <X.Y.Z> --report <report.json>",
-  `  --target ${LINUX} (default): --old an older AppImage, --new Noli_X.Y.Z_amd64.AppImage`,
-  `  --target ${MAC}: --old an older Noli.app or .app.tar.gz, --new Noli_X.Y.Z_aarch64.app.tar.gz`,
+  "Usage: node scripts/qualify-desktop-update.ts --target <target> --old <older package> --new <release payload> --version <X.Y.Z> --report <report.json>",
+  `  <target>: ${Object.keys(HOSTS).join(", ")}`,
+  "  AppImage targets take an older AppImage; app targets an older Noli.app or .app.tar.gz.",
 ].join("\n");
 const FIXTURE_DB = NodePath.join(import.meta.dirname, "fixtures/desktop-launch/statev2.sqlite");
 const THREAD_TITLE = "Release launch check";
@@ -54,7 +60,7 @@ const RECOVERY_PHASES = ["interrupted", "relaunch_failed", "health_failed"];
 
 const { values } = NodeUtil.parseArgs({
   options: {
-    target: { type: "string", default: LINUX },
+    target: { type: "string" },
     old: { type: "string" },
     new: { type: "string" },
     version: { type: "string" },
@@ -288,7 +294,7 @@ interface Scratch {
   readonly candidate: string;
 }
 
-/** What the two systems do differently; the update flow itself is shared. */
+/** What Linux and macOS do differently; the update flow itself is shared. */
 interface Host {
   /** The app's environment, without the qualification feed. */
   readonly env: Readonly<Record<string, string>>;
@@ -576,7 +582,9 @@ function macHost({ root, home, noliHome, old, candidate }: Scratch): Host {
       await NodeFSP.access(helper, NodeFS.constants.X_OK);
       const kind = await run("/usr/bin/file", ["-b", helper]);
       NodeAssert.ok(
-        kind.includes("Mach-O 64-bit executable arm64"),
+        kind.includes(
+          `Mach-O 64-bit executable ${values.target === "darwin-x86_64-app" ? "x86_64" : "arm64"}`,
+        ),
         `The installed Mesh helper is ${kind}`,
       );
       return { meshHelper: kind };
@@ -587,7 +595,7 @@ function macHost({ root, home, noliHome, old, candidate }: Scratch): Host {
 async function qualify(target: UpdateTarget): Promise<void> {
   const { old, new: candidate, version, report } = values;
   NodeAssert.ok(old && candidate && version && report, USAGE);
-  const [platform, arch] = target === LINUX ? ["linux", "x64"] : ["darwin", "arm64"];
+  const [platform, arch] = HOSTS[target]!;
   NodeAssert.ok(
     // oxlint-disable-next-line noli/no-global-process-runtime -- Standalone Node tooling has no Effect runtime.
     process.platform === platform && process.arch === arch,
@@ -606,7 +614,7 @@ async function qualify(target: UpdateTarget): Promise<void> {
   // A short root keeps the server's Unix socket paths under the length limit. macOS reports
   // resolved paths, and its /tmp is a link.
   const root =
-    target === LINUX
+    platform === "linux"
       ? process.env.NOLI_QUALIFY_ROOT!
       : await NodeFSP.realpath(await NodeFSP.mkdtemp("/tmp/nq-"));
   const scratch: Scratch = {
@@ -616,7 +624,7 @@ async function qualify(target: UpdateTarget): Promise<void> {
     old: NodePath.resolve(old),
     candidate: NodePath.resolve(candidate),
   };
-  const host = target === LINUX ? linuxHost(scratch) : macHost(scratch);
+  const host = platform === "linux" ? linuxHost(scratch) : macHost(scratch);
   const { noliHome } = scratch;
   const assets = NodePath.join(root, "assets");
   const payload = NodePath.join(assets, asset);
@@ -1057,13 +1065,13 @@ async function qualify(target: UpdateTarget): Promise<void> {
   }
 }
 
-const target = values.target as UpdateTarget;
+const target = values.target ?? "";
 if (values.help) {
   console.log(USAGE);
-} else if (target !== LINUX && target !== MAC) {
+} else if (!Object.hasOwn(HOSTS, target)) {
   console.error(USAGE);
   process.exitCode = 2;
-} else if (target === LINUX && process.env.NOLI_QUALIFY_ROOT === undefined) {
+} else if (isLinuxTarget(target) && process.env.NOLI_QUALIFY_ROOT === undefined) {
   // A short root keeps the server's Unix socket paths under the length limit. Port plan 7: no
   // session bus, so the bus address names a socket that never exists; unset would fall back to
   // the owner's /run/user bus.
@@ -1101,5 +1109,5 @@ if (values.help) {
     await NodeFSP.rm(root, { recursive: true, force: true });
   }
 } else {
-  await qualify(target);
+  await qualify(target as UpdateTarget);
 }

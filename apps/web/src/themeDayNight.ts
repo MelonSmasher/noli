@@ -1,8 +1,6 @@
 import type { Daylight } from "@noli/shared/daylight";
 import { useSyncExternalStore } from "react";
 
-import type { ThemePreferenceMode } from "./themePalette";
-
 /** Read by the boot script in index.html; keep the shape in sync with it. */
 export const THEME_DAYLIGHT_STORAGE_KEY = "noli:theme-daylight:v1";
 
@@ -25,11 +23,6 @@ let loading: Promise<void> | null = null;
 let current: DaylightEstimate | null = null;
 let timer: number | undefined;
 const listeners = new Set<() => void>();
-
-/** The stock theme has no day-night value of its own, so it is stored under System. */
-export function stockThemePreference(mode: ThemePreferenceMode): "light" | "dark" | "system" {
-  return mode === "light" || mode === "dark" ? mode : "system";
-}
 
 export function daylightClock(minute: number): string {
   const hours = Math.floor(minute / 60) % 24;

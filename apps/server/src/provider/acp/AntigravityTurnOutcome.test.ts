@@ -15,11 +15,8 @@ import type {
   ServerProviderUsageWindow,
 } from "@noli/contracts";
 
-import {
-  antigravityPromptFailure,
-  quotaSpentFromUsage,
-  watchAntigravityPromptOutcome,
-} from "./AntigravityTurnOutcome.ts";
+import { quotaSpentFromUsage, watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
+import { antigravityPromptFailure } from "./AntigravityPromptFailure.ts";
 
 const USER_INPUT = 14;
 const PLANNER_RESPONSE = 15;
@@ -87,6 +84,10 @@ const MISSING_SIGNATURE_ERROR = errorPayload(
 const INVALID_SIGNATURE_ERROR = errorPayload(
   'Error 400, Message: {"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0: Invalid `signature` in `thinking` block"}}, Status: INVALID_ARGUMENT, Details: []',
 );
+// Trimmed from Antigravity 1.5.31 after one turn read two videos with read_file.
+const MEDIA_BUDGET_ERROR = errorPayload(
+  "generating and executing: resolving message[47] media: mediaresolve: request inline media budget exceeded: request media exceeds limit 25165824",
+);
 const NOT_FOUND_ERROR = errorPayload(
   "Error 404, Message: Requested entity was not found., Status: NOT_FOUND, Details: []",
 );
@@ -97,13 +98,15 @@ const STATUS_NOT_FOUND_ERROR = Buffer.concat([
     'NOT_FOUND (code 404): Requested entity was not found.\u001a\u0080\u0001HTTP 404 Not Found\n\n{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}',
   ),
 ]);
+const statusQuotaError = (message: string) =>
+  Buffer.concat([
+    Buffer.from([0x12, 0x6e]),
+    Buffer.from(`RESOURCE_EXHAUSTED (code 429): ${message}`),
+  ]);
 // Antigravity 1.5 states the quota reset only as a Go duration in its message.
-const STATUS_QUOTA_ERROR = Buffer.concat([
-  Buffer.from([0x12, 0x6e]),
-  Buffer.from(
-    "RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
-  ),
-]);
+const STATUS_QUOTA_ERROR = statusQuotaError(
+  "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4m42s.",
+);
 // Antigravity 1.5 can attach the quota details only as the HTTP JSON body, pretty-printed or compact.
 const jsonQuotaError = (metadata: Record<string, string>, compact = false) => {
   const response = {
@@ -536,13 +539,17 @@ describe("watchAntigravityPromptOutcome", () => {
         );
       }
       assert.isUndefined(yield* turn([[PLANNER_RESPONSE, verificationError(VERIFICATION_URL)]]));
-      // A saved thinking block without a valid signature fails every later prompt.
-      for (const error of [MISSING_SIGNATURE_ERROR, INVALID_SIGNATURE_ERROR]) {
+      // Saved history the harness or the model refuses fails every later prompt.
+      for (const [error, code] of [
+        [MISSING_SIGNATURE_ERROR, "INVALID_THINKING_SIGNATURE"],
+        [INVALID_SIGNATURE_ERROR, "INVALID_THINKING_SIGNATURE"],
+        [MEDIA_BUDGET_ERROR, "INLINE_MEDIA_BUDGET_EXCEEDED"],
+      ] as const) {
         const outcome = yield* turn([
           [USER_INPUT, input],
           [ERROR_MESSAGE, error],
         ]);
-        assert.equal(outcome?.failure.code, "INVALID_THINKING_SIGNATURE");
+        assert.equal(outcome?.failure.code, code);
         assert.equal(outcome?.threadDisposition, "broken");
       }
       // A completed tool keeps its usage, and the turn still fails.
@@ -613,9 +620,19 @@ describe("watchAntigravityPromptOutcome", () => {
           ]),
         );
         let nextIndex = 0;
-        const runRetired = (steps: ReadonlyArray<readonly [number, number, number, Uint8Array]>) =>
+        const runRetired = (
+          steps: ReadonlyArray<readonly [number, number, number, Uint8Array]>,
+          steered = false,
+        ) =>
           Effect.gen(function* () {
-            const check = yield* watchAntigravityPromptOutcome(profileDirectory, sessionId);
+            const turnStart = steered
+              ? yield* watchAntigravityPromptOutcome(profileDirectory, sessionId)
+              : undefined;
+            const check = yield* watchAntigravityPromptOutcome(
+              profileDirectory,
+              sessionId,
+              turnStart,
+            );
             const database = new NodeSqlite.DatabaseSync(
               path.join(conversations, `${sessionId}.db`),
             );
@@ -653,6 +670,20 @@ describe("watchAntigravityPromptOutcome", () => {
             [PLANNER_RESPONSE, 2, 0, finalPlannerPayload],
           ]),
         );
+        assert.isUndefined(
+          yield* runRetired([[PLANNER_RESPONSE, 3, 0, finalPlannerPayload]], true),
+          "a steered prompt's final reply counts only after agy reads the steer",
+        );
+        assert.equal(
+          yield* runRetired(
+            [
+              [USER_INPUT, 3, 0, Buffer.from("Keep it brief")],
+              [PLANNER_RESPONSE, 3, 0, finalPlannerPayload],
+            ],
+            true,
+          ),
+          "completed",
+        );
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -670,6 +701,7 @@ describe("watchAntigravityPromptOutcome", () => {
         steps: ReadonlyArray<readonly [number, Uint8Array]>,
         spent: boolean | undefined,
         result: EffectAcpSchema.PromptResponse = { stopReason: "end_turn" },
+        options?: { readonly retired?: boolean },
       ) =>
         Effect.gen(function* () {
           const check = yield* watchAntigravityPromptOutcome(
@@ -691,7 +723,7 @@ describe("watchAntigravityPromptOutcome", () => {
           } finally {
             database.close();
           }
-          return failureOf(yield* check(result))?.failure;
+          return failureOf(yield* check(result, options))?.failure;
         });
       const input = Buffer.from("Run the fixture.");
       const limited = [
@@ -708,21 +740,22 @@ describe("watchAntigravityPromptOutcome", () => {
         code: "RESOURCE_EXHAUSTED",
         retryable: false,
       });
-      // A spent group, or a usage read that could not tell, keeps the usage limit.
+      // The model's spent group keeps the usage limit and cools only that group; a read that
+      // could not tell keeps it account-wide.
       assert.deepInclude(yield* turn(limited, true), {
         class: "usage_limit",
         reason: "usage_limit",
+        usageLimitWindow: "antigravity_quota_group",
       });
-      assert.deepInclude(
-        yield* turn(
-          [
-            [USER_INPUT, input],
-            [ERROR_MESSAGE, QUOTA_ERROR],
-          ],
-          undefined,
-        ),
-        { class: "usage_limit", reason: "usage_limit" },
+      const unread = yield* turn(
+        [
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, QUOTA_ERROR],
+        ],
+        undefined,
       );
+      assert.deepInclude(unread, { class: "usage_limit", reason: "usage_limit" });
+      assert.isUndefined(unread?.usageLimitWindow);
       // The SDK's QUOTA_EXHAUSTED refusal follows the same rule.
       assert.deepInclude(yield* turn([], false, { stopReason: "refusal" }), {
         reason: "refused_prompt",
@@ -740,6 +773,59 @@ describe("watchAntigravityPromptOutcome", () => {
         { reason: "validation" },
       );
       assert.equal(probes, 4);
+
+      // Antigravity's own "Individual quota reached" is a spent group even though `usage --json`
+      // still shows it short of 100% used, so it skips the read and cools only that model.
+      const spentGroup = (error: Uint8Array) =>
+        [
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, error],
+        ] as const;
+      const quotaReached = {
+        class: "usage_limit",
+        reason: "usage_limit",
+        message: "You have reached your Antigravity quota for this period.",
+        code: "RESOURCE_EXHAUSTED",
+        retryable: true,
+        usageLimitWindow: "antigravity_quota_group",
+      } as const;
+      assert.deepInclude(yield* turn(spentGroup(STATUS_QUOTA_ERROR), false), {
+        ...quotaReached,
+        resetAt: "1970-01-01T00:04:42.000Z",
+      });
+      const withRetryHint = errorPayload(
+        "Error 429, Message: Individual quota reached. Resets in 4m42s., Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:42s]]",
+      );
+      assert.deepInclude(yield* turn(spentGroup(withRetryHint), false), {
+        ...quotaReached,
+        resetAt: "1970-01-01T00:04:42.000Z",
+      });
+      const weekly = statusQuotaError(
+        "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 55h26m13s.",
+      );
+      assert.deepInclude(yield* turn(spentGroup(weekly), false, { stopReason: "refusal" }), {
+        ...quotaReached,
+        resetAt: "1970-01-03T07:26:13.000Z",
+      });
+      const retired = yield* turn(
+        spentGroup(weekly),
+        false,
+        { stopReason: "end_turn" },
+        { retired: true },
+      );
+      assert.deepInclude(retired, quotaReached);
+      assert.isUndefined(retired?.resetAt);
+      assert.equal(probes, 4);
+      // Without both the phrase and its reset, the usage read still decides.
+      for (const message of [
+        "Individual quota reached. Please upgrade your subscription to increase your limits.",
+        "Resource has been exhausted. Resets in 4m42s.",
+      ]) {
+        assert.deepInclude(yield* turn(spentGroup(statusQuotaError(message)), false), {
+          reason: "refused_prompt",
+        });
+      }
+      assert.equal(probes, 6);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
@@ -760,24 +846,36 @@ describe("quotaSpentFromUsage", () => {
     ...(unavailable === undefined ? {} : { unavailable }),
   });
 
-  it.effect("reads a spent group, and answers undefined when the read cannot tell", () =>
+  it.effect("reads the model's own group, and answers undefined when the read cannot tell", () =>
     Effect.gen(function* () {
-      assert.isTrue(
-        yield* quotaSpentFromUsage(
-          Effect.succeed(usage([group("gemini-5h", 12), group("3p-weekly", 100)])),
-        ),
-      );
+      const spent = (windows: ReadonlyArray<ServerProviderUsageWindow>, model?: string) =>
+        quotaSpentFromUsage(Effect.succeed(usage(windows)), model);
+      // A spent Claude/GPT group says nothing about a Gemini prompt, and the reverse.
       assert.isFalse(
+        yield* spent([group("gemini-5h", 12), group("3p-weekly", 100)], "gemini-4-neon"),
+      );
+      assert.isTrue(
+        yield* spent([group("gemini-5h", 12), group("3p-weekly", 100)], "claude-opus-5-5"),
+      );
+      assert.isFalse(yield* spent([group("gemini-5h", 100), group("3p-weekly", 40)], "gpt-6-oss"));
+      // Google stops a group short of 100% used.
+      assert.isTrue(yield* spent([group("gemini-weekly", 99.58)], "gemini-4-neon"));
+      assert.isTrue(yield* spent([group("gemini-weekly", 95)], "gemini-4-neon"));
+      assert.isFalse(yield* spent([group("gemini-weekly", 94.9)], "gemini-4-neon"));
+      // A legacy id still belongs to its family's group.
+      assert.isTrue(yield* spent([group("gemini-weekly", 100)], "gemini-3.8-flash-high"));
+      // No group for the model, or no model, cannot tell.
+      assert.isUndefined(yield* spent([group("other-weekly", 100)], "gemini-4-neon"));
+      assert.isUndefined(yield* spent([group("gemini-weekly", 100)]));
+      assert.isUndefined(
         yield* quotaSpentFromUsage(
-          Effect.succeed(usage([group("gemini-5h", 12), group("3p-weekly", 40)])),
+          Effect.succeed(usage([], { reason: "probeFailed" })),
+          "gemini-4-neon",
         ),
       );
-      assert.isUndefined(
-        yield* quotaSpentFromUsage(Effect.succeed(usage([], { reason: "probeFailed" }))),
-      );
-      assert.isUndefined(yield* quotaSpentFromUsage(Effect.succeed(usage([]))));
+      assert.isUndefined(yield* spent([], "gemini-4-neon"));
       // A read slower than 10 seconds keeps the usage limit rather than holding the turn.
-      const slow = yield* quotaSpentFromUsage(Effect.never).pipe(Effect.forkChild);
+      const slow = yield* quotaSpentFromUsage(Effect.never, "gemini-4-neon").pipe(Effect.forkChild);
       yield* TestClock.adjust("10 seconds");
       assert.isUndefined(yield* Fiber.join(slow));
     }),

@@ -42,6 +42,17 @@ describe("detectComposerTrigger", () => {
     }
   });
 
+  it("finds the last space before a mention in long unbroken text", () => {
+    const lengths = [1, 1022, 1023, 1024, 1025, 2047, 2048, 2049];
+    for (const before of lengths) {
+      for (const after of lengths) {
+        const prefix = `${"b".repeat(before)} `;
+        const text = `${prefix}@${"a".repeat(after)}`;
+        expect(detectComposerTrigger(text, text.length)?.rangeStart).toBe(prefix.length);
+      }
+    }
+  });
+
   it.each([
     ["Run /tmp/build.sh", "Run /tmp/build.sh".length],
     ["/etc/hosts", "/etc/hosts".length],
@@ -96,7 +107,27 @@ describe("detectComposerTrigger", () => {
     },
   );
 
-  it.each(["$"])("detects %s skill prefixes and their source range", (prefix) => {
+  it.each([
+    ["Fix !42", "42"],
+    ["Fix !ENG-12", "ENG-12"],
+    ["!login", "login"],
+  ])("detects an issue reference in %j", (text, query) => {
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind: "issue",
+      query,
+      rangeStart: text.length - query.length - 1,
+      rangeEnd: text.length,
+    });
+  });
+
+  it.each(["!", "Done!", "!=", "!!", "![image]", "(!isValid", "wait!42"])(
+    "does not detect an issue in the word %j",
+    (token) => {
+      expect(detectComposerTrigger(token, token.length)).toBeNull();
+    },
+  );
+
+  it.each(["$", ":"])("detects %s skill prefixes and their source range", (prefix) => {
     const text = `Use ${prefix}review`;
     expect(detectComposerTrigger(text, text.length)).toEqual({
       kind: "skill",
@@ -154,11 +185,14 @@ describe("detectComposerTrigger", () => {
     "worth $3tn.",
     "only $5+tax",
     "£20+VAT/month",
+    "at 12:30",
+    "smile :)",
+    "pause :...",
   ])("does not open the skill menu for the amount in %j", (text) =>
     expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
-  it.each(["$"])("still detects the skill prefix %j", (text) => {
+  it.each(["$", ":", ":2fa", ":123"])("still detects the skill prefix %j", (text) => {
     expect(detectComposerTrigger(text, text.length)).toMatchObject({
       kind: "skill",
       query: text.slice(1),

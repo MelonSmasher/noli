@@ -64,6 +64,11 @@ export interface ConnectionCatalogEntry {
    * memory until Noli quits. `EnvironmentRegistry.remember` retries the save.
    */
   readonly sessionOnly?: true;
+  /**
+   * Its platform paused it, as a phone does in the background or while a Mesh listener refuses:
+   * disconnected and shown offline, its cached data kept and shown, apart from the user's switch.
+   */
+  readonly suspended?: true;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(
@@ -91,7 +96,8 @@ export class BearerConnectionRegistration extends Schema.TaggedClass<BearerConne
     credential: ConnectionCredential,
     /**
      * The platform's own verdict that this server cannot be used yet, as when a paired server
-     * refused a Mesh session for a protocol mismatch. The entry starts paused with it.
+     * refused a Mesh session for a protocol mismatch. The entry stays paused until a later
+     * registration without it or `setCompatibility(null)`; the user's switch does not lift it.
      */
     unsupported: Schema.optionalKey(
       Schema.Struct({
@@ -99,6 +105,11 @@ export class BearerConnectionRegistration extends Schema.TaggedClass<BearerConne
         versionSkew: Schema.optionalKey(ConnectionVersionSkew),
       }),
     ),
+    /**
+     * Installs a new platform entry suspended, so it never starts connecting before the platform
+     * resumes it with `EnvironmentRegistry.setPlatformSuspended`. Ignored once the entry exists.
+     */
+    suspended: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {}
 

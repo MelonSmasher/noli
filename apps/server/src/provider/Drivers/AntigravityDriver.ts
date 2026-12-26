@@ -30,12 +30,22 @@ import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
+import {
+  makeLazyProviderAdapter,
+  makeLazyProviderTextGeneration,
+} from "@noli/provider-core/server/lazyAdapter";
+import { acpSelectionTransition } from "@noli/provider-core/server/selectionTransition";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import { makeUnavailableUsageLimits } from "@noli/provider-core/server/usageLimits";
 import {
+  antigravityModelOptions,
+  AntigravityProviderCapabilities,
+  antigravityServesNoli,
+  antigravitySessionMode,
   isAntigravityTextGenerationAvailable,
-  makeAntigravityTextGeneration,
-} from "../../textGeneration/AntigravityTextGeneration.ts";
+  legacyAntigravityFamily,
+  OPEN_MODEL_ACCESS_RELEASE,
+} from "../acp/AntigravityConfig.ts";
 import { makeAntigravityAuth, type AntigravityAuth } from "../AntigravityAuth.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import {
@@ -44,11 +54,7 @@ import {
   ManagedToolsStateRef,
   notInstalledMessage,
 } from "../../managedTools/managedExecutable.ts";
-import { brokenRuntimeError, resolveProviderCompatibility } from "../providerCompatibility.ts";
-import {
-  BUNDLED_TOOL_COMPATIBILITY,
-  TOOL_COMPATIBILITY,
-} from "../../managedTools/toolCompatibility.ts";
+import { brokenRuntimeError } from "../providerCompatibility.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
 import {
   antigravityAuthConfigIssue,
@@ -66,7 +72,6 @@ import {
   antigravityHomeTokenPath,
   antigravityLaunchTokenPath,
   decodeAntigravityCredential,
-  readAntigravityToken,
   startAntigravityCodeLogin,
   writeAntigravityAccessToken,
 } from "../antigravitySignIn.ts";
@@ -74,15 +79,6 @@ import {
   ANTIGRAVITY_API_KEY_NAMESPACE,
   ANTIGRAVITY_CREDENTIAL_NAMESPACE,
 } from "../ProviderCredentialStore.ts";
-import {
-  antigravityModelOptions,
-  antigravityServesNoli,
-  antigravitySessionMode,
-  legacyAntigravityFamily,
-  makeAntigravityAcpRuntime,
-  OPEN_MODEL_ACCESS_RELEASE,
-  readAntigravityProfileMcpNames,
-} from "../acp/AntigravityAcpSupport.ts";
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 import type { ServerProviderDraft } from "@noli/provider-core/server/snapshotProbe";
 import {
@@ -91,14 +87,11 @@ import {
 } from "../acp/AntigravitySessionFiles.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@noli/provider-core/server/ProviderContinuationRequests";
-import {
-  makeAntigravityAdapterV2,
-  type AntigravityAdapterV2RuntimeInput,
-} from "../../orchestration-v2/Adapters/AntigravityAdapterV2.ts";
-import { makeAcpNativeLoggerFactory } from "@noli/provider-acp/server/nativeLogging";
+import type { AntigravityAdapterRuntimeInput } from "../../orchestration-v2/Adapters/AntigravityAdapter.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import {
   AntigravityProbeIncompatibility,
+  type AntigravityUsageResult,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
 import { antigravityUnreadableHere, makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
@@ -191,7 +184,6 @@ export const AntigravityDriver: ProviderDriver<
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER);
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
-    const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
     const settings = { ...config, enabled } satisfies AntigravitySettings;
     const accountBound = accountIdOfInstance(instanceId) !== undefined;
     // An API-key account's key lives only in the vault, under the account.
@@ -247,10 +239,14 @@ export const AntigravityDriver: ProviderDriver<
     const vaultCredential = signInVault
       ? signInVault.get.pipe(Effect.map(Option.getOrUndefined))
       : Effect.undefined;
+    const vaultToken = vaultCredential.pipe(
+      Effect.map((credential) =>
+        credential === undefined ? undefined : decodeAntigravityCredential(credential),
+      ),
+    );
     // Sessions launch from the vault's sign-in without its refresh token (plan §6.1, S9).
     const writeLaunchToken = Effect.gen(function* () {
-      const credential = yield* vaultCredential;
-      const token = credential === undefined ? undefined : decodeAntigravityCredential(credential);
+      const token = yield* vaultToken;
       if (token === undefined) return false;
       yield* writeAntigravityAccessToken(launchTokenPath, token);
       return true;
@@ -378,6 +374,17 @@ export const AntigravityDriver: ProviderDriver<
         }),
       );
 
+    const loadAcpSupport = Effect.tryPromise({
+      try: () => import("../acp/AntigravityAcpSupport.ts"),
+      catch: (cause) =>
+        new ProviderSetupError({
+          instanceId,
+          operation: "start",
+          detail: "Could not load Antigravity's ACP support.",
+          cause,
+        }),
+    });
+
     const prepareSpawn = Effect.fn("AntigravityDriver.prepareSpawn")(function* (
       cwd: string,
       baseEnv: NodeJS.ProcessEnv,
@@ -428,13 +435,14 @@ export const AntigravityDriver: ProviderDriver<
             }),
         ),
       );
+      const { readAntigravityProfileMcpNames } = yield* loadAcpSupport;
       const profileMcpNames = yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       );
       const logFile =
-        profileMcpLogFile === undefined || profileMcpNames.length === 0
+        profileMcpLogFile === undefined
           ? undefined
           : yield* fileSystem
               .makeDirectory(path.dirname(profileMcpLogFile), { recursive: true })
@@ -455,8 +463,9 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    // The Tools section never offers a withdrawn release or one above the fork's ceiling; one
-    // installed before either changed is refused here, before launch and again at the handshake.
+    // A release upstream's manifest withdraws is never offered, and one installed before then is
+    // refused here, before launch and again at the handshake. The fork's tool table only withholds
+    // offers.
     const runtimeIncompatibility = Effect.fn("AntigravityDriver.runtimeIncompatibility")(function* (
       version: string | null | undefined,
     ) {
@@ -471,16 +480,6 @@ export const AntigravityDriver: ProviderDriver<
         action,
       });
       if (refused) return refused;
-      if (
-        resolveProviderCompatibility(TOOL_COMPATIBILITY, "antigravity", version)?.status ===
-        "unsupported"
-      ) {
-        return new ProviderSetupError({
-          instanceId,
-          operation: "runtime",
-          detail: `Antigravity ${version} is not supported by this Noli release. Install ${BUNDLED_TOOL_COMPATIBILITY.ceiling("antigravity") ?? "the offered version"} in Settings → About → Tools, then retry.`,
-        });
-      }
       if (!antigravityServesNoli(version)) {
         return new ProviderSetupError({
           instanceId,
@@ -491,7 +490,7 @@ export const AntigravityDriver: ProviderDriver<
     });
 
     const makeRuntime = Effect.fn("AntigravityDriver.makeRuntime")(function* (
-      input: AntigravityAdapterV2RuntimeInput,
+      input: AntigravityAdapterRuntimeInput,
     ): Effect.fn.Return<
       AcpSessionRuntime.AcpSessionRuntime["Service"],
       AcpErrors.AcpError | ProviderSetupError,
@@ -510,6 +509,7 @@ export const AntigravityDriver: ProviderDriver<
         ),
         profileMcpLogFile,
       );
+      const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
       const runtime = yield* makeAntigravityAcpRuntime({
         ...runtimeInput,
         authMethod: auth.authMethod,
@@ -661,13 +661,27 @@ export const AntigravityDriver: ProviderDriver<
           Effect.andThen(publishCatalog(started, runtime)),
         ),
       // A sign-out leaves neither the client's CLI home nor the vault holding the old sign-in.
-      onSignedOut: Effect.suspend(() => provider.onSignedOut).pipe(
+      // The vault goes first: a quota read begun after usage clears must find no sign-in to read.
+      onSignedOut: (signInVault
+        ? signInVault.remove.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderSetupError({
+                  instanceId,
+                  operation: "logout",
+                  detail: "Could not remove the Antigravity sign-in.",
+                  cause,
+                }),
+            ),
+          )
+        : Effect.void
+      ).pipe(
+        Effect.andThen(Effect.suspend(() => provider.onSignedOut)),
         Effect.andThen(
           fileSystem
             .remove(antigravityHomeTokenPath(path, signInHome), { force: true })
             .pipe(Effect.ignore),
         ),
-        Effect.andThen(signInVault ? signInVault.remove.pipe(Effect.ignore) : Effect.void),
       ),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
@@ -716,6 +730,7 @@ export const AntigravityDriver: ProviderDriver<
           Effect.map((snapshot) => snapshot.models.map((model) => model.slug)),
         ),
       ),
+      ...(signInVault ? { readToken: vaultToken } : {}),
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
@@ -759,11 +774,13 @@ export const AntigravityDriver: ProviderDriver<
             yield* fleetUsage.attempt(instanceId, "incapable");
             return yield* unreadable;
           }
-          // Without a launch token or a new enough agy the probe answers before running agy.
+          // A sign-in can land between the capability check and the probe: a probe that read counts.
           const limits = (yield* canRead) ? yield* usage.probe : undefined;
           const probed = limits ?? (yield* usage.probe);
           if ((yield* Ref.get(signInGeneration)) !== generation) return probed;
-          const here = antigravityUnreadableHere(probed) ?? (limits ? undefined : "incapable");
+          const here =
+            antigravityUnreadableHere(probed) ??
+            (limits || probed.unavailable === undefined ? undefined : "incapable");
           const wasSaid = yield* Ref.getAndSet(saidSignInNeeded, here === "needs_sign_in");
           if (here === "needs_sign_in" && !wasSaid) {
             yield* Effect.logWarning("antigravity.limits.sign-in-required", { instanceId });
@@ -773,8 +790,9 @@ export const AntigravityDriver: ProviderDriver<
             yield* Ref.set(lastRead, undefined);
             yield* fleetUsage.attempt(instanceId, here ?? "failed");
           } else {
-            yield* Ref.set(lastRead, { at: yield* Clock.currentTimeMillis, limits: probed });
-            yield* fleetUsage.publish(instanceId, { limits: probed }, ticket);
+            const { cliEmail: _cliEmail, ...limits }: AntigravityUsageResult = probed;
+            yield* Ref.set(lastRead, { at: yield* Clock.currentTimeMillis, limits });
+            yield* fleetUsage.publish(instanceId, { limits }, ticket);
           }
           return probed;
         }),
@@ -834,10 +852,7 @@ export const AntigravityDriver: ProviderDriver<
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(auth.authMethod === "oauth-personal"
         ? {
-            accountEmail: readAntigravityToken(launchTokenPath).pipe(
-              Effect.map((token) => token?.email),
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-            ),
+            accountEmail: usage.accountEmail,
           }
         : {}),
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
@@ -877,50 +892,88 @@ export const AntigravityDriver: ProviderDriver<
             ?.slug ?? catalog?.defaultChatModel,
       ),
     );
-    const orchestrationAdapter = yield* makeAntigravityAdapterV2({
-      instanceId,
-      selfInvocation,
-      makeRuntime,
-      withProcess: authFlow.withProcess,
-      defaultModel,
-      supportsNativeGoals: provider.snapshot.getSnapshot.pipe(
-        Effect.map(
-          (snapshot) => snapshot.slashCommands?.some((command) => command.name === "goal") === true,
-        ),
+    const supportsNativeGoals = provider.snapshot.getSnapshot.pipe(
+      Effect.map(
+        (snapshot) => snapshot.slashCommands?.some((command) => command.name === "goal") === true,
       ),
-      profileDirectory,
-      // Only a quota failure reads usage, so a refused prompt does not cool the account.
-      quotaSpent: quotaSpentFromUsage(quotaProbe),
-      ...(credentialWatch === undefined ? {} : { credentialWatch }),
-      onSessionStarted: (started, cwd, session) =>
-        provider
-          .onSessionStarted(started, cwd, session)
-          .pipe(Effect.andThen(authFlow.onSignedInElsewhere)),
-      onSessionEvent: (event, cwd) => {
-        if (event._tag === "ConfigOptionsUpdated") {
-          return provider.onConfigOptionsUpdated(event.configOptions);
-        }
-        return event._tag === "AvailableCommandsUpdated"
-          ? provider.onAvailableCommands(event.availableCommands, cwd)
-          : Effect.void;
-      },
-      continuationRequests,
-      nativeLogging: (threadId) =>
-        makeNativeLogger({
-          nativeEventLogger: loggers.native,
-          provider: DRIVER,
-          threadId,
-        }),
+    );
+    const orchestrationAdapter = yield* makeLazyProviderAdapter({
+      instanceId,
+      driver: DRIVER,
+      checksVersionAtHandshake: true,
+      getCapabilities: () =>
+        supportsNativeGoals.pipe(
+          Effect.map((nativeGoals) => ({
+            ...AntigravityProviderCapabilities,
+            turns: {
+              ...AntigravityProviderCapabilities.turns,
+              supportsNativeGoals: nativeGoals,
+            },
+          })),
+        ),
+      planSelectionTransition: (transition) => Effect.succeed(acpSelectionTransition(transition)),
+      loadModule: () =>
+        Promise.all([
+          import("../../orchestration-v2/Adapters/AntigravityAdapter.ts"),
+          import("@noli/provider-acp/server/nativeLogging"),
+        ]),
+      create: Effect.fn("AntigravityDriver.createAdapter")(function* ([
+        { makeAntigravityAdapter },
+        { makeAcpNativeLoggerFactory },
+      ]) {
+        const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
+        return yield* makeAntigravityAdapter({
+          instanceId,
+          selfInvocation,
+          makeRuntime,
+          withProcess: authFlow.withProcess,
+          defaultModel,
+          supportsNativeGoals,
+          profileDirectory,
+          // Only a quota failure reads usage, so a refused prompt does not cool the account.
+          quotaSpent: (model) => quotaSpentFromUsage(quotaProbe, model),
+          ...(credentialWatch === undefined ? {} : { credentialWatch }),
+          onSessionStarted: (started, cwd, session) =>
+            provider
+              .onSessionStarted(started, cwd, session)
+              .pipe(Effect.andThen(authFlow.onSignedInElsewhere)),
+          onSessionEvent: (event, cwd) => {
+            if (event._tag === "ConfigOptionsUpdated") {
+              return provider.onConfigOptionsUpdated(event.configOptions);
+            }
+            return event._tag === "AvailableCommandsUpdated"
+              ? provider.onAvailableCommands(event.availableCommands, cwd)
+              : Effect.void;
+          },
+          continuationRequests,
+          nativeLogging: (threadId) =>
+            makeNativeLogger({
+              nativeEventLogger: loggers.native,
+              provider: DRIVER,
+              threadId,
+            }),
+        });
+      }),
     });
-    const textGeneration = yield* makeAntigravityTextGeneration({
-      profileDirectory,
-      defaultModel,
-      withProcess: authFlow.withProcess,
-      makeRuntime: (cwd) =>
-        makeRuntime({
-          cwd,
-          mcpServers: [],
-        }),
+    const closeJudgeSessions = yield* Ref.make<Effect.Effect<void>>(Effect.void);
+    const textGeneration = yield* makeLazyProviderTextGeneration({
+      driver: DRIVER,
+      judges: true,
+      load: Effect.promise(() => import("../../textGeneration/AntigravityTextGeneration.ts")).pipe(
+        Effect.flatMap(({ makeAntigravityTextGeneration }) =>
+          makeAntigravityTextGeneration({
+            profileDirectory,
+            defaultModel,
+            withProcess: authFlow.withProcess,
+            makeRuntime: (cwd) =>
+              makeRuntime({
+                cwd,
+                mcpServers: [],
+              }),
+          }),
+        ),
+        Effect.tap((loaded) => Ref.set(closeJudgeSessions, loaded.closeJudgeSessions)),
+      ),
     });
 
     const refreshModels = Effect.fn("AntigravityDriver.refreshModels")(
@@ -1053,7 +1106,7 @@ export const AntigravityDriver: ProviderDriver<
       orchestrationAdapter,
       textGeneration,
       // An idle warm judge session keeps the old binary running.
-      beforeUpdate: textGeneration.closeJudgeSessions,
+      beforeUpdate: Effect.flatten(Ref.get(closeJudgeSessions)),
       auth: authFlow.controller,
       refreshModels,
     } satisfies ProviderInstance;

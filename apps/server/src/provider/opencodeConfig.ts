@@ -16,6 +16,7 @@ export interface OpenCodeEndpointAccount {
   readonly api: "openaiCompatible";
   readonly baseUrl: string;
   readonly models: ReadonlyArray<string>;
+  readonly contextWindows?: Readonly<Record<string, number>>;
 }
 
 export interface OpenCodeLaunchConfig {
@@ -27,6 +28,17 @@ export interface OpenCodeLaunchConfig {
 
 export const opencodeProviderId = (accountId: string) => `noli-${accountId}`;
 
+// OpenCode's own output limit for a model it does not know.
+const OPENCODE_DEFAULT_OUTPUT_LIMIT = 32_000;
+
+/** Without a limit OpenCode assumes a 200,000-token window and compacts by it. */
+const modelConfig = (id: string, windows: OpenCodeEndpointAccount["contextWindows"] = {}) => {
+  const context = Object.hasOwn(windows, id) ? windows[id] : undefined;
+  if (context === undefined) return { name: id };
+  const output = Math.max(1, Math.min(OPENCODE_DEFAULT_OUTPUT_LIMIT, Math.floor(context / 4)));
+  return { name: id, limit: { context, output } };
+};
+
 export function opencodeLaunchConfig(input: {
   readonly account: OpenCodeEndpointAccount;
   readonly model: string;
@@ -36,8 +48,10 @@ export function opencodeLaunchConfig(input: {
 }): OpenCodeLaunchConfig {
   const { account, model, home } = input;
   const provider = opencodeProviderId(account.id);
-  const models: Record<string, { readonly name: string }> = {};
-  for (const id of [...account.models, model]) models[id] = { name: id };
+  const models: Record<string, ReturnType<typeof modelConfig>> = {};
+  for (const id of [...account.models, model]) {
+    models[id] = modelConfig(id, account.contextWindows);
+  }
   const config = {
     $schema: "https://opencode.ai/config.json",
     autoupdate: false,
@@ -75,6 +89,8 @@ export function opencodeLaunchConfig(input: {
     XDG_DATA_HOME: home.data,
     XDG_STATE_HOME: home.state,
     XDG_CACHE_HOME: home.cache,
+    // Windows programs take their home from this instead of `HOME`.
+    ...(env.USERPROFILE === undefined ? {} : { USERPROFILE: home.home }),
   });
   return { env, configContent: JSON.stringify(config) };
 }

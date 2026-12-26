@@ -1,4 +1,9 @@
-import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@noli/contracts";
+import {
+  ClaudeSettings,
+  ProviderDriverKind,
+  type ProviderInstanceId,
+  type ServerProvider,
+} from "@noli/contracts";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import type * as Cause from "effect/Cause";
@@ -22,11 +27,13 @@ import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGenerat
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
+import { makeLazyProviderAdapter } from "@noli/provider-core/server/lazyAdapter";
+import { turnScopedSelectionTransition } from "@noli/provider-core/server/selectionTransition";
 import {
-  createClaudeAdapterV2,
-  resolveClaudeModeAvailability,
-  type ClaudeAdapterV2DriverEnv,
-} from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+  ClaudeAgentSdkQueryRunnerError,
+  ClaudeProviderCapabilities,
+  type ClaudeAdapterDriverEnv,
+} from "../../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { ClaudeSignInUnreadableError } from "../../orchestration-v2/Adapters/claudeLaunchAccess.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { claudeUsageReader, type ClaudeUsageEnv } from "./claudeUsage.ts";
@@ -131,7 +138,7 @@ const credentialIdentity = (account: ClaudeAccount | undefined) =>
     .join("\0");
 
 export type ClaudeDriverEnv =
-  | ClaudeAdapterV2DriverEnv
+  | ClaudeAdapterDriverEnv
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
   | ResetCreditCoordinator.ResetCreditCoordinator
@@ -178,7 +185,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
     const effectiveConfig: ClaudeRuntimeSettings = {
       ...config,
       enabled,
-      binaryPath: currentExecutablePath(store, "claude-code"),
+      binaryPath: currentExecutablePath(store, "claude-code", yield* HostProcess.Platform),
       homePath: claudeManagedHome(path, stateDir),
     };
     const accountApiKey = yield* readAccountApiKey(CLAUDE_API_KEY_NAMESPACE, instanceId).pipe(
@@ -213,6 +220,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       ),
       Effect.mapError((cause) => new ClaudeSignInUnreadableError({ cause })),
     );
+    // Another account's sign-in, for a running process that carries on under it.
+    const launchAccessFor = (account: ProviderInstanceId) =>
+      readClaudeCredential(account).pipe(
+        Effect.provideService(ProviderHost.ProviderHost, host),
+        Effect.map((credential) =>
+          credential === undefined ? undefined : claudeLaunchAccess(credential),
+        ),
+        Effect.mapError((cause) => new ClaudeSignInUnreadableError({ cause })),
+      );
     // Probes, usage reads and text generation start Claude too. There an unreadable vault reads
     // as signed out; a turn fails with its own error instead.
     const readableLaunchAccess = launchAccess.pipe(Effect.orElseSucceed(() => undefined));
@@ -261,39 +277,39 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
           Effect.provideService(Path.Path, path),
         ),
       stateDir,
+      effectiveConfig.customModels,
     );
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
-    const orchestrationAdapter = yield* createClaudeAdapterV2(
-      {
-        instanceId,
-        displayName,
-        accentColor,
-        environment: [],
-        enabled,
-        config,
-      },
-      {
-        scopedLimitNames,
-        onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-        onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
-        modelCatalog,
-        routeModelCatalog: modelRoutes.route,
-        apiKey: accountApiKey,
-        ...(accountApiKey === undefined ? { launchAccess } : {}),
-      },
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProviderDriverError({
-            driver: DRIVER_KIND,
+    const orchestrationAdapter = yield* makeLazyProviderAdapter({
+      instanceId,
+      driver: DRIVER_KIND,
+      hasNeedsOwnTurn: true,
+      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
+      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+      loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
+      create: ({ createClaudeAdapter }) =>
+        createClaudeAdapter(
+          {
             instanceId,
-            detail: "Failed to build Claude orchestration adapter.",
-            cause,
-          }),
-      ),
-    );
+            displayName,
+            accentColor,
+            environment: [],
+            enabled,
+            config,
+          },
+          {
+            scopedLimitNames,
+            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+            onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
+            modelCatalog,
+            routeModelCatalog: modelRoutes.route,
+            apiKey: accountApiKey,
+            ...(accountApiKey === undefined ? { launchAccess, launchAccessFor } : {}),
+          },
+        ),
+    });
     const textGeneration = yield* makeClaudeTextGeneration(
       effectiveConfig,
       processEnv,
@@ -687,13 +703,20 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       // Unreadable settings report no limit; the thread's own notice covers a refused mode.
       runtimeModeLimitsForCwd: (cwd: string) =>
-        resolveClaudeModeAvailability({
-          settings: effectiveConfig,
-          homePath: configDir,
-          cwd,
-          fileSystem,
-          path,
+        Effect.tryPromise({
+          try: () => import("../../orchestration-v2/Adapters/ClaudeModeAvailability.ts"),
+          catch: (cause) =>
+            new ClaudeAgentSdkQueryRunnerError({ cause, method: "resolveSettings" }),
         }).pipe(
+          Effect.flatMap(({ resolveClaudeModeAvailability }) =>
+            resolveClaudeModeAvailability({
+              settings: effectiveConfig,
+              homePath: configDir,
+              cwd,
+              fileSystem,
+              path,
+            }),
+          ),
           Effect.map((availability) =>
             availability.autoDisabledBy === undefined
               ? []

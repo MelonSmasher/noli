@@ -67,6 +67,11 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "pull-requests":
     case "subagents":
       return surface.id === surface.kind;
+    case "docker":
+      return (
+        surface.id === "docker" &&
+        (surface.scope === undefined || surface.scope === "project" || surface.scope === "all")
+      );
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
     case "file":

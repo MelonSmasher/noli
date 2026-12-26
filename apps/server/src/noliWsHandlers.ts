@@ -3,6 +3,7 @@ import {
   type ManagedToolsState,
   AccountsRpcError,
   FleetRpcError,
+  MeshError,
   WS_METHODS,
   type WsRpcGroup,
 } from "@noli/contracts";
@@ -13,6 +14,7 @@ import type { RpcGroup } from "effect/rpc";
 import * as AccountStore from "./accounts/AccountStore.ts";
 import { accountsViewChanges } from "./accounts/accountsView.ts";
 import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as DockerService from "./docker/DockerService.ts";
 import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
@@ -26,6 +28,7 @@ import * as ServerSettings from "./serverSettings.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as ThreadStats from "./threadStats/ThreadStats.ts";
 import * as HostMetrics from "./resourceTelemetry/HostMetrics.ts";
+import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 
 const legacyTools = (state: ManagedToolsState) => ({
@@ -33,12 +36,13 @@ const legacyTools = (state: ManagedToolsState) => ({
   tools: state.tools.filter(({ tool }) => !isProfileCliTool(tool)),
 });
 
-// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics, host metrics and thread reference RPC
-// handlers, which ws.ts spreads into its handler object.
+// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics, host metrics,
+// Docker and thread reference RPC handlers, which ws.ts spreads into its handler object.
 export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
 ) {
   const mesh = yield* Mesh.Mesh;
+  const headlessUpdate = yield* HeadlessUpdate.HeadlessUpdate;
   const meshPresence = yield* MeshPresence.MeshPresence;
   const fleetSync = yield* FleetSync.FleetSync;
   const fleetPolicy = yield* FleetPolicy.FleetPolicy;
@@ -53,11 +57,22 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const ledgerUsage = yield* LedgerUsage.LedgerUsage;
   const threadStats = yield* ThreadStats.ThreadStats;
   const hostMetrics = yield* HostMetrics.HostMetrics;
+  const docker = yield* DockerService.DockerService;
   // A grant names the controller that asked for it, so re-pairing that controller revokes it.
   const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
   return {
-    [WS_METHODS.meshUpdateStatus]: ({ instanceId }) => mesh.updateStatus(instanceId),
-    [WS_METHODS.meshRequestUpdate]: ({ instanceId }) => mesh.requestUpdate(instanceId),
+    [WS_METHODS.meshUpdateStatus]: ({ instanceId }) =>
+      instanceId === undefined ? headlessUpdate.meshStatus : mesh.updateStatus(instanceId),
+    [WS_METHODS.meshRequestUpdate]: ({ instanceId, release }) =>
+      instanceId === undefined
+        ? headlessUpdate
+            .startDetached(release)
+            .pipe(
+              Effect.mapError(
+                (error) => new MeshError({ reason: "protocol", detail: error.message }),
+              ),
+            )
+        : mesh.requestUpdate(instanceId, release),
     [WS_METHODS.threadReferencesPrepare]: (input) => threadReferences.prepare(input),
     [WS_METHODS.threadReferencesDelegate]: (input) =>
       threadReferences.delegate(input, controllerId),
@@ -127,6 +142,40 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.usageLedgerOverview]: (input) => ledgerUsage.overview(input),
     [WS_METHODS.threadStatsSubscribe]: ({ threadId }) => threadStats.subscribe(threadId),
     [WS_METHODS.hostMetricsSubscribe]: (_input) => hostMetrics.samples,
+    [WS_METHODS.dockerSummary]: (_input) => docker.summary,
+    [WS_METHODS.dockerList]: (input) => docker.list(input),
+    [WS_METHODS.dockerRefreshDiskUse]: (_input) => docker.refreshDiskUse,
+    [WS_METHODS.dockerAnswerApproval]: (input) => docker.answerApproval(input),
+    [WS_METHODS.dockerPreviewAdopt]: (input) => docker.previewAdopt(input),
+    [WS_METHODS.dockerAdopt]: (input) => docker.adopt(input),
+    [WS_METHODS.dockerRelease]: (input) => docker.release(input),
+    [WS_METHODS.dockerSetKeep]: (input) => docker.setKeep(input),
+    [WS_METHODS.dockerListAccess]: (input) => docker.listAccess(input),
+    [WS_METHODS.dockerPreviewRevoke]: (input) => docker.previewRevoke(input),
+    [WS_METHODS.dockerRevokeAccess]: (input) => docker.revokeAccess(input),
+    [WS_METHODS.dockerStop]: ({ container }) =>
+      docker.stop(container).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerStart]: ({ container }) =>
+      docker.start(container).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerRestart]: ({ container }) =>
+      docker.restart(container).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerStopLane]: ({ owner }) => docker.laneAction("stop", owner),
+    [WS_METHODS.dockerStartLane]: ({ owner }) => docker.laneAction("start", owner),
+    [WS_METHODS.dockerRemove]: (input) =>
+      docker.remove(input).pipe(Effect.map((result) => ({ result }))),
+    [WS_METHODS.dockerScheduleRemoval]: (input) => docker.scheduleRemoval(input),
+    [WS_METHODS.dockerPreviewThreadDeletion]: ({ threadId }) =>
+      docker.previewThreadDeletion(threadId),
+    [WS_METHODS.dockerPreviewProjectRemoval]: ({ projectId }) =>
+      docker.previewProjectRemoval(projectId),
+    [WS_METHODS.dockerPreviewCleanup]: (input) => docker.previewCleanup(input),
+    [WS_METHODS.dockerApplyCleanup]: ({ planToken }) => docker.applyCleanup(planToken),
+    [WS_METHODS.dockerListVolumeFiles]: (input) => docker.listVolumeFiles(input),
+    [WS_METHODS.dockerReadVolumeFile]: (input) => docker.readVolumeFile(input),
+    [WS_METHODS.dockerCloseVolumeFiles]: ({ volume }) => docker.closeVolumeFiles(volume),
+    [WS_METHODS.subscribeDockerResources]: (input) => docker.subscribeResources(input),
+    [WS_METHODS.subscribeDockerLogs]: (input) => docker.subscribeLogs(input),
+    [WS_METHODS.subscribeDockerStats]: (input) => docker.subscribeStats(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>
       MeshPresence.snapshots(meshPresence, mesh.statusChanges),

@@ -34,7 +34,7 @@ export const PinnedGitHubCredential = Context.Reference<{
  * The checkout a request works for, so its credential (and any credential pinned inside it) is
  * the account bound to that checkout's project. Null is a host-only call: the host's binding.
  */
-export const GitHubCheckout = Context.Reference<string | null>(
+export const GitHubCheckout = Context.Reference<GitHubCredentials.GitHubCheckoutPath | null>(
   "@noli/source-control-github/server/GitHubRequestPolicy/GitHubCheckout",
   { defaultValue: () => null },
 );
@@ -57,8 +57,12 @@ export const withGitHubCheckouts = <S extends object>(service: S): S => {
       const cwd =
         typeof input === "object" && input !== null && "cwd" in input ? input.cwd : undefined;
       return typeof cwd === "string" && Effect.isEffect(result)
-        ? // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- generic over a service's own methods; `S` carries their real types back out.
-          Effect.provideService(result, GitHubCheckout, cwd)
+        ? Effect.provideService(
+            // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- generic over a service's own methods; `S` carries their real types back out.
+            result,
+            GitHubCheckout,
+            GitHubCredentials.GitHubCheckoutPath.make(cwd),
+          )
         : result;
     };
   }
@@ -89,6 +93,7 @@ export class GitHubApiRateLimitError extends Schema.TaggedError<GitHubApiRateLim
     host: Schema.String,
     operation: Schema.String,
     retryAt: Schema.optionalKey(Schema.Finite),
+    resource: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
@@ -219,14 +224,14 @@ function retryAtFrom(
  * limit only when its quota, body or GraphQL errors name one (older hosts say "abuse detection
  * mechanism"): a proxy in front of GitHub Enterprise can refuse with `Retry-After` alone.
  */
-export function isRateLimited(input: {
+export function rateLimitTag(input: {
   readonly status: number;
   readonly headers: Readonly<Record<string, string | undefined>>;
   readonly graphqlErrors?: ReadonlyArray<{ readonly type?: unknown; readonly message?: unknown }>;
   readonly body?: string;
-}): boolean {
+}): "RateLimited" | "SecondaryRateLimited" | undefined {
   const { status, headers, graphqlErrors: errors } = input;
-  return (
+  const limited =
     status === 429 ||
     (errors !== undefined &&
       (headers["x-ratelimit-remaining"] === "0" ||
@@ -239,8 +244,15 @@ export function isRateLimited(input: {
     (status === 403 &&
       (headers["x-ratelimit-remaining"] === "0" ||
         namesLimit(input.body) ||
-        (errors ?? []).some((error) => namesLimit(error.message))))
-  );
+        (errors ?? []).some((error) => namesLimit(error.message))));
+  if (!limited) return undefined;
+  const secondary = (text: unknown) =>
+    typeof text === "string" && /secondary rate limit|abuse detection mechanism/i.test(text);
+  return headers["retry-after"] !== undefined ||
+    secondary(input.body) ||
+    errors?.some((error) => secondary(error.message))
+    ? "SecondaryRateLimited"
+    : "RateLimited";
 }
 
 function namesLimit(text: unknown): boolean {
@@ -257,7 +269,7 @@ export type GitHubAnswer<A> = {
       /** GitHub left part of the answer out as not found or forbidden for this credential. */
       readonly withheld?: boolean;
     }
-  | { readonly _tag: "RateLimited" | "Unauthorized" | "NotFound" }
+  | { readonly _tag: "RateLimited" | "SecondaryRateLimited" | "Unauthorized" | "NotFound" }
   | { readonly _tag: "Failed"; readonly messages?: ReadonlyArray<string> | undefined }
 );
 
@@ -357,8 +369,6 @@ export const make = Effect.gen(function* () {
       "github.operation": input.operation,
     });
     const scope = yield* SourceControlRateLimit.CredentialScope;
-    // A refusal pauses the whole host, whichever quota it spent: the key PullRequestService
-    // records its own backoff under.
     const key = { provider: SourceControlProviderKind.make("github"), host };
 
     // Settlement annotates the request span with status and rate-limit attributes.
@@ -367,7 +377,7 @@ export const make = Effect.gen(function* () {
       answer: GitHubAnswer<A>,
       held: GitHubHeldCredential,
     ) {
-      yield* quota.observe(host, answer.headers);
+      const exhausted = yield* quota.observe(host, answer.headers);
       yield* Effect.annotateCurrentSpan({
         ...(answer.status === undefined ? {} : { "http.response.status_code": answer.status }),
         ...rateLimitAttributes(answer.headers),
@@ -376,15 +386,19 @@ export const make = Effect.gen(function* () {
         case "Ok":
           yield* limits.recordSuccess({ ...key, lease });
           return answer.value;
+        case "SecondaryRateLimited":
         case "RateLimited": {
           const retryAt = retryAtFrom(answer.headers, yield* Clock.currentTimeMillis);
-          yield* limits.recordRateLimit({ ...key, lease, retryAt });
+          // Only a confirmed primary limit is fully enforced by quota.admit.
+          const primary = answer._tag === "RateLimited" && exhausted === input.resource;
+          if (!primary) yield* limits.recordRateLimit({ ...key, lease, retryAt });
           yield* Effect.annotateCurrentSpan({
             "github.rate_limited": true,
             ...(retryAt === undefined ? {} : { "github.retry_at": retryAt }),
           });
           return yield* new GitHubApiRateLimitError({
             ...context,
+            ...(primary ? { resource: input.resource } : {}),
             ...(retryAt === undefined ? {} : { retryAt }),
           });
         }

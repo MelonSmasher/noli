@@ -6,12 +6,15 @@ import {
 } from "@noli/contracts";
 import { createModelCapabilities } from "@noli/shared/model";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { OwnerWindowContext } from "../../lib/ownerWindow";
+import { PortalContainerContext } from "../ui/portal-container";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
@@ -84,7 +87,7 @@ function Column() {
       <div data-model-picker-effort>
         <ComposerEffortColumn traits={traits} />
       </div>
-      <p role="status">{describeComposerEffort(traits, "bars", "sm").suffix}</p>
+      <p role="status">{describeComposerEffort(traits, "icon", "sm").suffix}</p>
     </>
   );
 }
@@ -92,7 +95,7 @@ function Column() {
 it("draws an agent's reasoning as bars and keeps its mode out of the levels", async () => {
   await using screen = await render(<Column />, { router: false }); // no routes involved
   const status = screen.getByRole("status");
-  expect(status.element().querySelector("[data-composer-effort-glyph]")).not.toBeNull();
+  expect(status.element().querySelector("[data-effort-meter]")).not.toBeNull();
   await expect.element(status).toHaveTextContent("");
 
   const levels = screen.getByRole("radiogroup", { name: "Thinking" });
@@ -123,4 +126,97 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
     .element(screen.getByRole("button", { name: "Session Mode: Plan" }))
     .toBeInTheDocument();
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
+});
+
+// The composer must not shift as Auto effort or a level is picked, on any model's scale.
+it("shows Auto and every level as an icon of one width", async () => {
+  const scales = [
+    ["auto", "none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent", "ultra"],
+    ["auto", "noli:default", "high", "max"],
+    ["auto", "default", "low", "medium", "high", "ultracode", "ultrathink"],
+  ];
+  const cases = scales.flatMap((levels) =>
+    levels.map((level) => ({ level, key: `${levels.length}:${level}`, levels })),
+  );
+  await using screen = await render(
+    <>
+      {cases.map(({ level, key, levels }) => (
+        <p key={key} data-testid={key} className="w-fit">
+          {
+            describeComposerEffort(
+              {
+                ...traitsInput([{ id: "effort", value: level }], () => {}),
+                models: [
+                  {
+                    slug: "fusion",
+                    name: "Fusion",
+                    isCustom: false,
+                    capabilities: createModelCapabilities({
+                      optionDescriptors: [
+                        {
+                          id: "effort",
+                          label: "Reasoning",
+                          type: "select",
+                          options: levels.map((id) => ({ id, label: id })),
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+              "icon",
+              "sm",
+            ).suffix
+          }
+        </p>
+      ))}
+    </>,
+    { router: false }, // no routes involved
+  );
+  const shown = cases.map(({ key }) => screen.getByTestId(key).element());
+  expect(shown.map((element) => element.textContent).join("")).toBe("");
+  const widths = new Set(shown.map((element) => element.getBoundingClientRect().width));
+  expect([...widths]).toHaveLength(1);
+  expect(shown[0]!.querySelector(".lucide-wand")).not.toBeNull();
+});
+
+it("moves between effort and option rows with arrow keys in a thread pop-out", async () => {
+  const popoutWindow = window.open("about:blank", "", "popup,width=480,height=320");
+  if (popoutWindow === null) throw new Error("expected pop-out window to open");
+  using _popout = { [Symbol.dispose]: () => popoutWindow.close() };
+  await using _screen = await render(
+    createPortal(
+      <OwnerWindowContext value={popoutWindow}>
+        <PortalContainerContext value={popoutWindow.document.body}>
+          <Column />
+        </PortalContainerContext>
+      </OwnerWindowContext>,
+      popoutWindow.document.body,
+    ),
+    { router: false },
+  );
+
+  const medium = popoutWindow.document.querySelector<HTMLButtonElement>(
+    '[role="radio"][aria-checked="true"]',
+  );
+  if (medium === null) throw new Error("expected checked Medium radio");
+  medium.focus();
+  expect(popoutWindow.document.activeElement).toBe(medium);
+
+  const press = (key: string) =>
+    act(async () => {
+      const PopoutKeyboardEvent = (popoutWindow as typeof window).KeyboardEvent;
+      popoutWindow.document.activeElement?.dispatchEvent(
+        new PopoutKeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+
+  await press("ArrowDown");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("High");
+
+  await press("ArrowDown");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("Session Mode");
+
+  await press("ArrowUp");
+  expect(popoutWindow.document.activeElement?.textContent).toContain("High");
 });

@@ -6,12 +6,16 @@ import * as NodePath from "node:path";
 import { it } from "@effect/vitest";
 import type { UpdateManifest } from "@noli/shared/updateManifest";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import { afterEach, describe, expect } from "vite-plus/test";
 
 import type { DiscoveredOffer } from "./UpdateDiscovery.ts";
+import { installError } from "./UpdateInstall.ts";
 import { Journal, uuidV7 } from "./UpdateJournal.ts";
 import {
+  appUpdateStatus,
   type BackendHealth,
+  installRequestedRelease,
   isDesktopUpdatesError,
   reconcile,
   type ReconcileInput,
@@ -42,6 +46,59 @@ const offer = (id: string, selfInstall = true): DiscoveredOffer => ({
 });
 
 const newId = () => "install-id";
+
+describe("appUpdateStatus", () => {
+  it("offers a paired machine only what this app can install, and follows the install", () => {
+    const state = new UpdateState("1.0.0", () => undefined);
+    state.available = true;
+    state.unresolved = false;
+    state.finishCheck(1, { ok: true, offer: offer("a") });
+    // Still finding out how it was installed.
+    expect(appUpdateStatus(state.view)).toMatchObject({ canInstall: false, offer: "2.0.0" });
+    state.update({ install: { kind: "self", requiresAdmin: true } });
+    expect(appUpdateStatus(state.view).canInstall).toBe(false);
+    state.update({ install: { kind: "self", requiresAdmin: false } });
+    expect(appUpdateStatus(state.view)).toMatchObject({ canInstall: true, attempt: null });
+
+    expect(state.admit("a", false, newId)._tag).toBe("Admitted");
+    expect(appUpdateStatus(state.view).attempt).toEqual({ phase: "downloading", to: "2.0.0" });
+    const before = appUpdateStatus(state.view);
+    state.progress("install-id", "downloading", 2);
+    // Each chunk is not a new status, or the pipe would carry every one.
+    expect(Equal.equals(before, appUpdateStatus(state.view))).toBe(true);
+    state.fail("install-id", installError("download", "offline"));
+    expect(appUpdateStatus(state.view).attempt).toEqual({ phase: "failed", to: "2.0.0" });
+    expect(appUpdateStatus(state.view).canInstall).toBe(true);
+    // Every install is refused until that machine settles its journal, so none is offered.
+    state.journalFailure("unreadable");
+    expect(appUpdateStatus(state.view).canInstall).toBe(false);
+    // The journal is read before the first check, so an offer arrives after this failure.
+    state.finishCheck(2, { ok: true, offer: offer("b") });
+    expect(appUpdateStatus(state.view)).toMatchObject({ canInstall: false, offer: "2.0.0" });
+  });
+});
+
+describe("installRequestedRelease", () => {
+  it.effect("installs what this app offers now, and nothing else a paired machine names", () =>
+    Effect.gen(function* () {
+      const state = new UpdateState("1.0.0", () => undefined);
+      const installed: Array<string> = [];
+      const request = (release: string) =>
+        installRequestedRelease(release, state, (offerId) =>
+          Effect.sync(() => {
+            installed.push(offerId);
+            return { ok: true } as const;
+          }),
+        );
+      expect(yield* request("2.0.0")).toMatchObject({ ok: false });
+      state.finishCheck(1, { ok: true, offer: offer("a") });
+      expect(yield* request("1.9.0")).toMatchObject({ ok: false, code: "offer_changed" });
+      expect(installed).toEqual([]);
+      expect(yield* request("2.0.0")).toEqual({ ok: true });
+      expect(installed).toEqual(["a"]);
+    }),
+  );
+});
 
 describe("UpdateState", () => {
   it("refuses a check until the updater has started", () => {

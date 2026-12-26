@@ -12,6 +12,7 @@ import {
   accountIdOfFleetKey,
   decodeFleetAccountValue,
   FLEET_PROTOCOL,
+  type EnvironmentMachineKind,
   type FleetDomain,
   type FleetDomainAuthors,
   type FleetDomainFrontiers,
@@ -134,6 +135,8 @@ export interface FleetRelayedMember {
   readonly name: string;
   /** What its own statement advertised; undefined until that statement arrives. */
   readonly capabilities: ReadonlySet<string> | undefined;
+  /** The icon its own statement named, if any. */
+  readonly machine?: EnvironmentMachineKind;
 }
 
 /** A point-in-time membership view; the caller holds it fixed for one journal call. */

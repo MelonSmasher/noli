@@ -20,9 +20,11 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as DockerApprovalsWire from "../orchestration-v2/dockerApprovalsWire.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
+import { linkedSnapshotHash } from "./linkedSnapshotHash.ts";
 
 /** How soon an open stream ends after its link is revoked here. */
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
@@ -97,12 +99,18 @@ const streamRoute = HttpRouter.add(
   Effect.gen(function* () {
     const admitted = yield* admitLink;
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
+    const ifSnapshotMatches = admitted.params.get("ifSnapshotMatches");
     const items = yield* subscribeOrchestrationV2Thread({
       threadId: admitted.threadId,
       acceptBoundedSnapshot: true,
       ...(admitted.params.get("compactTurnItems") === "1" ? { acceptCompactTurnItems: true } : {}),
       ...(admitted.params.get("dedupeBodies") === "1" ? { acceptDedupedBodies: true } : {}),
       ...(admitted.params.get("compactIds") === "1" ? { acceptCompactIds: true } : {}),
+      dockerApprovals: DockerApprovalsWire.dockerApprovalsSupport(admitted.params),
+      ...(admitted.params.get("textDeltas") === "1" ? { acceptTextDeltas: true } : {}),
+      ...(admitted.params.get("compactItemBodies") === "1"
+        ? { acceptCompactItemBodies: true }
+        : {}),
     }).pipe(Effect.option);
     if (items._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
@@ -112,7 +120,16 @@ const streamRoute = HttpRouter.add(
           Stream.catchCause(() => Stream.empty),
           Stream.interruptWhen(admitted.revoked),
         ),
-        encodeStreamItem,
+        (item) => {
+          if (!ifSnapshotMatches || item.kind !== "snapshot") return encodeStreamItem(item);
+          // Compare after the owner's normal projection, compaction and delta seeding.
+          return encodeStreamItem(item).pipe(
+            Effect.filterOrElse(
+              (json) => linkedSnapshotHash(json) !== ifSnapshotMatches,
+              () => encodeStreamItem({ kind: "synchronized" }),
+            ),
+          );
+        },
       ),
       admitted.linkExpiresAt,
     );
@@ -129,7 +146,9 @@ const historyRoute = HttpRouter.add(
     if (!cursor) return refusal(400, "invalid_request");
     const threads = yield* ThreadManagement.ThreadManagementService;
     const compactIds = admitted.params.get("compactIds") === "1";
+    const support = DockerApprovalsWire.dockerApprovalsSupport(admitted.params);
     const body = yield* threads.getThreadHistoryPage(admitted.threadId, cursor).pipe(
+      Effect.map((page) => DockerApprovalsWire.hideDockerApprovalsInItems(page, support)),
       Effect.map((page) => (compactIds ? { ...page, idTable: true as const } : page)),
       Effect.flatMap(encodeHistoryPage),
       Effect.option,
@@ -151,9 +170,18 @@ const itemRoute = HttpRouter.add(
     const itemId = admitted.params.get("item");
     if (!itemId) return refusal(400, "invalid_request");
     const threads = yield* ThreadManagement.ThreadManagementService;
+    const support = DockerApprovalsWire.dockerApprovalsSupport(admitted.params);
     const body = yield* threads
       .getTurnItem({ threadId: admitted.threadId, itemId: TurnItemId.make(itemId) })
-      .pipe(Effect.flatMap(encodeItem), Effect.option);
+      .pipe(
+        Effect.map((result) =>
+          result.item === null
+            ? result
+            : { item: DockerApprovalsWire.hideDockerApprovalTurnItem(result.item, support) },
+        ),
+        Effect.flatMap(encodeItem),
+        Effect.option,
+      );
     if (body._tag === "None") return refusal(500, "thread_read_failed");
     return withLinkExpiry(
       HttpServerResponse.jsonUnsafe(body.value, { headers: NO_STORE }),

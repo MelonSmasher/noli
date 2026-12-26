@@ -7,6 +7,7 @@ import {
   OrchestratorMcpFailure,
 } from "@noli/contracts";
 import { expect, it } from "@effect/vitest";
+import { makeController, Quiescence } from "@noli/shared/Quiescence";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -128,7 +129,8 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
   Effect.scoped(
     Effect.gen(function* () {
       const b = yield* serveB(box);
-      const a = yield* makeA(laptop);
+      const background = makeController();
+      const a = yield* makeA(laptop).pipe(Effect.provideService(Quiescence, background.tracker));
 
       const refused = yield* a.links
         .link({ url: b.url, pairingCode: "not-a-code", access: "auto" })
@@ -168,6 +170,17 @@ it.effect("links with a pairing code, and the peer holds its agents to the limit
       // A refusal keeps the peer's reason.
       const notFound = yield* probe(a, undefined, "refuse").pipe(Effect.flip);
       expect(notFound).toMatchObject({ code: "thread_not_found", message: "No such thread." });
+
+      // Linking again ends the session it replaces on B.
+      const again = yield* b.auth.issuePairingCredential({
+        access: "read-only",
+        purpose: "peer-link",
+      });
+      yield* a.links.link({ url: b.url, pairingCode: again.credential, access: "read-only" });
+      // In the background: linking does not wait for that machine twice.
+      yield* Effect.yieldNow;
+      yield* background.awaitIdle;
+      expect(yield* linkedSessions(b)).toHaveLength(1);
 
       // Unlinking ends the session on B too, instead of leaving a live credential behind.
       expect(yield* a.links.unlink(box.environmentId)).toEqual({ removed: true, endedThere: true });

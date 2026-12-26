@@ -30,17 +30,19 @@ const tempDir = () => {
 
 describe("package-flatpak", () => {
   it("names the bundle and runs the Electron app on the runtime zypak was built for", () => {
-    expect(flatpakBundleName("1.2.3")).toBe("Noli_1.2.3_x86_64.flatpak");
-    expect(renderMetadata()).toBe(
-      [
-        "[Application]",
-        `name=${APP_ID}`,
-        `runtime=org.freedesktop.Platform/x86_64/${RUNTIME_BRANCH}`,
-        `sdk=org.freedesktop.Sdk/x86_64/${RUNTIME_BRANCH}`,
-        "command=noli-desktop",
-        "",
-      ].join("\n"),
-    );
+    for (const arch of ["x86_64", "aarch64"] as const) {
+      expect(flatpakBundleName("1.2.3", arch)).toBe(`Noli_1.2.3_${arch}.flatpak`);
+      expect(renderMetadata(arch)).toBe(
+        [
+          "[Application]",
+          `name=${APP_ID}`,
+          `runtime=org.freedesktop.Platform/${arch}/${RUNTIME_BRANCH}`,
+          `sdk=org.freedesktop.Sdk/${arch}/${RUNTIME_BRANCH}`,
+          "command=noli-desktop",
+          "",
+        ].join("\n"),
+      );
+    }
     expect(read("noli-desktop")).toContain("exec zypak-wrapper /app/noli/noli");
   });
 
@@ -78,10 +80,25 @@ describe("package-flatpak", () => {
   });
 });
 
+describe("desktop .deb scripts", () => {
+  it("leave /usr/bin/noli to the noli-server package", () => {
+    for (const name of ["after-install.tpl", "after-remove.tpl"]) {
+      const script = NodeFS.readFileSync(NodePath.join(PACKAGING, "..", "deb", name), "utf8");
+      expect(script).toMatch(/^#!\/bin\/bash\n/);
+      expect(script).not.toMatch(/^[^#]*(update-alternatives|\/usr\/bin\/\$\{executable\})/m);
+      expect(script).toContain("/etc/apparmor.d/${executable}");
+    }
+  });
+});
+
 describe("package-deb", () => {
   it("depends on what dpkg-shlibdeps found plus git, and starts nothing", () => {
-    expect(debName("1.2.3")).toBe("noli-server_1.2.3_amd64.deb");
-    const control = renderControl({ version: "1.2.3", depends: "libc6 (>= 2.34)" });
+    expect(debName("1.2.3", "arm64")).toBe("noli-server_1.2.3_arm64.deb");
+    const control = renderControl({
+      version: "1.2.3",
+      depends: "libc6 (>= 2.34)",
+      arch: "amd64",
+    });
     expect(control.split("\n")).toEqual(
       expect.arrayContaining([
         "Package: noli-server",
@@ -91,7 +108,9 @@ describe("package-deb", () => {
       ]),
     );
     expect(control.endsWith("\n")).toBe(true);
-    expect(() => renderControl({ version: "v1", depends: "" })).toThrow("Unexpected version");
+    expect(() => renderControl({ version: "v1", depends: "", arch: "amd64" })).toThrow(
+      "Unexpected version",
+    );
     expect(README).toContain("noli service restart");
   });
 

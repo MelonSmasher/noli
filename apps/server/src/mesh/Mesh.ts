@@ -3,6 +3,7 @@ import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 
 import {
+  type EnvironmentMachineKind,
   type MeshCommand,
   MeshError,
   MESH_PROTOCOL_RANGE,
@@ -12,6 +13,7 @@ import {
   MeshSessionRequest,
   type MeshStatus,
   type MeshStatusUpdate,
+  MeshUpdateRequest,
   MeshUpdateStatus,
   selectMeshProtocolVersion,
 } from "@noli/contracts";
@@ -21,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -28,6 +31,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshForward from "./MeshForward.ts";
+import { MeshHelperStopped } from "./MeshHelper.ts";
 import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 import * as MeshSsh from "./MeshSsh.ts";
@@ -94,13 +98,17 @@ const toStatus = (status: MeshControl.HelperStatus): MeshStatus => ({
 
 const decodeSessionGrant = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionGrant));
 const decodeSessionRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionRefusal));
+const encodeUpdateRequest = Schema.encodeSync(Schema.fromJsonString(MeshUpdateRequest));
 const decodeUpdateStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshUpdateStatus));
-// What this build speaks, sent to every paired server it opens a session on.
-const SESSION_REQUEST_BODY = Schema.encodeSync(Schema.fromJsonString(MeshSessionRequest))({
-  protocol: MESH_PROTOCOL_RANGE,
-  clientVersion: packageJson.version,
-  clientKind: "desktop",
-});
+const encodeSessionRequest = Schema.encodeSync(Schema.fromJsonString(MeshSessionRequest));
+// What this build speaks, and the icon this machine shows, sent to every paired server it opens a session on.
+const sessionRequestBody = (machine: EnvironmentMachineKind | undefined) =>
+  encodeSessionRequest({
+    protocol: MESH_PROTOCOL_RANGE,
+    clientVersion: packageJson.version,
+    clientKind: "desktop",
+    ...(machine === undefined ? {} : { machine }),
+  });
 
 /**
  * One request to a paired server over a dialled stream. The stream itself is the credential:
@@ -172,13 +180,20 @@ export class Mesh extends Context.Service<
     readonly run: (command: MeshCommand) => Effect.Effect<MeshStatus, MeshError>;
     /**
      * A loopback route to a paired server and the session that server keeps for this device, or
-     * which side must update when the two share no protocol version.
+     * which side must update when the two share no protocol version. `machine` is the icon this
+     * machine shows for itself, so the server shows the same.
      */
-    readonly openRoute: (instanceId: string) => Effect.Effect<MeshRoute, MeshError>;
+    readonly openRoute: (
+      instanceId: string,
+      machine?: EnvironmentMachineKind,
+    ) => Effect.Effect<MeshRoute, MeshError>;
     /** Whether a paired server can update itself, and how its update is going. */
     readonly updateStatus: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
     /** Tells a paired server to update itself; answers once its update has started. */
-    readonly requestUpdate: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
+    readonly requestUpdate: (
+      instanceId: string,
+      release?: string,
+    ) => Effect.Effect<MeshUpdateStatus, MeshError>;
     /**
      * The status now, then each change the helper reports. The helper is followed by one
      * long poll, and only while something consumes this or `waitStatus`.
@@ -202,10 +217,13 @@ const make = Effect.gen(function* () {
   const sessions = yield* MeshSessions.MeshSessions;
   const ssh = yield* MeshSsh.MeshSsh;
   const presence = yield* MeshPresence.MeshPresence;
+  const unavailable = Effect.map(Ref.get(yield* MeshHelperStopped), (error): MeshStatus =>
+    error === null ? UNAVAILABLE : { ...UNAVAILABLE, error },
+  );
 
   const status = control.status.pipe(
     Effect.map(toStatus),
-    Effect.orElseSucceed(() => UNAVAILABLE),
+    Effect.catch(() => unavailable),
   );
 
   // Unavailable is published as sequence 0: the helper's own sequences start above it, and
@@ -264,10 +282,12 @@ const make = Effect.gen(function* () {
               Effect.andThen(Effect.sync(() => (helperRetryMs = HELPER_RETRY_MIN_MS))),
             ),
           onFailure: () =>
-            (current?.status.available === false
-              ? Effect.void
-              : SubscriptionRef.set(latest, { seq: 0, status: UNAVAILABLE })
-            ).pipe(
+            unavailable.pipe(
+              Effect.flatMap((next) =>
+                current?.status.available === false && current.status.error === next.error
+                  ? Effect.void
+                  : SubscriptionRef.set(latest, { seq: 0, status: next }),
+              ),
               // The only timer: a helper that is down is asked again, less often each time.
               Effect.andThen(
                 Effect.suspend(() => {
@@ -390,7 +410,7 @@ const make = Effect.gen(function* () {
     );
 
   const openRoute: Mesh["Service"]["openRoute"] = Effect.fn("Mesh.openRoute")(
-    function* (instanceId) {
+    function* (instanceId, machine) {
       const port = yield* forward
         .portFor(instanceId)
         .pipe(
@@ -398,7 +418,12 @@ const make = Effect.gen(function* () {
             (error) => new MeshError({ reason: "unavailable", detail: error.message }),
           ),
         );
-      const response = yield* exchange(instanceId, "POST", MESH_SESSION_PATH, SESSION_REQUEST_BODY);
+      const response = yield* exchange(
+        instanceId,
+        "POST",
+        MESH_SESSION_PATH,
+        sessionRequestBody(machine),
+      );
       const route = {
         instanceId,
         httpBaseUrl: `http://127.0.0.1:${port}`,
@@ -458,8 +483,12 @@ const make = Effect.gen(function* () {
   );
 
   // Untraced: `updateStatus` and `requestUpdate` name the span.
-  const update = Effect.fnUntraced(function* (instanceId: string, method: "GET" | "POST") {
-    const response = yield* exchange(instanceId, method, MESH_UPDATE_PATH);
+  const update = Effect.fnUntraced(function* (
+    instanceId: string,
+    method: "GET" | "POST",
+    body?: string,
+  ) {
+    const response = yield* exchange(instanceId, method, MESH_UPDATE_PATH, body);
     // A 409 carries the status too: the server did not start an update, and the status says why.
     if (response.status === 200 || response.status === 202 || response.status === 409) {
       return yield* decodeUpdateStatus(response.body).pipe(
@@ -476,7 +505,7 @@ const make = Effect.gen(function* () {
     }
     return yield* response.status === 403
       ? new MeshError({
-          reason: "rejected",
+          reason: "chat_only",
           detail: "The paired server does not let this device update it.",
         })
       : response.status === 404
@@ -506,8 +535,12 @@ const make = Effect.gen(function* () {
     updateStatus: Effect.fn("Mesh.updateStatus")(function* (instanceId) {
       return yield* update(instanceId, "GET");
     }),
-    requestUpdate: Effect.fn("Mesh.requestUpdate")(function* (instanceId) {
-      return yield* update(instanceId, "POST");
+    requestUpdate: Effect.fn("Mesh.requestUpdate")(function* (instanceId, release) {
+      return yield* update(
+        instanceId,
+        "POST",
+        release === undefined ? undefined : encodeUpdateRequest({ release }),
+      );
     }),
   });
 });

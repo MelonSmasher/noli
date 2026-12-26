@@ -152,6 +152,7 @@ describe("policy field registry", () => {
       "hiddenThreadTags",
       "hideTaggedThreads",
       "threadGroupsEnabled",
+      "autoEffortEnabled",
       "workflowsEnabled",
       "workflowSkippedRunsKept",
       "promptSuggestionsEnabled",
@@ -395,6 +396,18 @@ describe("harness settings in the fleet policy", () => {
     ).toBe(true);
     expect(isMachineLocalMcpServer(shared)).toBe(false);
     expect(isMachineLocalMcpServer(command)).toBe(false);
+  });
+
+  it("keeps a machine-only server here when the fleet's list is empty, and never journals it", () => {
+    const here: McpServerConfig = { ...command, machineOnly: true };
+    const mcpServers = servers({ here, shared: { ...shared, machineOnly: false } });
+    const encoded = encodePolicySetting("/mcpServers", mcpServers);
+    expect(Object.keys(encoded as object)).toEqual(["shared"]);
+    // An older peer reads the same journal value as before the flag existed.
+    expect(JSON.stringify(encoded)).not.toContain("machineOnly");
+    expect(
+      applyPolicySnapshot({ ...DEFAULT_SERVER_SETTINGS, mcpServers }, replicated({})).mcpServers,
+    ).toEqual({ here });
   });
 
   it("journals MCP servers without their secrets or private-network servers", () => {

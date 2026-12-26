@@ -24,6 +24,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     canSteer: true,
     followUpBehavior: "queue",
     isSoftwareKeyboardOpen: false,
+    hasSoftwareKeyboard: false,
     isLiteralPendingAnswer: false,
     readPromptHistory: () => ({ entries: [], earlier: null }),
     canRecallPromptHistory: () => false,
@@ -39,6 +40,8 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
         pasteAtCodeBlockEnd: () => false,
         readSelectionRange: () => ({ start: prompt.length, end: prompt.length }),
         captureAttachmentInsertion: () => undefined,
+        waitForComposition: () => undefined,
+        requestSelectionRange: vi.fn(),
         requestCitationComment: vi.fn(),
         readSnapshot: () => ({
           value: prompt,
@@ -50,10 +53,12 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
       },
     },
     composerMenuItemsRef: { current: [] },
+    composerMenuLoadingRef: { current: false },
     activeComposerMenuItemRef: { current: null },
     setComposerDraftPrompt: vi.fn(),
     setComposerDraftThreadContexts: vi.fn(),
     setComposerDraftEnvironmentContexts: vi.fn(),
+    setComposerDraftIssueContexts: vi.fn(),
     setComposerCursor: vi.fn(),
     setComposerTrigger: vi.fn(),
     setComposerHighlightedItemId: vi.fn(),
@@ -133,6 +138,26 @@ describe.each([false, true])("composer list keys (rich text: %s)", (richText) =>
   );
 });
 
+describe("composer issue menu", () => {
+  it("holds Enter while an issue is still being found, and sends once nothing is", () => {
+    const { input, submitComposer } = setup("Fix !233", true);
+    const composerMenuLoadingRef = { current: true };
+    const onKey = composerCommandKeyHandler({
+      ...input,
+      composerMenuLoadingRef,
+      resolveActiveComposerTrigger: () => ({
+        trigger: { kind: "issue", query: "233", rangeStart: 4, rangeEnd: 8 },
+      }),
+    });
+    expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+    expect(submitComposer).not.toHaveBeenCalled();
+
+    composerMenuLoadingRef.current = false;
+    expect(onKey("Enter", keyEvent("Enter", false))).toBe(true);
+    expect(submitComposer).toHaveBeenCalledOnce();
+  });
+});
+
 describe("composer menu arrows", () => {
   function setupOpenMenu(overrides: Partial<Parameters<typeof composerCommandKeyHandler>[0]> = {}) {
     const { input, submitComposer } = setup("/\nSecond paragraph", true);
@@ -163,6 +188,23 @@ describe("composer menu arrows", () => {
       submitComposer,
     };
   }
+
+  it.each(["ctrlKey", "metaKey", "altKey"] as const)(
+    "leaves %s Tab shortcuts out of menu selection and list indentation",
+    (modifier) => {
+      const { onKey, onSelectComposerItem } = setupOpenMenu();
+      for (const shift of [false, true]) {
+        const event = { ...keyEvent("Tab", shift), [modifier]: true };
+        expect(onKey("Tab", event)).toBe(false);
+        const list = setup("  - item", true);
+        expect(list.onKey("Tab", event)).toBe(false);
+        expect(list.applyPromptReplacement).not.toHaveBeenCalled();
+      }
+      expect(onSelectComposerItem).not.toHaveBeenCalled();
+      expect(onKey("Tab", keyEvent("Tab", false))).toBe(true);
+      expect(onSelectComposerItem).toHaveBeenCalledOnce();
+    },
+  );
 
   it("moves the highlight on a plain arrow", () => {
     const { onKey, nudgeComposerMenuHighlight } = setupOpenMenu();

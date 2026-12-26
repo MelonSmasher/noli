@@ -65,7 +65,7 @@ function makeHarness(input: {
   const authLayer =
     input.directWebSocketHeaders === true
       ? RemoteEnvironmentAuthorization.layerWithOptions({ directWebSocketHeaders: true })
-      : RemoteEnvironmentAuthorization.layer;
+      : RemoteEnvironmentAuthorization.layerWithOptions();
   const layer = authLayer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(

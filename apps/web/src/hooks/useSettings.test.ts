@@ -20,6 +20,7 @@ import {
   persistClientSettingsPatch,
   persistClientSettingsUpdate,
   prepareModelPreferencesPatch,
+  splitPatch,
 } from "./useSettings";
 import { applyServerSettingsPatch } from "@noli/shared/serverSettings";
 
@@ -160,6 +161,19 @@ describe("persistClientSettingsPatch", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("splitPatch", () => {
+  it("sends a routing write's precondition to the server with the policy", () => {
+    const read = DEFAULT_SERVER_SETTINGS.accountRouting;
+    const next = { ...read, apiKeyFallback: !read.apiKeyFallback };
+    const { serverPatch, clientPatch } = splitPatch({
+      accountRouting: next,
+      accountRoutingExpected: read,
+    });
+    expect(serverPatch).toEqual({ accountRouting: next, accountRoutingExpected: read });
+    expect(clientPatch).toEqual({});
   });
 });
 

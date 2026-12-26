@@ -222,18 +222,81 @@ describe("fallback triggers", () => {
     expect(fallbackSource(worked, ALL_ON)?.mode).toBe("continue");
   });
 
-  it("only a prompt someone wrote is re-sent", () => {
+  const notification = {
+    source: { kind: "background_task" as const },
+    outcome: "failed" as const,
+    summary: "/review failed",
+  };
+  const moved = (message: Partial<OrchestrationV2ConversationMessage>) => {
     const failed = run(1);
+    const source = fallbackSource(
+      projection([failed], "usage_limit", { messages: [prompt(failed, message)] }),
+      ALL_ON,
+    );
+    if (source === null) return null;
+    const command = fallbackCommand(
+      failed.threadId,
+      source,
+      { step: "account", selection: selection(accountB) },
+      "0",
+    );
+    return { text: command.text, notification: command.notification, stalled: source.stalled };
+  };
+
+  it("a command and a compaction are not re-sent", () => {
+    expect(moved({ text: "/compact" })).toBe(null);
+    expect(moved({ text: "Compact.", idleCompaction: "onReturn" })).toBe(null);
+  });
+
+  it("a resume and a delegated result re-send their own text, however it starts", () => {
+    const text = "/tmp/report is ready.";
+    const delegatedCompletion = {
+      parentRunId: run(1).id,
+      generation: 1,
+      taskIds: [],
+    };
     for (const message of [
-      prompt(failed, { text: "/compact" }),
-      prompt(failed, {
-        notification: { source: { kind: "system" }, outcome: "updated", summary: "Woke" },
-      }),
+      { text, notification },
+      { text, delegatedCompletion },
     ]) {
-      expect(
-        fallbackSource(projection([failed], "usage_limit", { messages: [message] }), ALL_ON),
-      ).toBe(null);
+      expect(moved({ createdBy: "agent", creationSource: "server", ...message })).toEqual({
+        text,
+        notification: undefined,
+        stalled: 1,
+      });
     }
+  });
+
+  it("a buffered wake continues, told what woke it", () => {
+    const wake = {
+      createdBy: "agent",
+      creationSource: "provider",
+      text: "/review failed",
+      notification,
+    } as const;
+    expect(moved(wake)?.text).toBe("/review failed\n\nContinue where you left off.");
+  });
+
+  it("a prompt this chain already re-sent moves again, although it now looks like a command", () => {
+    const first = run(1);
+    const second = run(2, {
+      fallback: {
+        ofRunId: first.id,
+        reason: "usage_limit",
+        step: "account",
+        count: 1,
+        to: selection(accountB),
+        mode: "resend",
+        stalled: 1,
+      },
+    });
+    const source = fallbackSource(
+      projection([first, second], "usage_limit", {
+        messages: [prompt(second, { text: "/tmp/report is ready." })],
+      }),
+      ALL_ON,
+    );
+    expect(source).toMatchObject({ mode: "resend", count: 2, stalled: 2 });
   });
 });
 
@@ -325,6 +388,11 @@ describe("fallback steps", () => {
   const plan = (
     routes: Record<string, FallbackRoute | undefined>,
     runs: ReadonlyArray<OrchestrationV2Run> = [run(1)],
+    options: {
+      readonly chain?: ReadonlyArray<ModelSelection>;
+      readonly modelOf?: (selection: ModelSelection) => string;
+      readonly failedAccountOut?: boolean;
+    } = {},
   ) => {
     const source = fallbackSource(projection(runs, "usage_limit"), ALL_ON)!;
     const asked: Array<string> = [];
@@ -332,11 +400,15 @@ describe("fallback steps", () => {
     return planFallback({
       source,
       runs,
-      chain: [
+      chain: options.chain ?? [
         selection(ProviderInstanceId.make("codex"), "gpt-5.4-mini"),
         selection(ProviderInstanceId.make("claudeAgent"), "claude-sonnet-4-6"),
       ],
       driverOf,
+      ...(options.modelOf === undefined ? {} : { modelOf: options.modelOf }),
+      ...(options.failedAccountOut === undefined
+        ? {}
+        : { failedAccountOut: options.failedAccountOut }),
       route: (requested, { excludeInstanceIds }) =>
         Effect.sync(() => {
           const key = `${requested.instanceId}/${requested.model}`;
@@ -438,6 +510,81 @@ describe("fallback steps", () => {
     }),
   );
 
+  it.effect("skips a chain entry pinned to the account and model the turn just failed on", () =>
+    Effect.gen(function* () {
+      // The turn failed under the harness default, an alias of the slug the chain pins.
+      const runs = [run(1, { modelSelection: selection(accountA, "codex-default") })];
+      const chain = [selection(accountA), selection(accountB, "gpt-5.4-mini")];
+      const routes = {
+        [`${accountA}/gpt-5.4`]: { selection: selection(accountA), soonestOnly: false },
+        [`${accountB}/gpt-5.4-mini`]: {
+          selection: selection(accountB, "gpt-5.4-mini"),
+          soonestOnly: false,
+        },
+      };
+      const modelOf = (picked: ModelSelection) =>
+        picked.model === "codex-default" ? "gpt-5.4" : picked.model;
+      const modelScoped = yield* plan(routes, runs, { chain, modelOf });
+      expect(modelScoped.target).toEqual({
+        step: "model",
+        selection: selection(accountB, "gpt-5.4-mini"),
+      });
+      // A model cooldown leaves the failed account's other models in the chain.
+      expect(modelScoped.excluded).toEqual([`codex/codex-default-${accountA}`]);
+      // An account-wide failure keeps the account out of every entry, before its cooldown is noted.
+      const accountWide = yield* plan(routes, runs, { chain, modelOf, failedAccountOut: true });
+      expect(accountWide.excluded).toEqual([
+        `codex/codex-default-${accountA}`,
+        `${accountA}/gpt-5.4-${accountA}`,
+        `${accountB}/gpt-5.4-mini-${accountA}`,
+      ]);
+    }),
+  );
+
+  it.effect(
+    "keeps out every account the turn failed on, though an alias names another model on each",
+    () =>
+      Effect.gen(function* () {
+        const accountC = ProviderInstanceId.make("account-c");
+        const runs = [
+          run(1, { modelSelection: selection(accountA, "codex-default") }),
+          run(2, {
+            providerInstanceId: accountB,
+            modelSelection: selection(accountB, "codex-default"),
+            fallback: {
+              ofRunId: RunId.make("run:1"),
+              reason: "usage_limit",
+              step: "account",
+              count: 1,
+              to: selection(accountB, "codex-default"),
+            },
+          }),
+        ];
+        // The harness default is a different model on each account.
+        const modelOf = (picked: ModelSelection) =>
+          picked.model !== "codex-default"
+            ? picked.model
+            : picked.instanceId === accountA
+              ? "gpt-5.4"
+              : "gpt-5.4-mini";
+        const { target, excluded } = yield* plan(
+          {
+            "codex/codex-default": {
+              selection: selection(accountC, "codex-default"),
+              soonestOnly: false,
+            },
+          },
+          runs,
+          { modelOf },
+        );
+        expect(excluded).toEqual([`codex/codex-default-${accountB},${accountA}`]);
+        expect(target).toEqual({
+          step: "account",
+          selection: selection(accountC, "codex-default"),
+        });
+      }),
+  );
+
   it.effect("goes back to an account after a run that did work, once it has reset", () =>
     Effect.gen(function* () {
       const runs = [
@@ -481,7 +628,7 @@ describe("fallback continuation", () => {
         step: "account",
         selection: selection(accountB),
       },
-      0,
+      "0",
     );
     expect(command).toMatchObject({
       type: "message.dispatch",
@@ -523,7 +670,7 @@ describe("fallback continuation", () => {
       threadId,
       source,
       { step: "account", selection: selection(accountB) },
-      0,
+      "0",
     );
     expect(command).toMatchObject({
       text: FALLBACK_CONTINUE_TEXT,

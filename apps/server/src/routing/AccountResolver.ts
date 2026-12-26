@@ -24,7 +24,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { exhaustedUsageWindow } from "@noli/shared/usageLimits";
+import { exhaustedUsageWindow, sameModelNames } from "@noli/shared/usageLimits";
 
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -50,7 +50,7 @@ export class AccountPinUnavailableError extends Schema.TaggedError<AccountPinUna
     accountId: AccountId,
     label: Schema.String,
     driver: Schema.optional(ProviderDriverKind),
-    state: Schema.Literals(["turned_off", "withdrawn", "needs_sign_in"]),
+    state: Schema.Literals(["turned_off", "withdrawn", "needs_sign_in", "cooling"]),
   },
 ) {
   override get message(): string {
@@ -65,6 +65,8 @@ export class AccountPinUnavailableError extends Schema.TaggedError<AccountPinUna
         return `${this.label} was withdrawn from this machine. Add it again in Settings → Providers, or pick ${any}.`;
       case "needs_sign_in":
         return `${this.label} needs a new sign-in. Sign in again in Settings → Providers, or pick ${any}.`;
+      case "cooling":
+        return `${this.label} can't serve this model right now. Pick ${any}.`;
     }
   }
 }
@@ -93,6 +95,11 @@ export interface AccountResolveInput {
    * of its harness that can serve now; it keeps the turn again once it can serve.
    */
   readonly allowPinRollover?: boolean | undefined;
+  /**
+   * A named account that is cooling or out of quota for the model, or excluded, is refused rather
+   * than served. Fallback selection skips such an entry; a user's own pin never sets this.
+   */
+  readonly refuseOutPin?: boolean | undefined;
 }
 
 export interface AccountResolution {
@@ -102,6 +109,20 @@ export interface AccountResolution {
   /** When the router's account can serve; later than now only for `soonest_available`. */
   readonly availableAt?: number;
 }
+
+/** A cooldown noted under any name the provider gives the model, such as its alias, applies. */
+const coolingUnderAnyName = (
+  coolingUntil: (accountId: AccountId, model: string, now: number) => number | undefined,
+  provider: Parameters<typeof sameModelNames>[0],
+  accountId: AccountId,
+  model: string,
+  now: number,
+) => {
+  const until = Math.max(
+    ...sameModelNames(provider, model).map((name) => coolingUntil(accountId, name, now) ?? 0),
+  );
+  return until > now ? until : undefined;
+};
 
 export class AccountResolver extends Context.Service<
   AccountResolver,
@@ -139,12 +160,13 @@ export const make = Effect.gen(function* () {
     const coolingUntil = yield* cooldowns.read;
     const schedule = accountScheduleFor(current.accountRouting, driver);
     const routable = yield* accounts.list;
+    const providerList = yield* providers.getProviders;
     const decision = routeAccount(
       {
         driver,
         model: input.selection.model,
         accounts: routable,
-        providers: yield* providers.getProviders,
+        providers: providerList,
         schedule,
         apiKeyFallback: current.accountRouting.apiKeyFallback,
         lastInstanceId: input.lastInstanceId,
@@ -152,7 +174,15 @@ export const make = Effect.gen(function* () {
         coolingUntil: (accountId, model) =>
           input.excludeAccountIds?.includes(accountId) === true
             ? Number.POSITIVE_INFINITY
-            : coolingUntil(accountId, model, now),
+            : coolingUnderAnyName(
+                coolingUntil,
+                providerList.find(
+                  (provider) => accountIdOfInstance(provider.instanceId) === accountId,
+                ),
+                accountId,
+                model,
+                now,
+              ),
         // The account's own switch covers this machine; a project can still switch it off.
         instanceEnabled: (instanceId) =>
           input.projectId === null ||
@@ -192,10 +222,15 @@ export const make = Effect.gen(function* () {
     selection: ModelSelection,
   ) {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    if ((yield* cooldowns.read)(accountId, selection.model, now) !== undefined) return true;
     const provider = (yield* providers.getProviders).find(
       (candidate) => candidate.instanceId === selection.instanceId,
     );
+    if (
+      coolingUnderAnyName(yield* cooldowns.read, provider, accountId, selection.model, now) !==
+      undefined
+    ) {
+      return true;
+    }
     return (
       provider !== undefined && exhaustedUsageWindow(provider, now, selection.model) !== undefined
     );
@@ -221,6 +256,19 @@ export const make = Effect.gen(function* () {
             label: pinned.label,
             ...(pinnedDriver === undefined ? {} : { driver: pinnedDriver }),
             state,
+          });
+        }
+        if (
+          input.refuseOutPin === true &&
+          pinned !== undefined &&
+          (input.excludeAccountIds?.includes(pinnedAccountId) === true ||
+            (yield* pinIsOut(pinnedAccountId, input.selection)))
+        ) {
+          return yield* new AccountPinUnavailableError({
+            accountId: pinned.id,
+            label: pinned.label,
+            ...(pinnedDriver === undefined ? {} : { driver: pinnedDriver }),
+            state: "cooling",
           });
         }
         if (

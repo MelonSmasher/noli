@@ -5,7 +5,7 @@ import {
   isTailnetHost,
 } from "@noli/shared/hostClassification";
 import * as Option from "effect/Option";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import type { ConnectionCatalogEntry, ConnectionRoute } from "./catalog.ts";
 import {
@@ -128,7 +128,7 @@ export function connectionRouteKind(_route: ConnectionRoute): ConnectionRouteKin
   return "loopback";
 }
 
-export function connectionRouteLabelText(_route: ConnectionRoute, resolve: M = mFallback): string {
+export function connectionRouteLabelText(_route: ConnectionRoute, resolve: M = mSource): string {
   return resolve(msg("Local"));
 }
 

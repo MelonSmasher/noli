@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import {
   legacyThreadPullRequestKey,
   threadPullRequestKeyOf,
@@ -10,16 +10,20 @@ import {
 } from "@noli/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  PullRequestListInput,
-  ServerProvider,
-  ThreadId,
-  ThreadPullRequestLink,
+import {
+  threadIssueKeyOf,
+  type EnvironmentId,
+  type IssueListResult,
+  type ProjectId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type PullRequestListInput,
+  type ServerProvider,
+  type ThreadId,
+  type ThreadIssueLink,
+  type ThreadPullRequestLink,
 } from "@noli/contracts";
+import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
@@ -46,6 +50,9 @@ import {
   type EnvironmentQueryTarget,
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
+import { issueEnvironment } from "~/state/issues";
+import { issueContextRecord } from "~/lib/composerContextRecords";
+import { composerIssueMatches } from "./composerIssueMatches";
 import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/state/queries";
 import {
   matchesPullRequestQuery,
@@ -59,13 +66,31 @@ import {
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
+import { threadOpens } from "~/state/threadOpens";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
+const COMPOSER_ISSUE_LIST_LIMIT = 30;
+const COMPOSER_ISSUE_RESULT_LIMIT = 12;
+const COMPOSER_ISSUE_QUERY_MAX_LENGTH = 200;
+
+/** The first git-host scope the listing read, whose issues a bare number names. */
+function exactIssueScope(answer: IssueListResult | null) {
+  return (
+    answer?.scopes?.find((scope) => sourceControlClients.find(scope.tracker) !== undefined) ?? null
+  );
+}
+
+// React Compiler will not cache `items` around inline gt`` calls, which re-rendered every row per keypress.
+const MODEL_COMMAND_DESCRIPTION = msg("Switch response model for this thread");
+const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
+const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
+const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
+const CLEAR_COMMAND_DESCRIPTION = msg("Start a fresh session; earlier messages stay visible");
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
-/** Builds the @, /, $ and # suggestion lists, running the searches each trigger needs. */
+/** Builds the @, /, $, # and ! suggestion lists, running the searches each trigger needs. */
 export function useComposerMenuItems({
   composerTrigger,
   environmentId,
@@ -75,10 +100,14 @@ export function useComposerMenuItems({
   pullRequestProjectId,
   pullRequestRepository,
   threadPullRequests,
+  issueProjectId,
+  threadIssues,
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
+  forkAvailable,
   compactSlashCommandAvailable,
+  slashCommandAtPromptStart,
   selectedProvider,
   selectedProviderSkills,
   selectedProviderSlashCommands,
@@ -93,12 +122,17 @@ export function useComposerMenuItems({
   readonly gitCwd: string | null;
   readonly activeThreadId: ThreadId | null;
   readonly pullRequestProjectId: ProjectId | null;
+  /** The project `!` lists issues from; null where this environment can't take issue references. */
+  readonly issueProjectId: ProjectId | null;
+  readonly threadIssues: ReadonlyArray<ThreadIssueLink> | undefined;
   readonly pullRequestRepository: string | null;
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
+  readonly forkAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
+  readonly slashCommandAtPromptStart: boolean;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
   readonly selectedProviderSlashCommands: ServerProvider["slashCommands"];
@@ -147,10 +181,6 @@ export function useComposerMenuItems({
   const environmentIdentities = useEnvironmentIdentities();
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
-  const mentionableEnvironments = environmentIdentities.map((identity) => ({
-    ...identity,
-    machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
-  }));
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
@@ -213,10 +243,56 @@ export function useComposerMenuItems({
         }),
   );
 
+  // An answer to an agent's question carries no issues, as it carries no machines.
+  const issueListProjectId = questionAttachmentTarget === null ? issueProjectId : null;
+  const issueTriggerQuery =
+    composerTrigger?.kind === "issue"
+      ? composerTrigger.query.slice(0, COMPOSER_ISSUE_QUERY_MAX_LENGTH)
+      : null;
+  const debouncedIssueQuery = useDebouncedValue(issueTriggerQuery, 180);
+  const settledIssueQuery = issueTriggerQuery === debouncedIssueQuery ? issueTriggerQuery : null;
+  const issueListLookup = useEnvironmentQuery(
+    settledIssueQuery === null || issueListProjectId === null
+      ? null
+      : issueEnvironment.list({
+          environmentId,
+          input: {
+            state: "all",
+            projectId: issueListProjectId,
+            limit: COMPOSER_ISSUE_LIST_LIMIT,
+            query: settledIssueQuery,
+          },
+        }),
+  );
+  // Git hosts search text, not numbers: `!123` there is read directly, once, from one scope.
+  const exactIssueKey =
+    settledIssueQuery !== null && /^[1-9]\d*$/u.test(settledIssueQuery) ? settledIssueQuery : null;
+  const exactIssueScopeRef = exactIssueKey === null ? null : exactIssueScope(issueListLookup.data);
+  const exactIssueLookup = useEnvironmentQuery(
+    exactIssueScopeRef === null ||
+      exactIssueKey === null ||
+      issueListLookup.data?.entries.some(
+        (entry) =>
+          entry.tracker === exactIssueScopeRef.tracker &&
+          entry.scope.toLowerCase() === exactIssueScopeRef.scope.toLowerCase() &&
+          entry.key === exactIssueKey,
+      ) !== false
+      ? null
+      : issueEnvironment.detail({
+          environmentId,
+          input: { ...exactIssueScopeRef, key: exactIssueKey },
+        }),
+  );
+
   const linkedPullRequests =
     pullRequestProjectId === null
       ? []
       : composerPullRequestsFromLinks(threadPullRequests ?? [], pullRequestProjectId);
+
+  const mentionableEnvironments = environmentIdentities.map((identity) => ({
+    ...identity,
+    machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
+  }));
 
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
@@ -231,6 +307,7 @@ export function useComposerMenuItems({
             excludeThreadId: activeThreadId,
             query: composerTrigger.query,
             now,
+            threadOpens,
           },
           messages,
         ),
@@ -280,7 +357,7 @@ export function useComposerMenuItems({
           type: "slash-command",
           command: "model",
           label: "/model",
-          description: gt`Switch response model for this thread`,
+          description: messages(MODEL_COMMAND_DESCRIPTION),
         },
         ...(sideChatAvailable
           ? ([
@@ -289,14 +366,25 @@ export function useComposerMenuItems({
                 type: "slash-command",
                 command: "side",
                 label: "/side",
-                description: sideChatDisabledReason ?? gt`Ask a side question in a new side chat`,
+                description: sideChatDisabledReason ?? messages(SIDE_COMMAND_DESCRIPTION),
               },
               {
                 id: "slash:btw",
                 type: "slash-command",
                 command: "btw",
                 label: "/btw",
-                description: sideChatDisabledReason ?? gt`Same as /side`,
+                description: sideChatDisabledReason ?? messages(BTW_COMMAND_DESCRIPTION),
+              },
+            ] as const)
+          : []),
+        ...(forkAvailable
+          ? ([
+              {
+                id: "slash:fork",
+                type: "slash-command",
+                command: "fork",
+                label: "/fork",
+                description: messages(FORK_COMMAND_DESCRIPTION),
               },
             ] as const)
           : []),
@@ -307,7 +395,7 @@ export function useComposerMenuItems({
                 type: "slash-command",
                 command: "clear",
                 label: "/clear",
-                description: gt`Start a fresh session; earlier messages stay visible`,
+                description: messages(CLEAR_COMMAND_DESCRIPTION),
               },
             ] as const)
           : []),
@@ -345,11 +433,12 @@ export function useComposerMenuItems({
       const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
+          item.command.name !== "fork" &&
           (item.command.name !== "clear" || !freshSessionAvailable),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
         [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],
-        composerTrigger.rangeStart === 0,
+        slashCommandAtPromptStart,
       );
       return dedupeSlashMenuItems(searchSlashCommandItems(slashCommandItems, query));
     }
@@ -435,6 +524,45 @@ export function useComposerMenuItems({
             : `${pullRequest.repository} · ${pullRequest.title}`,
       }));
     }
+    if (composerTrigger.kind === "issue" && issueListProjectId !== null) {
+      const answer = issueListLookup.data;
+      const linkedKeys = new Set(
+        (threadIssues ?? [])
+          .filter((link) => link.projectId === issueListProjectId)
+          .map(threadIssueKeyOf),
+      );
+      const matches = composerIssueMatches({
+        entries: answer?.entries ?? [],
+        exact: exactIssueLookup.data?.key === exactIssueKey ? exactIssueLookup.data : null,
+        query: composerTrigger.query,
+        searchedByTracker: (entry) =>
+          answer?.trackers.find(
+            (tracker) =>
+              tracker.tracker === entry.tracker &&
+              tracker.host.toLowerCase() === entry.host.toLowerCase(),
+          )?.capabilities?.search === true,
+        linkedKeys,
+        limit: COMPOSER_ISSUE_RESULT_LIMIT,
+      });
+      // Until a bare number's own issue is read, Enter must not take a text match in its place.
+      if (exactIssueLookup.isPending) return [];
+      // A fork and its upstream share issue numbers; name the scope once the rows span two.
+      const showScope = new Set(matches.map((entry) => entry.scope.toLowerCase())).size > 1;
+      return matches.flatMap((entry) => {
+        const record = issueContextRecord(entry);
+        return record === null
+          ? []
+          : [
+              {
+                id: `issue:${record.contextId}`,
+                type: "issue" as const,
+                record,
+                label: record.displayKey,
+                description: showScope ? `${record.scope} · ${record.title}` : record.title,
+              },
+            ];
+      });
+    }
     return [];
   })();
   const isLoading =
@@ -447,7 +575,12 @@ export function useComposerMenuItems({
       (pullRequestLookup.isPending ||
         pullRequestTextQuery !== debouncedPullRequestTextQuery ||
         pullRequestTriggerNumber !== debouncedPullRequestNumber ||
-        exactPullRequestLookup.isPending));
+        exactPullRequestLookup.isPending)) ||
+    (composerTriggerKind === "issue" &&
+      issueListProjectId !== null &&
+      (issueTriggerQuery !== debouncedIssueQuery ||
+        issueListLookup.isPending ||
+        exactIssueLookup.isPending));
   const emptyState = (() => {
     if (composerTriggerKind === "skill") {
       return gt`No skills found. Try / to browse provider commands.`;
@@ -465,6 +598,21 @@ export function useComposerMenuItems({
       return composerTrigger?.query
         ? gt`No pull request matches ${{ query: composerTrigger.query }}.`
         : gt`No pull requests found in this repository.`;
+    }
+    if (composerTriggerKind === "issue") {
+      if (issueListProjectId === null) {
+        return questionAttachmentTarget === null
+          ? gt`Issues are not available for this project.`
+          : gt`Issues can't be referenced in an answer.`;
+      }
+      if (
+        issueListLookup.error !== null ||
+        (issueListLookup.data?.entries.length === 0 &&
+          (issueListLookup.data?.errors.length ?? 0) > 0)
+      ) {
+        return gt`Issues could not be read for this project.`;
+      }
+      return gt`No issue matches ${{ query: composerTrigger?.query ?? "" }}.`;
     }
     return composerTriggerKind === "path"
       ? gt`No matching files or folders.`

@@ -157,7 +157,6 @@ const layerFleetAccounts = FleetSecretSync.layer.pipe(
 // What the binder answers, and what it was asked.
 let binding: ForgeBinding = { kind: "own", host: "github.com" };
 const bound: Array<{ readonly tool: string; readonly input: ForgeBindInput }> = [];
-// oxlint-disable-next-line noli/no-mock-soup-in-tests -- the real binder reads settings, projects and git remotes; this case is about naming the account it bound.
 const layerProfiles = Layer.mock(ForgeProfiles)({
   bind: (tool, input) =>
     Effect.sync(() => {

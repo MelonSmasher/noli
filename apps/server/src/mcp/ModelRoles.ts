@@ -20,7 +20,7 @@ const ROLE_LABELS: Record<RoutingRole, string> = {
 /**
  * Port of `role_view` (`noli:crates/noli-server/src/model_roles.rs`): every routing role as this
  * machine resolves it. An unset review uses the main model; any other unset role stays
- * unconfigured. A council seat has no fallbacks, so two seats never end up on one model.
+ * unconfigured. A council seat has no fallbacks, so two seats never end up on one model; the judge has its own.
  */
 export const roleView = (
   settings: {
@@ -40,6 +40,8 @@ export const roleView = (
     };
   };
   const chain = fallbackModelChain(settings);
+  const { judgeFallback } = settings.accountRouting.autoEffort;
+  const judgeChain = judgeFallback === undefined ? [] : [judgeFallback];
   return {
     roles: ROUTING_ROLES.map((name) => {
       const resolved = resolveRoutingRole(
@@ -66,15 +68,12 @@ export const roleView = (
           ...describe(selection),
           ...(selection.options === undefined ? {} : { options: [...selection.options] }),
         },
-        fallbacks: name.startsWith("council-")
-          ? []
-          : chain
-              .filter(
-                (fallback) =>
-                  fallback.instanceId !== selection.instanceId ||
-                  fallback.model !== selection.model,
-              )
-              .map(describe),
+        fallbacks: (name.startsWith("council-") ? [] : name === "judge" ? judgeChain : chain)
+          .filter(
+            (fallback) =>
+              fallback.instanceId !== selection.instanceId || fallback.model !== selection.model,
+          )
+          .map(describe),
       };
     }),
   };

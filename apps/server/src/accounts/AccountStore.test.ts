@@ -429,11 +429,19 @@ it.layer(layerDeps)("AccountStore", (it) => {
   it.effect("adds an endpoint account with its listed models, shared without its key", () =>
     Effect.gen(function* () {
       const store = yield* openStore;
-      let listed = ["zeta-coder", "alpha-chat"];
+      let listed: ReadonlyArray<Record<string, unknown>> = [
+        {
+          id: "zeta-coder",
+          max_model_len: "big",
+          meta: { n_ctx: 524_288, n_ctx_train: 1_048_576 },
+        },
+        { id: "alpha-chat", context_length: 0, meta: null },
+        { id: "mid-chat", context_length: 131_072 },
+      ];
       const requests: Array<{ url: string; auth: string | null }> = [];
       const upstream: typeof fetch = async (url, init) => {
         requests.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
-        return Response.json({ data: listed.map((id) => ({ id })) });
+        return Response.json({ data: listed });
       };
       const viaEndpoint = Effect.provideService(FetchHttpClient.Fetch, upstream);
       const baseUrl = "https://models.example.com/v1";
@@ -447,7 +455,8 @@ it.layer(layerDeps)("AccountStore", (it) => {
       assert.deepStrictEqual(added.endpoint, {
         api: "openaiCompatible",
         baseUrl,
-        models: ["alpha-chat", "zeta-coder"],
+        models: ["alpha-chat", "mid-chat", "zeta-coder"],
+        contextWindows: { "mid-chat": 131_072, "zeta-coder": 524_288 },
       });
       assert.strictEqual(added.state, "ready");
       assert.strictEqual(added.scope, "fleet");
@@ -463,20 +472,31 @@ it.layer(layerDeps)("AccountStore", (it) => {
       assert.deepStrictEqual(shared?.fields?.endpoint, added.endpoint);
       assert.notInclude(JSON.stringify(shared), "sk-endpoint");
 
+      // As shared while a member could not read context windows: this machine keeps its own, and
+      // refreshing the same models shares them once every member can.
+      const { contextWindows: _windows, ...withoutWindows } = added.endpoint!;
+      yield* (yield* openFleet).publish(added.id, { ...shared!.fields!, endpoint: withoutWindows });
       const reopened = yield* openStore;
       assert.deepStrictEqual(
         (yield* reopened.list).find((account) => account.id === added.id),
         added,
       );
+      yield* reopened.update({ id: added.id, refreshModels: true }).pipe(viaEndpoint);
+      assert.deepStrictEqual(
+        (yield* (yield* openFleet).snapshot).get(added.id)?.fields?.endpoint,
+        added.endpoint,
+      );
       const lent = yield* reopened.apiKey(added.id);
       assert.strictEqual(Redacted.value(lent.apiKey), "sk-endpoint-key");
       assert.deepStrictEqual("endpoint" in lent ? lent.endpoint : undefined, added.endpoint);
 
-      listed = ["new-model"];
+      listed = [{ id: "new-model" }];
       const refreshed = yield* reopened
         .update({ id: added.id, refreshModels: true })
         .pipe(viaEndpoint);
       assert.deepStrictEqual(refreshed.endpoint?.models, ["new-model"]);
+      // Stated as none, so another machine's stored windows go too.
+      assert.deepStrictEqual(refreshed.endpoint?.contextWindows, {});
       assert.notProperty(refreshed, "refreshModels");
       assert.deepStrictEqual(
         (yield* (yield* openFleet).snapshot).get(added.id)?.fields?.endpoint?.models,

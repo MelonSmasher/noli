@@ -10,8 +10,13 @@ import {
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  beginIssueCommentPost,
+  clearIssueCommentDraftsEnvironment,
+  countIssueCommentDraftsEnvironment,
   createIssueCommentPager,
   createMergedIssueListAtoms,
+  editIssueCommentDraft,
+  issueCommentDraftAtom,
   mergeIssueListPage,
   type IssueListTarget,
 } from "./issues.ts";
@@ -142,10 +147,10 @@ describe("createMergedIssueListAtoms", () => {
       lists.set(key, atom);
       return atom;
     };
-    const listings = createMergedIssueListAtoms(
-      { list, refreshList: (registry, target) => registry.refresh(list(target)) },
-      String,
-    );
+    const listings = createMergedIssueListAtoms({
+      list,
+      refreshList: (registry, target) => registry.refresh(list(target)),
+    });
     const registry = AtomRegistry.make();
     const written = EnvironmentId.make("written");
     const other = EnvironmentId.make("other");
@@ -159,6 +164,42 @@ describe("createMergedIssueListAtoms", () => {
       listings.refreshEnvironment(registry, written);
       registry.get(listing);
       expect(Object.fromEntries(reads)).toEqual({ "written:bug": 2, "other:bug": 1 });
+    } finally {
+      registry.dispose();
+    }
+  });
+});
+
+describe("countIssueCommentDraftsEnvironment", () => {
+  it("counts the environment's drafts with words, as clearing it deletes them", () => {
+    const registry = AtomRegistry.make();
+    try {
+      const environmentId = EnvironmentId.make("environment-a");
+      // Its id starts as the first one's does: a plain prefix would count its drafts for both.
+      const other = EnvironmentId.make("environment-a:b");
+      const url = (key: string) => `https://github.com/acme/app/issues/${key}`;
+      editIssueCommentDraft(registry, issueCommentDraftAtom(environmentId, url("1")), {
+        body: "Looks good",
+      });
+      // Whitespace, or only an audience chosen, is nothing to post.
+      editIssueCommentDraft(registry, issueCommentDraftAtom(environmentId, url("2")), {
+        body: "  ",
+      });
+      const audienceOnly = issueCommentDraftAtom(environmentId, url("3"));
+      editIssueCommentDraft(registry, audienceOnly, { audience: "public" });
+      // One being posted is lost too if the post then fails.
+      const posting = issueCommentDraftAtom(environmentId, url("4"));
+      editIssueCommentDraft(registry, posting, { body: "Sending" });
+      beginIssueCommentPost(registry, posting);
+      editIssueCommentDraft(registry, issueCommentDraftAtom(other, url("1")), {
+        body: "Elsewhere",
+      });
+
+      expect(countIssueCommentDraftsEnvironment(registry, environmentId)).toBe(2);
+      clearIssueCommentDraftsEnvironment(registry, environmentId);
+      expect(countIssueCommentDraftsEnvironment(registry, environmentId)).toBe(0);
+      expect(registry.get(audienceOnly).audience).toBe("internal");
+      expect(countIssueCommentDraftsEnvironment(registry, other)).toBe(1);
     } finally {
       registry.dispose();
     }

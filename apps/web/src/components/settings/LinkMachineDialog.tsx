@@ -1,7 +1,7 @@
 import { type LinkableMachine, rankMachinesByHint } from "@noli/client-runtime/link-request";
 import type { AuthMcpClientAccess, EnvironmentId } from "@noli/contracts";
 import { T, useGT, Var } from "gt-react";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
 import { useLinkableMachines } from "~/state/peerLinks";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -35,12 +35,19 @@ export function LinkMachineDialog(props: {
   readonly initialAccess: AuthMcpClientAccess;
   /** A machine already linked may be answered with as it is; Settings never relinks one. */
   readonly offerExisting: boolean;
+  /** The only machines to offer, in place of the user's paired servers. */
+  readonly machines?: ReadonlyArray<LinkableMachine>;
+  /** Shown above the access choice. */
+  readonly note?: ReactNode;
   readonly submit: (choice: LinkMachineChoice) => Promise<string | null>;
 }) {
   const gt = useGT();
   const formId = useId();
-  const listed = useLinkableMachines(props.environmentId, props.open);
-  const machines = rankMachinesByHint(listed.machines, props.hint);
+  const listed = useLinkableMachines(
+    props.environmentId,
+    props.open && props.machines === undefined,
+  );
+  const machines = props.machines ?? rankMachinesByHint(listed.machines, props.hint);
   // Null until the user picks; until then the request's best match is picked.
   const [choice, setChoice] = useState<EnvironmentId | null>(null);
   const [access, setAccess] = useState<AuthMcpClientAccess>(props.initialAccess);
@@ -125,6 +132,7 @@ export function LinkMachineDialog(props: {
                 }}
               />
             )}
+            {props.note}
             {selected === undefined ? null : useExisting ? (
               <p className="text-xs text-muted-foreground">
                 <T>

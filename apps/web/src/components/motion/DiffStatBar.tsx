@@ -1,6 +1,6 @@
 import { cn } from "~/lib/utils";
-import { ICON_DOT_RADIUS } from "~/brand/braille";
-import { DIFF_STAT_CELLS, diffStatSplit } from "~/brand/meter";
+import { ICON_DOT_RADIUS } from "@noli/shared/brand/braille";
+import { DIFF_STAT_CELLS, diffStatSplit } from "@noli/shared/brand/meter";
 import { BrailleColumns } from "./BrailleMeter";
 
 /**

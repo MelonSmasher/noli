@@ -73,6 +73,7 @@ export class PeerForwarding extends Context.Service<
       scope: Scope,
       environmentId: EnvironmentId,
       input: OrchestratorMcpThreadWaitInput,
+      questionCursor?: string,
     ) => Effect.Effect<OrchestratorMcpThreadWaitResult, OrchestratorMcpFailure>;
     /** The environments this one links to, as an agent sees them. */
     readonly links: (
@@ -172,6 +173,7 @@ const make = Effect.gen(function* () {
     success: Schema.Top,
     environmentId: EnvironmentId,
     params: unknown,
+    questionCursor?: string,
   ) {
     const { caller, limits } = yield* forwardingCaller(scope);
     const encoded = (yield* Schema.encodeUnknownEffect(parameters as Schema.Encoder<unknown>)(
@@ -201,6 +203,7 @@ const make = Effect.gen(function* () {
     return yield* peers.call({
       environmentId,
       tool: toolName,
+      questionCursor,
       arguments: args,
       limits,
       ...(sender === undefined ? {} : { sender }),
@@ -232,7 +235,12 @@ const make = Effect.gen(function* () {
       input,
     );
 
-  const waitForThread: PeerForwarding["Service"]["waitForThread"] = (scope, environmentId, input) =>
+  const waitForThread: PeerForwarding["Service"]["waitForThread"] = (
+    scope,
+    environmentId,
+    input,
+    questionCursor,
+  ) =>
     forward<OrchestratorMcpThreadWaitResult>(
       scope,
       "noli_thread_wait",
@@ -246,6 +254,7 @@ const make = Effect.gen(function* () {
           Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
         ),
       },
+      questionCursor,
     );
 
   // While a policy turns links off, agents start nothing over them. Tasks already running there
@@ -261,6 +270,31 @@ const make = Effect.gen(function* () {
       ? { ...input, beforePosition: Number.MAX_SAFE_INTEGER }
       : undefined;
   };
+
+  // An older peer shares every server with its whole fleet, whatever this call says about it.
+  const assertKeepsServerScope = Effect.fn("PeerForwarding.assertKeepsServerScope")(function* (
+    toolName: string,
+    environmentId: EnvironmentId,
+    params: unknown,
+  ) {
+    if (toolName !== "noli_mcp_server_update") return;
+    const { projectId, server, machineOnly } = params as {
+      readonly projectId?: unknown;
+      readonly server: { readonly command?: unknown } | null;
+      readonly machineOnly?: boolean;
+    };
+    // The choice itself always needs a peer that reads it; so does a command, shared by default.
+    const adds = projectId === undefined && server?.command !== undefined;
+    if (machineOnly === undefined && !adds) return;
+    const peer = yield* links
+      .resolve(environmentId)
+      .pipe(Effect.mapError(PeerMcpClient.fromLinkError));
+    if (peer.capabilities.mcpServerMachineOnly === true) return;
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `${peer.link.label} runs a Noli version that shares every MCP server with every machine. Update Noli there first.`,
+    });
+  });
 
   const call: PeerForwarding["Service"]["call"] = (scope, tool, environmentId, params) => {
     const forwardTool = (
@@ -283,7 +317,10 @@ const make = Effect.gen(function* () {
       : newest === undefined
         ? forwardTool(params)
         : readNewestOrRetry(forwardTool, newest, params);
-    return Effect.andThen(requireEnabled, forwarded);
+    return requireEnabled.pipe(
+      Effect.andThen(assertKeepsServerScope(tool.name, environmentId, params)),
+      Effect.andThen(forwarded),
+    );
   };
 
   /**

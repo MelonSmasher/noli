@@ -5,36 +5,47 @@
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
   "e65bbe9fcd576a10": "OK",
-  "15d2cd3718f98a83": "Noli could not start",
-  "2a1bb6d6e945a5e9": "Copy details",
-  "36376190a4b2e0fa": "Quit",
-  "8ac85f6f6b935f15": "The server wrote no output.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
   "c67bc755527c0a63": [
     "Version ",
     ["version"],
     ". Noli tries again in the background. Logs: ",
     ["logDir"]
   ],
+  "15d2cd3718f98a83": "Noli could not start",
+  "2a1bb6d6e945a5e9": "Copy details",
+  "36376190a4b2e0fa": "Quit",
+  "8ac85f6f6b935f15": "The server wrote no output.",
+  "dd3854ad496a693a": "This version of Noli does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "9ef9136fccf9d5ea": "Noli will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
   "ff0eaa82b1fdf443": "Falling back to the Windows backend so Noli can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "fda8ae0fbfc49c72": "Another Noli server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `noli update`. If the older launcher cannot update, run `noli service uninstall` and optionally reinstall with `noli service install` from a current CLI. Use `npx noli@latest` if `noli` is missing or outdated, and pass `--base-dir` with the service's Noli home to each command. Then reopen Noli. You can also set a separate NOLI_HOME and pair with the running server.",
-  "99bc7e9ccf525472": [
+  "c64ac8f3c6e6e498": [
+    "Another Noli server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `noli update`. If the older launcher cannot update, run `noli service uninstall` and optionally reinstall with `noli service install` from a current CLI. Use `npx noli@latest` if `noli` is missing or outdated, and pass `",
+    ["flag"],
+    "` to each command. Then reopen Noli. You can also set a separate NOLI_HOME and pair with the running server."
+  ],
+  "3530b77cb4d18e38": [
     "The Noli background service is using this Noli home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `noli service uninstall`, passing `--base-dir` with this Noli home, and reopen Noli. You can also set a separate NOLI_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Noli. You can also set a separate NOLI_HOME and pair with the running server."
   ],
-  "7cfef43818bb69d5": [
+  "395116a45c15a572": [
     "The Noli background service is using this Noli home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `noli service uninstall`, passing `--base-dir` with this Noli home, and reopen Noli. You can also set a separate NOLI_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Noli. You can also set a separate NOLI_HOME and pair with the running server."
   ],
   "90ccaf218f2b1927": "Set up Screen Recording",
   "bec9cd92b8557fb9": "Set up Accessibility",

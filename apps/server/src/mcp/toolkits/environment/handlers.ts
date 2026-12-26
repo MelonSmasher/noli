@@ -1,7 +1,12 @@
+import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
+
 import {
   type McpServerConfig,
   type McpServerProjectOverride,
+  type McpServers,
   type McpServerVariable,
+  isMachineLocalMcpServer,
+  isPrivateNetworkMcpServer,
   OrchestratorMcpFailure,
   type ProjectId,
   type SecretRef,
@@ -21,14 +26,13 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const MARK = /^\p{M}/u;
 
 // Keep whole grapheme clusters within the code point limit so a flag or joined emoji is never cut.
 function cutInstructions(text: string, limit: number) {
   const starts: number[] = [];
   let count = 0;
-  for (const { index, segment } of graphemes.segment(text)) {
+  for (const { index, segment } of graphemeSegmenter().segment(text)) {
     count += Array.from(segment).length;
     if (count > limit) {
       // Segmenter splits some dependent vowel signs (Myanmar ါ) off their letter; drop the letter too.
@@ -108,6 +112,21 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
   };
 }
 
+/** The environment's own list, with the servers that stay on this machine marked. */
+function environmentServersView(servers: McpServers) {
+  const view = mcpServersView(servers);
+  return {
+    servers: Object.fromEntries(
+      Object.entries(view.servers).map(([name, server]) => [
+        name,
+        isMachineLocalMcpServer(servers[name]!)
+          ? { ...server, machineOnly: true as const }
+          : server,
+      ]),
+    ),
+  };
+}
+
 type McpValue =
   | string
   | { readonly secretRef: SecretRef; readonly prefix?: string }
@@ -123,6 +142,40 @@ interface McpServerInput {
 }
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
+
+/** Checked before a one-use `secretRef` is spent; a secret's own value never decides it. */
+const namesPrivateNetwork = (server: McpServerInput) => {
+  const variables = Object.entries(
+    (server.url === undefined ? server.env : server.headers) ?? {},
+  ).map(([name, value]) => ({
+    name,
+    value: typeof value === "string" ? value : "",
+    sensitive: typeof value !== "string",
+  }));
+  const { url, oauth } = server;
+  const secret = oauth?.clientSecret;
+  return isPrivateNetworkMcpServer({
+    enabled: true,
+    transport:
+      url === undefined
+        ? { type: "stdio", command: server.command ?? "", args: server.args ?? [], env: variables }
+        : {
+            type: "http",
+            url,
+            headers: variables,
+            ...(oauth === undefined
+              ? {}
+              : {
+                  oauth: {
+                    clientId: oauth.clientId,
+                    ...(typeof secret === "string"
+                      ? { clientSecret: { value: secret, sensitive: false } }
+                      : {}),
+                  },
+                }),
+          },
+  });
+};
 
 const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function* (
   server: McpServerInput,
@@ -335,53 +388,73 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
     Effect.gen(function* () {
       const { settings } = yield* access;
       const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-      if (projectId === undefined) return mcpServersView(current.mcpServers);
+      if (projectId === undefined) return environmentServersView(current.mcpServers);
       yield* requireProject(projectId);
       return mcpServersView(current.projectSettingsOverrides[projectId]?.mcpServers ?? {});
     }),
   ),
-  noli_mcp_server_update: McpToolAccess.writesEnvironment(({ projectId, name, server }, check) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-      const update = Effect.gen(function* () {
-        const { caller } = yield* check;
-        const { settings } = yield* access;
-        const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-        if (projectId !== undefined) {
-          yield* requireProject(projectId);
-          const entry =
+  noli_mcp_server_update: McpToolAccess.writesEnvironment(
+    ({ projectId, name, server, machineOnly }, check) =>
+      Effect.gen(function* () {
+        if (machineOnly !== undefined && projectId !== undefined) {
+          return yield* invalid("A project's servers are never shared; leave out `machineOnly`.");
+        }
+        if (machineOnly !== undefined && server === null) {
+          return yield* invalid(
+            "A shared server can't be removed from one machine alone: removing it removes it wherever it is shared. Leave out `machineOnly` to do that.",
+          );
+        }
+        if (machineOnly === false && server !== null && namesPrivateNetwork(server)) {
+          return yield* invalid(
+            "This server names a private network address, so it stays on this machine.",
+          );
+        }
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const update = Effect.gen(function* () {
+          const { caller } = yield* check;
+          const { settings } = yield* access;
+          const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+          if (projectId !== undefined) {
+            yield* requireProject(projectId);
+            const entry =
+              server === null
+                ? null
+                : yield* projectServerEntry(
+                    server,
+                    current.projectSettingsOverrides[projectId]?.mcpServers?.[name],
+                    current.mcpServers[name],
+                    caller?.projectId,
+                  );
+            const saved = yield* settings
+              .updateProjectMcpServer(projectId, name, entry)
+              .pipe(Effect.mapError(unavailable));
+            return mcpServersView(saved.projectSettingsOverrides[projectId]?.mcpServers ?? {});
+          }
+          const config =
             server === null
               ? null
-              : yield* projectServerEntry(
-                  server,
-                  current.projectSettingsOverrides[projectId]?.mcpServers?.[name],
-                  current.mcpServers[name],
-                  caller?.projectId,
-                );
-          const saved = yield* settings
-            .updateProjectMcpServer(projectId, name, entry)
-            .pipe(Effect.mapError(unavailable));
-          return mcpServersView(saved.projectSettingsOverrides[projectId]?.mcpServers ?? {});
-        }
-        const config =
-          server === null
-            ? null
-            : yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
-        const saved = yield* (yield* McpSignIn.McpSignIn)
-          .saveServer({ threadId: scope.thread?.threadId, name, config })
-          .pipe(
-            Effect.mapError((error) =>
-              error._tag === "ProviderMcpSignInError"
-                ? new OrchestratorMcpFailure({ code: "orchestration_error", message: error.detail })
-                : unavailable(),
-            ),
-          );
-        return mcpServersView(saved.mcpServers);
-      });
-      return yield* scope.thread === undefined
-        ? update
-        : executor.withLock(scope.thread.threadId, update);
-    }),
+              : {
+                  ...(yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId)),
+                  ...(machineOnly === undefined ? {} : { machineOnly }),
+                };
+          const saved = yield* (yield* McpSignIn.McpSignIn)
+            .saveServer({ threadId: scope.thread?.threadId, name, config })
+            .pipe(
+              Effect.mapError((error) =>
+                error._tag === "ProviderMcpSignInError"
+                  ? new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: error.detail,
+                    })
+                  : unavailable(),
+              ),
+            );
+          return environmentServersView(saved.mcpServers);
+        });
+        return yield* scope.thread === undefined
+          ? update
+          : executor.withLock(scope.thread.threadId, update);
+      }),
   ),
 });

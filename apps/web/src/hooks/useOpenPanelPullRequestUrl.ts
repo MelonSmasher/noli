@@ -1,9 +1,9 @@
+import { pullRequestReferenceHostTarget } from "@noli/client-runtime/change-request-links";
 import { scopeProjectRef } from "@noli/client-runtime/environment";
 import { EnvironmentId, ProjectId, type ScopedThreadRef } from "@noli/contracts";
 import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 
 import {
-  pullRequestReferenceHostTarget,
   readPullRequestDetailSnapshot,
   resolvePullRequestReferenceHost,
 } from "../components/pullRequest/pullRequestDetail.logic";

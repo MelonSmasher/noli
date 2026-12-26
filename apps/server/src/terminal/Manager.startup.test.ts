@@ -12,7 +12,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
-import { expect, vi } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
 import { makeWithOptions } from "./Manager.ts";
@@ -23,8 +23,6 @@ const services = Layer.mergeAll(
   ProcessRunner.layer.pipe(Layer.provide(node)),
   ForgeAgentReach.layerNone,
 );
-
-vi.mock("node:child_process", { spy: true });
 
 function fakePtyProcess(): PtyProcess {
   const exitListeners = new Set<(event: PtyExitEvent) => void>();

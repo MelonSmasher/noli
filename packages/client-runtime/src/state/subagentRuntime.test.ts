@@ -2,13 +2,16 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type OrchestrationV2Subagent,
   type OrchestrationV2SubagentWorkflow,
+  type OrchestrationV2TurnItem,
 } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  createSubagentWakeMatcher,
   deriveWorkflowGroups,
   isWorkflowScriptMessage,
   projectedSubagentsToRuntime,
@@ -54,7 +57,7 @@ const groupsOf = (subagents: ReadonlyArray<ProjectedSubagent>) =>
 
 describe("projectedSubagentsToRuntime workflow expansion", () => {
   it("uses a settled member's wall-clock completion separately from its execution duration", () => {
-    const [, settled] = projectedSubagentsToRuntime([
+    const [, settled, stopped, failed, reused] = projectedSubagentsToRuntime([
       subagent({
         status: "completed",
         completedAt: at("2026-08-01T10:00:09.000Z"),
@@ -74,10 +77,16 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
               prompt: "Reply with exactly: A1",
               result: "A1",
             }),
+            member({ index: 2, state: "failed", stopped: true, result: "Stopped" }),
+            member({ index: 3, state: "failed", result: "Boom" }),
+            member({ index: 4, state: "completed", cached: true }),
           ],
         },
       }),
     ]);
+    expect([stopped?.status, stopped?.error]).toEqual(["cancelled", null]);
+    expect([failed?.status, failed?.error]).toEqual(["failed", "Boom"]);
+    expect([reused?.cached, failed?.cached, reused?.usage]).toEqual([true, undefined, null]);
     expect(settled?.status).toBe("completed");
     expect(settled?.completedAt).toBe("2026-08-01T10:00:04.432Z");
     expect(settled?.result).toBe("A1");
@@ -280,5 +289,27 @@ describe("promptTitle", () => {
   it("cuts a long prompt without splitting a flag or joined emoji", () => {
     expect(promptTitle(`${"x".repeat(75)}🇺🇸 and more`)).toBe(`${"x".repeat(75)}...`);
     expect(promptTitle(`${"x".repeat(72)}👨‍👩‍👧 and more`)).toBe(`${"x".repeat(72)}...`);
+  });
+});
+
+describe("createSubagentWakeMatcher", () => {
+  it("joins a wake to the turn that shows its subagent, not to a later one", () => {
+    const [first, second] = [RunId.make("run-1"), RunId.make("run-2")];
+    const matcher = createSubagentWakeMatcher();
+    matcher.record(
+      { type: "subagent", subagentId: "a", childThreadId: "child-a" } as OrchestrationV2TurnItem,
+      first,
+    );
+    const wake = (childThreadId: string, sourceRunId: RunId) =>
+      ({
+        type: "notification",
+        source: { kind: "subagent", childThreadId },
+        outcome: "completed",
+        sourceRunId,
+      }) as OrchestrationV2TurnItem;
+    // It was launched from a wake that the first turn had taken in.
+    expect(matcher.matches(wake("child-a", second), first)).toBe(true);
+    expect(matcher.matches(wake("child-a", second), second)).toBe(false);
+    expect(matcher.matches(wake("unknown", second), second)).toBe(true);
   });
 });

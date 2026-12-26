@@ -15,6 +15,7 @@ import {
 import { useSearch } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages, Var } from "gt-react";
+import { EllipsisIcon } from "lucide-react";
 import { useState } from "react";
 
 import { authEnvironment } from "~/state/auth";
@@ -24,11 +25,13 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { desktopWslAccessStateAtom, refreshDesktopWslState } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentCatalog } from "~/connection/catalog";
-import { m as resolveMessage } from "~/i18n/messages";
+import { useBroadcastModeEnabled } from "~/hooks/useBroadcastMode";
+import { textDirection } from "~/textDirection";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { Button } from "../ui/button";
+import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Spinner } from "../ui/spinner";
@@ -50,6 +53,7 @@ import {
   toDesktopClientSessionRecord,
 } from "./ConnectionsSettings.logic";
 import { VersionSkewNotice } from "./ConnectionDiagnosisDetails";
+import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import { MeshServerUpdateAction } from "./MeshServerUpdate";
 import { usePeerLinkHosts } from "~/state/peerLinks";
@@ -69,39 +73,65 @@ export function ConnectionsSettings({ view }: { readonly view: "environments" | 
 }
 
 function EnvironmentsSettings() {
+  const gt = useGT();
   const setting = useSearchableSetting();
   const { environments } = useEnvironments();
   const peerLinkHosts = usePeerLinkHosts();
   return (
     <SettingsPageContainer>
       <SettingsSection {...setting("connections-environment")}>
-        {environments.map((environment) => (
-          <EnvironmentRow
-            key={environment.environmentId}
-            kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-            label={settingsScopeEnvironmentLabel(environment, environments)}
-            subtitle={<EnvironmentTransportLabel environment={environment} />}
-            dimmed={environment.connection.phase !== "connected"}
-            detail={
-              environment.entry.sessionOnly === true ||
-              environment.connection.versionSkew !== undefined ? (
-                <>
-                  {environment.entry.sessionOnly === true ? (
-                    <SessionOnlyNotice environmentId={environment.environmentId} />
-                  ) : null}
-                  {environment.connection.versionSkew !== undefined ? (
-                    <VersionSkewNotice
-                      skew={environment.connection.versionSkew}
-                      serverUpdateAction={
-                        <MeshServerUpdateAction target={environment.entry.target} />
-                      }
+        {environments.map((environment) => {
+          const label = settingsScopeEnvironmentLabel(environment, environments);
+          return (
+            <EnvironmentRow
+              key={environment.environmentId}
+              kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+              label={label}
+              subtitle={<EnvironmentTransportLabel environment={environment} />}
+              dimmed={environment.connection.phase !== "connected"}
+              detail={
+                environment.entry.sessionOnly === true ||
+                environment.connection.versionSkew !== undefined ? (
+                  <>
+                    {environment.entry.sessionOnly === true ? (
+                      <SessionOnlyNotice environmentId={environment.environmentId} />
+                    ) : null}
+                    {environment.connection.versionSkew !== undefined ? (
+                      <VersionSkewNotice
+                        skew={environment.connection.versionSkew}
+                        serverUpdateAction={
+                          <MeshServerUpdateAction target={environment.entry.target} />
+                        }
+                      />
+                    ) : null}
+                  </>
+                ) : undefined
+              }
+            >
+              {/* The icon is the machine's own setting, so every device that reaches it shows it. */}
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost-muted"
+                      size="icon-xs"
+                      aria-label={gt`More actions for ${{ name: label }}`}
                     />
-                  ) : null}
-                </>
-              ) : undefined
-            }
-          />
-        ))}
+                  }
+                >
+                  <EllipsisIcon className="size-3.5" />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <EnvironmentIconMenu
+                    environmentId={environment.environmentId}
+                    serverConfig={environment.serverConfig}
+                  />
+                </MenuPopup>
+              </Menu>
+            </EnvironmentRow>
+          );
+        })}
       </SettingsSection>
       <MeshSettings />
       {peerLinkHosts.map((environment, index) => (
@@ -189,34 +219,39 @@ function AccessSettings() {
                 const environment = candidates.find(
                   (candidate) => candidate.environmentId === value,
                 );
-                return environment ? settingsScopeEnvironmentLabel(environment, candidates) : null;
+                if (!environment) return null;
+                const label = settingsScopeEnvironmentLabel(environment, candidates);
+                return <span dir={textDirection(label)}>{label}</span>;
               }}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            {candidates.map((environment) => (
-              <SelectItem
-                hideIndicator
-                key={environment.environmentId}
-                value={environment.environmentId}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <EnvironmentMachineIcon
-                    aria-hidden
-                    kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-                    className="size-3.5 shrink-0"
-                  />
-                  <span className="min-w-0 truncate">
-                    {settingsScopeEnvironmentLabel(environment, candidates)}
-                  </span>
-                  {environment.connection.phase !== "connected" ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      <T>Offline</T>
+            {candidates.map((environment) => {
+              const label = settingsScopeEnvironmentLabel(environment, candidates);
+              return (
+                <SelectItem
+                  hideIndicator
+                  key={environment.environmentId}
+                  value={environment.environmentId}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <EnvironmentMachineIcon
+                      aria-hidden
+                      kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+                      className="size-3.5 shrink-0"
+                    />
+                    <span className="min-w-0 truncate" dir={textDirection(label)}>
+                      {label}
                     </span>
-                  ) : null}
-                </span>
-              </SelectItem>
-            ))}
+                    {environment.connection.phase !== "connected" ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        <T>Offline</T>
+                      </span>
+                    ) : null}
+                  </span>
+                </SelectItem>
+              );
+            })}
           </SelectPopup>
         </Select>
       </div>
@@ -239,6 +274,7 @@ function ClientSessions({ environmentId }: { readonly environmentId: Environment
   const messages = useMessages();
   const canRead = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWrite = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const broadcasting = useBroadcastModeEnabled();
   const access = useEnvironmentQuery(
     canRead ? authEnvironment.accessChanges({ environmentId, input: null }) : null,
     messages,
@@ -299,7 +335,7 @@ function ClientSessions({ environmentId }: { readonly environmentId: Environment
             <ConnectedClientListRow
               key={session.sessionId}
               clientSession={session}
-              canRevoke={canWrite && revoking === null}
+              canRevoke={canWrite && !broadcasting && revoking === null}
               revokingClientSessionId={revoking}
               onRevokeSession={() => void revoke(session)}
             />
@@ -358,7 +394,7 @@ function WslSettings() {
       const error = Cause.squash(settled.cause);
       const message =
         error instanceof Error
-          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+          ? (thrownErrorMessage(error, m) ?? error.message)
           : gt`Failed to update WSL backend.`;
       setDesktopWslMutationError(message);
       toastManager.add(

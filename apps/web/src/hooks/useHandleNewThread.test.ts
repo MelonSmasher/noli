@@ -171,7 +171,9 @@ vi.mock("../rpc/atomRegistry", () => ({
     get: (atom: unknown) =>
       atom === "connected-environment-ids"
         ? testState.connectedEnvironmentIds
-        : testServerConfigs(),
+        : atom === "presentations"
+          ? new Map()
+          : testServerConfigs(),
   },
 }));
 
@@ -186,10 +188,6 @@ vi.mock("@noli/client-runtime/environment", () => ({
     `${ref.environmentId}:${ref.projectId}`,
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
-}));
-vi.mock("@noli/contracts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@noli/contracts")>()),
-  DEFAULT_RUNTIME_MODE: "default",
 }));
 vi.mock("@noli/shared/projectSettings", () => ({
   resolveProjectSettings: (
@@ -245,7 +243,8 @@ vi.mock("../lib/noliProjectFileDefaults", () => ({
   readNoliProjectFile: () => testState.projectFileRead,
   peekNoliProjectFile: () => undefined,
 }));
-vi.mock("../lib/utils", () => ({
+vi.mock("../lib/utils", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   newDraftId: () => "draft-delayed",
   newThreadId: () => "thread-delayed",
 }));
@@ -273,6 +272,8 @@ vi.mock("../state/entities", () => {
 vi.mock("../state/projects", () => ({ defaultProjectFallbackReadyAtom: () => true }));
 vi.mock("../state/olderSettledShelf", () => ({ readUnloadedThreadCount: () => 0 }));
 vi.mock("../state/presentation", () => ({
+  // No environment is presented, so no default effort is seeded.
+  environmentPresentations: { presentationsAtom: "presentations" },
   environmentSummaries: { connectedEnvironmentIdsAtom: "connected-environment-ids" },
 }));
 vi.mock("../state/server", () => ({

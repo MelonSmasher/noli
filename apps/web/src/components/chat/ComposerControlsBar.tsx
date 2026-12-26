@@ -29,8 +29,6 @@ import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { serverEnvironment } from "../../state/server";
-import { clearAutoModel, pickAutoModel, useAutoModelPicked } from "./autoModelPicks";
 import {
   armPlanFirst,
   canPlanFirstOn,
@@ -87,8 +85,6 @@ export function ComposerControlsBar(props: {
   providerCatalogPending: boolean;
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
-  /** A draft before its first message, where Auto may choose the model. */
-  newThread: boolean;
   multipleModelSelections: ChatComposerProps["multipleModelSelections"];
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
   selectedModelSelection: ModelSelection;
@@ -171,16 +167,6 @@ export function ComposerControlsBar(props: {
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
   const threadKey = scopedThreadKey(routeThreadRef);
-  const autoModelUsable =
-    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.autoModel === true;
-  // Auto chooses once, before a thread's first message, from benchmark data the server must have.
-  const autoModelOffered = autoModelUsable && props.newThread && multipleModelSelections === null;
-  const autoModelPicked = useAutoModelPicked(threadKey) && autoModelOffered;
-  const pickAutoModelStable = useStableCallback(() => {
-    pickAutoModel(threadKey);
-    // Noli's rule: a thread on Auto does not prewalk.
-    disarmPlanFirst(threadKey);
-  });
   const prewalkFrom = useEnvironmentSettings(
     environmentId,
     (settings) => settings.accountRouting.prewalk.from,
@@ -191,7 +177,6 @@ export function ComposerControlsBar(props: {
   );
   const pendingPlanningEdit = useAtomValue(planningEdits(environmentId));
   const planFirstOffered =
-    !autoModelPicked &&
     multipleModelSelections === null &&
     (plannerSupported ||
       providerInstanceEntries.some(
@@ -209,7 +194,6 @@ export function ComposerControlsBar(props: {
     if (!providerCatalogPending && !plannerSupported) disarmPlanFirst(threadKey);
   }, [plannerSupported, providerCatalogPending, threadKey]);
   const onModelOptionsChange = useStableCallback(() => {
-    clearAutoModel(threadKey);
     if (routeKind === "server") applyThreadModelPick(routeThreadRef);
   });
   const traitsInput = resolveComposerTraitsInput({
@@ -284,20 +268,15 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      // Auto chooses the effort with the model.
       triggerSuffix={
-        autoModelPicked ? null : (
-          <>
-            {effort.suffix}
-            {planFirstArmed ? <ListChecksIcon aria-hidden className="size-3.5 shrink-0" /> : null}
-          </>
-        )
+        <>
+          {effort.suffix}
+          {planFirstArmed ? <ListChecksIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+        </>
       }
-      triggerDetail={
-        autoModelPicked
-          ? null
-          : [effort.detail, planFirstArmed ? gt`Plan first` : null].filter(Boolean).join(", ")
-      }
+      triggerDetail={[effort.detail, planFirstArmed ? gt`Plan first` : null]
+        .filter(Boolean)
+        .join(", ")}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
@@ -334,9 +313,6 @@ export function ComposerControlsBar(props: {
       onOpenChange={onModelPickerOpenChange}
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
-      {...(autoModelOffered
-        ? { autoModel: { picked: autoModelPicked, onPick: pickAutoModelStable } }
-        : {})}
       {...(onAddProvider ? { onAddProvider } : {})}
     />
   );

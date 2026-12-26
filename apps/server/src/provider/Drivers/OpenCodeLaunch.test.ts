@@ -99,7 +99,7 @@ describe("endpointFailureEvent", () => {
   const providerTurnId = ProviderTurnId.make("turn-1");
   const terminal = (
     failure: OrchestrationV2ProviderFailure,
-  ): ProviderAdapter.ProviderAdapterV2Event => ({
+  ): ProviderAdapter.ProviderAdapterEvent => ({
     type: "turn.terminal",
     driver: ProviderDriverKind.make("opencode"),
     providerThreadId,

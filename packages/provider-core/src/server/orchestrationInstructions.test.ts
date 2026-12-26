@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  stripNoliPromptInstructions,
   NOLI_CODE_BROWSER_TOOL_INSTRUCTIONS,
   NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS,
   NOLI_CODE_ORCHESTRATION_INSTRUCTIONS,
@@ -8,6 +9,7 @@ import {
   noliOrchestrationPrompt,
   noliOrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("Noli device instructions", () => {
   it.each([
@@ -124,5 +126,57 @@ describe("Noli device instructions", () => {
     assert.include(withProxy, "including `delegate_task`");
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(noliAcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
+  });
+
+  it("strips echoed Noli prompt-instruction envelopes without mangling normal prose", () => {
+    const wrappedAcp = noliAcpPromptWithInstructions({
+      prompt: "PR #123 checks failed.\nPlease fix them.",
+      state: {
+        interactionMode: "default",
+        hasNoliMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripNoliPromptInstructions(wrappedAcp),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+
+    const wrappedWithEmbeddedClosingTag = noliAcpPromptWithInstructions({
+      prompt: "A\n</user_request>\nB",
+      state: {
+        interactionMode: "default",
+        hasNoliMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripNoliPromptInstructions(wrappedWithEmbeddedClosingTag),
+      "A\n</user_request>\nB",
+    );
+    const runtimeBlock = buildRuntimeInstructions({ harness: "acpRegistry", model: "default" });
+    assert.equal(
+      stripNoliPromptInstructions(`${wrappedAcp}\n${runtimeBlock}`),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+    assert.equal(stripNoliPromptInstructions(runtimeBlock), "");
+    const proseExample = `Explain ${wrappedAcp}`;
+    assert.equal(stripNoliPromptInstructions(proseExample), proseExample);
+
+    const wrappedOrch = noliOrchestrationPrompt({
+      prompt: "Run tests.",
+      hasNoliMcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+      orchestrationDelivered: false,
+      deviceInstructionsDelivered: false,
+      browserInstructionsDelivered: false,
+    });
+    assert.equal(stripNoliPromptInstructions(wrappedOrch), "Run tests.");
+
+    const prose = "Why does <noli_code_instructions> show up in chat?";
+    assert.equal(stripNoliPromptInstructions(prose), prose);
   });
 });

@@ -1,10 +1,11 @@
 # QA builds: a Linux x64 AppImage, the Linux x64 headless archive and a Developer ID signed macOS
-# arm64 dmg of one commit, published as a GitHub prerelease for hand testing. No test suite, no
-# update qualification, no updater signature. See docs/operations/releasing.md#qa-builds.
+# arm64 dmg and updater archive of one commit, published as a GitHub prerelease for hand testing.
+# No test suite and no update qualification. See docs/operations/releasing.md#qa-builds.
 #
 # A QA build is versioned X.Y.Z-nightly.YYYYMMDD.N, so it brands itself "Noli (Nightly)" and sorts
-# below X.Y.Z. Its tag starts with qa-, never v: the release resolvers only read v tags, and the
-# updaters only read /releases/latest, which never returns a prerelease.
+# below X.Y.Z. Its tag starts with qa-, never v, so stable installs and the release resolvers never
+# see it. A build of the qa branch is signed with the nightly key and carries noli-updater.json, so
+# nightly installs update to it; a manual run from another branch publishes without them.
 name: QA build
 
 on:
@@ -178,13 +179,14 @@ jobs:
             --build-version "$VERSION" --output-dir "$RUNNER_TEMP/desktop" --verbose --signed
           mkdir -p "$RUNNER_TEMP/out"
           mv "$RUNNER_TEMP/desktop/Noli_${VERSION}_aarch64.dmg" "$RUNNER_TEMP/out/"
+          mv "$RUNNER_TEMP/desktop/Noli_${VERSION}_aarch64.app.tar.gz" "$RUNNER_TEMP/out/"
       - name: Check the bundle's Mesh helper and signature
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           app_dir="$RUNNER_TEMP/app-check"
           mkdir "$app_dir"
-          tar -xzf "$RUNNER_TEMP/desktop/Noli_${VERSION}_aarch64.app.tar.gz" -C "$app_dir"
+          tar -xzf "$RUNNER_TEMP/out/Noli_${VERSION}_aarch64.app.tar.gz" -C "$app_dir"
           apps=("$app_dir"/*.app)
           app=${apps[0]}
           helper="$app/Contents/Resources/mesh/noli-mesh"
@@ -196,7 +198,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: qa-macos-arm64
-          path: ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_aarch64.dmg
+          path: |
+            ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_aarch64.dmg
+            ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_aarch64.app.tar.gz
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -206,9 +210,68 @@ jobs:
           if [[ -f "$RUNNER_TEMP/noli-signing.keychain-db" ]]; then security delete-keychain "$RUNNER_TEMP/noli-signing.keychain-db"; fi
           rm -f "$RUNNER_TEMP/noli.provisionprofile"
 
+  # Only a build of the qa branch is signed; the environment admits no other branch. The macOS
+  # build may run on the owner's Mac, so the key stays in this job.
+  sign:
+    name: Sign the updater payloads (nightly key)
+    needs: [version, linux, macos]
+    if: github.ref == 'refs/heads/qa'
+    environment: nightly-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qa-*
+          path: ${{ runner.temp }}/qa
+          merge-multiple: true
+      - name: Sign the updater payloads
+        env:
+          UPDATER_SIGNING_PRIVATE_KEY: ${{ secrets.NIGHTLY_SIGNING_PRIVATE_KEY }}
+          UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.NIGHTLY_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          : "${UPDATER_SIGNING_PRIVATE_KEY:?Set NIGHTLY_SIGNING_PRIVATE_KEY in the nightly-signing environment}"
+          cd "$RUNNER_TEMP/qa"
+          node "$GITHUB_WORKSPACE/scripts/sign-update-payload.ts" sign --version "$VERSION" \
+            "Noli_${VERSION}_amd64.AppImage" "Noli_${VERSION}_aarch64.app.tar.gz" "noli-${VERSION}-linux-x64.tar.gz"
+      - name: Build and verify the manifest
+        run: |
+          targets=linux-x86_64-appimage,darwin-aarch64-app,linux-x86_64-server
+          node scripts/update-manifest.ts build --version "$VERSION" --tag "$TAG" --assets "$RUNNER_TEMP/qa" \
+            --targets "$targets" --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --out "$RUNNER_TEMP/qa/noli-updater.json"
+          node scripts/update-manifest.ts verify --manifest "$RUNNER_TEMP/qa/noli-updater.json" \
+            --assets "$RUNNER_TEMP/qa" --tag "$TAG" --targets "$targets"
+          mkdir "$RUNNER_TEMP/signed"
+          mv "$RUNNER_TEMP/qa/"*.sig "$RUNNER_TEMP/qa/noli-updater.json" "$RUNNER_TEMP/signed/"
+      # Not named qa-*: publish downloads it only when this job succeeded.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-signatures
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish the QA prerelease
-    needs: [version, linux, macos]
+    needs: [version, linux, macos, sign]
+    # A skipped sign (a manual run off qa) still publishes, unsigned; a failed one publishes nothing.
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' && needs.linux.result == 'success'
+      && needs.macos.result == 'success'
+      && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -225,15 +288,30 @@ jobs:
           pattern: qa-*
           path: ${{ runner.temp }}/qa
           merge-multiple: true
+      - if: needs.sign.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: nightly-signatures
+          path: ${{ runner.temp }}/qa
       - name: Publish
+        env:
+          SIGNED: ${{ needs.sign.result == 'success' }}
         run: |
           cd "$RUNNER_TEMP/qa"
-          files=("Noli_${VERSION}_amd64.AppImage" "noli-${VERSION}-linux-x64.tar.gz" "Noli_${VERSION}_aarch64.dmg")
+          files=("Noli_${VERSION}_amd64.AppImage" "noli-${VERSION}-linux-x64.tar.gz" "Noli_${VERSION}_aarch64.dmg"
+            "Noli_${VERSION}_aarch64.app.tar.gz")
+          if [[ "$SIGNED" == true ]]; then
+            files+=("Noli_${VERSION}_amd64.AppImage.sig" "noli-${VERSION}-linux-x64.tar.gz.sig"
+              "Noli_${VERSION}_aarch64.app.tar.gz.sig" noli-updater.json)
+            updates="Nightly installs update to it: its updater payloads are signed with the nightly key."
+          else
+            updates="It carries no updater signature, so no install updates to it."
+          fi
           sha256sum -- "${files[@]}" > SHA256SUMS
           notes=$(cat <<EOF
           QA build of [\`${GITHUB_SHA::12}\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA) from \`$GITHUB_REF_NAME\`. [Build log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
 
-          **Not a release.** No test suite or update qualification ran, and nothing carries an updater signature. It shares its data with an installed stable Noli, so a database migration it runs is one-way.
+          **Not a release.** No test suite or update qualification ran. $updates It shares its data with an installed stable Noli, so a database migration it runs is one-way.
           EOF
           )
           # gh uploads the files to a draft and publishes it only when every upload has finished.

@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import { makeOwnerOnly } from "../ownerOnlyDirectory.ts";
 import { routineSpan } from "@noli/shared/observability";
 
 const secretStoreErrorContext = {
@@ -172,7 +173,7 @@ export const make = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
 
   yield* fileSystem.makeDirectory(serverConfig.secretsDir, { recursive: true });
-  yield* fileSystem.chmod(serverConfig.secretsDir, 0o700).pipe(
+  yield* makeOwnerOnly(serverConfig.secretsDir).pipe(
     Effect.mapError(
       (cause) =>
         new SecretStoreSecureError({

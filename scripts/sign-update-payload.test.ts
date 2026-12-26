@@ -107,6 +107,22 @@ describe("sign-update-payload", () => {
     expect(() => verify(tampered, signature, keys.publicKey)).toThrow(UpdateManifestError);
   });
 
+  it("signs a QA build's nightly version and refuses any other prerelease", async () => {
+    const { dir } = payload();
+    const nightly = "2.0.0-nightly.20261221.4";
+    const path = NodePath.join(dir, targetAssetName("linux-x86_64-appimage", nightly));
+    NodeFS.writeFileSync(path, "app bytes");
+    const keys = minisignSecretKey(PASSWORD);
+    const env = {
+      UPDATER_SIGNING_PRIVATE_KEY: keys.secretKey,
+      UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: PASSWORD,
+    };
+    await expect(run(["sign", "--version", "2.0.0-rc.1", path], env)).rejects.toThrow();
+    await run(["sign", "--version", nightly, path], env);
+    const signature = Buffer.from(NodeFS.readFileSync(`${path}.sig`, "utf8"), "base64");
+    expect(signature.toString("utf8")).toContain(`\tversion:${nightly}\n`);
+  });
+
   it("refuses a wrong password by the key's checksum", async () => {
     const keys = minisignSecretKey(PASSWORD);
     await expect(decodeSecretKey(keys.secretKey, "wrong")).rejects.toThrow("checksum mismatch");

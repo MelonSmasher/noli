@@ -14,12 +14,13 @@ import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../c
 import {
   connectionCatalogDisplayUrl,
   presentConnectionState,
-  presentUnsupportedEntry,
+  presentPausedEntry,
   type EnvironmentConnectionPhase,
   type EnvironmentConnectionPresentation,
   type EnvironmentPresentation,
   type EnvironmentServerConfig,
 } from "../connection/presentation.ts";
+import { autoEffortProvidersAtom } from "./autoEffortProviders.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
@@ -129,7 +130,7 @@ export function createEnvironmentPresentationAtoms<E>(input: {
       const previous = Option.getOrNull(get.self<EnvironmentPresentation | null>());
       // The supervisor never publishes this placeholder; an enabled one starts out connecting.
       const connection: EnvironmentConnectionPresentation =
-        presentUnsupportedEntry(entry) ??
+        presentPausedEntry(entry) ??
         (state === AVAILABLE_CONNECTION_STATE && entry.enabled
           ? { phase: "connecting", error: null, traceId: null }
           : presentConnectionState(state));
@@ -160,6 +161,10 @@ export function createEnvironmentPresentationAtoms<E>(input: {
 
   const connectionPhaseAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => get(presentationAtom(environmentId))?.connection.phase),
+  );
+
+  const connectionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => get(presentationAtom(environmentId))?.connection ?? null),
   );
 
   let previous: ReadonlyMap<EnvironmentId, EnvironmentPresentation> = new Map();
@@ -194,11 +199,19 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   }).pipe(Atom.withLabel("environment-server-configs-without-providers"));
 
+  const providersValueAtom = autoEffortProvidersAtom(
+    Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.providers ?? null),
+    ),
+    Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.settings ?? null),
+    ),
+  );
   const providersByEnvironmentAtom = Atom.make((get) => {
     const next = new Map<EnvironmentId, ReadonlyArray<ServerProvider>>();
     for (const environmentId of get(input.catalogValueAtom).entries.keys()) {
-      const providers = get(input.serverConfigValueAtom(environmentId))?.providers;
-      if (providers !== undefined) {
+      const providers = get(providersValueAtom(environmentId));
+      if (providers !== null) {
         next.set(environmentId, providers);
       }
     }
@@ -237,6 +250,7 @@ export function createEnvironmentPresentationAtoms<E>(input: {
 
   return {
     presentationAtom,
+    connectionAtom,
     connectionPhaseAtom,
     presentationsAtom,
     serverConfigsAtom,

@@ -14,6 +14,7 @@ import {
 } from "@noli/contracts";
 
 import type { MeshContextRequest } from "./MeshContextIngress.ts";
+import { meshEndpointAddress } from "./meshEndpoint.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 
 const MAX_MESSAGE_BYTES = 1 << 20;
@@ -76,9 +77,21 @@ export class MeshHelperChatOnlyError extends Schema.TaggedError<MeshHelperChatOn
   }
 }
 
-// Mesh Core's `ErrDenied` and `ErrSSHNotGranted`; the control protocol has no error codes.
+/** The paired server's helper has no SSH: a Windows one from before Mesh Core 0.2.1. */
+export class MeshHelperSshUnsupportedError extends Schema.TaggedError<MeshHelperSshUnsupportedError>()(
+  "MeshHelperSshUnsupportedError",
+  {},
+) {
+  override get message(): string {
+    return "Noli on that machine does not serve SSH. Update it there, then try again.";
+  }
+}
+
+// Mesh Core's `ErrDenied`, `ErrSSHNotGranted` and `ErrSSHUnsupported`; the control protocol has no
+// error codes.
 const HELPER_DENIED_TEXT = "the paired server refused this device; pair with it again";
 const HELPER_SSH_NOT_GRANTED_TEXT = "the paired server does not allow SSH for this device";
+const HELPER_SSH_UNSUPPORTED_TEXT = "the paired server's operating system does not support SSH";
 // Mesh Core's `decodeContextResponse`: the referenced server refused this scoped request.
 const HELPER_CONTEXT_DENIED_TEXT = "context request denied";
 
@@ -87,6 +100,7 @@ export type MeshControlError =
   | MeshHelperRejectedError
   | MeshHelperDeniedError
   | MeshHelperChatOnlyError
+  | MeshHelperSshUnsupportedError
   | MeshHelperProtocolError;
 
 /** The error for a refusal the helper reported as `text`. */
@@ -95,12 +109,15 @@ export const helperRefusal = (text: string) =>
     ? new MeshHelperDeniedError({})
     : text === HELPER_SSH_NOT_GRANTED_TEXT
       ? new MeshHelperChatOnlyError({})
-      : new MeshHelperRejectedError({ detail: text.slice(0, 1024) });
+      : text === HELPER_SSH_UNSUPPORTED_TEXT
+        ? new MeshHelperSshUnsupportedError({})
+        : new MeshHelperRejectedError({ detail: text.slice(0, 1024) });
 
 const MESH_ERROR_REASONS = {
   MeshHelperRejectedError: "rejected",
   MeshHelperDeniedError: "denied",
   MeshHelperChatOnlyError: "chat_only",
+  MeshHelperSshUnsupportedError: "ssh_unsupported",
   MeshHelperUnavailableError: "unavailable",
   MeshHelperProtocolError: "protocol",
 } as const satisfies Record<MeshControlError["_tag"], MeshError["reason"]>;
@@ -220,7 +237,10 @@ export class MeshControl extends Context.Service<
     ) => Effect.Effect<NodeNet.Socket, MeshControlError>;
     /** The SSH host key a paired server's helper serves, checked by the helper against its pin. */
     readonly sshInfo: (instanceId: string) => Effect.Effect<string, MeshControlError>;
-    /** Like `dial`, to the paired server's SSH service. A chat-only grant refuses it. */
+    /**
+     * Like `dial`, to the paired server's SSH service. A chat-only grant refuses it, and so does a
+     * Windows helper from before Mesh Core 0.2.1.
+     */
     readonly sshDial: (instanceId: string) => Effect.Effect<NodeNet.Socket, MeshControlError>;
     /**
      * The status once its sequence number differs from `afterSeq` (0 answers at once), or
@@ -246,10 +266,10 @@ export class MeshControl extends Context.Service<
  * Sends one request line and reads the response line. Bytes after that line belong to the
  * tunnel a dial opened, so they are pushed back for whoever takes the socket.
  */
-const exchange = (controlPath: string, request: object, keepOpen: boolean) =>
+const exchange = (address: string, request: object, keepOpen: boolean) =>
   Effect.callback<{ readonly line: string; readonly socket: NodeNet.Socket }, MeshControlError>(
     (resume) => {
-      const socket = NodeNet.createConnection(controlPath);
+      const socket = NodeNet.createConnection(address);
       let received = Buffer.alloc(0);
       const fail = (cause: unknown) => {
         socket.destroy();
@@ -286,7 +306,9 @@ const make = Effect.gen(function* () {
   const paths = yield* MeshPaths.MeshPaths;
 
   const call = Effect.fn("MeshControl.call")(function* (request: object, keepOpen: boolean) {
-    const { line, socket } = yield* exchange(paths.controlPath, request, keepOpen).pipe(
+    const { line, socket } = yield* meshEndpointAddress(paths.controlPath).pipe(
+      Effect.mapError((cause) => new MeshHelperUnavailableError({ cause })),
+      Effect.flatMap((address) => exchange(address, request, keepOpen)),
       Effect.timeoutOrElse({
         duration: CONTROL_TIMEOUT,
         orElse: () => Effect.fail(new MeshHelperUnavailableError({})),
@@ -447,3 +469,14 @@ export const setControllerRole = Effect.fn("MeshControl.setControllerRole")(func
   yield* control.request({ op: "set_role", controller_id: controllerId, role });
   return true;
 });
+
+/** Whether this server granted the controller `control_fleet_sync`; not while the helper is silent. */
+export const fleetSyncGranted = (controllerId: string) =>
+  Effect.flatMap(MeshControl, (control) => control.status).pipe(
+    Effect.map((status) =>
+      status.controllers.some(
+        (grant) => grant.controller_id === controllerId && grant.role === "control_fleet_sync",
+      ),
+    ),
+    Effect.orElseSucceed(() => false),
+  );

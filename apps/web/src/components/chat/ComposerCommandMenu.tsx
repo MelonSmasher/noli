@@ -10,6 +10,7 @@ import {
   type ProjectEntry,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type IssueContextRecord,
   type PullRequestContextMetadata,
   type ScopedThreadRef,
   type ServerProviderSkill,
@@ -38,6 +39,7 @@ import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
+import { issueStatePresentation } from "../issue/issuePresentation";
 
 export type ComposerCommandItem =
   | {
@@ -76,6 +78,13 @@ export type ComposerCommandItem =
       id: string;
       type: "pull-request";
       pullRequest: PullRequestContextMetadata;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "issue";
+      record: IssueContextRecord;
       label: string;
       description: string;
     }
@@ -141,9 +150,10 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     setDescriptionDismissed(false);
   }
 
+  const { onHighlightedItemChange } = props;
   const onPointerHighlight = (itemId: string) => {
     pointerHighlightedItemIdRef.current = itemId;
-    props.onHighlightedItemChange(itemId);
+    onHighlightedItemChange(itemId);
   };
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- scrolls the highlighted menu item's DOM node into view
@@ -269,7 +279,9 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                   ? gt`Searching workspace skills...`
                   : props.triggerKind === "pull-request"
                     ? gt`Finding pull request...`
-                    : gt`Searching workspace files...`
+                    : props.triggerKind === "issue"
+                      ? gt`Finding issue...`
+                      : gt`Searching workspace files...`
                 : (props.emptyStateText ??
                   (props.triggerKind === "skill"
                     ? gt`No skills found. Try / to browse provider commands.`
@@ -301,7 +313,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   const isSlashSkill =
     props.triggerKind === "slash-command" && props.item.type === "skill" ? props.item.skill : null;
   const pullRequestPresentation =
-    props.item.type === "pull-request" ? resolvePullRequestState(props.item.pullRequest, m) : null;
+    props.item.type === "pull-request"
+      ? resolvePullRequestState(props.item.pullRequest, m)
+      : props.item.type === "issue"
+        ? issueStatePresentation(props.item.record.state)
+        : null;
   const descriptionRef = useRef<HTMLSpanElement>(null);
   const [descriptionTruncated, setDescriptionTruncated] = useState(false);
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- measures the rendered description so only cut-off text gets a tooltip
@@ -361,6 +377,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         <ProviderInstanceIcon
           driverKind={props.item.driverKind}
           displayName={props.item.providerDisplayName}
+          model={props.item.model}
           acpRegistryAgentId={props.item.acpRegistryAgentId}
           acpRegistryIconUrl={props.item.acpRegistryIconUrl}
           className="size-4 shrink-0"
@@ -418,6 +435,7 @@ export function composerSuggestionOptionId(listId: string, itemId: string): stri
 const LISTBOX_LABEL_BY_TRIGGER: Record<ComposerTriggerKind, string> = {
   path: msg("Files and folders"),
   "pull-request": msg("Pull requests"),
+  issue: msg("Issues"),
   "slash-command": msg("Commands"),
   skill: msg("Skills"),
 };

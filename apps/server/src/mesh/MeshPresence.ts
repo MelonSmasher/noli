@@ -1,4 +1,6 @@
 import {
+  EnvironmentMachineKind,
+  ForwardCompatibleOptional,
   MeshClientKind,
   type MeshPresence as MeshPresenceSnapshot,
   type MeshStatus,
@@ -30,6 +32,7 @@ export const MAX_ENTRIES = 256;
 
 const ControllerRecord = Schema.Struct({
   kind: Schema.NullOr(MeshClientKind),
+  machine: ForwardCompatibleOptional(EnvironmentMachineKind),
   app: Schema.NullOr(Schema.String),
   lastSeenMs: Schema.NullOr(Schema.Number),
 });
@@ -55,6 +58,8 @@ interface Entry {
 /** What a controller's session request named. */
 export interface MeshClientInfo {
   readonly kind: MeshClientKind | undefined;
+  /** The icon it shows for itself. */
+  readonly machine?: EnvironmentMachineKind | undefined;
   /** The app and its version, e.g. `Noli 0.2.0`. */
   readonly app: string;
 }
@@ -71,7 +76,10 @@ export class MeshPresence extends Context.Service<
     readonly connected: (controllerId: string) => Effect.Effect<void>;
     /** One of its connections closed: last seen now. */
     readonly disconnected: (controllerId: string) => Effect.Effect<void>;
-    /** What its session request named. A request naming no kind keeps the kind named earlier. */
+    /**
+     * What its session request named. A request naming no kind or icon keeps the one named
+     * earlier.
+     */
     readonly observe: (controllerId: string, info: MeshClientInfo) => Effect.Effect<void>;
     /** A request to this paired server got an answer; `announce` also tells `reached`. */
     readonly serverReached: (instanceId: string, announce?: boolean) => Effect.Effect<void>;
@@ -230,8 +238,18 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
   const observe: MeshPresence["Service"]["observe"] = (controllerId, info) =>
     Effect.suspend(() => {
       const entry = admit(controllerId);
-      const next = { ...entry.record, kind: info.kind ?? entry.record.kind, app: info.app };
-      if (next.kind === entry.record.kind && next.app === entry.record.app) {
+      const machine = info.machine ?? entry.record.machine;
+      const next = {
+        ...entry.record,
+        kind: info.kind ?? entry.record.kind,
+        ...(machine === undefined ? {} : { machine }),
+        app: info.app,
+      };
+      if (
+        next.kind === entry.record.kind &&
+        next.machine === entry.record.machine &&
+        next.app === entry.record.app
+      ) {
         return Effect.void;
       }
       entry.record = next;
@@ -306,10 +324,12 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
       controllers: status.controllers.map((controller) => {
         const entry = entries.get(controller.controllerId);
         const kind = entry?.record.kind ?? null;
+        const machine = entry?.record.machine;
         return {
           controllerId: controller.controllerId,
           role: meshControllerRole(status, controller.controllerId, kind),
           kind,
+          ...(machine === undefined ? {} : { machine }),
           app: entry?.record.app ?? null,
           connected: (entry?.live ?? 0) > 0,
           lastSeenMs: entry?.record.lastSeenMs ?? null,

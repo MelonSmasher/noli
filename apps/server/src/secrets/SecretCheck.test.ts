@@ -29,6 +29,7 @@ import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as SecretCheck from "./SecretCheck.ts";
 
 const FAKE_KIND = SecretProviderKind.make("fake");
@@ -193,6 +194,7 @@ const layerTest = Layer.mergeAll(
     HostProcess.Environment,
     Effect.sync(() => ({ ...process.env, SHELL: "/usr/bin/true" })),
   ),
+  ServerSettings.layerTest(),
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>

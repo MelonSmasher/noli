@@ -5,9 +5,9 @@
 import * as Effect from "effect/Effect";
 
 import { makeOffer } from "../offer.ts";
-import { cappedVersion } from "../toolCompatibility.ts";
 import {
   escapeRegExp,
+  executableName,
   latestGithubVersion,
   type ManagedToolSource,
   ManagedToolSourceError,
@@ -25,7 +25,11 @@ const ASSETS: Record<
   { readonly suffix: string; readonly format: "tar.gz" | "zip" }
 > = {
   "linux-x64": { suffix: "linux_amd64", format: "tar.gz" },
+  "linux-arm64": { suffix: "linux_arm64", format: "tar.gz" },
+  "darwin-x64": { suffix: "macOS_amd64", format: "zip" },
   "darwin-arm64": { suffix: "macOS_arm64", format: "zip" },
+  "win32-x64": { suffix: "windows_amd64", format: "zip" },
+  "win32-arm64": { suffix: "windows_arm64", format: "zip" },
 };
 
 export const ghSource: ManagedToolSource = {
@@ -37,12 +41,13 @@ export const ghSource: ManagedToolSource = {
     if (host === null) {
       return yield* new ManagedToolSourceError({ tool: TOOL, reason: "unsupported_platform" });
     }
-    const latest = yield* latestGithubVersion(TOOL, context, REPOSITORY, "v");
-    const version = cappedVersion(context.compatibility, TOOL, latest);
-    if (version === null) return null;
+    const version = yield* latestGithubVersion(TOOL, context, REPOSITORY, "v");
+    if (!context.compatibility.offerable(TOOL, version)) return null;
     const { suffix, format } = ASSETS[host];
-    const top = `gh_${version}_${suffix}`;
-    const asset = `${top}.${format}`;
+    const name = `gh_${version}_${suffix}`;
+    // The Windows zip has no folder of its own.
+    const top = host.startsWith("win32-") ? null : name;
+    const asset = `${name}.${format}`;
     const base = `${context.endpoints.githubWeb}/${REPOSITORY}/releases/download/v${version}`;
     const digest = yield* releaseChecksum(
       TOOL,
@@ -67,7 +72,7 @@ export const ghSource: ManagedToolSource = {
         digest,
         maxBytes: PAYLOAD_LIMIT,
         payload: { _tag: "Archive", format, top },
-        executable: `${top}/bin/gh`,
+        executable: executableName(host, top === null ? "bin/gh" : `${top}/bin/gh`),
         // The first line also names the build date, which the release does not publish.
         versionOutput: new RegExp(
           `^gh version ${escaped} \\(\\d{4}-\\d{2}-\\d{2}\\)\\nhttps://github\\.com/cli/cli/releases/tag/v${escaped}$`,

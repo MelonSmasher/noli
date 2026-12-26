@@ -1,6 +1,7 @@
 import "~/index.css";
 
-import type { FleetUsageOverview, FleetUsageSummary } from "@noli/contracts";
+import type { FleetLedger, FleetLedgerGroup } from "@noli/client-runtime/state/fleet-ledger";
+import { EnvironmentId, type FleetUsageSummary } from "@noli/contracts";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -15,6 +16,15 @@ const summary = (fields: Partial<FleetUsageSummary>): FleetUsageSummary => ({
   ...fields,
 });
 
+const laptop = EnvironmentId.make("laptop");
+const machines = [{ environmentId: laptop, name: "laptop", kind: "laptop" }] as const;
+const group = (key: string | null, fields: FleetUsageSummary): FleetLedgerGroup => ({
+  key,
+  sourceKey: key,
+  environmentIds: [laptop],
+  ...fields,
+});
+
 const cellsOf = (container: HTMLElement, selector: string, label: string) =>
   Array.from(
     Array.from(container.querySelectorAll(selector))
@@ -23,7 +33,7 @@ const cellsOf = (container: HTMLElement, selector: string, label: string) =>
     (cell) => cell.textContent,
   );
 
-const planValues: NonNullable<FleetUsageOverview["planValues"]> = {
+const planValues: NonNullable<FleetLedger["planValues"]> = {
   accounts: [
     {
       accountId: "max",
@@ -75,28 +85,25 @@ it("shows an unknown cost as unknown, a partial one as a floor, an absent one as
     incompleteUsageTurns: 2,
     costs: [{ kind: "subscription_equiv", turns: 2, costMicros: 1_250_000, partial: true }],
   });
-  const overview: FleetUsageOverview = {
+  const ledger: FleetLedger = {
     sinceMs: 0,
     untilMs: 7 * 24 * 60 * 60 * 1000,
-    localMachine: "author-1",
+    periodMs: 7 * 24 * 60 * 60 * 1000,
     totals: summary({
       turns: 3,
       incompleteUsageTurns: 2,
       costs: [unpriced.costs[0]!, priced.costs[0]!],
     }),
-    rows: [
-      { key: "mystery-model", ...unpriced },
-      { key: null, ...priced },
-    ],
+    groups: [group("mystery-model", unpriced), group(null, priced)],
     rest: null,
-    points: [{ startMs: 0, ...unpriced }],
+    points: [{ startMs: 0, turns: 1 }],
   };
   await using screen = await render(
     <LedgerUsageView
-      overview={overview}
+      ledger={ledger}
+      machines={machines}
       groupBy="model"
-      name="This machine"
-      labelOf={(key) => key ?? "Not recorded"}
+      nameOf={({ key }) => key}
       accountOf={accountOf}
     />,
     { router: false },
@@ -127,26 +134,26 @@ it("joins each account's plan value to its row, a floor when partly priced, with
   const subscription = summary({
     costs: [{ kind: "subscription_equiv", turns: 1, costMicros: 1_000_000, partial: false }],
   });
-  const overview: FleetUsageOverview = {
+  const ledger: FleetLedger = {
     sinceMs: 0,
     untilMs: 30 * 24 * 60 * 60 * 1000,
-    localMachine: "author-1",
+    periodMs: 30 * 24 * 60 * 60 * 1000,
     totals: subscription,
-    rows: [
-      { key: "max", ...subscription, turns: 4 },
-      { key: "pro", ...subscription, turns: 2 },
-      { key: "plus", ...subscription, turns: 1 },
+    groups: [
+      group("max", { ...subscription, turns: 4 }),
+      group("pro", { ...subscription, turns: 2 }),
+      group("plus", { ...subscription, turns: 1 }),
     ],
     rest: null,
-    points: [{ startMs: 0, ...subscription }],
+    points: [{ startMs: 0, turns: 1 }],
     planValues,
   };
   await using screen = await render(
     <LedgerUsageView
-      overview={overview}
+      ledger={ledger}
+      machines={machines}
       groupBy="account"
-      name="This machine"
-      labelOf={(key) => (key === null ? "Not recorded" : accountOf(key).label)}
+      nameOf={({ key }) => accountOf(key ?? "").label}
       accountOf={accountOf}
     />,
     { router: false },
@@ -161,38 +168,36 @@ it("joins each account's plan value to its row, a floor when partly priced, with
   expect(planCells("All plans")).toEqual(["$240.00", "≥2.0×"]);
 });
 
-it("keeps plan value by account under another grouping, and the totals in view when folded", async () => {
+it("keeps plan value by account under another grouping, and names a machine left out", async () => {
   const subscription = summary({
     costs: [{ kind: "subscription_equiv", turns: 7, costMicros: 470_000_000, partial: true }],
     turns: 7,
   });
-  const overview: FleetUsageOverview = {
+  const ledger: FleetLedger = {
     sinceMs: 0,
     untilMs: 30 * 24 * 60 * 60 * 1000,
-    localMachine: "author-1",
+    periodMs: 30 * 24 * 60 * 60 * 1000,
     totals: subscription,
-    rows: [{ key: "claude-opus", ...subscription }],
+    groups: [group("claude-opus", subscription)],
     rest: null,
-    points: [{ startMs: 0, ...subscription }],
+    points: [{ startMs: 0, turns: 1 }],
     planValues,
   };
   await using screen = await render(
     <LedgerUsageView
-      overview={overview}
+      ledger={ledger}
+      missing={["server"]}
+      machines={machines}
       groupBy="model"
-      name="This machine"
-      labelOf={(key) => key ?? "Not recorded"}
+      nameOf={({ key }) => key}
       accountOf={accountOf}
     />,
     { router: false },
   );
 
+  await expect.element(screen.getByText("Totals leave out server.")).toBeVisible();
   expect(screen.container.textContent).not.toContain("Plan / mo");
   const plans = screen.getByRole("region", { name: "Plan value" });
   await userEvent.click(plans.getByRole("button", { name: "Plan value by account" }));
   await expect.element(plans.getByText("Codex Pro")).toBeVisible();
-
-  await userEvent.click(screen.getByRole("button", { name: "This machine" }));
-  await expect.element(screen.getByText("claude-opus")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("≥$470.00")).toBeVisible();
 });

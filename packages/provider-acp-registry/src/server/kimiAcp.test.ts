@@ -72,6 +72,7 @@ it.layer(NodeServices.layer)("makeKimiPromptOutcomeWatch", (it) => {
         message: "upstream overloaded",
         code: "provider.overloaded",
         retryable: true,
+        reason: "transient",
       });
     }),
   );

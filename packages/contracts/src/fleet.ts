@@ -2,6 +2,8 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import type { McpServerConfig, McpServers, McpServerVariable } from "./agentTools.ts";
+import { ForwardCompatibleOptional } from "./baseSchemas.ts";
+import { EnvironmentMachineKind } from "./environment.ts";
 import { ServerProviderUsageLimits } from "./providerUsageLimits.ts";
 import type { ClientSettings, ServerSettings, TextGeneratorConfig } from "./settings.ts";
 
@@ -58,6 +60,7 @@ export const FLEET_PORTABLE_SETTINGS = [
   "hiddenThreadTags",
   "hideTaggedThreads",
   "threadGroupsEnabled",
+  "autoEffortEnabled",
   "workflowsEnabled",
   "workflowSkippedRunsKept",
   "promptSuggestionsEnabled",
@@ -96,7 +99,7 @@ export const FLEET_PORTABLE_CLIENT_SETTINGS = [
   "chatWidth",
   "htmlPreviewWidth",
   "usageLimitsShowUsed",
-  "effortDisplay",
+  "composerEffortDisplay",
   "appearanceContrast",
   "panelAnimationDurationMs",
   "glassOpacity",
@@ -247,7 +250,7 @@ const replicatedVariable = (variable: McpServerVariable): McpServerVariable =>
     : { name: variable.name, value: variable.value, sensitive: false };
 
 /** A server as the journal carries it: every sensitive value blank, so no secret replicates. */
-const replicatedMcpServer = (config: McpServerConfig): McpServerConfig => {
+const replicatedMcpServer = ({ machineOnly: _, ...config }: McpServerConfig): McpServerConfig => {
   const transport = config.transport;
   if (transport.type === "stdio") {
     return { ...config, transport: { ...transport, env: transport.env.map(replicatedVariable) } };
@@ -281,8 +284,12 @@ const replicatedMcpServer = (config: McpServerConfig): McpServerConfig => {
  * names a private network host, or a URL with credentials, means something else on another
  * machine, so it stays on this one and never enters the journal.
  */
-export const isMachineLocalMcpServer = (config: McpServerConfig): boolean =>
+export const isPrivateNetworkMcpServer = (config: McpServerConfig): boolean =>
   !portablePolicyValue(replicatedMcpServer(config));
+
+/** A server that never enters the journal: the user kept it here, or its address only works here. */
+export const isMachineLocalMcpServer = (config: McpServerConfig): boolean =>
+  config.machineOnly === true || isPrivateNetworkMcpServer(config);
 
 /** `mcpServers` as the journal carries it: machine-local servers left out, secrets blanked. */
 export const replicatedMcpServers = (servers: McpServers): McpServers =>
@@ -725,7 +732,9 @@ export type FleetMembersEntry = typeof FleetMembersEntry.Type;
 
 /**
  * A `fleet.members` payload: the machines the author pairs with and the gated capabilities it
- * understands, so machines that reach it only through others know what it can take.
+ * understands, so machines that reach it only through others know what it can take. `machine` is
+ * the icon the author shows for itself, written only once every machine holding statements
+ * advertised `members.machine`. It is an open string, so a kind this version lacks is still read.
  */
 export const FleetMembersStatement = Schema.Struct({
   members: Schema.Array(FleetMembersEntry).check(Schema.isMaxLength(FLEET_MEMBERS_MAX)),
@@ -733,6 +742,7 @@ export const FleetMembersStatement = Schema.Struct({
     Schema.isMaxLength(64),
     Schema.isUnique(),
   ),
+  machine: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type FleetMembersStatement = typeof FleetMembersStatement.Type;
 const decodeFleetMembersStatement = Schema.decodeUnknownExit(FleetMembersStatement, closed);
@@ -765,9 +775,11 @@ export const FLEET_GATED_CAPABILITIES = [
   "targets",
   "client",
   "accounts.endpoint",
+  "accounts.endpoint.windows",
   "usage",
   "members",
   "usage.readings",
+  "members.machine",
 ] as const;
 export const FleetGatedCapability = Schema.Literals(FLEET_GATED_CAPABILITIES);
 export type FleetGatedCapability = typeof FleetGatedCapability.Type;
@@ -783,16 +795,32 @@ export const fleetOperationCapabilities = (
     return [];
   }
   if (op.domain === FLEET_USAGE_DOMAIN) return ["usage"];
-  if (op.domain === FLEET_MEMBERS_DOMAIN) return ["members"];
+  if (op.domain === FLEET_MEMBERS_DOMAIN) {
+    const payload = op.payload as { readonly machine?: unknown } | null;
+    return typeof payload === "object" && payload !== null && Object.hasOwn(payload, "machine")
+      ? ["members", "members.machine"]
+      : ["members"];
+  }
   if (op.domain !== FLEET_ACCOUNTS_DOMAIN) return [];
   // Journal operations were validated on the way in: an accounts payload is an upsert or a withdrawal.
-  const payload = op.payload as { readonly op?: unknown; readonly account?: unknown };
-  return payload.op === "upsert" &&
-    typeof payload.account === "object" &&
-    payload.account !== null &&
-    Object.hasOwn(payload.account, "endpoint")
-    ? ["accounts.endpoint"]
-    : [];
+  const payload = op.payload as {
+    readonly op?: unknown;
+    readonly account?: { readonly endpoint?: unknown } | null;
+  };
+  if (
+    payload.op !== "upsert" ||
+    typeof payload.account !== "object" ||
+    payload.account === null ||
+    !Object.hasOwn(payload.account, "endpoint")
+  ) {
+    return [];
+  }
+  const { endpoint } = payload.account;
+  return typeof endpoint === "object" &&
+    endpoint !== null &&
+    Object.hasOwn(endpoint, "contextWindows")
+    ? ["accounts.endpoint", "accounts.endpoint.windows"]
+    : ["accounts.endpoint"];
 };
 
 /** How an account's usage reader last fared: it read, was refused, or cannot read at all. */
@@ -951,6 +979,8 @@ export const FleetRelayedPeer = Schema.Struct({
   /** The transport of the paired machine it reaches this one through. */
   via: Schema.String,
   domains: Schema.Array(FleetDomain),
+  /** The icon it shows for itself, once its statement named one. */
+  machine: ForwardCompatibleOptional(EnvironmentMachineKind),
 });
 export type FleetRelayedPeer = typeof FleetRelayedPeer.Type;
 

@@ -1,4 +1,4 @@
-import { AUTO_MODEL_SELECTION, ProviderInstanceId, RoutingPolicy } from "@noli/contracts";
+import { ProviderInstanceId, RoutingPolicy } from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
@@ -112,18 +112,25 @@ describe("roleView", () => {
       },
       fallbacks: [gptMini],
     });
-    const auto = roleView(
-      {
-        defaultModelSelection: AUTO_MODEL_SELECTION,
-        fallbackModelSelection: null,
-        accountRouting: unset,
-      },
-      providers,
-    );
-    expect(auto.roles.find((entry) => entry.name === "review")).toMatchObject({
-      configured: false,
-      selection: null,
-    });
+  });
+
+  it("lists the judge's own fallback, not the threads' chain", () => {
+    const judged = (autoEffort: object) =>
+      roleView(
+        {
+          defaultModelSelection: null,
+          fallbackModelSelection: { instanceId: codex, model: "gpt" },
+          accountRouting: decodePolicy({
+            roles: { judge: { instanceId: "claudeAgent", model: "claude-opus" } },
+            autoEffort,
+          }),
+        },
+        providers,
+      ).roles.find((entry) => entry.name === "judge")?.fallbacks;
+    expect(judged({})).toEqual([]);
+    expect(judged({ judgeFallback: { instanceId: "codex", model: "gpt-mini" } })).toEqual([
+      gptMini,
+    ]);
   });
 
   it("gives a set council seat no fallbacks, so two seats never share a model", () => {

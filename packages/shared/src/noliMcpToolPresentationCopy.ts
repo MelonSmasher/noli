@@ -1,4 +1,4 @@
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import {
@@ -132,7 +132,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
 export function resolveNoliMcpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): NoliMcpToolPresentation | null {
   const definition = resolveNoliMcpToolDefinition(toolName, input);
   if (definition === null) return null;

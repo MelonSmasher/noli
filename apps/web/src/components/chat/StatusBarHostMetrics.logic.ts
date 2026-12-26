@@ -1,8 +1,8 @@
 import type { HostPressure, HostPressureLevel } from "@noli/contracts";
 import { worstHostPressureLevel } from "@noli/contracts";
 
-import { BRAILLE_CELL } from "~/brand/braille";
-import { HOST_TRACE_CELLS, sparklineLevels } from "~/brand/meter";
+import { BRAILLE_CELL } from "@noli/shared/brand/braille";
+import { HOST_TRACE_CELLS, meterColumnX, sparklineLevels } from "@noli/shared/brand/meter";
 import type { MeterTone } from "../motion/BrailleMeter";
 
 /**
@@ -103,4 +103,18 @@ export function hostMetricsTones(pressure: HostPressure | undefined): {
     cpu: toneOf(worstHostPressureLevel({ ...pressure, memory: "none", disk: "none" })),
     memory: toneOf(pressure.memory),
   };
+}
+
+const circle = (cx: number, cy: number, r: number) =>
+  `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+
+/** One path of the lit dots: each column filled from the bottom row up to its level. */
+export function tracePath(levels: readonly number[], r = BRAILLE_CELL.radius): string {
+  let d = "";
+  const rows = BRAILLE_CELL.rows;
+  levels.forEach((level, column) => {
+    for (let lit = 0; lit < level; lit++)
+      d += circle(meterColumnX(column), rows[rows.length - 1 - lit]!, r);
+  });
+  return d;
 }

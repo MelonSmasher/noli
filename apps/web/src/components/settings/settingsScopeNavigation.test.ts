@@ -16,6 +16,11 @@ import {
 
 import { Route as ProvidersRoute } from "../../routes/_chat.settings.providers";
 import { validateScheduledTasksSearch } from "./scheduledTasksSettings.logic";
+import {
+  redirectDockerSettingsTab,
+  retainDockerSettingsTab,
+  validateDockerSettingsSearch,
+} from "./dockerSettingsTabs";
 
 const checkoutSearch = {
   project: "repository:noli",
@@ -50,6 +55,13 @@ function createSettingsRouter(initialEntry = "/settings/general") {
     path: "scheduled-tasks",
     validateSearch: validateScheduledTasksSearch,
   });
+  const docker = createRoute({
+    getParentRoute: () => settings,
+    path: "docker",
+    validateSearch: validateDockerSettingsSearch,
+    search: { middlewares: [retainDockerSettingsTab] },
+    beforeLoad: redirectDockerSettingsTab,
+  });
   const legacyProject = createRoute({
     getParentRoute: () => root,
     path: "projects/$projectKey",
@@ -70,6 +82,7 @@ function createSettingsRouter(initialEntry = "/settings/general") {
         sourceControl,
         providers,
         scheduledTasks,
+        docker,
       ]),
       legacyProject,
     ]),
@@ -99,6 +112,24 @@ describe("settings scope navigation", () => {
     });
     expect(router.state.location.search).toEqual({});
     expect(router.state.location.hash).toBe("");
+  });
+
+  it("opens the Docker tab that holds a search target and keeps it once the target is shown", async () => {
+    const router = createSettingsRouter();
+    // Without a document the router acts as a server and leaves a redirect to its caller.
+    const navigate: typeof router.navigate = async (options) => {
+      await router.navigate(options);
+      const redirected = router.state.redirect;
+      if (redirected) await router.navigate(redirected.options as never);
+    };
+    await navigate({ to: "/settings/docker", search: checkoutSearch, hash: "docker-access" });
+    expect(router.state.location.search).toEqual({ ...checkoutSearch, tab: "access" });
+    expect(router.state.location.hash).toBe("docker-access");
+    // The settings page clears the hash once it has focused the target.
+    await navigate({ hash: "", replace: true });
+    expect(router.state.location.search).toEqual({ ...checkoutSearch, tab: "access" });
+    await navigate({ to: "/settings/docker", hash: "docker-cleanup" });
+    expect(router.state.location.search).toEqual({ ...checkoutSearch, tab: "cleanup" });
   });
 
   it("preserves the checkout through category and settings-search navigation", async () => {

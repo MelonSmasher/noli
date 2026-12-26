@@ -10,6 +10,7 @@ import { resolveThreadListStatus } from "@noli/client-runtime/state/thread-statu
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
+  ThreadSyncError,
 } from "@noli/client-runtime/state/threads";
 import {
   EnvironmentId,
@@ -305,7 +306,10 @@ describe("createRunningThreadKeepAliveAtom", () => {
     h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running"));
     h.registry.set(
       h.stateAtom(LOCAL, "c"),
-      detail("c", "running", { status: "cached", error: Option.some("Could not sync.") }),
+      detail("c", "running", {
+        status: "cached",
+        error: Option.some(new ThreadSyncError({ detail: "Could not sync." })),
+      }),
     );
 
     h.registry.set(h.threads(LOCAL), [shell("a", "idle"), shell("b", "idle"), shell("c", "idle")]);

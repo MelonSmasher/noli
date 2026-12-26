@@ -92,7 +92,8 @@ export type NoliMcpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
-  | "send-to-user";
+  | "send-to-user"
+  | "tool-search";
 
 export interface NoliMcpToolDefinition {
   readonly displayName: string;
@@ -131,7 +132,7 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
-const NOLI_MCP_TOOLS: Readonly<Record<string, NoliMcpToolDefinition>> = {
+const NOLI_MCP_TOOL_DEFINITIONS = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -258,6 +259,10 @@ const NOLI_MCP_TOOLS: Readonly<Record<string, NoliMcpToolDefinition>> = {
     "background-wait",
   ),
   noli_thread_interrupt: tool(
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a Noli thread"],
+    "thread-interrupt",
+  ),
+  noli_thread_force_stop: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a Noli thread"],
     "thread-interrupt",
   ),
@@ -425,6 +430,7 @@ const NOLI_MCP_TOOLS: Readonly<Record<string, NoliMcpToolDefinition>> = {
     ["Organize", "Organizing", "Organized", "a thread"],
     "thread-organize",
   ),
+  noli_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   noli_thread_update: tool(
     ["Update", "Updating", "Updated", "Noli thread metadata"],
     "thread-update",
@@ -492,7 +498,13 @@ const NOLI_MCP_TOOLS: Readonly<Record<string, NoliMcpToolDefinition>> = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-};
+  tool_search: tool(["Search", "Searching", "Searched", "Noli tools"], "tool-search"),
+} satisfies Record<string, NoliMcpToolDefinition>;
+
+/** Every Noli MCP tool with row and summary copy; the server type-checks its toolkits against it. */
+export type NoliMcpToolId = keyof typeof NOLI_MCP_TOOL_DEFINITIONS;
+
+const NOLI_MCP_TOOLS: Readonly<Record<string, NoliMcpToolDefinition>> = NOLI_MCP_TOOL_DEFINITIONS;
 
 export const NOLI_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(NOLI_MCP_TOOLS));
 
@@ -550,6 +562,10 @@ function parseNoliMcpToolName(value: string): string | null {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
+}
+
+export function isNoliMcpServerName(server: string): boolean {
+  return NOLI_MCP_SERVER_ALIASES.has(server.toLowerCase());
 }
 
 export function resolveNoliMcpToolId(toolName: string | null | undefined): string | null {

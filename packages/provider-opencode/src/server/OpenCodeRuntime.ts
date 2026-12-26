@@ -1,16 +1,20 @@
 import { resolveProviderProbeTimeoutMs } from "@noli/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
-import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@noli/contracts";
 import {
-  createOpencodeClient,
-  type Agent,
-  type Command,
-  type FilePartInput,
-  type OpencodeClient,
-  type ProviderListResponse,
-  type QuestionAnswer,
-  type QuestionRequest,
+  AUTO_EFFORT_CHOICE_ID,
+  type ChatAttachment,
+  type ModelSelection,
+  type ProviderApprovalDecision,
+} from "@noli/contracts";
+import type {
+  Agent,
+  Command,
+  FilePartInput,
+  OpencodeClient,
+  ProviderListResponse,
+  QuestionAnswer,
+  QuestionRequest,
 } from "@opencode-ai/sdk/v2";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -38,7 +42,7 @@ import { isWindowsCommandNotFound } from "@noli/provider-core/server/snapshotPro
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import { collectStreamAsString } from "@noli/provider-core/server/snapshotProbe";
 import * as NetService from "@noli/shared/Net";
-import { AgentScope } from "@noli/shared/AgentScope";
+import { trackAgentProcess, AgentScope } from "@noli/shared/AgentScope";
 import { imageMimeTypeFromBytes } from "@noli/shared/image";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { DEFAULT_VARIANT_CHOICE_ID, getModelSelectionStringOptionValue } from "@noli/shared/model";
@@ -364,7 +368,7 @@ export class OpenCodeRuntime extends Context.Service<
       readonly baseUrl: string;
       readonly directory: string;
       readonly serverPassword?: string;
-    }) => OpencodeClient;
+    }) => Effect.Effect<OpencodeClient, OpenCodeRuntimeError>;
     readonly loadOpenCodeInventory: (
       client: OpencodeClient,
     ) => Effect.Effect<OpenCodeInventory, OpenCodeRuntimeError>;
@@ -404,7 +408,9 @@ export function parseOpenCodeModelSlug(
 
 export function openCodeVariant(selection: ModelSelection): string | undefined {
   const variant = getModelSelectionStringOptionValue(selection, "variant");
-  return variant === DEFAULT_VARIANT_CHOICE_ID ? undefined : variant;
+  return variant === DEFAULT_VARIANT_CHOICE_ID || variant === AUTO_EFFORT_CHOICE_ID
+    ? undefined
+    : variant;
 }
 
 export function openCodeQuestionId(
@@ -592,8 +598,19 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       ),
   );
 
-  const createOpenCodeSdkClient: OpenCodeRuntime["Service"]["createOpenCodeSdkClient"] = (input) =>
-    createOpencodeClient({
+  const createOpenCodeSdkClient: OpenCodeRuntime["Service"]["createOpenCodeSdkClient"] = Effect.fn(
+    "OpenCodeRuntime.createOpenCodeSdkClient",
+  )(function* (input) {
+    const { createOpencodeClient } = yield* Effect.tryPromise({
+      try: () => import("@opencode-ai/sdk/v2"),
+      catch: (cause) =>
+        new OpenCodeRuntimeError({
+          operation: "createOpenCodeSdkClient",
+          detail: "Failed to load the OpenCode SDK.",
+          cause,
+        }),
+    });
+    return createOpencodeClient({
       baseUrl: input.baseUrl,
       directory: input.directory,
       ...(input.serverPassword
@@ -605,6 +622,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         : {}),
       throwOnError: true,
     });
+  });
 
   const startServerAttempt: OpenCodeRuntime["Service"]["startOpenCodeServerProcess"] = Effect.fn(
     "OpenCodeRuntime.startServerAttempt",
@@ -691,6 +709,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     // Registered before recording, so an interrupt while the ledger writes
     // still stops the group.
     yield* Scope.addFinalizer(runtimeScope, terminateChild);
+    yield* trackAgentProcess(agentScope, runtimeScope, Number(child.pid), "opencode");
     if (launch.unit !== undefined) yield* agentScope.hold(launch.unit, Number(child.pid));
     const forgetServer = yield* serverLedger.track({ pid: Number(child.pid), port, args });
     yield* Scope.addFinalizer(ledgerScope, forgetServer);
@@ -803,14 +822,11 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     const url = readyOption.value;
     const version = yield* (
       input.verify?.(url) ??
-      verifyOpenCodeServerVersion(
-        createOpenCodeSdkClient({
-          baseUrl: url,
-          directory: input.directory,
-          serverPassword,
-        }),
-        input.environment,
-      )
+      createOpenCodeSdkClient({
+        baseUrl: url,
+        directory: input.directory,
+        serverPassword,
+      }).pipe(Effect.flatMap((client) => verifyOpenCodeServerVersion(client, input.environment)))
     );
 
     return {
@@ -854,14 +870,12 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         external: true,
         ...(input.serverPassword !== undefined ? { serverPassword: input.serverPassword } : {}),
       });
-      return verifyOpenCodeServerVersion(
-        createOpenCodeSdkClient({
-          baseUrl: serverUrl,
-          directory: input.directory,
-          ...(serverPassword !== undefined ? { serverPassword } : {}),
-        }),
-        input.environment,
-      ).pipe(
+      return createOpenCodeSdkClient({
+        baseUrl: serverUrl,
+        directory: input.directory,
+        ...(serverPassword !== undefined ? { serverPassword } : {}),
+      }).pipe(
+        Effect.flatMap((client) => verifyOpenCodeServerVersion(client, input.environment)),
         Effect.map((version) => ({
           url: serverUrl,
           ...(serverPassword !== undefined ? { serverPassword } : {}),

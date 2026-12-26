@@ -45,6 +45,7 @@ import {
 import { encodeThreadSnapshotBody } from "./threadSnapshotBody.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
 import { compactHistoryPageForWire, projectThreadProjectionForWire } from "./WireProjection.ts";
+import * as DockerApprovalsWire from "./dockerApprovalsWire.ts";
 
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
 
@@ -55,6 +56,12 @@ const isThreadTranscriptTooLargeError = Schema.is(
 const encodeBoundedThreadSnapshotJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
 );
+
+// Not in the endpoints' query schemas, which older servers decode: they ignore the extra key.
+const dockerApprovalsSupport = (request: { readonly url: string }) =>
+  DockerApprovalsWire.dockerApprovalsSupport(
+    new URLSearchParams(request.url.split("?", 2)[1] ?? ""),
+  );
 
 function isThreadNotFound(error: unknown): boolean {
   return (
@@ -177,12 +184,14 @@ export const layer = HttpApiBuilder.group(
         >[1]["anchorThreadId"],
         deferWork: boolean | DeferredWorkMode = false,
         pruneOffWindowMessages = false,
+        detachPrompt = false,
       ) {
         return yield* threadManagement
           .getThreadSnapshotWindow(threadId, {
             rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
             deferWork,
             pruneOffWindowMessages,
+            detachPrompt,
             userTurnLimit:
               anchorItemId === undefined
                 ? THREAD_HISTORY_PAGE_POLICY.maxUserTurns
@@ -213,7 +222,13 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const support = dockerApprovalsSupport(args.request);
           return yield* answerShellSnapshot(args.query).pipe(
+            Effect.map((answer) =>
+              "resumable" in answer
+                ? answer
+                : DockerApprovalsWire.hideDockerApprovalsInShells(answer, support),
+            ),
             Effect.catch((cause) =>
               failEnvironmentInternal("orchestration_snapshot_failed", cause),
             ),
@@ -225,6 +240,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const support = dockerApprovalsSupport(args.request);
           const body = yield* loadThreadSnapshot(
             args.params.threadId,
             "orchestration_thread_snapshot_failed",
@@ -232,7 +248,10 @@ export const layer = HttpApiBuilder.group(
             Effect.flatMap((snapshot) =>
               encodeThreadSnapshotBody({
                 snapshotSequence: snapshot.snapshotSequence,
-                projection: snapshot.projection,
+                projection: DockerApprovalsWire.hideDockerApprovalsInProjection(
+                  snapshot.projection,
+                  support,
+                ),
               }).pipe(
                 // The same defect, and the same empty 500, as a failed response encoding.
                 Effect.catch((cause) =>
@@ -249,8 +268,12 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.orchestration.threadTranscript")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const support = dockerApprovalsSupport(args.request);
           return yield* threadManagement.getThreadTranscript(args.params.threadId).pipe(
             Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, environment),
+            Effect.map((transcript) =>
+              DockerApprovalsWire.hideDockerApprovalsInItems(transcript, support),
+            ),
             Effect.catch(
               Effect.fnUntraced(function* (error) {
                 if (isThreadTranscriptTooLargeError(error)) {
@@ -285,11 +308,16 @@ export const layer = HttpApiBuilder.group(
             undefined,
             deferWork ? (args.query.deferTurns === "1" ? "turn" : true) : false,
             pruneOffWindowMessages,
+            args.query.historyGap === "1",
           );
           const bounded = buildBoundedThreadProjection({
-            projection: snapshot.projection,
+            projection: DockerApprovalsWire.hideDockerApprovalsInProjection(
+              snapshot.projection,
+              dockerApprovalsSupport(args.request),
+            ),
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
+            detachedPrompt: snapshot.detachedPrompt,
           });
           const payload = {
             snapshotSequence: snapshot.snapshotSequence,
@@ -357,9 +385,14 @@ export const layer = HttpApiBuilder.group(
                     : args.query.deferWork === "1"
                       ? "deferred"
                       : undefined,
+              args.query.throughStart === "1",
             )
             .pipe(
-              Effect.map((page) => {
+              Effect.map((loaded) => {
+                const page = DockerApprovalsWire.hideDockerApprovalsInItems(
+                  loaded,
+                  dockerApprovalsSupport(args.request),
+                );
                 const compacted =
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;
                 const deduped =

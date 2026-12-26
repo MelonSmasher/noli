@@ -89,6 +89,11 @@ export class McpGateway extends Context.Service<
     readonly signInRequired: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
     /** Whether the thread's current route sends this server through the gateway. */
     readonly routes: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
+    /** Keeps a credential's routes and open relays when its session changes accounts. */
+    readonly moveCredential: (
+      credentialId: string,
+      providerInstanceId: ProviderInstanceId,
+    ) => Effect.Effect<void>;
     readonly forgetThread: (threadId: ThreadId) => Effect.Effect<void>;
     readonly revokeCredential: (credentialId: string) => Effect.Effect<void>;
     /** Ends every open relay so the next request is checked against current settings. */
@@ -272,6 +277,21 @@ const make = Effect.gen(function* () {
     }),
     routes: Effect.fn("McpGateway.routes")(function* (threadId: ThreadId, name: string) {
       return (yield* Ref.get(bindings)).get(threadId)?.routed.has(name) === true;
+    }),
+    moveCredential: Effect.fn("McpGateway.moveCredential")(function* (
+      credentialId: string,
+      providerInstanceId: ProviderInstanceId,
+    ) {
+      yield* Ref.update(
+        bindings,
+        (map) =>
+          new Map(
+            Array.from(map, ([threadId, binding]) => [
+              threadId,
+              binding.credentialId === credentialId ? { ...binding, providerInstanceId } : binding,
+            ]),
+          ),
+      );
     }),
     forgetThread: Effect.fn("McpGateway.forgetThread")(function* (threadId: ThreadId) {
       yield* removeWhere((candidate) => candidate === threadId);

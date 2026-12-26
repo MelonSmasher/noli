@@ -122,6 +122,8 @@ interface FixtureOptions {
   readonly tamper?: "digest" | "signature";
   /** The restarted service comes up on the new version. */
   readonly healthy?: boolean;
+  /** The restarted service is still copying the database when the health check ends. */
+  readonly copying?: boolean;
   /** Runs `noli` from outside `~/.local/lib/noli`, or from where the `.deb` puts it. */
   readonly executable?: "installed" | "elsewhere" | "package";
   /** The system the server runs on; the release has a package for both. */
@@ -253,7 +255,11 @@ async function fixture(options: FixtureOptions = {}) {
     restart: Effect.sync(() => {
       calls.push("restart");
       // The new build backs the database up before migrating it.
-      NodeFS.writeFileSync(NodePath.join(stateDir, "statev2.sqlite.pre-migration-v40"), "copy");
+      const copy = NodePath.join(stateDir, "statev2.sqlite.pre-migration-v40");
+      if (options.copying === true) {
+        NodeFS.writeFileSync(`${copy}.partial`, "co");
+        NodeFS.writeFileSync(`${copy}.partial-journal`, "");
+      } else NodeFS.writeFileSync(copy, "copy");
       if (options.healthy !== false) served.version = current();
     }),
   };
@@ -263,7 +269,7 @@ async function fixture(options: FixtureOptions = {}) {
       ? NodePath.join(root, "elsewhere", "noli")
       : options.executable === "package"
         ? "/usr/lib/noli/noli"
-        : NodePath.join(lib, "1.0.0", "noli");
+        : undefined;
   // Starting an update in the background is recorded, not run; every other command runs.
   const detached: Array<ReadonlyArray<string>> = [];
   const layerRunner = Layer.effect(
@@ -293,6 +299,7 @@ async function fixture(options: FixtureOptions = {}) {
   const darwin = options.system === "darwin";
   const provide = <A, E>(
     use: (updates: HeadlessUpdate.HeadlessUpdate["Service"]) => Effect.Effect<A, E>,
+    version = "1.0.0",
   ) =>
     HeadlessUpdate.HeadlessUpdate.pipe(
       Effect.flatMap(use),
@@ -306,7 +313,10 @@ async function fixture(options: FixtureOptions = {}) {
         ),
       ),
       Effect.provideService(HostProcess.HomeDirectory, home),
-      Effect.provideService(HostProcess.ExecutablePath, executable),
+      Effect.provideService(
+        HostProcess.ExecutablePath,
+        executable ?? NodePath.join(lib, version, "noli"),
+      ),
       Effect.provideService(HostProcess.Platform, darwin ? "darwin" : "linux"),
       Effect.provideService(HostProcess.Architecture, darwin ? "arm64" : "x64"),
       Effect.provideService(HostProcess.UserId, UID),
@@ -318,7 +328,11 @@ async function fixture(options: FixtureOptions = {}) {
         NOLI_UPDATE_QUALIFICATION_PUBKEY: keys.wrapped,
       }),
     );
-  return { home, lib, baseDir, calls, detached, provide };
+  /** The restarted service finishes a start that outlasted the health check. */
+  const comeUp = () => {
+    served.version = current();
+  };
+  return { home, lib, baseDir, calls, detached, provide, comeUp };
 }
 
 const listing = (lib: string) => NodeFS.readdirSync(lib).toSorted();
@@ -389,9 +403,9 @@ describe("HeadlessUpdate", () => {
 
       expect(error).toMatchObject({ _tag: "HeadlessUpdateHealthError" });
       const backup = NodePath.join(baseDir, "userdata", "statev2.sqlite.pre-migration-v40");
-      expect((error as Error).message).toContain(backup);
+      expect((error as Error).message).toContain(`cp '${backup}' `);
       expect((error as Error).message).toContain(
-        `'${NodePath.join(lib, "1.0.0", "noli")}' update --rollback`,
+        `'${NodePath.join(lib, "1.0.0", "noli")}' update --rollback --base-dir '${baseDir}'`,
       );
       expect(currentOf(lib)).toBe("2.0.0");
       expect(listing(lib)).toEqual(["0.9.0", "1.0.0", "2.0.0", "current", "update-attempt.json"]);
@@ -402,6 +416,47 @@ describe("HeadlessUpdate", () => {
       expect(status.previous).toBe("1.0.0");
       const refused = yield* provide((updates) => update(updates)).pipe(Effect.flip);
       expect(refused).toMatchObject({ _tag: "HeadlessUpdateUnresolvedError" });
+    }),
+  );
+
+  it.live("ends a failed attempt once the new version is up after all", () =>
+    Effect.gen(function* () {
+      const { lib, provide, comeUp } = yield* Effect.promise(() =>
+        fixture({ healthy: false, copying: true }),
+      );
+      const error = yield* provide((updates) => update(updates)).pipe(Effect.flip);
+      // Restoring the unfinished copy or its journal would destroy the database.
+      expect((error as Error).message).not.toContain(".partial");
+      expect((yield* provide((updates) => updates.meshStatus)).reason).toBe("unresolved");
+
+      comeUp();
+      const status = yield* provide((updates) => updates.status, "2.0.0");
+      expect(status).toMatchObject({ attempt: null, unresolved: null, previous: "1.0.0" });
+      // Another process may be updating: without the lock, the file is not this one's to remove.
+      writeLock(lib, process.ppid);
+      yield* provide((updates) => updates.settleLateStart, "2.0.0");
+      const busy = yield* provide((updates) => updates.resolve, "2.0.0").pipe(Effect.flip);
+      expect(busy).toMatchObject({ _tag: "HeadlessUpdateBusyError" });
+      expect(listing(lib)).toContain("update-attempt.json");
+      NodeFS.rmSync(NodePath.join(lib, "update.lock"));
+      const overMesh = yield* provide((updates) => updates.meshStatus, "2.0.0");
+      expect(overMesh).toMatchObject({ canUpdate: true });
+      expect(overMesh).not.toHaveProperty("attempt");
+      expect(listing(lib)).toEqual(["1.0.0", "2.0.0", "current"]);
+    }),
+  );
+
+  it.live("keeps a version installed by hand when a late start settles", () =>
+    Effect.gen(function* () {
+      const { lib, provide } = yield* Effect.promise(() => fixture({ healthy: false }));
+      yield* provide((updates) => update(updates)).pipe(Effect.flip);
+      installVersion(lib, "3.0.0");
+      NodeFS.rmSync(NodePath.join(lib, "current"));
+      NodeFS.symlinkSync("3.0.0", NodePath.join(lib, "current"));
+
+      yield* provide((updates) => updates.settleLateStart, "2.0.0");
+      expect(listing(lib)).not.toContain("update-attempt.json");
+      expect(listing(lib)).toContain("3.0.0");
     }),
   );
 
@@ -531,11 +586,11 @@ describe("HeadlessUpdate", () => {
 
   it.live("starts a requested update in a systemd unit of its own, once, and follows it", () =>
     Effect.gen(function* () {
-      const { lib, detached, provide } = yield* Effect.promise(() => fixture());
+      const { lib, baseDir, detached, provide } = yield* Effect.promise(() => fixture());
       const [first, second, running, ended] = yield* provide((updates) =>
         Effect.gen(function* () {
-          const first = yield* updates.startDetached;
-          const second = yield* updates.startDetached;
+          const first = yield* updates.startDetached();
+          const second = yield* updates.startDetached();
           // The job takes the lock, then gives up before switching versions.
           writeLock(lib, process.ppid);
           const running = yield* updates.meshStatus;
@@ -563,6 +618,10 @@ describe("HeadlessUpdate", () => {
           NodePath.join(lib, "current", "noli"),
           "update",
           "--yes",
+          "--release",
+          "2.0.0",
+          "--base-dir",
+          baseDir,
         ],
       ]);
       expect(running.attempt).toEqual({ phase: "downloading", to: "2.0.0" });
@@ -574,12 +633,22 @@ describe("HeadlessUpdate", () => {
     }),
   );
 
+  it.live("starts nothing for a release that is no longer the one offered", () =>
+    Effect.gen(function* () {
+      const { detached, provide } = yield* Effect.promise(() => fixture());
+      const status = yield* provide((updates) => updates.startDetached("1.9.0"));
+      expect(status.offer).toEqual({ version: "2.0.0" });
+      expect(status).not.toHaveProperty("attempt");
+      expect(detached).toEqual([]);
+    }),
+  );
+
   it.live("starts a requested update on macOS as a one-shot launchd job", () =>
     Effect.gen(function* () {
-      const { home, lib, detached, provide } = yield* Effect.promise(() =>
+      const { home, lib, baseDir, detached, provide } = yield* Effect.promise(() =>
         fixture({ system: "darwin" }),
       );
-      const status = yield* provide((updates) => updates.startDetached);
+      const status = yield* provide((updates) => updates.startDetached());
 
       expect(status.attempt).toEqual({ phase: "starting", to: "2.0.0" });
       expect(detached).toHaveLength(1);
@@ -591,7 +660,15 @@ describe("HeadlessUpdate", () => {
       const plist = NodeFS.readFileSync(plistPath, "utf8");
       expect(plist).toContain(`<string>${label}</string>`);
       expect(plist).toContain(
-        [NodePath.join(lib, "current", "noli"), "update", "--yes"]
+        [
+          NodePath.join(lib, "current", "noli"),
+          "update",
+          "--yes",
+          "--release",
+          "2.0.0",
+          "--base-dir",
+          baseDir,
+        ]
           .map((argument) => `    <string>${argument}</string>`)
           .join("\n"),
       );

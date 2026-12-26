@@ -17,6 +17,7 @@ import {
   ThreadId,
   withAutoEffortChoice,
 } from "@noli/contracts";
+import { DEFAULT_VARIANT_CHOICE_ID } from "@noli/shared/model";
 import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
@@ -40,8 +41,10 @@ import {
   AUTO_ROUTE_SYSTEM,
   AutoEffort,
   type AutoEffortInput,
+  heldEffort,
   layer as layerAutoEffort,
   newUserTask,
+  carriedAutoEffort,
   previousAutoLevel,
   resolveAutoEffort,
 } from "./AutoEffort.ts";
@@ -110,7 +113,6 @@ const autoSelection = (instanceId: ProviderInstanceId, optionId: string): ModelS
 const input = (overrides: Partial<AutoEffortInput> = {}): AutoEffortInput => ({
   selection: autoSelection(codexInstance, "reasoningEffort"),
   task: { text: "Fix the race in the session cache.", imageCount: 0 },
-  autoModelTurn: false,
   previousLevel: undefined,
   projectId: null,
   ...overrides,
@@ -261,7 +263,7 @@ describe("resolveAutoEffort", () => {
     }),
   );
 
-  it.effect("rates only new user tasks and never Auto model's first turn", () =>
+  it.effect("rates only new user tasks", () =>
     Effect.gen(function* () {
       const { asked, layer } = judging(opinion("xhigh", 1));
       const automatic = yield* resolveAutoEffort(
@@ -269,15 +271,56 @@ describe("resolveAutoEffort", () => {
         providers,
         enabled,
       ).pipe(layer);
-      const firstTurn = yield* resolveAutoEffort(
-        input({ autoModelTurn: true }),
-        providers,
-        enabled,
-      ).pipe(layer);
       expect(asked).toEqual([]);
-      expect(automatic.record?.reason).toBe("not_a_new_task");
-      expect(firstTurn.record?.reason).toBe("auto_model_first_turn");
-      expect(sent(firstTurn.selection, "reasoningEffort")).toBe("medium");
+      expect(automatic.record).toMatchObject({ level: "medium", reason: "not_a_new_task" });
+    }),
+  );
+
+  // regression: "Yes, go ahead." after a hard plan rates low without confidence, and ran at the default.
+  it.effect("keeps the thread's last level when nothing rated the turn", () =>
+    Effect.gen(function* () {
+      const levelAfter = (
+        overrides: Partial<AutoEffortInput>,
+        verdict: Judge.JudgeVerdict<object> | null,
+      ) =>
+        resolveAutoEffort(input({ previousLevel: "xhigh", ...overrides }), providers, enabled).pipe(
+          judging(verdict).layer,
+          Effect.map((result) => sent(result.selection, "reasoningEffort")),
+        );
+      expect(yield* levelAfter({}, opinion("low", 0.3))).toBe("xhigh");
+      expect(yield* levelAfter({}, null)).toBe("xhigh");
+      expect(yield* levelAfter({ task: undefined }, null)).toBe("xhigh");
+      // A rated new task moves down as well as up.
+      expect(yield* levelAfter({}, opinion("low", 0.95))).toBe("low");
+      // A level the model no longer offers is not kept.
+      expect(yield* levelAfter({ previousLevel: "max" }, null)).toBe("medium");
+      // While no judge answers, an easy first task must not hold later ones on a low level.
+      expect(yield* levelAfter({ previousLevel: "low" }, null)).toBe("medium");
+      expect(yield* levelAfter({ previousLevel: "low" }, opinion("low", 0.3))).toBe("low");
+
+      const lowered = yield* resolveAutoEffort(input({ previousLevel: "xhigh" }), providers, {
+        enabled: true,
+        maxEffort: "medium",
+      }).pipe(judging(opinion("low", 0.3)).layer);
+      expect(lowered.record).toMatchObject({ level: "medium", kept: true });
+      // Neither does the model's default pass the cap.
+      const belowDefault = yield* resolveAutoEffort(input({ previousLevel: "low" }), providers, {
+        enabled: true,
+        maxEffort: "low",
+      }).pipe(judging(null).layer);
+      expect(sent(belowDefault.selection, "reasoningEffort")).toBe("low");
+      // Claude's unnamed default counts as medium: over a Low cap, under any other.
+      const onClaude = (maxEffort: "low" | "high") =>
+        resolveAutoEffort(
+          input({ selection: autoSelection(claudeInstance, "effort"), previousLevel: "low" }),
+          providers,
+          { enabled: true, maxEffort },
+        ).pipe(
+          judging(null).layer,
+          Effect.map((result) => sent(result.selection, "effort")),
+        );
+      expect(yield* onClaude("low")).toBe("low");
+      expect(yield* onClaude("high")).toBe("default");
     }),
   );
 
@@ -322,6 +365,54 @@ describe("resolveAutoEffort", () => {
     }),
   );
 
+  it.effect("falls back to OpenCode's own default, not the variant marked as a guess", () =>
+    Effect.gen(function* () {
+      const instance = ProviderInstanceId.make("opencode");
+      const openCode = [
+        provider(instance, "opencode", "variant", [
+          { id: DEFAULT_VARIANT_CHOICE_ID },
+          { id: "low" },
+          { id: "high", isDefault: true },
+        ]),
+      ];
+      const selection = autoSelection(instance, "variant");
+      const unsure = yield* resolveAutoEffort(input({ selection }), openCode, enabled).pipe(
+        judging(null).layer,
+      );
+      expect(sent(unsure.selection, "variant")).toBe(DEFAULT_VARIANT_CHOICE_ID);
+
+      // A folder's config can redefine the model, and the turn offers that folder's levels.
+      const folder = (cwd: string, levels: ReadonlyArray<string>) => ({
+        cwd,
+        checkedAt: "2026-12-22T00:00:00.000Z",
+        slashCommands: [],
+        skills: [],
+        models: provider(
+          instance,
+          "opencode",
+          "variant",
+          [DEFAULT_VARIANT_CHOICE_ID, ...levels].map((id) => ({ id })),
+        ).models,
+      });
+      const inFolders = openCode.map((entry) => ({
+        ...entry,
+        workspaceSnapshots: [
+          folder("/other", ["low", "max"]),
+          folder("/project", ["medium", "xhigh"]),
+        ],
+      }));
+      for (const [cwd, levels] of [
+        [undefined, ["low", "high"]],
+        ["/project", ["medium", "xhigh"]],
+        ["/unscanned", ["low", "high"]],
+      ] as const) {
+        const { asked, layer } = judging(null);
+        yield* resolveAutoEffort(input({ selection, cwd }), inFolders, enabled).pipe(layer);
+        expect(JSON.parse(asked[0]!)).toMatchObject({ levels });
+      }
+    }),
+  );
+
   it.effect("leaves a selection without `auto` as it is", () =>
     Effect.gen(function* () {
       const selection = { ...autoSelection(codexInstance, "reasoningEffort"), options: [] };
@@ -329,6 +420,92 @@ describe("resolveAutoEffort", () => {
       const result = yield* resolveAutoEffort(input({ selection }), providers, enabled).pipe(layer);
       expect(result).toEqual({ selection });
       expect(asked).toEqual([]);
+    }),
+  );
+});
+
+describe("resolveAutoEffort on a thread that already sent a level", () => {
+  const keepsCache = providers.map((entry) => ({
+    ...entry,
+    models: entry.models.map((model) => ({
+      ...model,
+      capabilities: {
+        optionDescriptors: model.capabilities!.optionDescriptors!.map((descriptor) =>
+          descriptor.type === "select"
+            ? { ...descriptor, effortChangeKeepsCache: true }
+            : descriptor,
+        ),
+      },
+    })),
+  }));
+  const resolve = (
+    held: AutoEffortInput["held"],
+    overrides: Partial<AutoEffortInput> = {},
+    options: {
+      readonly on?: ReadonlyArray<ServerProvider>;
+      readonly maxEffort?: "low" | "medium" | "xhigh";
+    } = {},
+  ) => {
+    const { asked, layer } = judging(opinion("xhigh", 0.95));
+    return resolveAutoEffort(input({ held, ...overrides }), options.on ?? providers, {
+      enabled: true,
+      maxEffort: options.maxEffort ?? "xhigh",
+    }).pipe(
+      layer,
+      Effect.map(({ selection, record }) => ({
+        asked: asked.length,
+        level: sent(selection, record!.optionId),
+        record,
+      })),
+    );
+  };
+  const onClaude = { selection: autoSelection(claudeInstance, "effort") };
+
+  it.effect("holds that level without asking the judge, a default that stood in included", () =>
+    Effect.gen(function* () {
+      expect(yield* resolve({ level: "low", chosen: true })).toEqual({
+        asked: 0,
+        level: "low",
+        record: {
+          optionId: "reasoningEffort",
+          level: "low",
+          reason: "not_a_new_task",
+          kept: true,
+        },
+      });
+      const stoodIn = yield* resolve({ level: "default", chosen: false }, onClaude);
+      expect(stoodIn).toMatchObject({ asked: 0, level: "default" });
+      expect(stoodIn.record).not.toHaveProperty("kept");
+      expect(yield* resolve({ chosen: false })).toMatchObject({ asked: 0, level: undefined });
+      // A model missing from the catalog for a moment keeps its level.
+      const unlisted = { ...autoSelection(codexInstance, "reasoningEffort"), model: "unlisted" };
+      expect(
+        yield* resolve({ level: "high", chosen: true }, { selection: unlisted }),
+      ).toMatchObject({ asked: 0, level: "high" });
+    }),
+  );
+
+  it.effect("still rates each new task on a model whose cache survives a new level", () =>
+    Effect.gen(function* () {
+      expect(yield* resolve({ level: "low", chosen: true }, {}, { on: keepsCache })).toMatchObject({
+        asked: 1,
+        level: "xhigh",
+      });
+    }),
+  );
+
+  it.effect("moves off a held level only for the cap, or when the model dropped it", () =>
+    Effect.gen(function* () {
+      const capped = yield* resolve({ level: "xhigh", chosen: true }, {}, { maxEffort: "medium" });
+      expect(capped).toMatchObject({ asked: 0, level: "medium" });
+      const overLow = yield* resolve({ level: "default", chosen: false }, onClaude, {
+        maxEffort: "low",
+      });
+      expect(overLow).toMatchObject({ asked: 0, level: "low" });
+      expect(yield* resolve({ level: "gone", chosen: true })).toMatchObject({
+        asked: 1,
+        level: "xhigh",
+      });
     }),
   );
 });
@@ -480,9 +657,127 @@ describe("newUserTask", () => {
       autoEffort: { optionId: "reasoningEffort", level: "high", reason: "judged" },
     });
     expect(previousAutoLevel([previous], run())).toBe("high");
+    // Another account serves the same model.
+    const elsewhere = { ...run().modelSelection, instanceId: claudeInstance };
+    expect(previousAutoLevel([previous], run({ modelSelection: elsewhere }))).toBe("high");
+    const otherModel = { ...run().modelSelection, model: "other" };
+    expect(previousAutoLevel([previous], run({ modelSelection: otherModel }))).toBeUndefined();
+    expect(previousAutoLevel([previous], run({ freshContext: true }))).toBeUndefined();
+    // Neither a run stopped before its level settled nor a fallback elsewhere ends the search.
+    const later = run({ ordinal: 3 });
+    const stopped = run({ ordinal: 2, status: "cancelled" });
+    const fallback = { ofRunId: previous.id } as OrchestrationV2Run["fallback"];
+    expect(previousAutoLevel([previous, stopped], later)).toBe("high");
+    const elsewhereRun = run({
+      ordinal: 2,
+      modelSelection: { ...otherModel, options: [{ id: "reasoningEffort", value: "low" }] },
+      autoEffort: { optionId: "reasoningEffort", level: "low", reason: "judged" },
+    });
+    const moved = { ...elsewhereRun, fallback } as OrchestrationV2Run;
+    expect(previousAutoLevel([previous, moved], later)).toBe("high");
+    expect(previousAutoLevel([previous, elsewhereRun], later)).toBeUndefined();
+    // A wake after the move repeats the moved run's selection, there or on the thread's own model.
+    const wake = { ...elsewhereRun, autoEffort: carriedAutoEffort(elsewhereRun) };
+    expect(wake.autoEffort).toEqual({
+      optionId: "reasoningEffort",
+      level: "low",
+      reason: "not_a_new_task",
+      kept: true,
+    });
+    expect(previousAutoLevel([previous, wake as OrchestrationV2Run], later)).toBe("high");
+    const sameModelWake = { ...previous, ordinal: 2, autoEffort: carriedAutoEffort(previous) };
+    expect(previousAutoLevel([previous, sameModelWake as OrchestrationV2Run], later)).toBe("high");
+    // A default that stood in was not Auto's choice.
+    const stoodIn = {
+      ...previous,
+      autoEffort: { optionId: "reasoningEffort", level: "high", reason: "no_opinion" as const },
+    } as OrchestrationV2Run;
+    expect(previousAutoLevel([stoodIn], run())).toBeUndefined();
+    const picked = { ...previous, ordinal: 2, autoEffort: undefined } as OrchestrationV2Run;
+    expect(previousAutoLevel([previous, picked], later)).toBeUndefined();
     expect(
       previousAutoLevel([{ ...previous, autoEffort: undefined } as OrchestrationV2Run], run()),
     ).toBeUndefined();
+  });
+});
+
+describe("heldEffort", () => {
+  const optionId = "reasoningEffort";
+  type Run = Partial<OrchestrationV2Run> & { readonly level?: string; readonly on?: string };
+  const auto = (level: string, reason = "judged") =>
+    ({ autoEffort: { optionId, level, reason }, level }) as Run;
+  /** What the last of `runs` holds, each run one ordinal after the one before. */
+  const heldAfter = (...runs: ReadonlyArray<Run>) => {
+    const all = [...runs, {}].map(({ level, on = "model", ...overrides }: Run, index) => ({
+      id: RunId.make(`run-${index}`),
+      ordinal: index + 1,
+      userMessageId: MessageId.make(`message-${index}`),
+      status: "completed",
+      modelSelection: {
+        instanceId: codexInstance,
+        model: on,
+        options: level === undefined ? [] : [{ id: optionId, value: level }],
+      },
+      ...overrides,
+    })) as unknown as ReadonlyArray<OrchestrationV2Run>;
+    const turnItems = all.map((run) => ({
+      type: "user_message",
+      runId: run.id,
+      messageId: run.userMessageId,
+      ordinal: run.ordinal,
+      ...(run.userMessageId === "scheduled" ? { scheduledTaskId: "task" } : {}),
+    })) as unknown as OrchestrationV2ThreadProjection["turnItems"];
+    return heldEffort({ runs: all, turnItems }, all.at(-1)!, optionId);
+  };
+  const scheduled = { userMessageId: MessageId.make("scheduled"), freshContext: true };
+
+  it("reads the level the model's cache was built at", () => {
+    expect(heldAfter()).toBeUndefined();
+    expect(heldAfter(auto("high"))).toEqual({ level: "high", chosen: true });
+    expect(heldAfter(auto("medium", "no_opinion"))).toEqual({ level: "medium", chosen: false });
+    // No level was sent, so none is held.
+    expect(heldAfter({ autoEffort: { optionId, reason: "no_opinion" } } as Run)).toEqual({
+      chosen: false,
+    });
+    // A steering restart changed the level and left the record.
+    expect(heldAfter({ ...auto("high"), level: "low" })).toEqual({ level: "low", chosen: false });
+  });
+
+  it("passes other models and scheduled side conversations", () => {
+    const high = { level: "high", chosen: true };
+    expect(heldAfter(auto("high"), { level: "low", on: "other" })).toEqual(high);
+    expect(heldAfter(auto("high"), { ...auto("low"), ...scheduled })).toEqual(high);
+    const stopped = {
+      status: "cancelled",
+      modelSelection: autoSelection(codexInstance, optionId),
+    } as Run;
+    expect(heldAfter(auto("high"), stopped)).toEqual(high);
+    // A queued message removed before it ran sent nothing.
+    const removed = { level: "low", status: "cancelled", startedAt: null } as Run;
+    expect(heldAfter(auto("high"), removed)).toEqual(high);
+  });
+
+  it("starts a new pick on a fresh context, after a level picked by hand, or after Labs was off", () => {
+    expect(heldAfter(auto("high"), { ...auto("low"), freshContext: true })).toMatchObject({
+      level: "low",
+    });
+    expect(
+      heldAfter(auto("high"), { level: "low", on: "other", freshContext: true }),
+    ).toBeUndefined();
+    expect(heldAfter(auto("high"), { level: "low" })).toBeUndefined();
+    expect(heldAfter(auto("medium", "disabled"))).toBeUndefined();
+    const run = {
+      ordinal: 2,
+      freshContext: true,
+      modelSelection: autoSelection(codexInstance, optionId),
+    };
+    const earlier = {
+      ordinal: 1,
+      status: "completed",
+      modelSelection: { ...run.modelSelection, options: [{ id: optionId, value: "high" }] },
+      autoEffort: { optionId, level: "high", reason: "judged" },
+    } as unknown as OrchestrationV2Run;
+    expect(heldEffort({ runs: [earlier], turnItems: [] }, run, optionId)).toBeUndefined();
   });
 });
 
@@ -539,7 +834,7 @@ describe("AutoEffort.beginStartingRun", () => {
   };
 
   /**
-   * Auto effort on for Codex, and automatic prewalk in `prewalkAuto`; the real judge asks a
+   * Auto effort on, and automatic prewalk in `prewalkAuto`; the real judge asks a
    * source that gives `answer` after `answerAfter`.
    */
   const layer = (
@@ -549,6 +844,7 @@ describe("AutoEffort.beginStartingRun", () => {
       readonly answer?: string;
       readonly prewalkAuto?: "on" | "suggest";
       readonly prewalkFrom?: ModelSelection;
+      readonly autoEffortEnabled?: boolean;
     } = {},
   ) =>
     layerAutoEffort.pipe(
@@ -602,17 +898,16 @@ describe("AutoEffort.beginStartingRun", () => {
       ),
       Layer.provide(
         ServerSettings.layerTest({
-          accountRouting: {
-            autoEffort: { enabled: { [ProviderDriverKind.make("codex")]: true } },
-            ...(options.prewalkAuto === undefined
+          autoEffortEnabled: options.autoEffortEnabled ?? true,
+          accountRouting:
+            options.prewalkAuto === undefined
               ? {}
               : {
                   prewalk: {
                     auto: options.prewalkAuto,
                     ...(options.prewalkFrom === undefined ? {} : { from: options.prewalkFrom }),
                   },
-                }),
-          },
+                },
         }),
       ),
     );
@@ -620,7 +915,7 @@ describe("AutoEffort.beginStartingRun", () => {
   /** The session is ready 100 ms after the judge starts; the turn then waits for the judge. */
   const settleAfterSessionOpens = (waitAfterReady: Duration.Input) =>
     Effect.gen(function* () {
-      const starting = yield* (yield* AutoEffort).beginStartingRun(projection, run);
+      const starting = yield* (yield* AutoEffort).beginStartingRun(projection, run, undefined);
       // The session opens at the default level, never at `auto`.
       expect(sent(starting!.provisional.modelSelection, "reasoningEffort")).toBe("medium");
       yield* TestClock.adjust("100 millis");
@@ -718,4 +1013,130 @@ describe("AutoEffort.beginStartingRun", () => {
       ),
     );
   });
+
+  it.effect("asks nothing while the Labs setting is off, automatic prewalk included", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("0 millis");
+      expect(settled?.autoEffort).toMatchObject({ level: "medium", reason: "disabled" });
+      expect(settled?.prewalk).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        layer(written, "1 second", {
+          answer: routedAnswer(0.9),
+          prewalkAuto: "on",
+          autoEffortEnabled: false,
+        }),
+      ),
+    );
+  });
+
+  // regression: with switch back "never", a fallback left the thread on one fixed level.
+  it.effect("keeps Auto effort through a fallback to a model that offers it", () =>
+    Effect.gen(function* () {
+      const autoEffort = yield* AutoEffort;
+      const thread = autoSelection(codexInstance, "reasoningEffort");
+      const ranOn = {
+        instanceId: claudeInstance,
+        model: "model",
+        options: [
+          { id: "effort", value: "high" },
+          { id: "fastMode", value: true },
+        ],
+      };
+      const failed = {
+        modelSelection: { ...ranOn, instanceId: codexInstance },
+        autoEffort: { optionId: "effort", level: "high", reason: "judged" },
+      } as unknown as OrchestrationV2Run;
+      const otherModel = { ...failed, modelSelection: { ...thread, model: "other" } };
+      expect(
+        (yield* autoEffort.keepThroughFallback({
+          thread,
+          ranOn,
+          failed: otherModel,
+          cwd: undefined,
+        }))?.record,
+      ).not.toHaveProperty("kept");
+      expect(
+        yield* autoEffort.keepThroughFallback({ thread, ranOn, failed, cwd: undefined }),
+      ).toEqual({
+        record: { optionId: "effort", level: "high", reason: "not_a_new_task", kept: true },
+        picked: {
+          ...ranOn,
+          options: [
+            { id: "fastMode", value: true },
+            { id: "effort", value: AUTO_EFFORT_CHOICE_ID },
+          ],
+        },
+      });
+      const without = { ...ranOn, model: "no-levels" };
+      expect(
+        yield* autoEffort.keepThroughFallback({ thread, ranOn: without, failed, cwd: undefined }),
+      ).toBeUndefined();
+      expect(
+        yield* autoEffort.keepThroughFallback({ thread: ranOn, ranOn, failed, cwd: undefined }),
+      ).toBeUndefined();
+    }).pipe(Effect.provide(layer([], "1 second"))),
+  );
+
+  it.effect("a steer sends what its run or its model's cache already has, not the default", () =>
+    Effect.gen(function* () {
+      const autoEffort = yield* AutoEffort;
+      const selection = autoSelection(codexInstance, "reasoningEffort");
+      const ran = (ordinal: number, model: string, level: string | undefined, record: boolean) =>
+        ({
+          id: RunId.make(`run-${ordinal}`),
+          ordinal,
+          status: "running",
+          modelSelection: {
+            instanceId: claudeInstance,
+            model,
+            options: level === undefined ? [] : [{ id: "reasoningEffort", value: level }],
+          },
+          ...(record
+            ? { autoEffort: { optionId: "reasoningEffort", level, reason: "judged" } }
+            : {}),
+        }) as unknown as OrchestrationV2Run;
+      const steer = (selected: ModelSelection, ...runs: ReadonlyArray<OrchestrationV2Run>) =>
+        autoEffort
+          .resolveSteer({
+            projection: { runs, turnItems: [] },
+            selection: selected,
+            targetRun: runs.at(-1),
+          })
+          .pipe(
+            Effect.map((result) => ({
+              level: sent(result.selection, "reasoningEffort"),
+              record: result.record,
+            })),
+          );
+      const judged = { optionId: "reasoningEffort", level: "high", reason: "judged" };
+      const repeated = { optionId: "reasoningEffort", reason: "not_a_new_task" };
+      // The run's own level, on any account, picked by hand or not.
+      expect(yield* steer(selection, ran(1, "model", "high", true))).toEqual({
+        level: "high",
+        record: judged,
+      });
+      expect(yield* steer(selection, ran(1, "model", "high", false))).toEqual({
+        level: "high",
+        record: { ...repeated, level: "high" },
+      });
+      expect((yield* steer(selection, ran(1, "model", undefined, true))).level).toBeUndefined();
+      // Back to a model this thread already ran, else the model's default; the record follows.
+      expect(
+        yield* steer(selection, ran(1, "model", "high", true), ran(2, "other", "low", true)),
+      ).toEqual({ level: "high", record: { ...repeated, level: "high", kept: true } });
+      expect(yield* steer(selection, ran(1, "other", "low", true))).toEqual({
+        level: "medium",
+        record: { ...repeated, level: "medium" },
+      });
+      // A wake repeats its run's level; another level is a pick by hand, which ends the hold.
+      const picked = (level: string) => ({
+        ...selection,
+        options: [{ id: "reasoningEffort", value: level }],
+      });
+      expect((yield* steer(picked("high"), ran(1, "model", "high", true))).record).toEqual(judged);
+      expect((yield* steer(picked("low"), ran(1, "model", "high", true))).record).toBeUndefined();
+    }).pipe(Effect.provide(layer([], "1 second"))),
+  );
 });

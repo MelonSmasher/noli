@@ -2,12 +2,17 @@ import { EDITORS, type EditorId, type LaunchEditorInput, MeshError } from "@noli
 import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import { resolveEditorCommand } from "@noli/shared/editor";
 import * as HostProcess from "@noli/shared/HostProcess";
+import { isWindowsDrivePath } from "@noli/shared/path";
+import { resolveSpawnCommand } from "@noli/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { readEditorEnv } from "../process/externalLauncher.ts";
+
+// What a `.cmd` launcher such as VS Code's `code.cmd` would read as the end of an argument.
+const LAUNCHER_UNSAFE = /[\0-\x1f\x7f"]/;
 
 export interface RemoteEditorInput {
   readonly editor: EditorId;
@@ -18,12 +23,17 @@ export interface RemoteEditorInput {
   readonly position?: LaunchEditorInput["position"];
 }
 
+/** The path as URIs spell it: `C:\src` on a Windows machine is `/C:/src`. */
+const uriPath = (path: string) =>
+  isWindowsDrivePath(path) ? `/${path.replaceAll("\\", "/")}` : path;
+
 /**
  * The editor arguments that open a remote file or folder over OpenSSH, or undefined for an editor
  * with no remote-SSH support. VS Code and Cursor take Remote-SSH's authority; Zed takes an ssh://
  * URL, which carries no position.
  */
 export const remoteEditorArgs = (input: RemoteEditorInput): ReadonlyArray<string> | undefined => {
+  const path = uriPath(input.path);
   switch (input.editor) {
     case "vscode":
     case "vscode-insiders":
@@ -32,19 +42,22 @@ export const remoteEditorArgs = (input: RemoteEditorInput): ReadonlyArray<string
       const column = input.position?.column;
       // VS Code splits every numeric colon segment, so such a path opens without its position.
       const goto =
-        line !== undefined &&
-        input.path.split(":").every((segment) => Number.isNaN(Number(segment)));
+        line !== undefined && path.split(":").every((segment) => Number.isNaN(Number(segment)));
       return [
         "--new-window",
         "--remote",
         `ssh-remote+${input.host}`,
         ...(goto
-          ? ["--goto", `${input.path}:${line}${column === undefined ? "" : `:${column}`}`]
-          : [input.path]),
+          ? ["--goto", `${path}:${line}${column === undefined ? "" : `:${column}`}`]
+          : [path]),
       ];
     }
-    case "zed":
-      return [`ssh://${input.host}${input.path.split("/").map(encodeURIComponent).join("/")}`];
+    case "zed": {
+      const [root = "", first = "", ...rest] = path.split("/");
+      // Zed finds a Windows drive by its colon, so that one is not encoded.
+      const start = isWindowsDrivePath(input.path) ? first : encodeURIComponent(first);
+      return [`ssh://${input.host}${[root, start, ...rest.map(encodeURIComponent)].join("/")}`];
+    }
     default:
       return undefined;
   }
@@ -63,12 +76,19 @@ export const launchOnDesktop = Effect.fn("MeshEditorLaunch.launchOnDesktop")(fun
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   // Inherited ELECTRON_RUN_AS_NODE would make an Electron editor run as Node and exit.
   const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = yield* HostProcess.Environment;
-  const command = ChildProcess.make(input.command, input.args, {
+  const editorEnv = yield* readEditorEnv();
+  // On Windows `code` and `cursor` are `.cmd` files, which only cmd.exe can run.
+  const spawnCommand = yield* resolveSpawnCommand(input.command, input.args, { env: editorEnv });
+  if (spawnCommand.shell && input.args.some((arg) => LAUNCHER_UNSAFE.test(arg))) {
+    return yield* new MeshError({ reason: "rejected", detail: input.failure });
+  }
+  const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
     detached: !input.waitForExit,
+    shell: spawnCommand.shell,
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
-    env: { ...stripAppImageRuntimeEnv(env), ...(yield* readEditorEnv()) },
+    env: { ...stripAppImageRuntimeEnv(env), ...editorEnv },
     extendEnv: false,
   });
   const failed = (cause: unknown) =>

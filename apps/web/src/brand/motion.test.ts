@@ -2,24 +2,28 @@
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL, brailleFrameSvg, brailleSvg, type LitDot } from "./braille";
+import { BRAILLE_CELL, brailleFrameSvg, brailleSvg, type LitDot } from "@noli/shared/brand/braille";
+import { EFFORT_RAINBOW_COLORS, EFFORT_RAINBOW_CYCLE } from "@noli/shared/brand/effort";
+import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "@noli/shared/brand/ghost";
 import {
-  EFFORT_RAINBOW_COLORS,
-  EFFORT_RAINBOW_CYCLE,
-  EFFORT_SPARKLES,
-  EFFORT_TWINKLE,
-} from "./effort";
-import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
-import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS, LIVE_TOOL_SCAN, STREAM_CURSOR } from "./glyphs";
+  ATTENTION_CYCLE_MS,
+  ATTENTION_MOTION_MS,
+  LIVE_TOOL_SCAN,
+  STREAM_CURSOR,
+} from "@noli/shared/brand/glyphs";
 import {
   COST_SETTLING_DIM_DELAY_MS,
   SKELETON_REVEAL_DELAY_MS,
   SKELETON_SWEEP_MS,
   SKELETON_SWEEP_STEPS,
-} from "./meter";
-import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
-import { svgMarkup } from "./svg";
-import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
+} from "@noli/shared/brand/meter";
+import {
+  RUNNING_SPINNER_CYCLE_MS,
+  SPINNER_FRAMES,
+  SPINNER_FRAME_MS,
+} from "@noli/shared/brand/spinner";
+import { svgMarkup } from "@noli/shared/brand/svg";
+import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "@noli/shared/brand/taskGlyph";
 
 const css = NodeFS.readFileSync(new URL("./motion.css", import.meta.url), "utf8").replace(
   /\/\*[\s\S]*?\*\//g,
@@ -82,6 +86,7 @@ function keyframes(name: string): Record<string, string | number>[] {
 
 const all = rules(css);
 const reduced = rules(block(css, "@media (prefers-reduced-motion: reduce)"));
+const forced = rules(block(css, "@media (forced-colors: active)"));
 const seconds = (ms: number) => `${ms / 1000}s`;
 const maskUrl = (frame: readonly LitDot[]) =>
   `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleFrameSvg(frame)))}")`;
@@ -172,104 +177,8 @@ describe("running-subagents ghost", () => {
   });
 });
 
-describe("effort brain", () => {
-  const twinkle = `effort-twinkle ${seconds(EFFORT_TWINKLE.durationMs)} ease-in-out infinite`;
-  const rainbow = `effort-rainbow ${seconds(EFFORT_RAINBOW_CYCLE.durationMs)} linear infinite`;
-  const ms = (value: string) => Math.round(Number(value.replace(/s$/, "")) * 1000);
-
-  it("twinkles each sparkle over EFFORT_TWINKLE with its phases and keyframes", () => {
-    expect(all["[data-effort-spark]"]).toMatchObject({
-      animation: twinkle,
-      "animation-play-state": visiblePlayState,
-    });
-    expect(all['[data-effort-spark="first"]']).toBeUndefined();
-    for (const sparkle of EFFORT_SPARKLES.slice(1))
-      expect(ms(all[`[data-effort-spark="${sparkle.name}"]`]!["animation-delay"]!)).toBe(
-        sparkle.twinkleDelayMs,
-      );
-    expect(
-      keyframes("effort-twinkle").map(({ offset, opacity, transform }) => ({
-        offset,
-        opacity: Number(opacity),
-        scale: Number(/^scale\(([\d.]+)\)$/.exec(String(transform))![1]),
-      })),
-    ).toEqual(EFFORT_TWINKLE.keyframes.map((frame) => ({ ...frame })));
-  });
-
-  it("cycles the rainbow sparkles and gradient through EFFORT_RAINBOW_COLORS", () => {
-    expect(all['[data-effort-sparkles="rainbow"] [data-effort-spark]']).toEqual({
-      animation: `${twinkle}, ${rainbow}`,
-      "animation-play-state": visiblePlayState,
-    });
-    for (const sparkle of EFFORT_SPARKLES.slice(1))
-      expect(
-        all[`[data-effort-sparkles="rainbow"] [data-effort-spark="${sparkle.name}"]`]![
-          "animation-delay"
-        ]!.split(",").map(ms),
-      ).toEqual([sparkle.twinkleDelayMs, sparkle.rainbowDelayMs]);
-    expect(all["[data-effort-rainbow] stop"]).toEqual({
-      animation: `effort-rainbow-gradient ${seconds(EFFORT_RAINBOW_CYCLE.durationMs)} linear infinite`,
-      "animation-play-state": visiblePlayState,
-    });
-    expect(
-      EFFORT_RAINBOW_CYCLE.stopDelaysMs.map((delay, index) =>
-        index === 0
-          ? delay
-          : ms(all[`[data-effort-rainbow] stop:nth-child(${index + 1})`]!["animation-delay"]!),
-      ),
-    ).toEqual([...EFFORT_RAINBOW_CYCLE.stopDelaysMs]);
-    const cycle = [...EFFORT_RAINBOW_COLORS, EFFORT_RAINBOW_COLORS[0]].map((color, step) => ({
-      offset: (step * 100) / EFFORT_RAINBOW_COLORS.length / 100,
-      color,
-    }));
-    expect(
-      keyframes("effort-rainbow").map(({ offset, fill }) => ({ offset, color: fill })),
-    ).toEqual(cycle);
-    expect(
-      keyframes("effort-rainbow-gradient").map(({ offset, "stop-color": color }) => ({
-        offset,
-        color,
-      })),
-    ).toEqual(cycle);
-  });
-
-  it("holds a finished brain at the reduced-motion frame", () => {
-    expect(
-      all[
-        '[data-effort-still] [data-effort-spark], [data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark]'
-      ],
-    ).toEqual(reduced['[data-effort-spark], [data-effort-sparkles="rainbow"] [data-effort-spark]']);
-    expect(all["[data-effort-still] [data-effort-rainbow] stop"]).toEqual(
-      reduced["[data-effort-rainbow] stop"],
-    );
-    for (const sparkle of EFFORT_SPARKLES)
-      expect(
-        all[
-          `[data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark="${sparkle.name}"]`
-        ],
-      ).toEqual({ fill: sparkle.stillColor });
-  });
-
-  it("holds sparkles still at their still colours under reduced motion", () => {
-    expect(
-      reduced['[data-effort-spark], [data-effort-sparkles="rainbow"] [data-effort-spark]'],
-    ).toEqual({
-      animation: "none",
-      opacity: "1",
-      transform: "none",
-    });
-    expect(reduced["[data-effort-rainbow] stop"]).toEqual({ animation: "none" });
-    for (const sparkle of EFFORT_SPARKLES)
-      expect(
-        reduced[`[data-effort-sparkles="rainbow"] [data-effort-spark="${sparkle.name}"]`],
-      ).toEqual({
-        fill: sparkle.stillColor,
-      });
-  });
-});
-
-describe("effort picker meter", () => {
-  it("cycles the top level's rows through the brain's rainbow, a stop phase per row", () => {
+describe("effort meter", () => {
+  it("cycles the top level's rows through EFFORT_RAINBOW_COLORS, a phase per row", () => {
     expect(all['[data-effort-meter="rainbow"] [data-effort-meter-row]']).toEqual({
       animation: `effort-rainbow ${seconds(EFFORT_RAINBOW_CYCLE.durationMs)} linear infinite`,
       "animation-play-state": visiblePlayState,
@@ -279,9 +188,19 @@ describe("effort picker meter", () => {
         expect(
           all[`[data-effort-meter="rainbow"] [data-effort-meter-row="${row}"]`]!["animation-delay"],
         ).toBe(seconds(delay));
-    expect(reduced['[data-effort-meter="rainbow"] [data-effort-meter-row]']).toEqual({
-      animation: "none",
-    });
+    expect(
+      keyframes("effort-rainbow").map(({ offset, fill }) => ({ offset, color: fill })),
+    ).toEqual(
+      [...EFFORT_RAINBOW_COLORS, EFFORT_RAINBOW_COLORS[0]].map((color, step) => ({
+        offset: step / EFFORT_RAINBOW_COLORS.length,
+        color,
+      })),
+    );
+    // Forced colours too: a running animation overrides the system fill.
+    for (const still of [reduced, forced])
+      expect(still['[data-effort-meter="rainbow"] [data-effort-meter-row]']).toEqual({
+        animation: "none",
+      });
   });
 });
 

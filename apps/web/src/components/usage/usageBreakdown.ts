@@ -1,6 +1,8 @@
 import type { UsageTokenTotals } from "@noli/contracts";
+import { formatModelSlugName } from "@noli/shared/model";
 import {
   isModelCostUnknown,
+  splitOutputTokens,
   type CategoryCost,
   type ModelTotals,
   type SpeedCost,
@@ -33,6 +35,16 @@ export function sortModelsByTokens(models: readonly ModelTotals[]) {
   return models.toSorted(
     (left, right) => right.totalTokens - left.totalTokens || right.costUsd - left.costUsd,
   );
+}
+
+/** The ids whose name another id shares, such as two dated releases; their rows show the id too. */
+export function modelsNamedAlike(models: Iterable<string>): ReadonlySet<string> {
+  const byName = new Map<string, string[]>();
+  for (const model of new Set(models)) {
+    const name = formatModelSlugName(model);
+    byName.set(name, [...(byName.get(name) ?? []), model]);
+  }
+  return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
 }
 
 /** Unknown cost yields null cost share; unpriced models still have token shares. */
@@ -81,9 +93,8 @@ export function costTypeSegments(cost: CategoryCost): readonly ShareSegment[] {
   ];
 }
 
-export function tokenTypeSegments(
-  tokens: Omit<UsageTokenTotals, "reasoningTokens">,
-): readonly ShareSegment[] {
+export function tokenTypeSegments(tokens: UsageTokenTotals): readonly ShareSegment[] {
+  const { thinking, otherOutput } = splitOutputTokens(tokens);
   return [
     {
       label: msg({ context: "input tokens" })`Input`,
@@ -92,7 +103,12 @@ export function tokenTypeSegments(
     },
     { label: msg("Cache read"), value: tokens.cachedInputTokens, color: TYPE_COLORS.cacheRead },
     { label: msg("Cache write"), value: tokens.cacheCreationTokens, color: TYPE_COLORS.cacheWrite },
-    { label: msg("Output"), value: tokens.outputTokens, color: TYPE_COLORS.output },
+    { label: msg("Thinking"), value: thinking, color: TYPE_COLORS.other },
+    {
+      label: thinking > 0 ? msg("Other output") : msg("Output"),
+      value: otherOutput,
+      color: TYPE_COLORS.output,
+    },
   ];
 }
 

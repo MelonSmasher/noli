@@ -51,7 +51,6 @@ export function NoliLogo({
   working = false,
   size = 24,
   title,
-  tone = "theme",
   className,
 }: {
   variant?: NoliLogoVariant;
@@ -60,23 +59,16 @@ export function NoliLogo({
   size?: number;
   /** Accessible name; without one the logo is decorative. */
   title?: string;
-  /** `white` keeps the logo legible over stage artwork, where no theme color is known to contrast. */
-  tone?: "theme" | "white";
   className?: string;
 }) {
   const box = LOGO_VIEWBOX[variant];
   const trackLogo = (svg: SVGSVGElement) => {
-    let stopContrast: (() => void) | undefined;
-    if (tone === "theme") {
-      const check = () => markAccentContrast(svg);
-      check();
-      stopContrast = subscribeRenderedAppearance(check);
-    } else {
-      svg.removeAttribute("data-low-contrast");
-    }
+    const check = () => markAccentContrast(svg);
+    check();
+    const stopContrast = subscribeRenderedAppearance(check);
     const stopAnimation = working ? observeVisibleAnimation(svg) : undefined;
     return () => {
-      stopContrast?.();
+      stopContrast();
       stopAnimation?.();
     };
   };
@@ -92,7 +84,6 @@ export function NoliLogo({
       width={(size * box.w) / box.h}
       className={cn(
         "group/noli-logo block shrink-0 overflow-visible text-(--noli-logo-accent)",
-        tone === "white" && "[--noli-logo-accent:white] [--noli-logo-body:white]",
         className,
       )}
       role={title ? "img" : undefined}

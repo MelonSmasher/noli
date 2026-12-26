@@ -54,6 +54,15 @@ export const HostPressure = Schema.Struct({
   diskFreeBytes: Schema.NullOr(NonNegativeInt),
   /** The largest agents by the resource under pressure; empty while memory and CPU are calm. */
   heaviestAgents: Schema.Array(HostPressureAgent),
+  /** Null when macOS reports pressure but Noli is below the alert threshold or cannot be measured. */
+  macOSMemory: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        since: NonNegativeInt,
+        agentBytes: Schema.NullOr(NonNegativeInt),
+      }),
+    ),
+  ),
   /** Older servers omit it. */
   severeSince: Schema.optionalKey(HostPressureSevereSince),
 });
@@ -81,17 +90,30 @@ export function severeHostPressureKinds(pressure: HostPressure): ReadonlyArray<H
   return HOST_PRESSURE_KINDS.filter((kind) => pressure[kind] === "severe");
 }
 
-/** What `heaviestAgents` is ranked by: the more pressured of memory and CPU, memory on a tie. */
-export function hostPressureRanking(pressure: HostPressure): "memory" | "cpu" {
+/** macOS only measures agent memory. Linux ranks by the higher pressure, memory on a tie. */
+export function hostPressureRanking(
+  pressure: Pick<HostPressure, "cpu" | "memory" | "macOSMemory">,
+): "memory" | "cpu" {
+  if (pressure.macOSMemory) return "memory";
   return HOST_PRESSURE_RANK[pressure.cpu] > HOST_PRESSURE_RANK[pressure.memory] ? "cpu" : "memory";
 }
 
-/** The thread's agent when it is among the heaviest while memory or CPU is severe. */
+/** macOS warns before critical pressure can suspend the whole app. */
+export function hostPressureWarningKinds(pressure: HostPressure): ReadonlyArray<HostPressureKind> {
+  const severe = severeHostPressureKinds(pressure);
+  if (pressure.macOSMemory === null) return severe.filter((kind) => kind !== "memory");
+  return pressure.macOSMemory && pressure.memory === "elevated" ? ["memory", ...severe] : severe;
+}
+
+/** The thread's agent when it is among the heaviest during a warning. */
 export function hostPressureCulprit(
   pressure: HostPressure | undefined,
   threadId: ThreadId,
 ): HostPressureAgent | null {
-  if (pressure === undefined || (pressure.memory !== "severe" && pressure.cpu !== "severe")) {
+  if (
+    pressure === undefined ||
+    (!pressure.macOSMemory && pressure.memory !== "severe" && pressure.cpu !== "severe")
+  ) {
     return null;
   }
   return pressure.heaviestAgents.find((agent) => agent.threadId === threadId) ?? null;
@@ -175,8 +197,11 @@ export const ResourceMonitorCapabilities = Schema.Struct({
   processStartTime: Schema.Boolean,
   processTree: Schema.Boolean,
   processIdentities: Schema.optionalKey(Schema.Boolean),
+  /** Answers an identities `processTable` with only the processes holding its `fdMarker`. */
+  processFdMarker: Schema.optionalKey(Schema.Boolean),
   /** Answers `hostCounters` (macOS and Windows; Linux reads `/proc` in the server). */
   hostCounters: Schema.optionalKey(Schema.Boolean),
+  processFootprints: Schema.optionalKey(Schema.Boolean),
 });
 export type ResourceMonitorCapabilities = typeof ResourceMonitorCapabilities.Type;
 
@@ -223,10 +248,20 @@ export const ResourceMonitorSampleNowCommand = Schema.Struct({
 });
 export type ResourceMonitorSampleNowCommand = typeof ResourceMonitorSampleNowCommand.Type;
 
+/** A regular file held open on `fd`; `dev` and `ino` are decimal so 64-bit values stay exact. */
+export const ResourceMonitorFdMarker = Schema.Struct({
+  fd: NonNegativeInt,
+  dev: Schema.String.check(Schema.isPattern(/^\d+$/)),
+  ino: Schema.String.check(Schema.isPattern(/^\d+$/)),
+});
+export type ResourceMonitorFdMarker = typeof ResourceMonitorFdMarker.Type;
+
 export const ResourceMonitorProcessTableCommand = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("processTable"),
   identities: Schema.optionalKey(Schema.Boolean),
+  fdMarker: Schema.optionalKey(ResourceMonitorFdMarker),
+  footprints: Schema.optionalKey(Schema.Boolean),
   requestId: TrimmedNonEmptyString,
 });
 export type ResourceMonitorProcessTableCommand = typeof ResourceMonitorProcessTableCommand.Type;
@@ -317,6 +352,7 @@ export type ResourceMonitorSnapshotEvent = typeof ResourceMonitorSnapshotEvent.T
 export const ResourceMonitorProcessTableEntry = Schema.Struct({
   pgid: Schema.optionalKey(NonNegativeInt),
   startTimeMicros: Schema.optionalKey(NonNegativeInt),
+  footprintBytes: Schema.optionalKey(NonNegativeInt),
   pid: PositiveInt,
   ppid: NonNegativeInt,
   name: Schema.String,
@@ -503,8 +539,23 @@ export const DesktopShellEnvironmentSnapshot = Schema.Struct({
 });
 export type DesktopShellEnvironmentSnapshot = typeof DesktopShellEnvironmentSnapshot.Type;
 
+/**
+ * The desktop app's own updater, as the server it bundles answers for it on `/api/mesh/update`:
+ * `offer` and `attempt` mean what they mean in `MeshUpdateStatus`.
+ */
+export const DesktopAppUpdateStatus = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("appUpdate"),
+  /** False where the app cannot replace itself, such as a Flatpak. */
+  canInstall: Schema.Boolean,
+  offer: Schema.NullOr(Schema.String),
+  attempt: Schema.NullOr(Schema.Struct({ phase: Schema.String, to: Schema.String })),
+});
+export type DesktopAppUpdateStatus = typeof DesktopAppUpdateStatus.Type;
+
 export const DesktopHostTelemetryMessage = Schema.Union([
   DesktopHostTelemetryHello,
+  DesktopAppUpdateStatus,
   DesktopShellEnvironmentSnapshot,
   DesktopHostTelemetrySnapshot,
 ]);
@@ -540,7 +591,17 @@ export const DesktopTelemetryRevealItemInFolder = Schema.Struct({
   path: Schema.NonEmptyString,
 });
 
+/** A paired machine's user asked for the app update this server offered. */
+export const DesktopTelemetryInstallAppUpdate = Schema.Struct({
+  version: Schema.Literal(1),
+  type: Schema.Literal("installAppUpdate"),
+  /** The release they saw; the app refuses any other. */
+  release: Schema.String,
+});
+export type DesktopTelemetryInstallAppUpdate = typeof DesktopTelemetryInstallAppUpdate.Type;
+
 export const DesktopTelemetryControlMessage = Schema.Union([
+  DesktopTelemetryInstallAppUpdate,
   DesktopTelemetryServerReady,
   DesktopTelemetryRevealItemInFolder,
   DesktopTelemetrySetDiagnosticsDemand,

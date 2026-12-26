@@ -1,12 +1,12 @@
 {
-  "registry": "https://github.com/MelonSmasher/noli-mesh-core/releases/download/v0.2.0-rc.9",
-  "manifest_sha256": "0656848d32041acfa4c7e4b3eb322fbea402da9a218b2e99461f0e494ba4146c",
+  "registry": "https://github.com/MelonSmasher/noli-mesh-core/releases/download/v0.2.0",
+  "manifest_sha256": "9ee7568abab4060e77f6e545b81e0eafac89c6f46f99160073e2568eaafcf606",
   "artifacts": [
     {
       "archive": {
         "filename": "noli-mesh-darwin-arm64.tar.gz",
-        "sha256": "6894a851dd32e22814d948f0d9eb3099943f8e4527e8610a4a54a401873c9795",
-        "size": 16725951
+        "sha256": "1d5562b5a2b286b0440e1305892ec175c7062b024d77aa73ee82cd7190e011a7",
+        "size": 16725918
       },
       "build": {
         "binary_settings": {
@@ -32,7 +32,7 @@
           "-trimpath",
           "-buildvcs=false",
           "-ldflags",
-          "-X main.version=0.2.0-rc.9"
+          "-X main.version=0.2.0"
         ],
         "go_experiment": "",
         "go_flags": "",
@@ -48,7 +48,7 @@
       },
       "executable": {
         "filename": "noli-mesh",
-        "sha256": "3562c4a791a9be2794f71f3d433ebf0d297acb49e0e2f14b70e08190aba09e14",
+        "sha256": "bf720f41e7afb3a477588990a13c3a68b6d3504fca4ecd03c662174a4e99af48",
         "size": 31173890
       },
       "minimum": "13.0",
@@ -276,14 +276,14 @@
       ],
       "sbom": {
         "filename": "sbom.spdx.json",
-        "sha256": "6efa5a8083eb954dd42399200a76c18efbabc55cac55296a2b48d31479d60156",
-        "size": 213273
+        "sha256": "37830cee9ba5dbec43cd6ecd9e68cdf4a7cc56208b85d3507e4e8d8f9dafdeec",
+        "size": 213258
       },
       "schema_version": 1,
-      "source_commit": "935885129ddffa85c2171a41136f89c1e9343708",
-      "tag": "v0.2.0-rc.9",
+      "source_commit": "a8c4fcf5fda978d39021a018abae2a919a4e4e11",
+      "tag": "v0.2.0",
       "target": "darwin-arm64",
-      "version": "0.2.0-rc.9",
+      "version": "0.2.0",
       "license": {
         "filename": "LICENSE",
         "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
@@ -293,8 +293,8 @@
     {
       "archive": {
         "filename": "noli-mesh-darwin-amd64.tar.gz",
-        "sha256": "019634a638d5333684613a8fc9ba8e9750ab6d58f583e6437a1bc6c9b121bfa1",
-        "size": 17848540
+        "sha256": "b9b59dfe571918518c77657a0efc13540e09b4accfcf1e1f20181b32f0c9c8d2",
+        "size": 17848475
       },
       "build": {
         "binary_settings": {
@@ -321,7 +321,7 @@
           "-trimpath",
           "-buildvcs=false",
           "-ldflags",
-          "-X main.version=0.2.0-rc.9"
+          "-X main.version=0.2.0"
         ],
         "go_experiment": "",
         "go_flags": "",
@@ -337,7 +337,7 @@
       },
       "executable": {
         "filename": "noli-mesh",
-        "sha256": "5e6bfb81f3a9720d2bb85a311b5a7b15da1a62357f6e4a67ff03e84e890eb0b9",
+        "sha256": "e61628e773770496d29ef45f8309a9f866af43e2f6f623df220c542378dfad7a",
         "size": 33696936
       },
       "minimum": "12.0",
@@ -565,14 +565,14 @@
       ],
       "sbom": {
         "filename": "sbom.spdx.json",
-        "sha256": "ef70cdbc77787af975380e67f42a6df00fc451e0451dbb4b833b48c21a420f05",
-        "size": 213307
+        "sha256": "1db3cb1c0e879a5592a60edfb8102f4357d486874c920b2f16049f0419e561db",
+        "size": 213292
       },
       "schema_version": 1,
-      "source_commit": "935885129ddffa85c2171a41136f89c1e9343708",
-      "tag": "v0.2.0-rc.9",
+      "source_commit": "a8c4fcf5fda978d39021a018abae2a919a4e4e11",
+      "tag": "v0.2.0",
       "target": "darwin-amd64",
-      "version": "0.2.0-rc.9",
+      "version": "0.2.0",
       "license": {
         "filename": "LICENSE",
         "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
@@ -582,8 +582,8 @@
     {
       "archive": {
         "filename": "noli-mesh-linux-amd64.tar.gz",
-        "sha256": "5e828a5cd5a8b11fa37dcce16ee915b70db962aefabea13d47b5a15ce06c2460",
-        "size": 17571027
+        "sha256": "dc6edd3f8b4d98b0f8b65af62a33a38a3b0791411657c67b1b37f13c910d31b3",
+        "size": 17570959
       },
       "build": {
         "binary_settings": {
@@ -596,7 +596,7 @@
           "GOOS": "linux"
         },
         "c_compiler": "gcc",
-        "c_compiler_version": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+        "c_compiler_version": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.4) 11.4.0",
         "cgo_enabled": "1",
         "cgo_flags": {
           "cgo_cflags": "-O2 -g",
@@ -609,7 +609,7 @@
           "-trimpath",
           "-buildvcs=false",
           "-ldflags",
-          "-X main.version=0.2.0-rc.9"
+          "-X main.version=0.2.0"
         ],
         "go_experiment": "",
         "go_flags": "",
@@ -625,7 +625,7 @@
       },
       "executable": {
         "filename": "noli-mesh",
-        "sha256": "a45364c3594e49bb22493ff488d53c1b5b0d597b6af37a6213d2f87cd64ea1f6",
+        "sha256": "60d93959a8aae77a9a1b1f7f28ff48a9328d555300a7427efb8f615f5c020366",
         "size": 33204455
       },
       "notices": [
@@ -872,14 +872,14 @@
       ],
       "sbom": {
         "filename": "sbom.spdx.json",
-        "sha256": "6a0d972bb627024e5df124d7bc4769f6b44adca93b27b13e368177410fd3acfd",
-        "size": 226490
+        "sha256": "7faa18db97265ab6a68bcda978e949d3f40be34126a259d67225a7decb742ab8",
+        "size": 226475
       },
       "schema_version": 1,
-      "source_commit": "935885129ddffa85c2171a41136f89c1e9343708",
-      "tag": "v0.2.0-rc.9",
+      "source_commit": "a8c4fcf5fda978d39021a018abae2a919a4e4e11",
+      "tag": "v0.2.0",
       "target": "linux-amd64",
-      "version": "0.2.0-rc.9",
+      "version": "0.2.0",
       "license": {
         "filename": "LICENSE",
         "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
@@ -889,8 +889,8 @@
     {
       "archive": {
         "filename": "noli-mesh-linux-arm64.tar.gz",
-        "sha256": "d381bffad60315e3f3c759f627424a8f58994ccc9a4f8d6cfc4d42e2b328ebfd",
-        "size": 16183495
+        "sha256": "1b72335c7595ac08520ac5e3f8ee55657c35fc8aad50d2c55b86a8c417609b72",
+        "size": 16183562
       },
       "build": {
         "binary_settings": {
@@ -903,7 +903,7 @@
           "GOOS": "linux"
         },
         "c_compiler": "gcc",
-        "c_compiler_version": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+        "c_compiler_version": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.4) 11.4.0",
         "cgo_enabled": "1",
         "cgo_flags": {
           "cgo_cflags": "-O2 -g",
@@ -916,7 +916,7 @@
           "-trimpath",
           "-buildvcs=false",
           "-ldflags",
-          "-X main.version=0.2.0-rc.9"
+          "-X main.version=0.2.0"
         ],
         "go_experiment": "",
         "go_flags": "",
@@ -932,7 +932,7 @@
       },
       "executable": {
         "filename": "noli-mesh",
-        "sha256": "e84b7bf993a491de0a8c32b85dcf7c3ed2aca2f9d7b7e84eb7509534ec64494c",
+        "sha256": "150d94df753a16e286e63429baf4019881046025ad0f5e2056371f3b7055672a",
         "size": 31002764
       },
       "notices": [
@@ -1179,14 +1179,14 @@
       ],
       "sbom": {
         "filename": "sbom.spdx.json",
-        "sha256": "9cc479261ec456973ff9858b68cacb01a00ec68f94f04883574e7d945248f628",
-        "size": 226492
+        "sha256": "c979cee5bdee22d4e336eb48fffd77a4d96b2384fd511071f61aa991d5cd8366",
+        "size": 226477
       },
       "schema_version": 1,
-      "source_commit": "935885129ddffa85c2171a41136f89c1e9343708",
-      "tag": "v0.2.0-rc.9",
+      "source_commit": "a8c4fcf5fda978d39021a018abae2a919a4e4e11",
+      "tag": "v0.2.0",
       "target": "linux-arm64",
-      "version": "0.2.0-rc.9",
+      "version": "0.2.0",
       "license": {
         "filename": "LICENSE",
         "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
@@ -1196,8 +1196,8 @@
     {
       "archive": {
         "filename": "noli-mesh-windows-amd64.tar.gz",
-        "sha256": "1776f66f7e9725d7adace57465de5f927fb01de64d063502331a29ff6b6c3289",
-        "size": 17057865
+        "sha256": "09fcb207cb3b9dec83aa47e662457475e3e0423c8fbea4cea679fc355f61f8f9",
+        "size": 17057959
       },
       "build": {
         "binary_settings": {
@@ -1221,7 +1221,7 @@
           "-trimpath",
           "-buildvcs=false",
           "-ldflags",
-          "-X main.version=0.2.0-rc.9"
+          "-X main.version=0.2.0"
         ],
         "go_experiment": "",
         "go_flags": "",
@@ -1237,7 +1237,7 @@
       },
       "executable": {
         "filename": "noli-mesh.exe",
-        "sha256": "69e1a6ecc74b6998d6ccde2c23b1488d0733e8d183791db5eae9875ff382e84b",
+        "sha256": "db41087101cd707c97c78a6c8f4326be01e502d10cc4a776b68efa3129aae8b2",
         "size": 32436224
       },
       "minimum": "10.0",
@@ -1465,14 +1465,14 @@
       ],
       "sbom": {
         "filename": "sbom.spdx.json",
-        "sha256": "fbe6b7e4cf47e44a55cb39a0338242bdd4a0f39fca527c7c78885bdf6226e07a",
-        "size": 214215
+        "sha256": "b1d1efc4d4839c356237b2040772d5ebc6ac1a0939c18034d465f545375f3f8f",
+        "size": 214200
       },
       "schema_version": 1,
-      "source_commit": "935885129ddffa85c2171a41136f89c1e9343708",
-      "tag": "v0.2.0-rc.9",
+      "source_commit": "a8c4fcf5fda978d39021a018abae2a919a4e4e11",
+      "tag": "v0.2.0",
       "target": "windows-amd64",
-      "version": "0.2.0-rc.9",
+      "version": "0.2.0",
       "license": {
         "filename": "LICENSE",
         "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
@@ -1483,11 +1483,11 @@
   "contracts": {
     "desktop_ipc": 4,
     "mesh_wire": 1,
-    "mobile_c_abi": 1,
+    "mobile_c_abi": 2,
     "state": 2
   },
   "schema_version": 1,
-  "source_commit": "935885129ddffa85c2171a41136f89c1e9343708",
-  "tag": "v0.2.0-rc.9",
-  "version": "0.2.0-rc.9"
+  "source_commit": "a8c4fcf5fda978d39021a018abae2a919a4e4e11",
+  "tag": "v0.2.0",
+  "version": "0.2.0"
 }

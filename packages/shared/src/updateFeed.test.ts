@@ -14,7 +14,14 @@ import {
   rateLimitDelayMs,
   type UpdateFeed,
 } from "./updateFeed.ts";
-import { DEFAULT_FEED_BASES, feedUrls, PRODUCTION_PUBLIC_KEY } from "./updateManifest.ts";
+import {
+  DEFAULT_FEED_BASES,
+  feedUrls,
+  MANIFEST_ASSET,
+  NIGHTLY_PUBLIC_KEY,
+  PRODUCTION_PUBLIC_KEY,
+  type UpdateChannel,
+} from "./updateManifest.ts";
 
 const servers: Array<NodeHttp.Server> = [];
 afterEach(async () => {
@@ -35,6 +42,7 @@ interface Seen {
 
 async function serve(
   reply: (path: string, response: NodeHttp.ServerResponse) => void,
+  channel: UpdateChannel = "stable",
 ): Promise<{ readonly origin: string; readonly feed: UpdateFeed; readonly seen: Array<Seen> }> {
   const seen: Array<Seen> = [];
   const server = NodeHttp.createServer((request, response) => {
@@ -52,6 +60,7 @@ async function serve(
       "1.0.0",
       { api: `${origin}/api`, web: `${origin}/web` },
       PRODUCTION_PUBLIC_KEY,
+      channel,
     ),
     seen,
   };
@@ -111,6 +120,19 @@ describe("configuredFeed", () => {
     expect(
       configuredFeed("1.0.0", { ...qualification, NOLI_UPDATE_QUALIFICATION: "1" }),
     ).toMatchObject({ publicKey: "throwaway", qualificationPort: 4000 });
+  });
+
+  it("gives a QA build the nightly channel and key, and any other build the stable ones", () => {
+    expect(configuredFeed("2.0.0-nightly.20261221.4", {})).toMatchObject({
+      channel: "nightly",
+      publicKey: NIGHTLY_PUBLIC_KEY,
+    });
+    for (const version of ["2.0.0", "2.0.0-rc.1", "2.0.0-preview.20261221.4"]) {
+      expect(configuredFeed(version, {})).toMatchObject({
+        channel: "stable",
+        publicKey: PRODUCTION_PUBLIC_KEY,
+      });
+    }
   });
 
   it("refuses a partial or non-loopback qualification feed by code", () => {
@@ -207,5 +229,40 @@ describe("discoverRelease", () => {
     expect(seen.map((request) => request.path)).toEqual([
       "/api/repos/MelonSmasher/noli/releases/latest",
     ]);
+  });
+
+  it("finds a nightly install's update in the release list, never a stable release", async () => {
+    const { feed, seen } = await serve((_, response) => {
+      const urls = feedUrls(feed.bases);
+      const release = (tag: string, prerelease: boolean, signed: boolean) => ({
+        tag_name: tag,
+        draft: false,
+        prerelease,
+        html_url: urls.releasePage(tag),
+        assets: signed
+          ? [
+              {
+                name: MANIFEST_ASSET,
+                size: 42,
+                state: "uploaded",
+                browser_download_url: urls.asset(tag, MANIFEST_ASSET),
+              },
+            ]
+          : [],
+      });
+      const body = JSON.stringify([
+        release("qa-2.0.0-nightly.20261221.11", true, false),
+        release("v3.0.0", false, true),
+        release("qa-2.0.0-nightly.20261221.10", true, true),
+        release("qa-2.0.0-nightly.20261221.9", true, true),
+      ]);
+      response.writeHead(200, { "content-type": "application/json" }).end(body);
+    }, "nightly");
+    const found = await discoverRelease(feed, "2.0.0-nightly.20261220.1", null);
+    expect(found?.release.tag).toBe("qa-2.0.0-nightly.20261221.10");
+    expect(seen.map((request) => request.path)).toEqual([
+      "/api/repos/MelonSmasher/noli/releases?per_page=100",
+    ]);
+    await expect(discoverRelease(feed, "2.0.0-nightly.20261221.10", null)).resolves.toBeNull();
   });
 });

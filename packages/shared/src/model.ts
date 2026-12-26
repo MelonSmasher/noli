@@ -384,24 +384,150 @@ export function codexModelFamily(slug: string): string {
   return slug.startsWith("openai.gpt-") ? slug.slice("openai.".length) : slug;
 }
 
+const MODEL_BRANDS: Readonly<Record<string, string>> = {
+  claude: "Claude",
+  composer: "Composer",
+  gemini: "Gemini",
+  glm: "GLM",
+  gpt: "GPT",
+  grok: "Grok",
+  kimi: "Kimi",
+  muse: "Muse",
+};
+const MODEL_MAKER_PREFIX = /^(?:anthropic|openai|google|x-?ai|moonshotai|z-?ai)\/$/i;
+
+export type ModelMaker = "mistral" | "qwen" | "deepseek";
+
+/** Families of makers whose models run through other providers, so an id is all that names them. */
+const MAKER_FAMILIES: Readonly<
+  Record<string, { readonly maker: ModelMaker; readonly name: string }>
+> = {
+  mistral: { maker: "mistral", name: "Mistral" },
+  ministral: { maker: "mistral", name: "Ministral" },
+  magistral: { maker: "mistral", name: "Magistral" },
+  devstral: { maker: "mistral", name: "Devstral" },
+  codestral: { maker: "mistral", name: "Codestral" },
+  mixtral: { maker: "mistral", name: "Mixtral" },
+  pixtral: { maker: "mistral", name: "Pixtral" },
+  voxtral: { maker: "mistral", name: "Voxtral" },
+  qwen: { maker: "qwen", name: "Qwen" },
+  codeqwen: { maker: "qwen", name: "CodeQwen" },
+  qwq: { maker: "qwen", name: "QwQ" },
+  qvq: { maker: "qwen", name: "QVQ" },
+  deepseek: { maker: "deepseek", name: "DeepSeek" },
+};
+// A family ends at a digit or a separator, so `qwenish` and `mistralproxy` are nobody's.
+const MAKER_MODEL = new RegExp(
+  `^((?:open|labs)-)?(${Object.keys(MAKER_FAMILIES).join("|")})(?=[\\d.:-]|$)`,
+  "i",
+);
+const MAKER_PREFIX = /(?:^|\/)(?:mistralai|mistral|qwen|alibaba|deepseek-ai|deepseek)\/$/i;
+const MODEL_DATE = /\d{4}-\d{2}-\d{2}/;
+
+function parseMakerModel(id: string) {
+  const match = MAKER_MODEL.exec(id);
+  const family = match && MAKER_FAMILIES[match[2]!.toLowerCase()];
+  // `open-` and `labs-` are Mistral's own; elsewhere they are part of another model's name.
+  if (!family || (match[1] && family.maker !== "mistral")) return null;
+  return { ...family, lead: match[1] ?? "", rest: id.slice(match[0].length) };
+}
+
+/** The maker of the model an id names, however many provider names come before it. */
+export function modelMaker(id: string | null | undefined): ModelMaker | null {
+  // ACP agents write `["provider","model"]`, Bedrock `qwen.qwen3-...` or `us.deepseek.r1-...`.
+  const last = id?.split(/[/",[\]\s]+/).findLast(Boolean);
+  return last
+    ? (parseMakerModel(last.replace(/^(?:us-gov|us|eu|apac|jp|au|ca|global)\./i, ""))?.maker ??
+        null)
+    : null;
+}
+
+function makerModelWord(word: string): string {
+  if (/^(?:vl|ocr)$/i.test(word)) return word.toUpperCase();
+  // Sizes: 480b, 0.5b, a35b, 8x22b, 1m.
+  if (/^(?:a|\d+x)?\d+(?:\.\d+)?[bm]$/i.test(word)) return word.toUpperCase().replace("X", "x");
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+function formatMakerModel(prefix: string, model: string): string | null {
+  const parsed = parseMakerModel(model);
+  // Bedrock's `mistral.mistral-large-2402-v1:0` holds no readable name.
+  if (!parsed || /^\.[a-z]/i.test(parsed.rest)) return null;
+  // Qwen writes its version onto its name: Qwen3, Qwen2.5.
+  const version = /^\d+(?:\.\d+)*/.exec(parsed.rest)?.[0] ?? "";
+  const rest = parsed.rest.slice(version.length);
+  // A date is one word: without it `qwen-plus-2025-07-28` would read like `qwen-plus`.
+  const date = MODEL_DATE.exec(rest)?.[0];
+  const words = (date ? rest.replace(date, "@") : rest).split(/[-:]+/).filter(Boolean);
+  return [
+    `${prefix.replace(MAKER_PREFIX, (match) => (match.startsWith("/") ? "/" : ""))}${parsed.lead ? makerModelWord(parsed.lead.slice(0, -1)) + " " : ""}${parsed.name}${version}`,
+    ...words.map((word) => (date ? word.replace("@", date) : word)).map(makerModelWord),
+  ].join(" ");
+}
+
+/**
+ * Labels a model id by its family's naming, so a model released after this build reads like the
+ * ones it lists: `claude-opus-5-6` is "Claude Opus 5.6". Other text, spaced names included, is kept.
+ */
 export function formatModelSlugName(slug: string): string {
   const separator = slug.lastIndexOf("/") + 1;
   const prefix = slug.slice(0, separator);
-  const name = slug.slice(separator);
-  if (/^gpt-\d/i.test(name)) {
-    return (
-      prefix + name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c) => "-" + c.toUpperCase())
-    );
-  }
-  if (!/^(claude-(opus|sonnet|haiku|fable)|gemini|grok|composer)-\d/i.test(name)) return slug;
-  return (
-    prefix +
-    name
-      .replace(/^(claude-[a-z]+-\d+)-(\d{1,2})(?=-|\[|$)/i, "$1.$2")
-      .split("-")
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ")
+  const byMaker = /\s/.test(slug) ? null : formatMakerModel(prefix, slug.slice(separator));
+  if (byMaker !== null) return byMaker;
+  const [family = "", ...words] = slug
+    .slice(separator)
+    .replace(/[-@](?:\d{8}|\d{4}-\d{2}-\d{2})(?=\[|$)/, "")
+    .replace(/^(claude-(?:[a-z]+-)?\d+)-(\d{1,2})(?=-|\[|$)/i, "$1.$2")
+    .split("-");
+  const brand = MODEL_BRANDS[family.toLowerCase()];
+  const hasVersion = (family.toLowerCase() === "gpt" ? words.slice(0, 1) : words).some((word) =>
+    /^[a-z]?\d/i.test(word),
   );
+  if (!brand || !hasVersion || /\s/.test(slug)) return slug;
+  const label = words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+  return `${MODEL_MAKER_PREFIX.test(prefix) ? "" : prefix}${brand}${brand === "GPT" ? "-" : " "}${label}`;
+}
+
+/** Labels a level or program a harness added after this build: `ultra-long` is "Ultra Long". */
+export function formatOptionIdLabel(id: string): string {
+  return id
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * Labels the raw ids harnesses report as names, except where two models would then read alike, or
+ * like one the user named (`reserved`).
+ */
+export function withModelLabels<
+  M extends {
+    readonly name: string;
+    readonly subProvider?: string | undefined;
+    readonly isCustom: boolean;
+  },
+>(models: ReadonlyArray<M>, reserved: ReadonlyArray<string> = []): ReadonlyArray<M> {
+  const taken = new Set(reserved.map((name) => name.trim().toLowerCase()));
+  const labels = models.map((model) =>
+    model.isCustom ? model.name : formatModelSlugName(model.name),
+  );
+  if (models.every((model, index) => model.name === labels[index])) return models;
+  const keyOf = (model: M, label: string) => `${model.subProvider ?? ""}\n${label}`;
+  const uses = new Map<string, number>();
+  models.forEach((model, index) => {
+    const key = keyOf(model, labels[index]!);
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  });
+  return models.map((model, index) => {
+    const name = labels[index]!;
+    return name === model.name ||
+      uses.get(keyOf(model, name)) !== 1 ||
+      taken.has(name.toLowerCase())
+      ? model
+      : { ...model, name };
+  });
 }
 
 export function normalizeModelSlug(
@@ -501,6 +627,15 @@ export function resolveSelectableModel(
     return direct.slug;
   }
 
+  // A label replaced the bare id some harnesses report as the name; links and threads still use it.
+  // An id that names its provider never becomes another provider's model, and one that several
+  // offer picks none: list order would choose the account and its bill.
+  if (!trimmed.includes("/")) {
+    const suffix = `/${trimmed.toLowerCase()}`;
+    const byBareId = options.filter((option) => option.slug.toLowerCase().endsWith(suffix));
+    if (byBareId.length > 0) return byBareId.length === 1 ? byBareId[0]!.slug : null;
+  }
+
   const byName = options.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
   if (byName) {
     return byName.slug;
@@ -545,6 +680,57 @@ export function createModelSelection(
     model,
   };
   return selections.length > 0 ? { ...base, options: selections } : base;
+}
+
+// A queued turn keeps its other explicit choices even if the catalog changed while offline.
+export function normalizeQueuedCodexEffort(
+  selection: ModelSelection,
+  capabilities: ModelCapabilities | null | undefined,
+): ModelSelection {
+  const effort = getModelSelectionStringOptionValue(selection, "reasoningEffort");
+  if (!capabilities || !effort || !selection.options) return selection;
+  const descriptor = capabilities.optionDescriptors?.find(({ id }) => id === "reasoningEffort");
+  const value =
+    descriptor?.type === "select" ? resolveDescriptorChoiceValue(descriptor, effort) : undefined;
+  if (value === effort) return selection;
+  const options = selection.options.filter(({ id }) => id !== "reasoningEffort");
+  if (value) options.push({ id: "reasoningEffort", value });
+  return createModelSelection(selection.instanceId, selection.model, options);
+}
+
+export function normalizeSelectionOptions(
+  selection: ModelSelection,
+  driver: string | undefined,
+  capabilities: ModelCapabilities | null | undefined,
+): ModelSelection {
+  if (!capabilities || !selection.options?.length || driver === "antigravity") return selection;
+  let selections = selection.options;
+  if (driver === "codex") {
+    const saved = getModelSelectionStringOptionValue(selection, "serviceTier");
+    const tier = capabilities.optionDescriptors?.find(({ id }) => id === "serviceTier");
+    const wantsFast =
+      saved === "fast" ||
+      saved === "priority" ||
+      (saved === undefined && getModelSelectionBooleanOptionValue(selection, "fastMode"));
+    if (wantsFast && tier?.type === "select" && !tier.options.some(({ id }) => id === saved)) {
+      const fast =
+        tier.options.find(({ id }) => id === "fast" || id === "priority") ??
+        tier.options.find(({ label }) => label === "Fast");
+      if (fast) {
+        selections = [
+          ...selections.filter(({ id }) => id !== "serviceTier"),
+          { id: "serviceTier", value: fast.id },
+        ];
+      }
+    }
+  }
+  const options = buildExplicitProviderOptionSelectionsFromDescriptors(
+    getProviderOptionDescriptors({ caps: capabilities, selections }),
+    selections,
+  );
+  return options
+    ? { ...selection, options }
+    : { instanceId: selection.instanceId, model: selection.model };
 }
 
 /** A model picker's pick: re-picking the current model keeps its options, another model starts without any. */

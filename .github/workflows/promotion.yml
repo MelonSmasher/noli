@@ -1,7 +1,8 @@
 # A promotion takes one fixed commit of staging to main and runs everything on it (port plan,
 # section 18): every suite, the whole-repository typecheck and lint, the build and the identity
-# check of the built app, on both shipped systems. The Mesh end-to-end checks and the outbound
-# capture need enrolled test identities and run on the owner's machines
+# check of the built app. Test suites run on Linux only, as upstream's do; every other system
+# formats, lints, typechecks, builds and checks identity (owner, 2026-12-16). The Mesh end-to-end
+# checks and the outbound capture need enrolled test identities and run on the owner's machines
 # (`node .noli-prototype/promote.mjs`).
 name: promotion
 
@@ -61,7 +62,8 @@ jobs:
       - run: pnpm exec vp fmt --check
       - run: pnpm exec effect-tsgo vp lint --report-unused-disable-directives
       - run: node .noli-prototype/checks/typecheck.mjs
-      - run: node .noli-prototype/checks/unqualified-suites.mjs --run test
+      - if: runner.os == 'Linux'
+        run: node .noli-prototype/checks/unqualified-suites.mjs --run test
       - run: pnpm exec vp run build
       - run: node scripts/check-identity.ts --built
 

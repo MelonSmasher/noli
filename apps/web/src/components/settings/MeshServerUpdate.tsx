@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { type ConnectionTarget, meshInstanceId } from "@noli/client-runtime/connection";
+import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import {
   type EnvironmentId,
   MeshError,
@@ -9,10 +10,10 @@ import {
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
-import { meshRequestUpdate, meshServerUpdateAtom } from "~/mesh/updates";
+import { followServerUpdate, meshRequestUpdate, meshServerUpdateAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
@@ -34,6 +35,7 @@ export const meshUpdateOffered = (result: MeshServerUpdateResult) =>
  */
 export function useMeshServerUpdate(environmentId: EnvironmentId) {
   const gt = useGT();
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const request = useAtomCommand(meshRequestUpdate, { reportFailure: false });
   const [pending, setPending] = useState(false);
@@ -42,13 +44,22 @@ export function useMeshServerUpdate(environmentId: EnvironmentId) {
     setPending(true);
     const answers = await Promise.all(
       instanceIds.map(async (instanceId) => {
-        const result = await request({ environmentId, input: { instanceId } });
-        registry.refresh(meshServerUpdateAtom(environmentId, instanceId));
-        if (result._tag === "Success") return [instanceId, null] as const;
+        const update = meshServerUpdateAtom(environmentId, instanceId);
+        const shown = registry.get(update);
+        const release = AsyncResult.isSuccess(shown) ? shown.value.offer?.version : undefined;
+        const result = await request({
+          environmentId,
+          input: { instanceId, ...(release === undefined ? {} : { release }) },
+        });
+        if (result._tag === "Success") {
+          followServerUpdate(registry, environmentId, instanceId, result.value);
+          return [instanceId, null] as const;
+        }
+        registry.refresh(update);
         const error = Cause.squash(result.cause);
         return [
           instanceId,
-          isMeshError(error) ? error.message : gt`Noli Mesh did not answer.`,
+          isMeshError(error) ? thrownErrorMessage(error, m) : gt`Noli Mesh did not answer.`,
         ] as const;
       }),
     );
@@ -68,6 +79,7 @@ export function useMeshServerUpdate(environmentId: EnvironmentId) {
 /** What a paired server's update looks like from here, or null when there is nothing to say. */
 export function MeshServerUpdateText({ result }: { readonly result: MeshServerUpdateResult }) {
   const gt = useGT();
+  const m = useMessages();
   if (AsyncResult.isFailure(result)) {
     const error = Cause.squash(result.cause);
     if (!isMeshError(error)) return null;
@@ -75,7 +87,7 @@ export function MeshServerUpdateText({ result }: { readonly result: MeshServerUp
       return gt`That server no longer lets this device in. Pair with it again.`;
     }
     // An offline machine is common and shows as offline elsewhere.
-    return error.reason !== "unavailable" ? error.message : null;
+    return error.reason !== "unavailable" ? thrownErrorMessage(error, m) : null;
   }
   if (!AsyncResult.isSuccess(result)) return null;
   const status = result.value;
@@ -83,7 +95,9 @@ export function MeshServerUpdateText({ result }: { readonly result: MeshServerUp
   if (attempt !== undefined) {
     return meshUpdateRunning(status)
       ? gt`Updating to Noli ${{ version: attempt.to }}…`
-      : gt`The update to Noli ${{ version: attempt.to }} did not finish. Run ${{ command: "noli update" }} on that machine to see why.`;
+      : status.desktop === true
+        ? gt`The update to Noli ${{ version: attempt.to }} did not finish. Open Noli on that machine to see why.`
+        : gt`The update to Noli ${{ version: attempt.to }} did not finish. Run ${{ command: "noli update" }} on that machine to see why.`;
   }
   // Without a newer version there is nothing to update, so why it can't is beside the point.
   if (offer === undefined) return null;

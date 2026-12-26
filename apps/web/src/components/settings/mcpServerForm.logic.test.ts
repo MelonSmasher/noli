@@ -1,7 +1,7 @@
 import type { McpServerConfig } from "@noli/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { configOf, draftOf, draftProblem } from "./mcpServerForm.logic";
+import { configOf, draftMachineOnly, draftOf, draftProblem } from "./mcpServerForm.logic";
 
 const saved: McpServerConfig = {
   enabled: false,
@@ -31,6 +31,17 @@ describe("MCP server form", () => {
         },
       ],
     });
+  });
+
+  it("changes where a server is shared only when chosen", () => {
+    const add = { ...draftOf("notes"), command: "notes-mcp" };
+    expect(draftMachineOnly(add)).toBe(true);
+    // Left out, so the environment decides: a new command stays there even before it pairs.
+    expect(configOf(add)).not.toHaveProperty("machineOnly");
+    const shared = configOf({ ...add, machineOnly: false });
+    expect(draftMachineOnly(draftOf("notes", shared.transport), { ...shared })).toBe(false);
+    const here = { ...shared, machineOnly: true };
+    expect(configOf(draftOf("notes", here.transport), here)).toEqual(here);
   });
 
   it("keeps arguments exactly unless they're edited", () => {
@@ -87,5 +98,23 @@ describe("MCP server form", () => {
     expect(
       draftProblem({ ...draft, url: "tracker.example/mcp?token=${MCP_TOKEN}" }, new Set()),
     ).toMatchObject({ field: "url", reason: "invalid" });
+  });
+
+  it("validates URLs in browsers without URL.canParse", () => {
+    const canParse = vi.spyOn(URL, "canParse").mockImplementation(() => {
+      throw new TypeError("URL.canParse is not a function");
+    });
+    try {
+      const draft = draftOf("tracker", saved.transport);
+      expect(draftProblem(draft, new Set())).toBeUndefined();
+      expect(
+        draftProblem(
+          { ...draft, oauth: { ...draft.oauth, manual: true, issuer: "ftp://issuer.example" } },
+          new Set(),
+        ),
+      ).toMatchObject({ field: "issuer", reason: "invalid" });
+    } finally {
+      canParse.mockRestore();
+    }
   });
 });
