@@ -56,6 +56,8 @@ const relayStdio = (socket: NodeNet.Socket) =>
     const { stdin, stdout } = process;
     let broken: SshProxyStreamError | undefined;
     socket.pipe(stdout, { end: false });
+    // A Windows pipe has no half-close: Node flushes it, then closes it once nothing arrives. SSH
+    // ends a session's input with its own message, so OpenSSH closes this one only when it is done.
     stdin.pipe(socket);
     socket.on("error", (error: NodeJS.ErrnoException) => {
       broken ??= new SshProxyStreamError({ code: error.code ?? error.name });

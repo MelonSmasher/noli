@@ -10,6 +10,7 @@ import * as HostProcess from "@noli/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { WindowsTool } from "../ownerOnlyDirectory.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshControlTestkit from "./MeshControl.testkit.ts";
 import * as MeshPaths from "./MeshPaths.ts";
@@ -20,6 +21,7 @@ const LAPTOP = "b".repeat(64);
 const CHAT_ONLY = "c".repeat(64);
 // Quotes and percent signs must survive both OpenSSH's token expansion and the shell.
 const CONTROL = "/run/user/1000/noli mesh/it's%h.sock";
+const WINDOWS_CONTROL = "C:\\Users\\R&D\\.noli\\userdata\\mesh.sock";
 const EXECUTABLE = "/opt/Noli/noli";
 const HAS_SSH = NodeFS.existsSync("/usr/bin/ssh");
 
@@ -33,6 +35,8 @@ interface Fixture {
   servers: Array<{ instance_id: string; peer_id: string; name: string }>;
   keys: Map<string, string>;
   helperDown: boolean;
+  /** What the helper says of a server that serves no key. */
+  refusal: string;
 }
 
 const newFixture = (): Fixture => ({
@@ -46,6 +50,7 @@ const newFixture = (): Fixture => ({
     [LAPTOP, hostKey(2)],
   ]),
   helperDown: false,
+  refusal: "the paired server does not allow SSH for this device",
 });
 
 const helperStatus = (fixture: Fixture): MeshControl.HelperStatus => ({
@@ -65,7 +70,15 @@ const helperStatus = (fixture: Fixture): MeshControl.HelperStatus => ({
 const sshFor = (
   home: string,
   fixture: Fixture,
-  options: { readonly stateDir?: string; readonly environment?: NodeJS.ProcessEnv } = {},
+  options: {
+    readonly stateDir?: string;
+    readonly controlPath?: string;
+    readonly environment?: NodeJS.ProcessEnv;
+    /** The System32 commands a Windows home ran. */
+    readonly windows?: Array<ReadonlyArray<string>>;
+    /** The script `noli` runs from, when it is not one executable. */
+    readonly entrypoint?: string;
+  } = {},
 ) =>
   MeshSsh.MeshSsh.pipe(
     Effect.provide(
@@ -82,11 +95,7 @@ const sshFor = (
                 sshInfo: (instanceId) => {
                   const key = fixture.keys.get(instanceId);
                   return key === undefined
-                    ? Effect.fail(
-                        MeshControl.helperRefusal(
-                          "the paired server does not allow SSH for this device",
-                        ),
-                      )
+                    ? Effect.fail(MeshControl.helperRefusal(fixture.refusal))
                     : Effect.succeed(key);
                 },
               },
@@ -95,14 +104,23 @@ const sshFor = (
               MeshPaths.MeshPaths,
               MeshPaths.MeshPaths.of({
                 stateDir: options.stateDir ?? NodePath.join(home, ".noli"),
-                controlPath: CONTROL,
+                controlPath:
+                  options.controlPath ??
+                  (options.windows === undefined ? CONTROL : WINDOWS_CONTROL),
                 ingressPath: "",
               }),
             ),
             Layer.succeed(HostProcess.HomeDirectory, home),
-            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(HostProcess.Platform, options.windows === undefined ? "linux" : "win32"),
+            Layer.succeed(WindowsTool, (tool, args) =>
+              Effect.sync(() => {
+                options.windows?.push([tool, ...args]);
+                return tool === "whoami.exe" ? `"box\\me","S-1-5-21-1-2-3-1001"\r\n` : "";
+              }),
+            ),
             Layer.succeed(HostProcess.ExecutablePath, EXECUTABLE),
-            Layer.succeed(HostProcess.IsExecutable, true),
+            Layer.succeed(HostProcess.IsExecutable, options.entrypoint === undefined),
+            Layer.succeed(HostProcess.Arguments, [EXECUTABLE, options.entrypoint ?? EXECUTABLE]),
             Layer.succeed(HostProcess.Environment, options.environment ?? {}),
             NodeServices.layer,
           ),
@@ -638,6 +656,153 @@ describe("MeshSsh", () => {
         const refused = yield* (yield* sshFor(home, newFixture())).refresh.pipe(Effect.flip);
         expect(refused.detail).toContain("others can write");
         expect(NodeFS.existsSync(sshPath(home, "noli"))).toBe(false);
+      }),
+    ),
+  );
+
+  it.effect("tells an older Windows helper without SSH apart, and drops its alias", () =>
+    withHome((home) =>
+      Effect.gen(function* () {
+        writeUserConfig(home);
+        const fixture = newFixture();
+        const ssh = yield* sshFor(home, fixture);
+        yield* ssh.refresh;
+        fixture.keys.delete(LAPTOP);
+        fixture.refusal = "the paired server's operating system does not support SSH";
+        expect((yield* ssh.aliasFor(LAPTOP).pipe(Effect.flip)).reason).toBe("ssh_unsupported");
+        expect((yield* ssh.status).aliases.map((alias) => alias.host)).toEqual(["noli-build-box"]);
+        // Updated there: the same alias returns.
+        fixture.keys.set(LAPTOP, hostKey(2));
+        expect(yield* ssh.aliasFor(LAPTOP)).toBe("noli-laptop");
+      }),
+    ),
+  );
+});
+
+// Windows OpenSSH's own rules, on files a POSIX system can hold: ssh.exe is not here to read them.
+describe("MeshSsh on Windows", () => {
+  const block = [
+    MeshSsh.MESH_SSH_INCLUDE_MARKER,
+    "Host noli-*",
+    '    Include "~/.ssh/noli/*/hosts.conf"',
+    "Host *",
+    "",
+  ];
+
+  it.effect("writes aliases every OpenSSH there reads, in folders closed to other accounts", () =>
+    withHome((home) =>
+      Effect.gen(function* () {
+        writeUserConfig(home, "Host work\n  Port 2200\n");
+        const tools: Array<ReadonlyArray<string>> = [];
+        const ssh = yield* sshFor(home, newFixture(), { windows: tools });
+        expect((yield* ssh.aliasFor(BUILD_BOX).pipe(Effect.flip)).reason).toBe(
+          "ssh_config_consent",
+        );
+        expect(yield* ssh.refresh).toMatchObject({
+          supported: true,
+          config: "included",
+          includeLines: block.join("\n"),
+          aliases: [{ host: "noli-build-box" }, { host: "noli-laptop" }],
+        });
+        expect(read(home, "config")).toBe(`${block.join("\n")}Host work\n  Port 2200\n`);
+
+        const [folder] = homeFolders(home);
+        expect(managed(home, "hosts.conf")).toContain(
+          [
+            "Host noli-build-box",
+            "    IgnoreUnknown *",
+            `    HostName noli-${BUILD_BOX}`,
+            "    User noli",
+            "    Port 22",
+          ].join("\n"),
+        );
+        expect(managed(home, "hosts.conf")).toContain(
+          `    UserKnownHostsFile "~/.ssh/noli/${folder}/known_hosts"\n`,
+        );
+        const secured = tools.filter((call) => call.includes("/inheritance:r"));
+        expect(secured.map((call) => call[1])).toEqual([
+          sshPath(home, "noli"),
+          sshPath(home, "noli", folder!),
+        ]);
+        // Once a process: each write would otherwise start three more.
+        yield* ssh.prune;
+        expect(tools.filter((call) => call.includes("/inheritance:r"))).toHaveLength(2);
+      }),
+    ),
+  );
+
+  it.effect("starts the proxy without a shell, whichever way Noli runs", () =>
+    withHome((home) =>
+      Effect.gen(function* () {
+        writeUserConfig(home);
+        const shim = NodePath.join(home, "noli.cmd");
+        NodeFS.writeFileSync(shim, "");
+        const proxy = (options: Parameters<typeof sshFor>[2]) =>
+          sshFor(home, newFixture(), {
+            ...options,
+            windows: [],
+          }).pipe(
+            Effect.flatMap((ssh) => ssh.refresh),
+            Effect.map(() => /ProxyCommand (.*)/.exec(managed(home, "hosts.conf"))![1]),
+          );
+        const words = `"mesh" "ssh-proxy" "--control" "${WINDOWS_CONTROL}" "${BUILD_BOX}"`;
+        expect(yield* proxy({})).toBe(`"${EXECUTABLE}" ${words}`);
+        expect(yield* proxy({ environment: { NOLI_CLI_PATH: shim } })).toBe(`"${shim}" ${words}`);
+        expect(
+          yield* proxy({ entrypoint: "/app/bin.mjs", environment: { SystemRoot: "C:\\Windows" } }),
+        ).toBe(
+          `"C:\\Windows\\System32\\cmd.exe" /d /s /c "set ELECTRON_RUN_AS_NODE=1&& "${EXECUTABLE}" "/app/bin.mjs" ${words}"`,
+        );
+        // cmd.exe would expand it.
+        const refused = yield* sshFor(home, newFixture(), {
+          controlPath: "C:\\100%\\mesh.sock",
+          windows: [],
+        }).pipe(
+          Effect.flatMap((ssh) => ssh.refresh),
+          Effect.flip,
+        );
+        expect(refused.detail).toContain("characters an SSH configuration cannot hold");
+      }),
+    ),
+  );
+
+  it.effect(
+    "keeps a CRLF file CRLF, and its block recognised whichever way an editor saves it",
+    () =>
+      withHome((home) =>
+        Effect.gen(function* () {
+          const own = "Host work\r\n  Port 2200\r\n";
+          writeUserConfig(home, `\ufeff${own}`);
+          const ssh = yield* sshFor(home, newFixture(), { windows: [] });
+          yield* ssh.refresh;
+          // A byte order mark is only skipped at the start of the file, so it cannot stay behind it.
+          expect(read(home, "config")).toBe(`${block.join("\r\n")}${own}`);
+          expect((yield* ssh.status).config).toBe("included");
+          writeUserConfig(home, read(home, "config").replaceAll("\r\n", "\n"));
+          expect((yield* ssh.status).config).toBe("included");
+
+          // Below other lines it is Noli's own in either form: moved, never copied.
+          writeUserConfig(home, `User bob\r\n${block.join("\r\n")}${own}`);
+          expect((yield* ssh.status).config).toBe("moved");
+          yield* ssh.refresh;
+          expect(read(home, "config")).toBe(`${block.join("\r\n")}User bob\r\nHost *\r\n${own}`);
+        }),
+      ),
+  );
+
+  it.effect.skipIf(!HAS_SSH)("writes hosts OpenSSH accepts", () =>
+    withHome((home) =>
+      Effect.gen(function* () {
+        writeUserConfig(home);
+        yield* (yield* sshFor(home, newFixture(), { windows: [] })).refresh;
+        const [folder] = homeFolders(home);
+        const parsed = NodeChildProcess.execFileSync(
+          "/usr/bin/ssh",
+          ["-G", "-F", sshPath(home, "noli", folder!, "hosts.conf"), "noli-build-box"],
+          { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        );
+        expect(parsed).toContain(`hostkeyalias noli-${BUILD_BOX}\n`);
+        expect(parsed).toContain(`proxycommand "${EXECUTABLE}" "mesh" "ssh-proxy"`);
       }),
     ),
   );
