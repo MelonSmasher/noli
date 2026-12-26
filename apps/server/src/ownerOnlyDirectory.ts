@@ -80,9 +80,9 @@ export const claimWindowsDirectory = Effect.fn("ownerOnlyDirectory.claimWindowsD
 
 /**
  * Closes an existing directory to every other account. Windows ignores mode bits, so there it
- * becomes this user's own, with a protected ACL that lets only them in and that everything inside
- * inherits: what Mesh Core requires of the directories it is given. A failure there is logged, not
- * raised: the default home is already private to the user, and a volume may have no ACLs at all.
+ * becomes this user's own, with a protected ACL for them that everything inside inherits: what Mesh
+ * Core requires. Only the system and administrators, who can open any file, may stay on it. A failure
+ * is logged, not raised: the default home is already private, and a volume may have no ACLs.
  */
 export const makeOwnerOnly = Effect.fn("ownerOnlyDirectory.makeOwnerOnly")(function* (
   directory: string,

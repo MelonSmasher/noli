@@ -359,10 +359,11 @@ const smoke = Effect.fn("smokeWindowsDocker")(function* () {
         "--detach",
         "--name",
         container,
-        // A console with nobody at it keeps the smallest Windows image up; it has no `sleep`.
+        image,
+        // The smallest Windows image has no `sleep`, and a Windows engine logs nothing from a tty.
         ...(windowsContainers
-          ? ["--tty", image, "cmd", "/k", "echo noli-started"]
-          : [image, ...shell("echo noli-started; sleep 600")]),
+          ? ["cmd", "/c", "echo noli-started & ping -n 600 127.0.0.1 >nul"]
+          : shell("echo noli-started; sleep 600")),
       ]),
       passes(),
     ),
@@ -515,11 +516,15 @@ const smoke = Effect.fn("smokeWindowsDocker")(function* () {
     );
     yield* check("no key at all doesn't", Effect.map(knock(port, {}), isKeptOut));
     yield* check(
-      "only this user can read the thread's key",
+      "no other account can read the thread's key",
       Effect.map(
         execute("icacls.exe", [NodePath.join(givenA.DOCKER_CERT_PATH!, "key.pem")]),
         ({ code, out }) => {
-          const allowed = out.split(/\r?\n/).filter((line) => /:\(.*\)\s*$/.test(line));
+          // The system and administrators keep theirs: they can open any file on the machine.
+          const allowed = out
+            .split(/\r?\n/)
+            .filter((line) => /:\(.*\)\s*$/.test(line))
+            .filter((line) => !/(?:NT AUTHORITY\\SYSTEM|BUILTIN\\Administrators):/.test(line));
           return code === 0 && allowed.length === 1 ? null : out;
         },
       ),
