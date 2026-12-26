@@ -30,7 +30,7 @@
     {
       "bundles": ["desktop", "mobile", "web"],
       "license": "MIT",
-      "name": "Built-in color themes (Evergruv, Ayu, Catppuccin, Dracula, GitHub Theme, Gruvbox, Night Owl, Nord, One Dark Pro, Rosé Pine, Tokyo Night)",
+      "name": "Built-in color themes (Evergruv, Ayu, Catppuccin, Dracula, GitHub Theme, Gruvbox, Night Owl, Nord, One Dark Pro, Rosé Pine, Solarized, Tokyo Night)",
       "sourceUrl": "https://github.com/MelonSmasher/noli/blob/main/NOTICE",
       "generatedNotices": [
         {
@@ -50,6 +50,8 @@
             "Copyright (c) 2015 Mahmoud Ali",
             "Copyright (c) 2013-2022 Binaryify",
             "Copyright (c) 2021 Rosé Pine",
+            "Copyright (c) 2015 - present Microsoft Corporation",
+            "Copyright (c) 2011 Ethan Schoonover",
             "Copyright (c) 2018-present Enkia"
           ]
         }

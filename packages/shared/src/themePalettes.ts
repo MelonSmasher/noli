@@ -8,6 +8,7 @@ import { NIGHT_OWL_THEME } from "./themes/night-owl.ts";
 import { NORD_THEME } from "./themes/nord.ts";
 import { ONE_DARK_PRO_THEME } from "./themes/one-dark-pro.ts";
 import { ROSE_PINE_THEME } from "./themes/rose-pine.ts";
+import { SOLARIZED_THEME } from "./themes/solarized.ts";
 import { TOKYO_NIGHT_THEME } from "./themes/tokyo-night.ts";
 
 export { EVERGRUV_THEME };
@@ -23,6 +24,7 @@ export const BUILT_IN_THEME_IDS = [
   "nord",
   "one-dark-pro",
   "rose-pine",
+  "solarized",
   "tokyo-night",
 ] as const;
 
@@ -289,6 +291,7 @@ export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
   NORD_THEME,
   ONE_DARK_PRO_THEME,
   ROSE_PINE_THEME,
+  SOLARIZED_THEME,
   TOKYO_NIGHT_THEME,
 ];
 
