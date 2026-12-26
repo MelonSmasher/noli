@@ -20770,6 +20770,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Le serveur de cette machine n’a pas répondu.",
   "dc957650006e4fb5": "Cette machine n’autorise que le chat depuis cet appareil.",
+  "59292c1d8f9c0167": "Noli sur cette machine ne propose pas SSH. Mettez-le à jour là-bas, puis réessayez.",
   "87805b94b3ca1e07": "Pour atteindre les machines appairées, les éditeurs et terminaux ont besoin des alias SSH de Noli. Ajouter quelques lignes pour eux en haut de ~/.ssh/config ?",
   "b5bd0978ce1bd2b0": "Noli n’a pas modifié ~/.ssh/config, il ne peut donc pas atteindre cette machine.",
   "4033f03ee632a7e4": "Impossible d’ouvrir l’éditeur",
@@ -21709,6 +21710,15 @@
   "2dc9127b09b91f7e": "Les couches d’image partagées comptent une fois : supprimer les images d’un propriétaire peut libérer moins.",
   "2b0e5560510f15fa": "Aucun conteneur d’agent en cours",
   "7d41a3e7b66f50a5": "Détails du moteur",
+  "834b8a117c889858": [
+    "Noli regarde ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", le contexte Docker actuel et les canaux nommés que créent Docker et Docker Desktop. Démarrez-en un ou choisissez un canal dans les réglages."
+  ],
   "eaa661b97cb9dfc9": [
     "Noli regarde ",
     {
@@ -22136,6 +22146,7 @@
   "085870450777c5a7": "Le Noli de cette machine ne fournit pas Docker. Mettez-le à jour pour choisir un moteur.",
   "4975f2af8e266875": [["engine"], ", connecté"],
   "515e51144f464bb3": "Ne répond pas",
+  "580829b90f1eec6f": "Aucun moteur Docker trouvé. Noli regarde DOCKER_HOST, le contexte Docker actuel et les canaux nommés que créent Docker et Docker Desktop.",
   "812542fcc7dbff3c": "Aucun moteur Docker trouvé. Noli regarde DOCKER_HOST, le contexte Docker actuel et les sockets que créent Docker, Docker rootless, Docker Desktop, Colima et OrbStack.",
   "9574bf8e7bfba116": "Moteur",
   "806ad2f6014e0aac": "Un par machine, pour tous ses projets. Ce qui y tourne apparaît dans l’onglet Docker d’un fil.",

@@ -19359,6 +19359,7 @@
   "b0e84e35de44a0c3": "终端",
   "2201a72f47dabeb4": "本机的服务器没有响应。",
   "dc957650006e4fb5": "此机器仅允许此设备进行聊天。",
+  "59292c1d8f9c0167": "那台机器上的 Noli 不提供 SSH。请在那台机器上更新后重试。",
   "87805b94b3ca1e07": "编辑器和终端需要 Noli 的 SSH 别名才能访问已配对的机器。要在 ~/.ssh/config 顶部为它们添加几行吗？",
   "b5bd0978ce1bd2b0": "Noli 没有修改 ~/.ssh/config，因此无法访问那台机器。",
   "4033f03ee632a7e4": "无法打开编辑器",
@@ -20224,6 +20225,15 @@
   "2dc9127b09b91f7e": "共享的镜像层只计一次，因此删除某个所有者的镜像可能释放得更少。",
   "2b0e5560510f15fa": "没有正在运行的智能体容器",
   "7d41a3e7b66f50a5": "引擎详情",
+  "834b8a117c889858": [
+    "Noli 会检查 ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    "、当前 Docker 上下文，以及 Docker 和 Docker Desktop 创建的命名管道。请启动其中之一，或在设置中选择管道。"
+  ],
   "eaa661b97cb9dfc9": [
     "Noli 会检查 ",
     {
@@ -20648,6 +20658,7 @@
   "085870450777c5a7": "此机器上的 Noli 未提供 Docker。请更新后再选择引擎。",
   "4975f2af8e266875": [["engine"], "，已连接"],
   "515e51144f464bb3": "无响应",
+  "580829b90f1eec6f": "未找到 Docker 引擎。Noli 会检查 DOCKER_HOST、当前 Docker 上下文，以及 Docker 和 Docker Desktop 创建的命名管道。",
   "812542fcc7dbff3c": "未找到 Docker 引擎。Noli 会检查 DOCKER_HOST、当前 Docker 上下文，以及 Docker、rootless Docker、Docker Desktop、Colima 和 OrbStack 创建的套接字。",
   "9574bf8e7bfba116": "引擎",
   "806ad2f6014e0aac": "每台机器一个，供其上的所有项目使用。运行中的内容显示在会话的 Docker 标签页中。",

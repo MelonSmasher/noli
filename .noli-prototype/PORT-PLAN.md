@@ -18,7 +18,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   7. A review for what the plan misses added section 17.
   8. The owner turned review gaps 1 to 6 into workstreams and decided voice: sections 5.4, 6.7 to 6.9, 8.4, 11.2 and 14.
   9. The owner cut the harness list to the three that can be qualified: Claude Code, Codex and Antigravity. Sections 5.4, 5.6, 6.1, 6.8 and 15 follow.
-  10. The owner cut the systems the same way: macOS on Apple silicon and Linux on x86-64. Sections 5.2, 5.3, 8, 9 and 15 follow.
+  10. The systems were cut to two, macOS on Apple silicon and Linux on x86-64. **This misread the owner and is reversed (2026-12-26):** the limit is for QA builds only. Section 9 has the rule; sections 5.2, 5.3, 8 and 15 were written under the mistake.
   11. The owner said Mesh Core changes are made as needed, without asking: section 5.2.
   12. The owner set how the work is run: fast, with tests written per change and run in bulk at promotion. Section 18 is new.
   13. The owner said build caches are kept between trains. Sections 18.1 and 18.2 are new.
@@ -41,7 +41,7 @@ Each is argued in the section named. Section 16 records what the owner has decid
 11. **Keep work moving.** When a provider runs out, the request continues on the next one with a quiet notice, not an error and a halt (section 6.3). Forge writes ask for no approval (section 7).
 12. **New code goes in new directories**, with thin seams in upstream files (section 14).
 13. **Mobile is built outside this repository**, on T3's mobile app (section 10).
-14. **Two systems: macOS on Apple silicon and Linux on x86-64.** They are the machines the owner has, so they are the ones that can be qualified. Nothing is released for Windows, Intel Macs or Linux on ARM (section 9).
+14. **A release ships for every system; a QA build for two.** Releases cover macOS and Linux on both architectures and Windows on both, desktop and headless, tested or not, with best-effort support (owner, 2026-12-26). QA builds stay on macOS on Apple silicon and Linux on x86-64, the machines the owner tests on (section 9).
 15. **Speed first.** Tests are written with each change and not run then. They run in bulk when a train of commits is promoted. Nothing between promotions stops forward progress (section 18).
 
 ## 2. The structural difference
@@ -171,7 +171,7 @@ The fork pins the helper by release URL and manifest digest (`mesh/mesh-core.loc
 
 `apps/server/src/auth/ServerSecretStore.ts` writes files with mode 0600 in a 0700 directory. `apps/server/src/provider/ProviderCredentialStore.ts:12-16` already keeps managed Codex sign-ins there under `provider-auth-<sha256(driver, instanceId)>`. Use it as the vault for every account in this plan.
 
-Both shipped systems honour these file modes. Windows does not, and would need an owner-only access list or Credential Manager, as Noli uses (`noli:crates/noli-platform/src/credentials.rs`). That is part of bringing Windows back (section 9).
+macOS and Linux honour these file modes. Windows does not, so there the directory gets an access list that names only the user (section 9).
 
 ### 5.4 Managed tools (workstream MT)
 
@@ -740,7 +740,7 @@ Keep the contract and replace the Tauri parts.
 | Linux AppImage | Write the verified file beside the target, sync it, rename it over the target, sync the directory, relaunch with the AppImage variables removed                     | Low. Base T3 found that Electron leaks the AppImage runtime's descriptors into the relaunched process and worked around it (`base:apps/desktop/src/electron/ElectronUpdater.ts`, `CLOSE_INHERITED_FDS_THEN_EXEC`). Carry that over |
 | macOS          | Unpack the `.app.tar.gz` beside the bundle, check its code signature and team, swap the bundles, relaunch. Ask for an administrator when the bundle is not writable | High. Node has no atomic swap call. It needs a small native addon, or two renames guarded by the journal `[INFERENCE]`                                                                                                             |
 
-Linux first, then macOS. Windows is not shipped (section 9), so its installer step is not written.
+Linux first, then macOS. Windows ships too (section 9); its installer step is part of workstream P.
 
 **Why not `electron-updater`.** Base T3 used it with an unsigned `latest*.yml` feed, and on Linux nothing but that feed's checksum `[INFERENCE]`. It has no journal and no health check, and base T3 already had to reach into its private methods. If the macOS install proves too costly, the fallback is `electron-updater` for that one system, with Noli's manifest check run on the downloaded file first.
 
@@ -772,28 +772,31 @@ Section 5.4. Noli shows them in the same **Software updates** surface as the app
 
 - **Updater key.** A minisign key pair, separate from system code signing. The private key and its password live only in the `release-signing` environment, with an offline backup. Losing or rotating the key forces one manual upgrade. Planned: reuse Noli's existing key, since the releases stay in the same repository.
 - **macOS.** Noli signs with a Developer ID and does not notarise. An in-app update carries no quarantine flag, so it relies on the updater signature and the bundle's signature. Notarisation matters for the first install.
-- **Windows.** Not shipped (section 9).
+- **Windows.** Shipped unsigned until there is a certificate, so SmartScreen warns; the release notes say so (section 9).
 - **Call-outs.** `api.github.com` and `github.com` for the app, anonymously, on the schedule above, and the publishers of each managed tool. Add a setting that turns the checks off.
 
 ## 9. Systems (workstream P)
 
-**Decided by the owner.** Two systems are qualified and released: **macOS on Apple silicon** and **Linux on x86-64**. They are the machines the owner has. As with harnesses, what cannot be qualified is not shipped.
+**Decided by the owner (2026-12-26).** A tagged release ships for every system T3 ships for, and for every one Noli 0.1.2 did. The owner does not test them all: support is best effort, users report what breaks, and fixes go into follow-up releases. **Never drop a system from a release because nobody here can test it.**
 
-| System               | State                                    |
-| -------------------- | ---------------------------------------- |
-| Linux x86-64         | Shipped. The prototype already runs here |
-| macOS arm64          | Shipped. The work is below               |
-| macOS x86-64 (Intel) | Not built, not released                  |
-| Linux arm64          | Not built, not released                  |
-| Windows              | Not built, not released                  |
+QA builds are separate and stay on two systems, because those are the machines the owner runs them on. An earlier version of this section applied that limit to releases; that was a misreading.
 
-Upstream T3 builds all of these (`PLATFORM_CONFIG` at `scripts/build-desktop-artifact.ts:152`), and Noli's own pipeline qualifies five targets on hosted CI runners. A hosted runner can build and smoke-test a system, but it cannot sign in to a subscription or stand in for a machine the owner uses. So the rule is the owner's machines.
+| System        | QA build           | Release                                                              |
+| ------------- | ------------------ | -------------------------------------------------------------------- |
+| macOS arm64   | app                | app, headless                                                        |
+| macOS x64     | none               | app, headless                                                        |
+| Linux x64     | AppImage, headless | AppImage, Flatpak, desktop `.deb`, headless archive, headless `.deb` |
+| Linux arm64   | none               | AppImage, Flatpak, desktop `.deb`, headless archive, headless `.deb` |
+| Windows x64   | none               | installer, headless                                                  |
+| Windows arm64 | none               | installer, headless; the Mesh helper is the x64 one, emulated        |
 
-**Shipping the Mesh helper, both systems.**
+A system no one here owns is built, started and updated on a hosted runner before it is published. That is the bar for release, not a sign-in to a real subscription.
+
+**Shipping the Mesh helper.**
 
 - The packaged server runs from inside the app's archive (`apps/desktop/src/app/DesktopEnvironment.ts:162-166`). A helper beside the server bundle would sit in that archive and could not be executed `[INFERENCE]`. Ship it as an extra resource, as the resource monitor is: `DESKTOP_EXTRA_RESOURCES` (`:1031`), `stageResourceMonitor` (`:2025`), `LINUX_REQUIRED_RESOURCE_EXECUTABLES` (`:1059`), the payload validators (`:3221`, `:3301`), and the runtime lookup in `apps/desktop/src/backend/DesktopBackendConfiguration.ts:166-191`.
 - Pass the path to the server as `resourceMonitorPath` is passed (`apps/server/src/config.ts:99`). `apps/server/src/mesh/MeshHelper.ts:38-52` looks in `NOLI_MESH_BINARY`, beside the bundle, then `mesh/staged/`.
-- `mesh/stage-helper.ts:330` already stages by target. The lock holds five targets; the fork stages `darwin-arm64` and `linux-amd64`.
+- `mesh/stage-helper.ts:330` already stages by target. A build stages the target it ships. Windows on ARM runs the x86-64 helper through Windows' emulation until the lock pins a Mesh Core release with `windows-arm64` (0.2.1).
 
 **macOS on Apple silicon.**
 
@@ -806,9 +809,9 @@ Upstream T3 builds all of these (`PLATFORM_CONFIG` at `scripts/build-desktop-art
 | Keychain       | Electron's `safeStorage` works here. The prototype's keyring gap is Linux only: `DesktopConnectionCatalogStore.set` fails without one. Add a file fallback or a clear message |
 | Updater        | The bundle swap of section 8.2 is the hardest single piece on this system                                                                                                     |
 
-**CI.** Restore the base workflows with two jobs: macOS arm64 and Linux amd64. On each, run the prototype's checks against the packaged app: `.noli-prototype/checks/mesh-api.mjs` pair, route, revoke and helper-stop.
+**CI.** Everyday checks and promotions run on two systems, macOS arm64 and Linux amd64; the release workflow builds and checks the rest. On each, run the prototype's checks against the packaged app: `.noli-prototype/checks/mesh-api.mjs` pair, route, revoke and helper-stop.
 
-**Bringing a system back** means, for Windows: named pipes in `MeshPaths.ts`, `MeshControl.ts` and `MeshIngress.ts` under the contract in `noli:crates/noli-platform/src/ipc.rs`; the secret store of section 5.3; the installer step of the updater; and a refusal to run elevated. For an Intel Mac or Linux on ARM it is a build target, a helper target and a qualification run. None of it is planned.
+**What Windows needed**, now that releases include it: named pipes in `MeshPaths.ts`, `MeshControl.ts` and `MeshIngress.ts` under Mesh Core's Windows contract; folders only the user can open, for the secret store of section 5.3 and the helper's state; tool links that need no symlink rights; and a plain message when Noli runs elevated, which the helper refuses. The background service is upstream's scheduled task. Still open: updates install from the release page, not in the app, and the headless server has no `noli update`.
 
 ## 10. Mobile (outside this repository)
 
@@ -1008,7 +1011,7 @@ Each is small, and each can change a design above.
 | Antigravity sign-in                | Kept in this repository and adopted by the fork's driver (section 5.6)                                                                                                                                                             |
 | Review gaps 1 to 6                 | Each is a workstream: JD, HL, VC, CS, DL and UA                                                                                                                                                                                    |
 | Voice                              | Local speech-to-text as in Noli, on T3's engine. T3's cloud engines stay as an option                                                                                                                                              |
-| Systems                            | macOS on Apple silicon and Linux on x86-64. Nothing is released for Windows, Intel Macs or Linux on ARM                                                                                                                            |
+| Systems                            | Releases: macOS, Linux and Windows on both architectures, best effort. QA builds: macOS on Apple silicon and Linux on x86-64 (section 9)                                                                                           |
 | How the work is run                | Fast and forward. Tests are written with each change and run in bulk at promotion, not per change                                                                                                                                  |
 | Build caches                       | Kept from one train to the next (section 18.1)                                                                                                                                                                                     |
 | OpenCode default model             | The endpoint's first listed model; no default-model field and no last-used memory (2026-12-13)                                                                                                                                     |
@@ -1115,7 +1118,7 @@ A review of this plan against both codebases, made after the decisions above.
 | Mesh helper                      | `mesh/staged/`                                                                                                                                                                                                                   | `mesh/mesh-core.lock.json` |
 | Native resource monitor          | Its Rust `target/`                                                                                                                                                                                                               | Its `Cargo.lock`           |
 
-**Run promotions on the owner's two machines.** They are the two shipped systems (section 9). On a machine that is not wiped, every cache above is a directory that is simply still there for the next train. It also means a promotion qualifies on the real machines. Use them as self-hosted runners, or run the promotion as one local script. Only promotion branches of this repository may run there, never a pull request from a fork. The release-signing job stays on a hosted runner, because it needs the protected signing environment (section 8.5).
+**Run promotions on the owner's two machines.** They are the systems QA builds cover (section 9). On a machine that is not wiped, every cache above is a directory that is simply still there for the next train. It also means a promotion qualifies on the real machines. Use them as self-hosted runners, or run the promotion as one local script. Only promotion branches of this repository may run there, never a pull request from a fork. The release-signing job stays on a hosted runner, because it needs the protected signing environment (section 8.5).
 
 **If a hosted runner is used anyway**, two rules keep the caches alive:
 

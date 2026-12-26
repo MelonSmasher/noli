@@ -89,6 +89,8 @@ export function opencodeLaunchConfig(input: {
     XDG_DATA_HOME: home.data,
     XDG_STATE_HOME: home.state,
     XDG_CACHE_HOME: home.cache,
+    // Windows programs take their home from this instead of `HOME`.
+    ...(env.USERPROFILE === undefined ? {} : { USERPROFILE: home.home }),
   });
   return { env, configContent: JSON.stringify(config) };
 }

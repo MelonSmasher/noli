@@ -4,21 +4,25 @@
  * one small script per client that runs whatever release `current` names when it starts. An update
  * or rollback only moves `current`; the scripts never change.
  */
+import * as HostProcess from "@noli/shared/HostProcess";
+import { resolveSelfInvocation, selfInvocationArgs } from "@noli/shared/nodeRuntime";
 import type { ManagedCliTool } from "@noli/source-control-core/server/ManagedCli";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 
-import { CLIENT_SWITCHES } from "../forge/ForgeProfiles.ts";
+import { managedClientSwitches } from "../forge/clientSwitches.ts";
+import { FORGE_CLIENT_COMMAND, forgeClientNotInstalled } from "./forgeClient.ts";
 
-/** Each client's executable inside its release's `files/`, as a `sh` glob. */
+/**
+ * Each client's executable inside its release's `files/`, as a `sh` glob. Neither is versioned on
+ * Windows, where both are `bin/<tool>.exe`.
+ */
 export const FORGE_SHIM_EXECUTABLES: Record<ManagedCliTool, string> = {
   gh: "gh_*/bin/gh",
   glab: "bin/glab",
 };
-
-const LABELS: Record<ManagedCliTool, string> = { gh: "GitHub CLI", glab: "GitLab CLI" };
 
 export const forgeShimDirectory = (path: Path.Path, stateDir: string) =>
   path.join(stateDir, "forge-bin");
@@ -98,40 +102,83 @@ export const forgeShimScript = (
       '_BLOCKED:-Host access is blocked. Check Settings.}" >&2; exit 1;; esac',
     ...machineHostGuard(tool),
     `export DBUS_SESSION_BUS_ADDRESS=${shellQuote(`unix:path=${directory}/dead-bus`)}`,
-    ...Object.entries({
-      ...CLIENT_SWITCHES[tool],
-      ...(tool === "glab" ? { GLAB_USE_KEYRING: "false" } : {}),
-    }).map(([name, value]) => `export ${name}=${shellQuote(value)}`),
+    ...Object.entries(managedClientSwitches(tool)).map(
+      ([name, value]) => `export ${name}=${shellQuote(value)}`,
+    ),
     `for exe in ${shellQuote(`${currentDirectory}/`)}${FORGE_SHIM_EXECUTABLES[tool]}; do`,
     '  if [ -x "$exe" ]; then exec "$exe" "$@"; fi',
     "done",
-    `echo ${shellQuote(`${tool}: the managed ${LABELS[tool]} is not installed. Install it in Settings → About → Tools.`)} >&2`,
+    `echo ${shellQuote(forgeClientNotInstalled(tool))} >&2`,
     "exit 127",
     "",
   ].join("\n");
 
+/** On Windows each client's shims have a folder of their own, so a session can take one alone. */
+export const windowsForgeShimDirectory = (
+  path: Path.Path,
+  directory: string,
+  tool: ManagedCliTool,
+) => path.join(directory, tool);
+
 /**
- * Writes both scripts into `directory`, each only when its content differs, and returns the
- * directory. The clients run only on Linux and macOS, where `/bin/sh` runs the script.
+ * The two files that start `command` on Windows. Git's `sh`, which Claude Code's shell is, finds no
+ * `.cmd` by its bare name, so it gets a script. cmd.exe re-parses its arguments and ends them at a
+ * line break, which is why a session with a bound account runs the client itself (`ForgeAgentReach`).
  */
+export const windowsForgeShims = (command: ReadonlyArray<string>) => {
+  // cmd.exe expands `%` even inside quotes; a Windows path holds no `"`.
+  const words = command.map((word) => `"${word.replaceAll("%", "%%")}"`).join(" ");
+  const ascii = /^[\x20-\x7e]*$/u.test(words);
+  return {
+    cmd: [
+      "@echo off",
+      "setlocal EnableExtensions DisableDelayedExpansion",
+      ...(ascii ? [] : ["chcp 65001 >nul"]),
+      'set "ELECTRON_RUN_AS_NODE=1"',
+      `${words} %*`,
+      "exit /b %ERRORLEVEL%",
+      "",
+    ].join("\r\n"),
+    sh: `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${command.map(shellQuote).join(" ")} "$@"\n`,
+  };
+};
+
+const writeShim = Effect.fnUntraced(function* (file: string, script: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const existing = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => null));
+  if (existing === script) return;
+  const temporary = `${file}.${(yield* Random.nextInt).toString(36)}.tmp`;
+  yield* Effect.gen(function* () {
+    yield* fs.writeFileString(temporary, script, { flag: "wx", mode: 0o755 });
+    yield* fs.chmod(temporary, 0o755);
+    yield* fs.rename(temporary, file);
+  }).pipe(Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)));
+});
+
+/** Writes each client's shims below `directory`, each only when its content differs. */
 export const ensureForgeShims = Effect.fn("ForgeShims.ensure")(function* (
   directory: string,
   currentDirectory: (tool: ManagedCliTool) => string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const windows = yield* HostProcess.isWindows;
   yield* fs.makeDirectory(directory, { recursive: true, mode: 0o755 });
   for (const tool of ["gh", "glab"] as const) {
-    const file = path.join(directory, tool);
-    const script = forgeShimScript(tool, currentDirectory(tool), directory);
-    const existing = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => null));
-    if (existing === script) continue;
-    const temporary = `${file}.${(yield* Random.nextInt).toString(36)}.tmp`;
-    yield* Effect.gen(function* () {
-      yield* fs.writeFileString(temporary, script, { flag: "wx", mode: 0o755 });
-      yield* fs.chmod(temporary, 0o755);
-      yield* fs.rename(temporary, file);
-    }).pipe(Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)));
+    if (!windows) {
+      const script = forgeShimScript(tool, currentDirectory(tool), directory);
+      yield* writeShim(path.join(directory, tool), script);
+      continue;
+    }
+    const invocation = yield* resolveSelfInvocation();
+    const shims = windowsForgeShims([
+      invocation.command,
+      ...selfInvocationArgs(invocation, [FORGE_CLIENT_COMMAND, tool, currentDirectory(tool)]),
+    ]);
+    const folder = windowsForgeShimDirectory(path, directory, tool);
+    yield* fs.makeDirectory(folder, { recursive: true, mode: 0o755 });
+    yield* writeShim(path.join(folder, `${tool}.cmd`), shims.cmd);
+    yield* writeShim(path.join(folder, tool), shims.sh);
   }
   return directory;
 });

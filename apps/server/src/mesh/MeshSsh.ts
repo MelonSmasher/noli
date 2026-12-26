@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import { MeshError, type MeshSshConfigState, type MeshSshStatus } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { resolveSelfInvocation, selfInvocationArgs } from "@noli/shared/nodeRuntime";
+import { windowsSystem32Path } from "@noli/shared/windowsSystem";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,6 +15,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Semaphore from "effect/Semaphore";
 import { lock as lockFile } from "proper-lockfile";
 
+import { makeOwnerOnly, WindowsTool } from "../ownerOnlyDirectory.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 import { sshProxyArgs } from "./sshProxy.ts";
@@ -31,6 +33,10 @@ const ED25519_BLOB_PREFIX = Buffer.from("\0\0\0\x0bssh-ed25519\0\0\0\x20", "lati
 const CONTROL_CHARACTER = /[\0-\x1f\x7f]/;
 // ssh_config expands these in file paths; a path holding one is refused, not escaped.
 const CONFIG_PATH_UNSAFE = /[%$~*?[\]{}"\\]/;
+// Every file Noli names in a Windows SSH configuration starts at `~`, so only the ProxyCommand holds
+// a local path. cmd.exe, which runs the desktop's launcher, expands `%` even inside quotes.
+const WINDOWS_COMMAND_UNSAFE = /[%"]/;
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 // Another process (`noli mesh ssh-config`, a second home's server) may hold the lock for a write.
 const LOCK_OPTIONS = {
   realpath: false,
@@ -78,6 +84,12 @@ const proxyArgument = (value: string) =>
   `'${value.replaceAll("%", "%%").replaceAll("'", `'\\''`)}'`;
 
 /**
+ * Windows' OpenSSH starts a ProxyCommand itself, with no shell: a program and its arguments, in
+ * double quotes. Git for Windows' own `ssh` hands the same line to its `sh`, which reads it alike.
+ */
+const windowsCommand = (words: ReadonlyArray<string>) => words.map((word) => `"${word}"`).join(" ");
+
+/**
  * One alias. Every way to authenticate other than the helper's pinned pairing is off, and every
  * option a user's `Host *` could set to break a remote editor is set first here.
  */
@@ -86,9 +98,13 @@ const renderHost = (input: {
   readonly instanceId: string;
   readonly proxyCommand: string;
   readonly knownHostsFile: string;
+  readonly windows: boolean;
 }) =>
   [
     `Host ${input.host}`,
+    // Windows 10 and Server 2022 ship OpenSSH 8.1, where an option it does not know (here
+    // KnownHostsCommand) is an error.
+    ...(input.windows ? ["    IgnoreUnknown *"] : []),
     `    HostName noli-${input.instanceId}`,
     "    User noli",
     "    Port 22",
@@ -205,7 +221,8 @@ const make = Effect.gen(function* () {
   const home = yield* HostProcess.HomeDirectory;
   const userId = yield* HostProcess.UserId;
   const environment = yield* HostProcess.Environment;
-  const supported = (yield* HostProcess.Platform) !== "win32";
+  const windows = (yield* HostProcess.Platform) === "win32";
+  const windowsTool = yield* WindowsTool;
   const invocation = yield* resolveSelfInvocation();
   const semaphore = yield* Semaphore.make(1);
 
@@ -224,12 +241,22 @@ const make = Effect.gen(function* () {
     `    Include "${included}"`,
     "Host *",
   ];
-  const currentBlock = blockLines(path.join(managedRoot, "*", "hosts.conf"));
+  // How the configuration names a file of this home. On Windows from `~`, which every OpenSSH there
+  // reads alike: an older one takes `C:/…` in an Include for a path under `~/.ssh`.
+  const configPath = (...parts: ReadonlyArray<string>) =>
+    windows ? ["~/.ssh/noli", ...parts].join("/") : path.join(managedRoot, ...parts);
+  const currentBlock = blockLines(configPath("*", "hosts.conf"));
   const includeBlock = [...currentBlock, ""].join("\n");
-  const includeBytes = Buffer.from(includeBlock, "utf8");
+  // Windows editors save a file with one kind of line ending, so the block may come back as CRLF.
+  const lineEndings = windows ? ["\n", "\r\n"] : ["\n"];
+  const includeBytes = lineEndings.map((ending) =>
+    Buffer.from([...currentBlock, ""].join(ending), "utf8"),
+  );
   // The only blocks Noli ever wrote, today's and an earlier build's. In latin1, one character per byte.
-  const writtenBlocks = [currentBlock, blockLines(path.join(managedRoot, "config"))].map((block) =>
-    block.map((line) => Buffer.from(line, "utf8").toString("latin1")),
+  const writtenBlocks = lineEndings.flatMap((ending) =>
+    [currentBlock, blockLines(configPath("config"))].map((block) =>
+      block.map((line) => Buffer.from(`${line}${ending.slice(0, -1)}`, "utf8").toString("latin1")),
+    ),
   );
 
   /** The line where the first block exactly as Noli wrote it starts, or -1. */
@@ -273,13 +300,17 @@ const make = Effect.gen(function* () {
   const ownedByUser = (info: FileSystem.File.Info) =>
     userId === undefined || Option.getOrElse(info.uid, () => userId) === userId;
 
+  // Folders this process already closed to other Windows accounts, which takes three processes.
+  const closed = new Set<string>();
+
   /** A folder of the user's own; Noli's own folders are also kept owner-only. */
   const ensureDirectory = Effect.fnUntraced(function* (directory: string, managed: boolean) {
     // Another home or process may create it at the same moment.
-    yield* fs.makeDirectory(directory, { mode: 0o700 }).pipe(
+    const created = yield* fs.makeDirectory(directory, { mode: 0o700 }).pipe(
+      Effect.as(true),
       Effect.catchIf(
         (error) => error.reason._tag === "AlreadyExists",
-        () => Effect.void,
+        () => Effect.succeed(false),
       ),
     );
     const info = yield* fs.lstat(directory);
@@ -287,7 +318,18 @@ const make = Effect.gen(function* () {
       return yield* unsafe(`${directory} is not a folder, or is a link.`);
     }
     if (!ownedByUser(info)) return yield* unsafe(`${directory} belongs to another user.`);
-    if (managed) {
+    if (windows) {
+      // Mode bits say nothing here. `~/.ssh` has the profile's access, which lets no other account
+      // in, and OpenSSH itself refuses a configuration someone else could write.
+      if (managed && (created || !closed.has(directory))) {
+        yield* makeOwnerOnly(directory).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(WindowsTool, windowsTool),
+          Effect.provideService(FileSystem.FileSystem, fs),
+        );
+        closed.add(directory);
+      }
+    } else if (managed) {
       // Created under the user's umask.
       if ((info.mode & 0o777) !== 0o700) yield* fs.chmod(directory, 0o700);
     } else if ((info.mode & 0o022) !== 0) {
@@ -311,8 +353,9 @@ const make = Effect.gen(function* () {
     file: string,
     content: Uint8Array,
     mode: number,
+    stagedAs = file,
   ) {
-    const temporary = `${file}.${NodeCrypto.randomUUID()}.tmp`;
+    const temporary = `${stagedAs}.${NodeCrypto.randomUUID()}.tmp`;
     yield* Effect.gen(function* () {
       yield* fs.writeFile(temporary, content, { flag: "wx", mode });
       yield* fs.chmod(temporary, mode);
@@ -344,7 +387,9 @@ const make = Effect.gen(function* () {
           ),
         );
     const linked = Option.exists(info, (value) => value.type === "SymbolicLink");
-    const state: ConfigState = bytes.subarray(0, includeBytes.length).equals(includeBytes)
+    const state: ConfigState = includeBytes.some((block) =>
+      bytes.subarray(0, block.length).equals(block),
+    )
       ? "current"
       : linked
         ? "linked"
@@ -378,10 +423,19 @@ const make = Effect.gen(function* () {
       if (mode === "require" || state === "linked") return yield* configRefusal(state);
     }
     const kept = yield* replaceableFile(userConfig);
+    // Windows OpenSSH skips a byte order mark at the start of the file, and only there.
+    const own =
+      windows && bytes.subarray(0, UTF8_BOM.length).equals(UTF8_BOM)
+        ? bytes.subarray(UTF8_BOM.length)
+        : bytes;
+    // The block ends its lines as the user's file does.
+    const block = includeBytes[own.includes("\r\n") ? includeBytes.length - 1 : 0]!;
     yield* replaceFile(
       userConfig,
-      Buffer.concat([includeBytes, withoutBlock(bytes)]),
+      Buffer.concat([block, withoutBlock(own)]),
       Option.getOrElse(kept, () => 0o600),
+      // A Windows file keeps the access it was created with, so it starts in the owner-only folder.
+      windows ? path.join(managedRoot, "config") : userConfig,
     );
   });
 
@@ -413,7 +467,14 @@ const make = Effect.gen(function* () {
           ...selfInvocationArgs(invocation, sshProxyArgs(paths.controlPath, instanceId)),
         ]
       : [stableLauncher, ...sshProxyArgs(paths.controlPath, instanceId)];
-  const proxyCommand = (instanceId: string) =>
+  const windowsProxyCommand = (instanceId: string) => {
+    const command = windowsCommand(proxyWords(instanceId));
+    // Only a script needs Node, which the desktop's Electron binary must be told to act as.
+    return stableLauncher !== undefined || invocation.entrypoint === undefined
+      ? command
+      : `${windowsCommand([windowsSystem32Path(environment, "cmd.exe")])} /d /s /c "set ELECTRON_RUN_AS_NODE=1&& ${command}"`;
+  };
+  const posixProxyCommand = (instanceId: string) =>
     stableLauncher === undefined
       ? // Desktop builds run the CLI with the Electron binary, which needs this to act as Node.
         [
@@ -422,10 +483,13 @@ const make = Effect.gen(function* () {
           ...proxyWords(instanceId).map(proxyArgument),
         ].join(" ")
       : proxyWords(instanceId).map(proxyArgument).join(" ");
+  const proxyCommand = windows ? windowsProxyCommand : posixProxyCommand;
   // ssh_config reads each line raw, and expands tokens in file paths: refused, never escaped.
   const unwritable =
     [...proxyWords("0".repeat(64)), homeDirectory].some((value) => CONTROL_CHARACTER.test(value)) ||
-    CONFIG_PATH_UNSAFE.test(managedRoot);
+    (windows
+      ? proxyWords("0".repeat(64)).some((word) => WINDOWS_COMMAND_UNSAFE.test(word))
+      : CONFIG_PATH_UNSAFE.test(managedRoot));
 
   /** One writer at a time across processes and homes: they share `~/.ssh/config`. */
   const locked = <A>(effect: Effect.Effect<A, MeshError | PlatformError.PlatformError>) =>
@@ -499,7 +563,8 @@ const make = Effect.gen(function* () {
             host: entry.host!,
             instanceId,
             proxyCommand: proxyCommand(instanceId),
-            knownHostsFile,
+            knownHostsFile: configPath(homeKey, "known_hosts"),
+            windows,
           }),
         ),
     ].join("\n");
@@ -517,25 +582,19 @@ const make = Effect.gen(function* () {
     return next;
   });
 
-  const unsupported = () =>
-    rejected("Mesh SSH aliases need OpenSSH on macOS or Linux; this machine runs Windows.");
-
   const pairedServers = control.status.pipe(
     Effect.map((status) => status.servers),
     Effect.mapError(MeshControl.toMeshError),
   );
 
   const status: MeshSsh["Service"]["status"] = Effect.gen(function* () {
-    if (!supported) {
-      return { supported, config: "absent" as const, includeLines: includeBlock, aliases: [] };
-    }
     const { state } = yield* readConfig;
     const pins = yield* readPins;
     // While the helper is down, what was written still stands.
     const servers = yield* Effect.option(pairedServers);
     const paired = Option.map(servers, (list) => new Set(list.map((server) => server.instance_id)));
     return {
-      supported,
+      supported: true,
       config: STATUS_CONFIG[state],
       includeLines: includeBlock,
       aliases: [...pins]
@@ -553,7 +612,7 @@ const make = Effect.gen(function* () {
     };
   }).pipe(
     Effect.orElseSucceed(() => ({
-      supported,
+      supported: true,
       config: "absent" as const,
       includeLines: includeBlock,
       aliases: [],
@@ -574,7 +633,7 @@ const make = Effect.gen(function* () {
     pins.set(instanceId, { host: pinned?.host, key: hostKey, enabled: true });
   });
 
-  /** A server that refuses this device SSH loses its alias; its pin stays, so a new key is still refused. */
+  /** A server that serves this device no SSH loses its alias; its pin stays, so a new key is still refused. */
   const disable = (pins: Pins, instanceId: string) => {
     const entry = pins.get(instanceId);
     if (entry !== undefined) pins.set(instanceId, { ...entry, enabled: false });
@@ -582,11 +641,12 @@ const make = Effect.gen(function* () {
   };
 
   const refusesSsh = (error: MeshControl.MeshControlError) =>
-    error._tag === "MeshHelperChatOnlyError" || error._tag === "MeshHelperDeniedError";
+    error._tag === "MeshHelperChatOnlyError" ||
+    error._tag === "MeshHelperDeniedError" ||
+    error._tag === "MeshHelperSshUnsupportedError";
 
   const aliasFor: MeshSsh["Service"]["aliasFor"] = Effect.fn("MeshSsh.aliasFor")(
     function* (instanceId) {
-      if (!supported) return yield* unsupported();
       const servers = yield* pairedServers;
       if (!servers.some((server) => server.instance_id === instanceId)) {
         return yield* rejected("This machine is not paired with that machine.");
@@ -619,7 +679,6 @@ const make = Effect.gen(function* () {
   );
 
   const refresh: MeshSsh["Service"]["refresh"] = Effect.gen(function* () {
-    if (!supported) return yield* unsupported();
     const servers = yield* pairedServers;
     const served = yield* Effect.forEach(
       servers,
@@ -655,7 +714,7 @@ const make = Effect.gen(function* () {
 
   const prune: MeshSsh["Service"]["prune"] = Effect.gen(function* () {
     // Nothing to remove when no alias was ever written.
-    if (!supported || !(yield* written)) return;
+    if (!(yield* written)) return;
     const servers = yield* pairedServers;
     yield* locked(Effect.flatMap(readPins, (pins) => write(servers, pins, "keep")));
   }).pipe(
@@ -664,7 +723,7 @@ const make = Effect.gen(function* () {
   );
 
   const rewrite: MeshSsh["Service"]["rewrite"] = Effect.gen(function* () {
-    if (!supported || !(yield* written)) return;
+    if (!(yield* written)) return;
     yield* locked(Effect.flatMap(readPins, (pins) => write(undefined, pins, "keep")));
   }).pipe(
     Effect.catch((cause) => Effect.logWarning("Could not rewrite the Mesh SSH aliases", { cause })),

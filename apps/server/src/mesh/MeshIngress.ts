@@ -1,7 +1,6 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the ingress is a node:net Unix socket handed to the node:http server.
-import * as NodeFS from "node:fs";
+// oxlint-disable effecttsgo/node-builtin-import -- ingress sockets are handed to the node:http server.
 import type * as NodeHttp from "node:http";
-import * as NodeNet from "node:net";
+import type * as NodeNet from "node:net";
 
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as Context from "effect/Context";
@@ -13,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { HttpServerRequest } from "effect/http";
 
+import { listenAtMeshEndpoint } from "./meshEndpoint.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 import * as MeshPresence from "./MeshPresence.ts";
 
@@ -99,15 +99,6 @@ const Preface = Schema.fromJsonString(
 );
 const decodePreface = Schema.decodeUnknownOption(Preface);
 
-export class MeshIngressBindError extends Schema.TaggedError<MeshIngressBindError>()(
-  "MeshIngressBindError",
-  { path: Schema.String, cause: Schema.Defect() },
-) {
-  override get message(): string {
-    return "Could not open the Noli Mesh ingress socket.";
-  }
-}
-
 export class MeshIngress extends Context.Service<
   MeshIngress,
   {
@@ -181,26 +172,7 @@ const make = Effect.gen(function* () {
     socket.once("error", () => socket.destroy());
   };
 
-  yield* Effect.acquireRelease(
-    Effect.callback<NodeNet.Server, MeshIngressBindError>((resume) => {
-      // A socket file left by an unclean exit would make the bind fail.
-      NodeFS.rmSync(paths.ingressPath, { force: true });
-      const listener = NodeNet.createServer(accept);
-      listener.once("error", (cause) =>
-        resume(Effect.fail(new MeshIngressBindError({ path: paths.ingressPath, cause }))),
-      );
-      listener.listen(paths.ingressPath, () => {
-        // The directory is already owner-only; this keeps the socket itself owner-only too.
-        NodeFS.chmodSync(paths.ingressPath, 0o600);
-        resume(Effect.succeed(listener));
-      });
-    }),
-    (listener) =>
-      Effect.sync(() => {
-        listener.close();
-        NodeFS.rmSync(paths.ingressPath, { force: true });
-      }),
-  );
+  yield* listenAtMeshEndpoint(paths.ingressPath, accept);
 
   return MeshIngress.of({
     peerOf: (request) =>

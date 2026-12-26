@@ -5,7 +5,10 @@ import * as NodeFSP from "node:fs/promises";
 export async function syncDir(path: string): Promise<void> {
   const handle = await NodeFSP.open(path, "r");
   try {
-    await handle.sync();
+    await handle.sync().catch((error: NodeJS.ErrnoException) => {
+      // Windows cannot flush a folder and answers EPERM; it journals the entries itself.
+      if (error.code !== "EPERM") throw error;
+    });
   } finally {
     await handle.close();
   }

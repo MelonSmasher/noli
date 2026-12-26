@@ -57,6 +57,14 @@ export const forgeGitCredentialConfig = (
     ] as const;
   });
 
+// Git for Windows runs helpers in its own `sh`, whose PATH holds `/c/…` entries.
+const shellPathEntry = (directory: string) => {
+  const drive = /^([a-z]):[\\/]/iu.exec(directory)?.[1];
+  return drive === undefined
+    ? directory
+    : `/${drive.toLowerCase()}${directory.slice(2).replaceAll("\\", "/")}`;
+};
+
 // Origin registers its own helper at login. Run it with only that profile's Git configuration.
 export function originGitCredentials(
   path: Path.Path,
@@ -72,7 +80,7 @@ export function originGitCredentials(
   const helper =
     '!f() { [ "$1" = get ] || return 0; unset GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; export ' +
     env +
-    (managedDirectory ? " PATH=" + shellQuote(managedDirectory) + ':"$PATH"' : "") +
+    (managedDirectory ? " PATH=" + shellQuote(shellPathEntry(managedDirectory)) + ':"$PATH"' : "") +
     " GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_CEILING_DIRECTORIES=" +
     shellQuote(path.dirname(home)) +
     '; cd "$HOME" || exit 1; git credential fill; }; f';

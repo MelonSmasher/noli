@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Streams release payloads through node:fs file handles.
 /**
  * Builds and verifies `noli-updater.json` for a release: a port of Noli's `noli-update-manifest`
- * CLI. `--targets` defaults to the targets the fork ships instead of all of them.
+ * CLI. `--targets` defaults to every install that updates itself; a QA build names its own.
  */
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -38,11 +38,16 @@ import {
   targetAssetVersion,
 } from "@noli/shared/updateManifest";
 
+/** Windows, the Flatpak and the .debs are missing on purpose: they update outside the app. */
 export const SHIPPED_TARGETS: ReadonlyArray<UpdateTarget> = [
   "linux-x86_64-appimage",
+  "linux-aarch64-appimage",
   "darwin-aarch64-app",
+  "darwin-x86_64-app",
   "linux-x86_64-server",
+  "linux-aarch64-server",
   "darwin-aarch64-server",
+  "darwin-x86_64-server",
 ];
 
 const BUILD =
@@ -212,12 +217,10 @@ async function build(
   }
   const urls = feedUrls(bases);
   const platforms: Record<string, UpdatePlatform> = {};
-  for (const target of UPDATE_TARGETS) {
+  // A release also holds packages that nothing updates to by itself, such as the Windows installer.
+  for (const target of UPDATE_TARGETS.filter((candidate) => enabled.includes(candidate))) {
     const name = targetAssetName(target, version);
-    if (!present.has(target)) {
-      if (enabled.includes(target)) throw new Error(`missing updater payload ${name}`);
-      continue;
-    }
+    if (!present.has(target)) throw new Error(`missing updater payload ${name}`);
     const signaturePath = NodePath.join(directory, `${name}.sig`);
     const wrapped = await readBounded(signaturePath, MAX_MANIFEST_BYTES);
     let signature: string;
@@ -229,9 +232,7 @@ async function build(
     }
     const path = NodePath.join(directory, name);
     const { size, sha256 } = await inspectPayload(path, target, key, signature, version, name);
-    if (enabled.includes(target)) {
-      platforms[target] = { url: urls.asset(tag, name), signature, name, size, sha256 };
-    }
+    platforms[target] = { url: urls.asset(tag, name), signature, name, size, sha256 };
   }
   return {
     version,

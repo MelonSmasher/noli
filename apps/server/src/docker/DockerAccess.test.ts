@@ -24,6 +24,18 @@ describe("inferDockerThread", () => {
     expect(inferDockerThread(["/work/trees/ab"], worktrees)).toBeUndefined();
     expect(inferDockerThread([], worktrees)).toBeUndefined();
   });
+  it("compares Windows folders whatever their spelling and case", () => {
+    const windows = [
+      { threadId: threadA, path: "C:\\work\\trees\\a" },
+      { threadId: threadB, path: "C:\\work\\trees\\ab" },
+    ];
+    const evidence = dockerContainerEvidence({
+      Labels: { "com.docker.compose.project.working_dir": "c:\\Work\\trees\\A\\infra" },
+      Mounts: [{ Type: "bind", Source: "/run/desktop/mnt/host/c/work/trees/a/data" }],
+    });
+    expect(evidence).toHaveLength(2);
+    expect(inferDockerThread(evidence, windows)).toBe(threadA);
+  });
   it("reads compose's working directory and bind sources as evidence", () => {
     const evidence = dockerContainerEvidence({
       Labels: { "com.docker.compose.project.working_dir": "/work/trees/a/infra" },
@@ -65,5 +77,15 @@ describe("dockerContainerUses", () => {
       networks: [{ id: "n1", name: "infra_default" }],
       containers: ["sidecar", "seed"],
     });
+  });
+
+  it("leaves out the network Windows containers come with, not a Linux one of its name", () => {
+    const networks = (Platform: string) =>
+      dockerContainerUses({
+        Platform,
+        NetworkSettings: { Networks: { nat: { NetworkID: "n0" } } },
+      }).networks;
+    expect(networks("windows")).toEqual([]);
+    expect(networks("linux")).toEqual([{ id: "n0", name: "nat" }]);
   });
 });

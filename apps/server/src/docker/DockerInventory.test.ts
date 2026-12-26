@@ -181,6 +181,7 @@ function makeFakeDaemon(events: Queue.Queue<DockerEngine.DockerEvent>) {
         },
         machine: { cpus: 8, memoryBytes: 16 * 1024 ** 3 },
         rootless: false,
+        windowsContainers: false,
         get,
         send: () => Effect.die("unused"),
         call: () => Effect.die("unused"),

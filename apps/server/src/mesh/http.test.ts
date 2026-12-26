@@ -505,6 +505,13 @@ describe("/api/mesh/editor and /api/mesh/terminal", () => {
       expect(
         (await handler(openRequest("terminal", { instanceId: GRANTED, path: "/srv/a\nb" }))).status,
       ).toBe(400);
+      // A paired Windows machine's paths; none it has holds a quote.
+      const onWindows = async (path: string) =>
+        (await handler(openRequest("editor", { instanceId: CONSENT_PENDING, path, editor: "zed" })))
+          .status;
+      expect(await onWindows(String.raw`C:\src\R&D`)).toBe(409);
+      expect(await onWindows(String.raw`C:\src" & calc & "`)).toBe(400);
+      expect(await onWindows("C:src")).toBe(400);
     }),
   );
 

@@ -36,7 +36,10 @@ export type DockerEngineProduct = typeof DockerEngineProduct.Type;
 export const DockerEndpointSource = Schema.Literals(["setting", "env", "context", "known"]);
 export type DockerEndpointSource = typeof DockerEndpointSource.Type;
 
-/** A local Unix socket. TCP and SSH endpoints are never used, so Docker is never a remote route. */
+/**
+ * A local Unix socket or, on Windows, a named pipe. TCP and SSH endpoints are never used, so
+ * Docker is never a remote route.
+ */
 export const DockerEndpoint = Schema.Struct({
   socketPath: Schema.String,
   source: DockerEndpointSource,

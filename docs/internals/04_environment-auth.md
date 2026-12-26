@@ -186,4 +186,34 @@ is root on the host, and an agent running as your user can open it directly.
 - **Volume files go through a helper that never starts.** It is created from Noli's own empty
   image with the volume as its only mount, read-only, and no network, so Docker resolves every
   path inside that container's filesystem, which holds nothing but the volume; a symlink raced in
-  by another container can reach no host file, other volume or image.
+  by another container can reach no host file, other volume or image. It is refused on engines
+  where that is unproven, every engine on Windows among them.
+
+### Docker on Windows
+
+The guard is the same proxy with the same rules. What differs is how it is reached, how it reaches
+the engine, and what a path means. Where Noli can't tell what a request leads to, it refuses it
+whatever the rules allow; `scripts/smoke-windows-docker.ts` checks all of it with `docker.exe`.
+
+- **A thread's endpoint is a loopback port with a key, not a named pipe**
+  ([`DockerThreadEndpoint`](../../apps/server/src/docker/DockerThreadEndpoint.ts)). Node makes only
+  byte-mode pipes, on which Docker's clients can't end their input and go on reading, so
+  `docker run -i` would hang; and it can't set a pipe's access list. The port speaks TLS and lets in
+  only the client certificate made for that thread and bind. Its key is in a folder only the user
+  can open; where that fails the thread gets an address nothing answers at, since with no
+  `DOCKER_HOST` its clients would find the engine's pipe. The certificates are signed by a
+  key that is thrown away, so no other certificate ever fits.
+- **Calls that take the connection over go through `docker system dial-stdio`**
+  ([`DockerDialStdio`](../../apps/server/src/docker/DockerDialStdio.ts)). An engine's pipe marks the
+  end of one side's output with an empty message. libuv passes that to Node as a read of nothing,
+  which Node drops, and ending a pipe's writing side in Node closes the whole pipe soon after. Don't
+  call `end()` on, or write an empty buffer to, a socket connected to an engine's pipe.
+- **A bind source is one kind of path or it is refused**
+  ([`DockerWindowsPaths`](../../apps/server/src/docker/DockerWindowsPaths.ts)): a folder on a drive.
+  Every named pipe is refused, because any may lead to the engine, and so is every path inside
+  Docker Desktop's virtual machine, whose links Noli can't follow. Docker is given the resolved
+  folder and not the spelling asked for: a drive letter can be remapped for one user alone, and the
+  Windows daemon lower-cases a bind before it opens it, which in a case-sensitive folder is another
+  folder.
+- **Windows containers publish a port to every address or not at all**, so a port with no address is
+  a question for the rules there, where elsewhere the proxy binds it to loopback.

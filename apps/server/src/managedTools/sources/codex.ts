@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 
 import { makeOffer } from "../offer.ts";
 import {
+  executableName,
   latestGithubVersion,
   type ManagedToolSource,
   ManagedToolSourceError,
@@ -24,7 +25,11 @@ const MAX_BYTES = 1024 * 1024 * 1024;
 
 const TARGETS: Record<ManagedToolTarget, string> = {
   "linux-x64": "x86_64-unknown-linux-musl",
+  "linux-arm64": "aarch64-unknown-linux-musl",
+  "darwin-x64": "x86_64-apple-darwin",
   "darwin-arm64": "aarch64-apple-darwin",
+  "win32-x64": "x86_64-pc-windows-msvc",
+  "win32-arm64": "aarch64-pc-windows-msvc",
 };
 
 export const codexSource: ManagedToolSource = {
@@ -39,6 +44,7 @@ export const codexSource: ManagedToolSource = {
     const version = yield* latestGithubVersion(TOOL, context, REPOSITORY, TAG_PREFIX);
     if (!context.compatibility.offerable(TOOL, version)) return null;
     const target = TARGETS[host];
+    const executable = executableName(host, "bin/codex");
     const asset = `codex-package-${target}.tar.gz`;
     const base = `${context.endpoints.githubWeb}/${REPOSITORY}/releases/download/${TAG_PREFIX}${version}`;
     const digest = yield* releaseChecksum(TOOL, context, `${base}/${CHECKSUMS}`, "github", asset);
@@ -57,11 +63,14 @@ export const codexSource: ManagedToolSource = {
         digest,
         maxBytes: MAX_BYTES,
         payload: { _tag: "Archive", format: "tar.gz", top: null },
-        executable: "bin/codex",
-        companions: ["bin/codex-code-mode-host", "codex-path/rg"],
+        executable,
+        companions: [
+          executableName(host, "bin/codex-code-mode-host"),
+          executableName(host, "codex-path/rg"),
+        ],
         manifest: {
           path: "codex-package.json",
-          fields: { layoutVersion: 1, version, target, entrypoint: "bin/codex" },
+          fields: { layoutVersion: 1, version, target, entrypoint: executable },
         },
         versionOutput: `codex-cli ${version}`,
       },

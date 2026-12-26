@@ -185,7 +185,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
     const effectiveConfig: ClaudeRuntimeSettings = {
       ...config,
       enabled,
-      binaryPath: currentExecutablePath(store, "claude-code"),
+      binaryPath: currentExecutablePath(store, "claude-code", yield* HostProcess.Platform),
       homePath: claudeManagedHome(path, stateDir),
     };
     const accountApiKey = yield* readAccountApiKey(CLAUDE_API_KEY_NAMESPACE, instanceId).pipe(

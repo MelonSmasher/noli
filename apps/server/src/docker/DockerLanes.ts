@@ -21,7 +21,6 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import { dockerEntryKey, type DockerEntry, type DockerInventoryView } from "./DockerInventory.ts";
-import { DOCKER_BUILT_IN_NETWORKS } from "./DockerPolicy.ts";
 
 /** What a snapshot holds besides its lanes (engine status, framing), allowed for in the budget. */
 const SNAPSHOT_OVERHEAD_BYTES = 2048;
@@ -255,11 +254,7 @@ function buildLane(
     group: laneGroupOf(group),
     ...(group.inferredThreadId === undefined ? {} : { inferredThreadId: group.inferredThreadId }),
     // Docker's built-in networks are listed as yours but can never be given to a thread.
-    counts: countDockerEntries(
-      group.entries.filter(
-        (entry) => !(entry.kind === "network" && DOCKER_BUILT_IN_NETWORKS.has(entry.name)),
-      ),
-    ),
+    counts: countDockerEntries(group.entries.filter((entry) => entry.builtIn !== true)),
     bytes: input.sized ? bytes : null,
     rows: rows.map((entry) => toDockerResource(entry, input.engineId, input.sizes)),
     moreRows: group.entries.length - ownRows,

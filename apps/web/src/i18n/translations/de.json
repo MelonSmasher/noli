@@ -20704,6 +20704,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Der Server dieses Rechners hat nicht geantwortet.",
   "dc957650006e4fb5": "Dieser Rechner erlaubt diesem Gerät nur den Chat.",
+  "59292c1d8f9c0167": "Noli auf diesem Rechner stellt kein SSH bereit. Aktualisiere es dort und versuche es dann erneut.",
   "87805b94b3ca1e07": "Um gekoppelte Rechner zu erreichen, brauchen Editoren und Terminals Nolis SSH-Aliasse. Ein paar Zeilen dafür oben in ~/.ssh/config einfügen?",
   "b5bd0978ce1bd2b0": "Noli hat ~/.ssh/config nicht geändert und kann diesen Rechner daher nicht erreichen.",
   "4033f03ee632a7e4": "Editor konnte nicht geöffnet werden",
@@ -21635,6 +21636,15 @@
   "2dc9127b09b91f7e": "Geteilte Image-Layer zählen einmal, daher kann das Entfernen der Images eines Besitzers weniger freigeben.",
   "2b0e5560510f15fa": "Keine Agenten-Container laufen",
   "7d41a3e7b66f50a5": "Engine-Details",
+  "834b8a117c889858": [
+    "Noli prüft ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", den aktuellen Docker-Kontext und die Named Pipes, die Docker und Docker Desktop anlegen. Starte eines davon oder wähle in den Einstellungen eine Pipe."
+  ],
   "eaa661b97cb9dfc9": [
     "Noli prüft ",
     {
@@ -22064,6 +22074,7 @@
   "085870450777c5a7": "Noli auf diesem Rechner stellt Docker nicht bereit. Aktualisiere es, um eine Engine zu wählen.",
   "4975f2af8e266875": [["engine"], ", verbunden"],
   "515e51144f464bb3": "Antwortet nicht",
+  "580829b90f1eec6f": "Keine Docker-Engine gefunden. Noli prüft DOCKER_HOST, den aktuellen Docker-Kontext und die Named Pipes, die Docker und Docker Desktop anlegen.",
   "812542fcc7dbff3c": "Keine Docker-Engine gefunden. Noli prüft DOCKER_HOST, den aktuellen Docker-Kontext und die Sockets, die Docker, rootless Docker, Docker Desktop, Colima und OrbStack anlegen.",
   "9574bf8e7bfba116": "Engine",
   "806ad2f6014e0aac": "Eine pro Rechner, für jedes Projekt darauf. Was darauf läuft, zeigt der Docker-Tab eines Threads.",

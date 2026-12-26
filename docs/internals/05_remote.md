@@ -223,6 +223,33 @@ those scopes ([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.t
   (`NOLI_CLI_PATH`) when there is one, and the server rewrites the aliases from the stored pins at
   start. SSH works only while this server runs anyway: the helper is its child.
 
+## The Mesh helper on Windows
+
+Mesh Core serves its local endpoints on named pipes there, and Noli follows its contract
+([`meshEndpoint`](../../apps/server/src/mesh/meshEndpoint.ts)). An endpoint keeps its socket path,
+but the file at that path holds a random key, and the pipe is named after the path and the key.
+
+- **Whoever listens writes the key.** The helper does for `mesh.sock`; Noli does for the ingress and
+  its `.context` sibling. A restart changes the key, so the file is read again for every connection.
+- **The path is hashed as it is spelled.** Two spellings of one folder name two different pipes.
+- **The helper checks the folders it is given.** A folder Node creates inherits its parent's access,
+  which the helper refuses, so [`makeOwnerOnly`](../../apps/server/src/ownerOnlyDirectory.ts) closes
+  it to other accounts first. The same call protects secrets, since Windows ignores mode bits.
+- **The helper refuses administrator rights.** An elevated process's files and pipes belong to
+  Administrators, not the user. Noli does not start it again, and Settings says why Mesh is off.
+- **SSH needs Mesh Core 0.2.1 on the Windows side.** Its helper serves SSH itself, so Windows'
+  OpenSSH Server is not involved. An older one answers `501`, which Noli reports as
+  `ssh_unsupported`: that machine needs an update, not a new pairing. Reaching other machines from
+  Windows works with either helper.
+- **Aliases are written for Windows' own OpenSSH.** It starts the ProxyCommand itself, with no shell,
+  so the line is double-quoted and runs the desktop's `noli.cmd` or `noli.exe` directly. Windows 10
+  and Server 2022 ship OpenSSH 8.1, where an unknown option is an error and an Include that starts
+  with a drive is a relative path: hence `IgnoreUnknown *` and paths from `~`. `~/.ssh/config` is
+  staged in Noli's owner-only folder, because a file keeps the access it was created with and
+  OpenSSH refuses one that others can write.
+- **A remote path says what the paired machine runs.** One that starts with a drive is a Windows
+  folder: editors get it as `/C:/…`, and its terminal is `cmd.exe`, not a login shell.
+
 ## Desktop previews tunnel loopback
 
 A desktop webview for a remote environment keeps `localhost` URLs and tunnels loopback connections

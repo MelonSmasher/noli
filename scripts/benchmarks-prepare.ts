@@ -8,6 +8,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 
 import {
   BENCHMARK_SOURCE_URL,
@@ -22,12 +23,29 @@ const DEFAULT_OUTPUT = NodePath.join(
   "../apps/server/src/routing/benchmarks/bundled",
 );
 
+const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
+
+/** The publisher's answer, asked again while the network or its server fails. */
+async function askPublisher(): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const delay = RETRY_DELAYS_MS[attempt];
+    const response = await fetch(BENCHMARK_SOURCE_URL, {
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+      headers: { accept: "application/json" },
+    }).catch((error: unknown) => {
+      if (delay === undefined) throw error;
+      return null;
+    });
+    const transient = response === null || response.status === 429 || response.status >= 500;
+    if (response !== null && (!transient || delay === undefined)) return response;
+    await response?.body?.cancel();
+    await NodeTimersPromises.setTimeout(delay);
+  }
+}
+
 async function fetchDocument(): Promise<Uint8Array> {
-  const response = await fetch(BENCHMARK_SOURCE_URL, {
-    redirect: "error",
-    signal: AbortSignal.timeout(30_000),
-    headers: { accept: "application/json" },
-  });
+  const response = await askPublisher();
   if (response.status !== 200 || response.body === null) {
     await response.body?.cancel();
     throw new Error(`the publisher answered ${response.status}`);

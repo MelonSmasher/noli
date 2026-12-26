@@ -77,6 +77,24 @@ describe("Docker stats", () => {
     ).toBeNull();
   });
 
+  it("reads Windows containers, whose engine counts in 100 ns and has no system time", () => {
+    const windows = (read: string, usage: number) =>
+      dockerStatsReading({
+        read,
+        num_procs: 8,
+        cpu_stats: { cpu_usage: { total_usage: usage } },
+        memory_stats: { commitbytes: 90 * 1024 * 1024, privateworkingset: 40 * 1024 * 1024 },
+        networks: { nat: { rx_bytes: 0, tx_bytes: 0 } },
+      })!;
+    // One core and a half busy for two seconds.
+    const value = dockerStatsValue(
+      windows("2026-12-19T16:56:36Z", 5e7),
+      windows("2026-12-19T16:56:38Z", 5e7 + 3e7),
+    );
+    expect(value?.cpuPercent).toBeCloseTo(150);
+    expect(value?.memoryBytes).toBe(40 * 1024 * 1024);
+  });
+
   it("keeps a subscriber's window within the wire budget at the stream cap, framing included", () => {
     const lanes = new Map(
       Array.from({ length: DOCKER_STATS_LANES_MAX }, (_, index) => [`thread:${index}`, index]),

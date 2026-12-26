@@ -186,9 +186,9 @@ class SocketReader {
     this.notify();
   };
 
-  readonly socket: NodeNet.Socket;
+  readonly socket: NodeStream.Duplex;
 
-  constructor(socket: NodeNet.Socket) {
+  constructor(socket: NodeStream.Duplex) {
     this.socket = socket;
     socket.on("data", this.onData);
     socket.on("end", this.onEnd);
@@ -335,8 +335,10 @@ async function readWholeBody(
 }
 
 /** Writes with backpressure; rejects once the socket is gone. */
-export function writeTo(socket: NodeNet.Socket, data: Buffer): Promise<void> {
+export function writeTo(socket: NodeStream.Duplex, data: Buffer): Promise<void> {
   if (socket.destroyed) return Promise.reject(protocolError("socket closed"));
+  // Nothing to say, and to an engine behind a Windows pipe an empty write ends the request.
+  if (data.length === 0) return Promise.resolve();
   if (socket.write(data)) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const done = () => {
@@ -358,7 +360,7 @@ export function writeTo(socket: NodeNet.Socket, data: Buffer): Promise<void> {
  * A socket as a duplex that first yields bytes already read from it: Node's HTTP/2 reads a
  * socket's handle directly, so bytes put back with `unshift` would be lost.
  */
-function socketDuplex(socket: NodeNet.Socket, leftover: Buffer): NodeStream.Duplex {
+function socketDuplex(socket: NodeStream.Duplex, leftover: Buffer): NodeStream.Duplex {
   const duplex = new NodeStream.Duplex({
     allowHalfOpen: true,
     read() {
@@ -436,6 +438,9 @@ export type ResponseMode =
       readonly relay: (client: NodeStream.Duplex, engine: NodeStream.Duplex) => Promise<void>;
     };
 
+/** Whether both connections may become raw bytes once Docker answers. */
+export const takesOver = (mode: ResponseMode) => mode.kind === "hijack" || mode.kind === "upgrade";
+
 export type RequestBody =
   | { readonly kind: "none" }
   | { readonly kind: "buffer"; readonly data: Buffer }
@@ -452,19 +457,30 @@ interface ForwardResult {
   readonly finished: boolean;
 }
 
+interface EngineSide {
+  readonly socket: NodeStream.Duplex;
+  readonly reader: SocketReader;
+}
+
 /** One client connection to a thread's socket and its own connection to the engine. */
 export class ProxyConnection {
   readonly client: SocketReader;
-  private upstream: { readonly socket: NodeNet.Socket; readonly reader: SocketReader } | null =
-    null;
+  private upstream: EngineSide | null = null;
 
   readonly clientSocket: NodeNet.Socket;
   private engineSocketPath: string;
   private held: Buffer | null = null;
+  /** Reaches the engine for a call that takes the connection over, where `node:net` can't. */
+  private readonly dialRaw: ((engineSocketPath: string) => NodeStream.Duplex) | null;
 
-  constructor(clientSocket: NodeNet.Socket, engineSocketPath: string) {
+  constructor(
+    clientSocket: NodeNet.Socket,
+    engineSocketPath: string,
+    dialRaw: ((engineSocketPath: string) => NodeStream.Duplex) | null = null,
+  ) {
     this.clientSocket = clientSocket;
     this.engineSocketPath = engineSocketPath;
+    this.dialRaw = dialRaw;
     clientSocket.on("error", () => clientSocket.destroy());
     this.client = new SocketReader(clientSocket);
   }
@@ -474,10 +490,14 @@ export class ProxyConnection {
     return raw === null ? null : parseRequestHead(raw);
   }
 
-  private async engine(): Promise<{
-    readonly socket: NodeNet.Socket;
-    readonly reader: SocketReader;
-  }> {
+  private async engine(mode: ResponseMode): Promise<EngineSide> {
+    if (this.dialRaw !== null && takesOver(mode)) {
+      this.closeEngine();
+      const socket = this.dialRaw(this.engineSocketPath);
+      socket.on("error", () => socket.destroy());
+      this.upstream = { socket, reader: new SocketReader(socket) };
+      return this.upstream;
+    }
     if (this.upstream !== null && !this.upstream.reader.atEnd && !this.upstream.socket.destroyed) {
       return this.upstream;
     }
@@ -515,7 +535,7 @@ export class ProxyConnection {
   }
 
   async forward(head: RequestHead, body: RequestBody, mode: ResponseMode): Promise<ForwardResult> {
-    const engine = await this.engine();
+    const engine = await this.engine(mode);
     const headers = [
       ...withoutHeaders(head.headers, ["content-length", "transfer-encoding"]),
       ...(body.kind === "buffer"
@@ -573,7 +593,7 @@ export class ProxyConnection {
 
   private async answer(
     request: RequestHead,
-    engine: { readonly socket: NodeNet.Socket; readonly reader: SocketReader },
+    engine: EngineSide,
     mode: ResponseMode,
     /** Stops treating the client's `end` as leaving: a raw pipe's client half-closes for stdin. */
     piping: () => void,
@@ -740,10 +760,7 @@ export class ProxyConnection {
    * Both ways as bytes, half-open: the CLI closes its sending side when stdin ends and still reads
    * the output, so each side's end only ends the other's writing.
    */
-  private pipeRaw(engine: {
-    readonly socket: NodeNet.Socket;
-    readonly reader: SocketReader;
-  }): Promise<void> {
+  private pipeRaw(engine: EngineSide): Promise<void> {
     const fromClient = this.client.release();
     const fromEngine = engine.reader.release();
     this.upstream = null;
@@ -758,7 +775,7 @@ export class ProxyConnection {
         if (open === 0) resolve();
       };
       // A side already destroyed (reset while the head was read) emits no further `close`.
-      const onClose = (socket: NodeNet.Socket, done: () => void) => {
+      const onClose = (socket: NodeStream.Duplex, done: () => void) => {
         if (socket.destroyed) queueMicrotask(done);
         else socket.once("close", done);
       };

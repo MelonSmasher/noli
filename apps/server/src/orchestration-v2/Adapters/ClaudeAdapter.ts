@@ -18896,7 +18896,7 @@ export const createClaudeAdapter = Effect.fn("ClaudeAdapterDriver.create")(
     const settings: ClaudeRuntimeSettings = {
       ...config,
       enabled,
-      binaryPath: currentExecutablePath(store, "claude-code"),
+      binaryPath: currentExecutablePath(store, "claude-code", yield* HostProcess.Platform),
       homePath: claudeManagedHome(path, serverConfig.stateDir),
     };
     const baseEnvironment = yield* mergeClaudeProcessEnvironment(settings, hostEnvironment, apiKey);

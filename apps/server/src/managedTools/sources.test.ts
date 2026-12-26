@@ -442,7 +442,40 @@ describe("tool compatibility", () => {
 
 // The installed fixtures are POSIX shell executables.
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool sources", () => {
-  it.live("each source resolves a plan for both shipped systems and refuses other hosts", () =>
+  it("offers each tool on the systems its publisher builds for", () => {
+    const everywhere = [
+      "darwin-arm64",
+      "darwin-x64",
+      "linux-arm64",
+      "linux-x64",
+      "win32-arm64",
+      "win32-x64",
+    ];
+    const missing: Partial<Record<string, ReadonlyArray<string>>> = {
+      cafe: ["win32-arm64", "win32-x64"],
+      origin: ["win32-arm64"],
+    };
+    for (const source of [
+      claudeCodeSource,
+      codexSource,
+      ghSource,
+      glabSource,
+      antigravitySource,
+      opencodeSource,
+      ...profileCliSources,
+    ]) {
+      const supported = (["darwin", "linux", "win32", "freebsd"] as const).flatMap((platform) =>
+        ["arm64", "x64", "ia32"]
+          .filter((arch) => source.supports({ platform, arch }))
+          .map((arch) => `${platform}-${arch}`),
+      );
+      expect(supported.toSorted()).toEqual(
+        everywhere.filter((system) => !missing[source.tool]?.includes(system)),
+      );
+    }
+  });
+
+  it.live("each source resolves a plan for its host and refuses one nobody builds for", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
       publishClaude(p, ["2.1.346", "2.1.353"]);
@@ -478,9 +511,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
           expect(release?.plan.offerId).toBe(release?.offer.id);
           expect(release?.plan.tool).toBe(source.tool);
         }
-        expect(source.supports({ platform: "win32", arch: "x64" })).toBe(false);
         expect(
-          yield* Effect.flip(source.check(p.context({ platform: "linux", arch: "arm64" }))),
+          yield* Effect.flip(source.check(p.context({ platform: "freebsd", arch: "x64" }))),
         ).toMatchObject({ reason: "unsupported_platform" });
       }
       const mac = yield* ghSource.check(p.context(MAC));

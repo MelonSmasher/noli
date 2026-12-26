@@ -23,6 +23,7 @@ import {
   checkPublicKey,
   compareVersions,
   createPayloadVerifier,
+  currentUpdateTarget,
   evaluateRelease,
   feedUrls,
   parseGithubRelease,
@@ -558,10 +559,23 @@ describe("package checks", () => {
     const gzip = new Uint8Array(64);
     gzip.set([0x1f, 0x8b]);
     checkPackage("darwin-aarch64-server", gzip);
+    checkPackage("linux-aarch64-server", gzip);
     expect(targetAssetName("darwin-aarch64-server", "2.0.0")).toBe(
       "noli-2.0.0-darwin-arm64.tar.gz",
     );
     expect(targetAssetVersion("linux-x86_64-server", "noli-2.0.0-linux-x64.tar.gz")).toBe("2.0.0");
+  });
+
+  it("names the headless payload of each system by its own CPU", () => {
+    const payload = (platform: string, arch: string) => {
+      const target = currentUpdateTarget(platform, arch, "server");
+      return target && targetAssetName(target, "2.0.0");
+    };
+    expect(payload("linux", "x64")).toBe("noli-2.0.0-linux-x64.tar.gz");
+    expect(payload("linux", "arm64")).toBe("noli-2.0.0-linux-arm64.tar.gz");
+    expect(payload("darwin", "x64")).toBe("noli-2.0.0-darwin-x64.tar.gz");
+    expect(payload("darwin", "arm64")).toBe("noli-2.0.0-darwin-arm64.tar.gz");
+    expect(payload("win32", "x64")).toBeNull();
   });
 
   it("pins the production key Noli's desktop app ships", () => {

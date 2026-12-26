@@ -193,6 +193,12 @@ export function resolveDesktopArtifactName(
     : `Noli_\${version}_${archName}.\${ext}`;
 }
 
+/** Debian names CPUs its own way: `Noli_${version}_arm64.deb`. */
+export function resolveDebArtifactName(arch: typeof BuildArch.Type | undefined): string {
+  const archName = arch === "x64" ? "amd64" : (arch ?? "${arch}");
+  return `Noli_\${version}_${archName}.\${ext}`;
+}
+
 /** The archive Noli's updater installs on macOS: `Noli_<version>_aarch64.app.tar.gz`. */
 export function macUpdaterArchiveName(version: string, arch: typeof BuildArch.Type): string {
   return `Noli_${version}_${MAC_ARTIFACT_ARCH[arch]}.app.tar.gz`;
@@ -2257,9 +2263,22 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   }
 });
 
+/** Every file under `root` as one text, each below its path. Loose files slow the NSIS installer. */
+export const joinTextFiles = Effect.fn("joinTextFiles")(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const sections: string[] = [];
+  for (const name of (yield* fs.readDirectory(root, { recursive: true })).toSorted()) {
+    const file = path.join(root, name);
+    if ((yield* fs.stat(file)).type !== "File") continue;
+    sections.push(`===== ${name.replaceAll("\\", "/")} =====\n\n${yield* fs.readFileString(file)}`);
+  }
+  return sections.join("\n\n");
+});
+
 /**
  * Copies the lock-verified Mesh helper, its licence and its notices into `mesh/`. The notices
- * keep one folder per lock target because a universal build joins two helpers.
+ * keep one folder per lock target, on Windows one file, because a universal build joins two helpers.
  */
 export const stageMeshHelperResource = Effect.fn("stageMeshHelperResource")(function* (input: {
   readonly stageResourcesDir: string;
@@ -2300,10 +2319,13 @@ export const stageMeshHelperResource = Effect.fn("stageMeshHelperResource")(func
       path.join(verifiedDirectory, "LICENSE"),
       path.join(destinationDirectory, "LICENSE"),
     );
-    yield* fs.copy(
-      path.join(verifiedDirectory, "notices"),
-      path.join(destinationDirectory, "notices", target),
-    );
+    const notices = path.join(verifiedDirectory, "notices");
+    const stagedNotices = path.join(destinationDirectory, "notices", target);
+    if (input.platform === "win") {
+      yield* fs.writeFileString(`${stagedNotices}.txt`, yield* joinTextFiles(notices));
+    } else {
+      yield* fs.copy(notices, stagedNotices);
+    }
     executables.push(executable);
   }
 
@@ -2791,11 +2813,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const path = yield* Path.Path;
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
+    // `AppImage,deb` packs both from one build; QA builds ask for the AppImage alone.
+    const targets = target.split(",");
     buildConfig.linux = {
-      target: [target],
+      target: targets,
       executableName: "noli",
       icon: "icons",
       category: "Development",
+      synopsis: "Desktop GUI for coding agents",
+      maintainer: "Alex Markessinis <alex@markessinis.me>",
       protocols: [
         {
           name: "Noli",
@@ -2809,6 +2835,30 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       },
     };
+    if (targets.includes("deb")) {
+      buildConfig.deb = {
+        packageName: "noli",
+        artifactName: resolveDebArtifactName(arch),
+        // electron-builder resolves these against the staged app, so the paths must be absolute.
+        afterInstall: path.join(repoRoot, "packaging/deb/after-install.tpl"),
+        afterRemove: path.join(repoRoot, "packaging/deb/after-remove.tpl"),
+        fpm: [`${path.join(repoRoot, "LICENSE")}=/usr/share/doc/noli/copyright`],
+        // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
+        depends: [
+          "libasound2t64 | libasound2",
+          "libatspi2.0-0t64 | libatspi2.0-0",
+          "libgbm1",
+          "libgtk-3-0t64 | libgtk-3-0",
+          "libnotify4",
+          "libnss3",
+          "libsecret-1-0",
+          "libuuid1",
+          "libxss1",
+          "libxtst6",
+          "xdg-utils",
+        ],
+      };
+    }
   }
 
   if (platform === "win") {
@@ -4090,6 +4140,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       delete buildEnv[key];
     }
   }
+  if (options.platform === "linux") {
+    // fpm uses system xz through tar; threading cuts compression time on many-core runners.
+    buildEnv.XZ_DEFAULTS = "-T0";
+  }
   if (options.platform === "win") {
     // Windows signs only through Azure Trusted Signing. Off Windows,
     // electron-builder's signtool manager would read CSC_LINK (the macOS
@@ -4255,21 +4309,17 @@ export const copyDesktopBuildArtifacts = Effect.fn("copyDesktopBuildArtifacts")(
 
 const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   platform: Flag.Literals("platform", BuildPlatform.literals).pipe(
-    Flag.withDescription(
-      "Build platform; Noli ships linux (x64) and mac (arm64), win is unsupported (env: NOLI_DESKTOP_PLATFORM).",
-    ),
+    Flag.withDescription("Build platform; defaults to the host's (env: NOLI_DESKTOP_PLATFORM)."),
     Flag.optional,
   ),
   target: Flag.String("target").pipe(
     Flag.withDescription(
-      "Artifact target, for example dmg/AppImage/nsis (env: NOLI_DESKTOP_TARGET).",
+      "Artifact target, for example dmg, AppImage, AppImage,deb or nsis (env: NOLI_DESKTOP_TARGET).",
     ),
     Flag.optional,
   ),
   arch: Flag.Literals("arch", BuildArch.literals).pipe(
-    Flag.withDescription(
-      "Build arch; Noli ships x64 on linux and arm64 on mac, other arches are unsupported (env: NOLI_DESKTOP_ARCH).",
-    ),
+    Flag.withDescription("Build arch; defaults to the host's (env: NOLI_DESKTOP_ARCH)."),
     Flag.optional,
   ),
   buildVersion: Flag.String("build-version").pipe(

@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
+import { makeOwnerOnly } from "../ownerOnlyDirectory.ts";
 
 // sockaddr_un holds 108 bytes on Linux and 104 on macOS, terminator included.
 const MAX_SOCKET_PATH_BYTES = 100;
@@ -30,15 +31,21 @@ export class MeshPaths extends Context.Service<
 export const contextIngressPath = (ingressPath: string) => `${ingressPath}.context`;
 
 /**
- * Sockets live outside the home because a home path can exceed what a socket address holds.
- * The directory name is derived from the home, so two homes never share a helper. macOS's
- * temporary directory is itself long, so `/tmp` is the last resort; the owner-only check in
- * `make` refuses a directory another user created there.
+ * Sockets live outside the home, whose path can exceed a socket address, in a folder named after it.
+ * macOS's temporary directory is itself long, so `/tmp` is the last resort. Windows names pipes,
+ * so there the endpoints stay in the home, where no temporary-file cleanup removes their keys.
  */
 export function deriveMeshPaths(input: {
+  readonly platform: NodeJS.Platform;
   readonly stateDir: string;
   readonly runtimeDir: string | undefined;
 }): MeshPaths["Service"] {
+  const at = (socketDir: string) => ({
+    stateDir: NodePath.join(input.stateDir, "mesh"),
+    controlPath: NodePath.join(socketDir, "mesh.sock"),
+    ingressPath: NodePath.join(socketDir, "mesh-ingress.sock"),
+  });
+  if (input.platform === "win32") return at(NodePath.join(input.stateDir, "mesh-ipc"));
   const key = NodeCrypto.createHash("sha256").update(input.stateDir).digest("hex").slice(0, 16);
   const candidates = [input.runtimeDir, NodeOS.tmpdir(), "/tmp"]
     .filter((dir): dir is string => Boolean(dir))
@@ -49,24 +56,21 @@ export function deriveMeshPaths(input: {
         Buffer.byteLength(contextIngressPath(NodePath.join(dir, "mesh-ingress.sock"))) <=
         MAX_SOCKET_PATH_BYTES,
     ) ?? candidates.at(-1)!;
-  return {
-    stateDir: NodePath.join(input.stateDir, "mesh"),
-    controlPath: NodePath.join(socketDir, "mesh.sock"),
-    ingressPath: NodePath.join(socketDir, "mesh-ingress.sock"),
-  };
+  return at(socketDir);
 }
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const paths = deriveMeshPaths({
+    platform: yield* HostProcess.Platform,
     stateDir: config.stateDir,
     runtimeDir: (yield* HostProcess.Environment).XDG_RUNTIME_DIR,
   });
   // The helper refuses state and socket directories that are not owner-only.
   for (const directory of [paths.stateDir, NodePath.dirname(paths.controlPath)]) {
     yield* fileSystem.makeDirectory(directory, { recursive: true, mode: 0o700 });
-    yield* fileSystem.chmod(directory, 0o700);
+    yield* makeOwnerOnly(directory);
   }
   return MeshPaths.of(paths);
 });

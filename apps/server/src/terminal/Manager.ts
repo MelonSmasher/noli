@@ -3607,6 +3607,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 options.browserCommand,
               ),
             );
+            const delimiter = platform === "win32" ? ";" : ":";
+            const pathKey =
+              platform === "win32"
+                ? (Object.keys(terminalEnv).find(
+                    (candidate) => candidate.toLowerCase() === "path",
+                  ) ?? "PATH")
+                : "PATH";
             // Append managed install directories so agent commands resolve without shadowing user/system tools.
             if (
               options.managedBinaryCacheDir !== undefined &&
@@ -3624,13 +3631,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                 Effect.catchTags({ TimeoutError: () => Effect.succeed([]) }),
               );
               if (managedDirectories.length > 0) {
-                const delimiter = platform === "win32" ? ";" : ":";
-                const pathKey =
-                  platform === "win32"
-                    ? (Object.keys(terminalEnv).find(
-                        (candidate) => candidate.toLowerCase() === "path",
-                      ) ?? "PATH")
-                    : "PATH";
                 const merged = mergePathEntries(
                   terminalEnv[pathKey],
                   managedDirectories.join(delimiter),
@@ -3643,13 +3643,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             }
             if (
               (session.machineLogin || session.sourceControlLogin) &&
-              options.profileCliDirectories &&
-              platform !== "win32"
+              options.profileCliDirectories
             ) {
-              terminalEnv.PATH = [
+              terminalEnv[pathKey] = [
                 ...options.profileCliDirectories,
-                terminalEnv.PATH ?? "/usr/bin:/bin",
-              ].join(":");
+                terminalEnv[pathKey] ?? (platform === "win32" ? "" : "/usr/bin:/bin"),
+              ].join(delimiter);
             }
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
             ptyProcess = spawnResult.process;

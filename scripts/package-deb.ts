@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import -- Release tooling: stages files and runs dpkg.
 /**
- * Builds `noli-server_<v>_amd64.deb`, the headless server only, from its archive. Without
+ * Builds `noli-server_<v>_<cpu>.deb`, the headless server only, from its archive. Without
  * install.sh, `noli update` sees a package install and leaves it to apt. No maintainer scripts:
  * each user runs `noli service install` themselves.
  */
@@ -12,24 +12,32 @@ import * as NodeUtil from "node:util";
 
 const PACKAGE = "noli-server";
 /** The ELF files the server always loads; optional native modules stay out of Depends. */
-const LINKED = [
+const linkedFiles = (cpu: keyof typeof DEB_ARCH) => [
   "noli",
   "noli-mesh",
-  "resource-monitor/linux-x64/noli-resource-monitor",
-  "node_modules/node-pty/prebuilds/linux-x64/pty.node",
+  `resource-monitor/linux-${cpu}/noli-resource-monitor`,
+  `node_modules/node-pty/prebuilds/linux-${cpu}/pty.node`,
 ];
-const USAGE =
-  "Usage: node scripts/package-deb.ts --archive <noli-<v>-linux-x64.tar.gz> --version <X.Y.Z> --output-dir <dir>";
+const USAGE = `Usage: node scripts/package-deb.ts --archive <noli-<v>-linux-<cpu>.tar.gz> --version <X.Y.Z> --output-dir <dir>
+Builds for this machine's CPU, x86-64 or ARM; the archive must match it.`;
 
-export const debName = (version: string) => `${PACKAGE}_${version}_amd64.deb`;
+/** Debian's words for Node's CPU names. */
+export const DEB_ARCH = { x64: "amd64", arm64: "arm64" } as const;
+export type DebArch = (typeof DEB_ARCH)[keyof typeof DEB_ARCH];
 
-export const renderControl = (input: { readonly version: string; readonly depends: string }) => {
+export const debName = (version: string, arch: DebArch) => `${PACKAGE}_${version}_${arch}.deb`;
+
+export const renderControl = (input: {
+  readonly version: string;
+  readonly depends: string;
+  readonly arch: DebArch;
+}) => {
   if (!/^\d+\.\d+\.\d+$/.test(input.version))
     throw new Error(`Unexpected version: ${input.version}`);
   return [
     `Package: ${PACKAGE}`,
     `Version: ${input.version}`,
-    "Architecture: amd64",
+    `Architecture: ${input.arch}`,
     "Maintainer: Alex Markessinis <alex@markessinis.me>",
     "Section: devel",
     "Priority: optional",
@@ -56,7 +64,7 @@ The service starts at login. To keep it running after you log out:
 This package does not update itself and \`noli update\` leaves it alone. To upgrade, download
 the newer noli-server .deb from the releases page, then:
 
-  sudo apt install ./noli-server_<version>_amd64.deb
+  sudo apt install ./noli-server_<version>_<cpu>.deb
   noli service restart
 
 Releases: https://github.com/MelonSmasher/noli/releases
@@ -86,7 +94,9 @@ async function packageDeb(input: {
   readonly archive: string;
   readonly version: string;
   readonly outputDir: string;
+  readonly cpu: keyof typeof DEB_ARCH;
 }) {
+  const arch = DEB_ARCH[input.cpu];
   await NodeFSP.mkdir(input.outputDir, { recursive: true });
   const temporary = await NodeFSP.mkdtemp(NodePath.join(input.outputDir, ".deb-"));
   try {
@@ -102,12 +112,12 @@ async function packageDeb(input: {
     await NodeFSP.mkdir(NodePath.join(temporary, "debian"));
     await NodeFSP.writeFile(
       NodePath.join(temporary, "debian", "control"),
-      `Source: ${PACKAGE}\n\nPackage: ${PACKAGE}\nArchitecture: amd64\nDescription: Noli server\n`,
+      `Source: ${PACKAGE}\n\nPackage: ${PACKAGE}\nArchitecture: ${arch}\nDescription: Noli server\n`,
     );
     const shlibs = (
       await run(
         "dpkg-shlibdeps",
-        ["-O", ...LINKED.map((file) => `-e${NodePath.join(lib, file)}`)],
+        ["-O", ...linkedFiles(input.cpu).map((file) => `-e${NodePath.join(lib, file)}`)],
         temporary,
       )
     ).trim();
@@ -116,11 +126,15 @@ async function packageDeb(input: {
     }
     await NodeFSP.writeFile(
       NodePath.join(root, "DEBIAN", "control"),
-      renderControl({ version: input.version, depends: shlibs.slice("shlibs:Depends=".length) }),
+      renderControl({
+        version: input.version,
+        depends: shlibs.slice("shlibs:Depends=".length),
+        arch,
+      }),
     );
     // Unpacking applied this machine's umask; installed files must be writable by root alone.
     await run("chmod", ["-R", "u+rwX,go+rX,go-w", root]);
-    const deb = NodePath.join(input.outputDir, debName(input.version));
+    const deb = NodePath.join(input.outputDir, debName(input.version, arch));
     await run("dpkg-deb", ["--root-owner-group", "-Zxz", "--build", root, deb]);
     return deb;
   } finally {
@@ -138,11 +152,14 @@ if (import.meta.main) {
   });
   const { archive, version } = values;
   const outputDir = values["output-dir"];
-  if (!archive || !version || !outputDir) {
+  // oxlint-disable-next-line noli/no-global-process-runtime -- Standalone Node tooling has no Effect runtime.
+  const host = process.arch;
+  const cpu = host === "x64" || host === "arm64" ? host : null;
+  if (!archive || !version || !outputDir || !cpu) {
     process.stderr.write(`${USAGE}\n`);
     process.exitCode = 1;
   } else {
-    packageDeb({ archive, version, outputDir }).then(
+    packageDeb({ archive, version, outputDir, cpu }).then(
       (deb) => process.stdout.write(`Wrote ${deb}\n`),
       (error: unknown) => {
         process.stderr.write(

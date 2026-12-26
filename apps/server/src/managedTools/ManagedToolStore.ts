@@ -26,6 +26,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
@@ -187,6 +188,7 @@ export class ManagedToolFileError extends Schema.TaggedError<ManagedToolFileErro
 }
 
 const isRecordError = Schema.is(ManagedToolRecordError);
+const isFileError = Schema.is(ManagedToolFileError);
 
 export type ManagedToolState =
   | { readonly _tag: "Missing" }
@@ -311,6 +313,10 @@ export class ManagedToolStore extends Context.Service<
 
 const isErrno = (error: unknown, code: string) =>
   typeof error === "object" && error !== null && "code" in error && error.code === code;
+
+/** The codes Windows answers while another process holds a file; they can also mean a refusal. */
+const isFileLock = (error: unknown) =>
+  ["EBUSY", "EPERM", "EACCES"].some((code) => isErrno(error, code));
 
 const lstatOrNull = (path: string) =>
   NodeFSP.lstat(path).catch((error: unknown) => {
@@ -452,6 +458,16 @@ const make = Effect.gen(function* () {
         isRecordError(cause) ? cause : new ManagedToolFileError({ tool, operation, cause }),
     });
 
+  /** Publishing moves files a virus scanner may still hold on Windows, so there it tries again. */
+  const publish = (tool: string, run: () => Promise<void>) =>
+    attempt(tool, "publish", run).pipe(
+      Effect.retry({
+        schedule: Schedule.spaced("100 millis"),
+        times: 20,
+        while: (error) => platform === "win32" && isFileError(error) && isFileLock(error.cause),
+      }),
+    );
+
   const checkTool = (tool: string) =>
     TOOL_NAME.test(tool)
       ? Effect.void
@@ -578,7 +594,11 @@ const make = Effect.gen(function* () {
     await linkCurrent(tool, record.active.release);
   }
 
-  /** Replaces the `current` link in one rename; it is the store's own pointer, never a trust input. */
+  /**
+   * Replaces the `current` link; it is the store's own pointer, never a trust input. A rename does
+   * it in one step except on Windows, where the link is a junction (no privilege needed, absolute
+   * target) that a rename cannot replace; `syncCurrent` repairs a crash between the two steps.
+   */
   async function linkCurrent(tool: string, release: string | null): Promise<void> {
     const root = toolRoot(tool);
     const target = NodePath.join(root, "current");
@@ -587,8 +607,16 @@ const make = Effect.gen(function* () {
       return;
     }
     const temp = NodePath.join(root, `.current-${NodeCrypto.randomUUID()}`);
-    await NodeFSP.symlink(NodePath.join("releases", release, "files"), temp);
+    const windows = platform === "win32";
+    await NodeFSP.symlink(
+      windows
+        ? NodePath.join(releaseDir(tool, release), "files")
+        : NodePath.join("releases", release, "files"),
+      temp,
+      "junction",
+    );
     try {
+      if (windows) await NodeFSP.rm(target, { force: true });
       await NodeFSP.rename(temp, target);
     } catch (error) {
       await NodeFSP.rm(temp, { force: true });
@@ -652,6 +680,11 @@ const make = Effect.gen(function* () {
   /** Under the install lock: removes abandoned staging and every unkept, unleased release. */
   async function sweep(tool: string, keep: ReadonlyArray<string>): Promise<void> {
     const root = toolRoot(tool);
+    const remove = (path: string, recursive: boolean) =>
+      NodeFSP.rm(path, { recursive, force: true }).catch((error: unknown) => {
+        // Windows keeps a file that still runs, as in a terminal; a later sweep takes it.
+        if (platform !== "win32" || !isFileLock(error)) throw error;
+      });
     for (const entry of await NodeFSP.readdir(root, { withFileTypes: true })) {
       if (
         entry.name.startsWith(".preparing-") ||
@@ -659,19 +692,13 @@ const make = Effect.gen(function* () {
         entry.name.startsWith(".lock-") ||
         entry.name.startsWith(".current-")
       ) {
-        await NodeFSP.rm(NodePath.join(root, entry.name), {
-          recursive: entry.isDirectory(),
-          force: true,
-        });
+        await remove(NodePath.join(root, entry.name), entry.isDirectory());
       }
     }
     const releases = NodePath.join(root, "releases");
     for (const entry of await NodeFSP.readdir(releases, { withFileTypes: true })) {
       if (keep.includes(entry.name) || (leases.get(`${tool}/${entry.name}`) ?? 0) > 0) continue;
-      await NodeFSP.rm(NodePath.join(releases, entry.name), {
-        recursive: entry.isDirectory(),
-        force: true,
-      });
+      await remove(NodePath.join(releases, entry.name), entry.isDirectory());
     }
   }
 
@@ -890,12 +917,17 @@ const make = Effect.gen(function* () {
     // interruptible, and the staging is removed then.
     const swap = phase("activating").pipe(
       Effect.andThen(
-        attempt(tool, "publish", async () => {
-          const releases = NodePath.join(toolRoot(tool), "releases");
-          await NodeFSP.rename(staging, NodePath.join(releases, provenance.release));
-          await syncDir(releases);
-          await writeRecord(tool, { active: provenance, previous });
-        }).pipe(Effect.uninterruptible),
+        publish(tool, () =>
+          NodeFSP.rename(staging, NodePath.join(toolRoot(tool), "releases", provenance.release)),
+        ).pipe(
+          Effect.andThen(
+            publish(tool, async () => {
+              await syncDir(NodePath.join(toolRoot(tool), "releases"));
+              await writeRecord(tool, { active: provenance, previous });
+            }),
+          ),
+          Effect.uninterruptible,
+        ),
       ),
     );
     yield* options.aroundSwap === undefined ? swap : options.aroundSwap(swap);
@@ -940,7 +972,7 @@ const make = Effect.gen(function* () {
           if (!(yield* attempt(tool, "read", () => intact(tool, target)))) {
             return yield* new ManagedToolDamagedError({ tool, version: target.version });
           }
-          const swap = attempt(tool, "publish", () =>
+          const swap = publish(tool, () =>
             writeRecord(tool, { active: target, previous: record.active }),
           );
           yield* options.aroundSwap === undefined ? swap : options.aroundSwap(swap);
@@ -981,7 +1013,7 @@ const make = Effect.gen(function* () {
     yield* checkTool(tool);
     if (!(yield* attempt(tool, "read", () => isRealDirectory(toolRoot(tool))))) return;
     const record = yield* attempt(tool, "read", () => readRecord(tool));
-    yield* attempt(tool, "publish", () => linkCurrent(tool, record?.active.release ?? null));
+    yield* publish(tool, () => linkCurrent(tool, record?.active.release ?? null));
   });
 
   return ManagedToolStore.of({

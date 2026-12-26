@@ -1069,6 +1069,7 @@ function EngineReadout({
 }) {
   const gt = useGT();
   const { environmentId } = useDockerSurface();
+  const windows = useServerConfigs().get(environmentId)?.environment.platform.os === "windows";
   const openDockerSettings = useOpenDockerSettings();
   const [open, setOpen] = useState(false);
   const healthy = engine === null || engine.status === "connected";
@@ -1124,11 +1125,19 @@ function EngineReadout({
         <div id="docker-engine-details" className="mt-2 flex flex-col gap-1.5 text-xs">
           {engine?.status === "none" ? (
             <p className="text-muted-foreground">
-              <T>
-                Noli looks at <code>DOCKER_HOST</code>, the current Docker context, and the sockets
-                that Docker, rootless Docker, Docker Desktop, Colima and OrbStack create. Start one,
-                or choose a socket in Settings.
-              </T>
+              {windows ? (
+                <T>
+                  Noli looks at <code>DOCKER_HOST</code>, the current Docker context, and the named
+                  pipes that Docker and Docker Desktop create. Start one, or choose a pipe in
+                  Settings.
+                </T>
+              ) : (
+                <T>
+                  Noli looks at <code>DOCKER_HOST</code>, the current Docker context, and the
+                  sockets that Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.
+                  Start one, or choose a socket in Settings.
+                </T>
+              )}
             </p>
           ) : engine?.status === "unavailable" ? (
             <p className="text-muted-foreground">
@@ -1425,7 +1434,8 @@ export function DockerSurface({
 }) {
   const gt = useGT();
   const { environmentId, threadId } = threadRef;
-  const serves = useServerConfigs().get(environmentId)?.environment.capabilities.docker === true;
+  const environment = useServerConfigs().get(environmentId)?.environment;
+  const serves = environment?.capabilities.docker === true;
   const projectId: ProjectId | null = useQuietThreadShell(threadRef)?.projectId ?? null;
   const resourceScope: DockerResourceScope | null =
     scope === "all"

@@ -11,14 +11,17 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshControlTestkit from "./MeshControl.testkit.ts";
 import * as MeshForward from "./MeshForward.ts";
+import * as MeshHelper from "./MeshHelper.ts";
 import * as MeshPresenceTestkit from "./MeshPresence.testkit.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 import * as MeshSsh from "./MeshSsh.ts";
@@ -68,6 +71,7 @@ const unreached = (name: string) => () => Effect.die(`${name} is not reached by 
 /** Mesh's forwards, sessions and SSH aliases, which these tests never reach. */
 const layerUnreached = Layer.mergeAll(
   MeshPresenceTestkit.layerTemp,
+  MeshHelper.layerStopped,
   Layer.succeed(
     MeshForward.MeshForward,
     MeshForward.MeshForward.of({ portFor: unreached("portFor"), close: () => Effect.void }),
@@ -303,6 +307,46 @@ describe("Mesh status push", () => {
     }),
   );
 
+  it.effect("tells a subscriber why the helper stopped, once it has", () =>
+    Effect.gen(function* () {
+      const stopped = yield* Ref.make<string | null>(null);
+      const seen = yield* Queue.unbounded<string | null>();
+      const layer = Mesh.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            MeshControlTestkit.layer(Effect.fail(new MeshControl.MeshHelperUnavailableError({})), {
+              statusWait: () => Effect.fail(new MeshControl.MeshHelperUnavailableError({})),
+            }),
+            layerUnreached,
+            Layer.succeed(MeshHelper.MeshHelperStopped, stopped),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const mesh = yield* Mesh.Mesh;
+        yield* mesh.statusChanges.pipe(
+          Stream.runForEach((status) => Queue.offer(seen, status.error)),
+          Effect.forkScoped,
+        );
+        expect(yield* Queue.take(seen)).toBeNull();
+        yield* Ref.set(stopped, "It runs as administrator.");
+        // The clock moves on until the next ask, whenever its delay began.
+        const next = yield* Effect.raceFirst(
+          Queue.take(seen),
+          Effect.forever(TestClock.adjust("1 second").pipe(Effect.andThen(Effect.yieldNow))),
+        );
+        expect(next).toBe("It runs as administrator.");
+        expect(yield* mesh.status).toMatchObject({
+          available: false,
+          error: "It runs as administrator.",
+        });
+        // Asked again and again, it is said once.
+        yield* TestClock.adjust("1 minute");
+        expect(yield* Queue.size(seen)).toBe(0);
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    }),
+  );
+
   it.effect(
     "rewrites SSH aliases at start, and prunes them whenever the paired servers change",
     () =>
@@ -335,6 +379,7 @@ describe("Mesh status push", () => {
                     : Effect.never,
               }),
               MeshPresenceTestkit.layerTemp,
+              MeshHelper.layerStopped,
               Layer.succeed(
                 MeshForward.MeshForward,
                 MeshForward.MeshForward.of({

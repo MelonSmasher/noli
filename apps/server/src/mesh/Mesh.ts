@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -30,6 +31,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshForward from "./MeshForward.ts";
+import { MeshHelperStopped } from "./MeshHelper.ts";
 import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 import * as MeshSsh from "./MeshSsh.ts";
@@ -215,10 +217,13 @@ const make = Effect.gen(function* () {
   const sessions = yield* MeshSessions.MeshSessions;
   const ssh = yield* MeshSsh.MeshSsh;
   const presence = yield* MeshPresence.MeshPresence;
+  const unavailable = Effect.map(Ref.get(yield* MeshHelperStopped), (error): MeshStatus =>
+    error === null ? UNAVAILABLE : { ...UNAVAILABLE, error },
+  );
 
   const status = control.status.pipe(
     Effect.map(toStatus),
-    Effect.orElseSucceed(() => UNAVAILABLE),
+    Effect.catch(() => unavailable),
   );
 
   // Unavailable is published as sequence 0: the helper's own sequences start above it, and
@@ -277,10 +282,12 @@ const make = Effect.gen(function* () {
               Effect.andThen(Effect.sync(() => (helperRetryMs = HELPER_RETRY_MIN_MS))),
             ),
           onFailure: () =>
-            (current?.status.available === false
-              ? Effect.void
-              : SubscriptionRef.set(latest, { seq: 0, status: UNAVAILABLE })
-            ).pipe(
+            unavailable.pipe(
+              Effect.flatMap((next) =>
+                current?.status.available === false && current.status.error === next.error
+                  ? Effect.void
+                  : SubscriptionRef.set(latest, { seq: 0, status: next }),
+              ),
               // The only timer: a helper that is down is asked again, less often each time.
               Effect.andThen(
                 Effect.suspend(() => {

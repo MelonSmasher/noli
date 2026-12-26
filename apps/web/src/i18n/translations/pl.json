@@ -22240,6 +22240,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Serwer tego komputera nie odpowiedział.",
   "dc957650006e4fb5": "Ta maszyna pozwala temu urządzeniu tylko na czat.",
+  "59292c1d8f9c0167": "Noli na tej maszynie nie udostępnia SSH. Zaktualizuj je tam, a potem spróbuj ponownie.",
   "87805b94b3ca1e07": "Aby dotrzeć do sparowanych komputerów, edytory i terminale potrzebują aliasów SSH Noli. Dodać dla nich kilka wierszy na początku ~/.ssh/config?",
   "b5bd0978ce1bd2b0": "Noli nie zmienił ~/.ssh/config, więc nie może dotrzeć do tego komputera.",
   "4033f03ee632a7e4": "Nie udało się otworzyć edytora",
@@ -23203,6 +23204,15 @@
   "2dc9127b09b91f7e": "Współdzielone warstwy obrazów liczą się raz, więc usunięcie obrazów jednego właściciela może zwolnić mniej.",
   "2b0e5560510f15fa": "Brak uruchomionych kontenerów agentów",
   "7d41a3e7b66f50a5": "Szczegóły silnika",
+  "834b8a117c889858": [
+    "Noli sprawdza ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", bieżący kontekst Dockera oraz potoki nazwane tworzone przez Dockera i Docker Desktop. Uruchom jeden z nich albo wybierz potok w ustawieniach."
+  ],
   "eaa661b97cb9dfc9": [
     "Noli sprawdza ",
     {
@@ -23645,6 +23655,7 @@
   "085870450777c5a7": "Noli na tej maszynie nie udostępnia Dockera. Zaktualizuj go, aby wybrać silnik.",
   "4975f2af8e266875": [["engine"], ", połączono"],
   "515e51144f464bb3": "Nie odpowiada",
+  "580829b90f1eec6f": "Nie znaleziono silnika Dockera. Noli sprawdza DOCKER_HOST, bieżący kontekst Dockera oraz potoki nazwane tworzone przez Dockera i Docker Desktop.",
   "812542fcc7dbff3c": "Nie znaleziono silnika Dockera. Noli sprawdza DOCKER_HOST, bieżący kontekst Dockera oraz gniazda tworzone przez Dockera, rootless Docker, Docker Desktop, Colimę i OrbStack.",
   "9574bf8e7bfba116": "Silnik",
   "806ad2f6014e0aac": "Jeden na maszynę, dla każdego jej projektu. To, co na nim działa, widać w karcie Docker wątku.",

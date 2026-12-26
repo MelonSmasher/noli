@@ -75,7 +75,7 @@ export interface DetectedInstall {
 const expectedPackage = (probe: Pick<InstallProbe, "platform" | "isPackaged" | "appImagePath">) => {
   if (!probe.isPackaged) return null;
   if (probe.platform === "darwin") return "mac-app" as const;
-  // Noli ships no desktop .deb: a packaged Linux build without `$APPIMAGE` is someone else's package.
+  // A packaged Linux build without `$APPIMAGE` is the .deb or someone else's package.
   if (probe.platform === "linux" && probe.appImagePath !== null) return "appimage" as const;
   return "other" as const;
 };
@@ -264,9 +264,6 @@ export async function detectInstall(probe: InstallProbe): Promise<DetectedInstal
       : probe.platform === "darwin"
         ? currentUpdateTarget(probe.platform, probe.arch, "app")
         : null;
-  // The fork releases only these two systems (port plan, section 9); others stay link-only.
-  const shipped =
-    target === "linux-x86_64-appimage" || target === "darwin-aarch64-app" ? target : null;
   const located =
     expected === "appimage" && probe.appImagePath !== null
       ? await locateAppImage(probe.appImagePath)
@@ -280,10 +277,10 @@ export async function detectInstall(probe: InstallProbe): Promise<DetectedInstal
       () => false,
     ));
   return {
-    target: shipped,
+    target,
     channel: classify({
       expected,
-      target: shipped,
+      target,
       flatpak,
       managedReason: probe.managedReason,
       located,

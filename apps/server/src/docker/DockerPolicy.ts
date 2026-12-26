@@ -9,6 +9,14 @@ import {
   type RuntimeMode,
 } from "@noli/contracts";
 
+import {
+  isWindowsDriveRoot,
+  isWindowsPipe,
+  sameWindowsPath,
+  windowsBind,
+  windowsSource,
+} from "./DockerWindowsPaths.ts";
+
 /**
  * Pure evaluation of what a create, exec, build or volume create asks for against the machine's
  * and the project's rules. Paths arrive already resolved; the proxy does the filesystem work.
@@ -18,9 +26,9 @@ import {
 interface DockerPolicyFinding {
   /**
    * Not rules, always refused: `engineSocket`, a bind of an engine's socket; `entitlement`, a
-   * BuildKit entitlement no rule covers.
+   * BuildKit entitlement no rule covers; `unchecked`, a mount Noli can't tell the target of.
    */
-  readonly rule: DockerPolicyRule | "engineSocket" | "entitlement";
+  readonly rule: DockerPolicyRule | "engineSocket" | "entitlement" | "unchecked";
   readonly mode: DockerRuleMode;
   readonly detail: string;
   /** What it names, when it names something: a folder, capabilities, addresses. */
@@ -51,12 +59,19 @@ export interface DockerPolicyContext {
   readonly allowedRoots: ReadonlyArray<string>;
   /** The thread's own proxy socket, which Testcontainers mounts into Ryuk. */
   readonly ownSocketPath: string;
-  /** Every engine socket, as written and resolved. */
+  /** Every engine socket, as written and resolved; on a Windows host, the folders they are in. */
   readonly engineSockets: ReadonlySet<string>;
-  /** Each bind source as written, resolved through symlinks (the nearest existing parent). */
+  /**
+   * Each bind source as written, resolved through symlinks (the nearest existing parent). On a
+   * Windows host one that is missing here couldn't be resolved, and is refused.
+   */
   readonly resolvedPaths: ReadonlyMap<string, string>;
   /** Some interface has an address other hosts can reach. */
   readonly reachable: boolean;
+  /** Bind sources are Windows paths, read by `DockerWindowsPaths`. */
+  readonly windowsHost?: boolean;
+  /** The engine runs Windows containers, whose published ports can't be bound to loopback. */
+  readonly windowsContainers?: boolean;
 }
 
 /**
@@ -134,13 +149,26 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 const strings = (value: unknown): ReadonlyArray<string> =>
   Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 
+/** Both resolved. Only a Windows root starts with a drive letter. */
 export const isWithin = (root: string, path: string) => {
-  const base = root.endsWith("/") ? root.slice(0, -1) : root;
-  return path === base || path.startsWith(`${base}/`);
+  const separator = /^[A-Za-z]:/.test(root) ? "\\" : "/";
+  const base = root.endsWith(separator) ? root.slice(0, -1) : root;
+  return path === base || path.startsWith(`${base}${separator}`);
 };
+
+/** A resolved root that would allow every bind, or every bind from the user's home. */
+export const isBroadRoot = (resolved: string, homes: ReadonlySet<string>) =>
+  resolved === "/" ||
+  homes.has(resolved) ||
+  isWindowsDriveRoot(resolved) ||
+  (/^[A-Za-z]:/.test(resolved) && [...homes].some((home) => sameWindowsPath(home, resolved)));
 
 /** The networks every engine has, which belong to no one; a client may name them by ID too. */
 export const DOCKER_BUILT_IN_NETWORKS: ReadonlySet<string> = new Set(["bridge", "none", "host"]);
+
+/** One of those, or the `nat` network an engine for Windows containers has in their place. */
+export const isBuiltInNetwork = (name: string, driver: string) =>
+  DOCKER_BUILT_IN_NETWORKS.has(name) || (name === "nat" && driver === "nat");
 
 /**
  * `NetworkMode` values and `EndpointsConfig` keys that name no network. A plain `docker run` keys
@@ -314,7 +342,30 @@ export function dockerNetworkModeTarget(
   return BUILT_IN_NETWORK_MODES.has(mode) ? null : { kind: "network", ref: mode };
 }
 
-export function dockerCreateFacts(body: unknown): DockerCreateFacts {
+/**
+ * On a Windows host an entry that can't be read one way only is a bind source as a whole, which
+ * the rules then refuse, as is a mount type they don't know.
+ */
+function windowsMounts(host: Json): Pick<DockerCreateFacts, "binds" | "volumes"> {
+  const binds: Array<string> = [];
+  const volumes: Array<string> = [];
+  for (const spec of strings(host.Binds)) {
+    // A target alone, an anonymous volume.
+    if (/^\/[^:]*$/.test(spec)) continue;
+    const bind = windowsBind(spec);
+    if (bind === null) binds.push(spec);
+    else (bind.volume ? volumes : binds).push(bind.source);
+  }
+  for (const mount of Array.isArray(host.Mounts) ? host.Mounts.map(record) : []) {
+    const source = text(mount.Source);
+    if (mount.Type === "volume") {
+      if (source !== "") volumes.push(source);
+    } else if (mount.Type !== "tmpfs" && mount.Type !== "image") binds.push(source);
+  }
+  return { binds: [...new Set(binds)], volumes: [...new Set(volumes)] };
+}
+
+export function dockerCreateFacts(body: unknown, windowsHost = false): DockerCreateFacts {
   const json = record(body);
   const host = record(json.HostConfig);
   const binds: Array<string> = [];
@@ -352,8 +403,9 @@ export function dockerCreateFacts(body: unknown): DockerCreateFacts {
   }
   const restart = text(record(host.RestartPolicy).Name);
   return {
-    binds: [...new Set(binds)],
-    volumes: [...new Set(volumes)],
+    ...(windowsHost
+      ? windowsMounts(host)
+      : { binds: [...new Set(binds)], volumes: [...new Set(volumes)] }),
     networks: [...networks],
     containers: [...containers],
     restarts: restart !== "" && restart !== "no",
@@ -444,6 +496,45 @@ function verdictOf(
   return { kind: "allow", bindRoots: [...new Set(bindRoots)] };
 }
 
+type BindTarget =
+  /** The engine itself: never a bind source. */
+  | { readonly kind: "engine"; readonly resolved: string }
+  | { readonly kind: "path"; readonly resolved: string }
+  | { readonly kind: "unchecked"; readonly reason: string };
+
+/** Where a bind source leads. */
+function bindTarget(
+  source: string,
+  context: Pick<
+    DockerPolicyContext,
+    "engineSockets" | "resolvedPaths" | "ownSocketPath" | "windowsHost"
+  >,
+): BindTarget {
+  if (context.windowsHost !== true) {
+    const resolved = context.resolvedPaths.get(source) ?? source;
+    return {
+      kind: isEngineSocket(context.engineSockets, source, resolved) ? "engine" : "path",
+      resolved,
+    };
+  }
+  const named = windowsSource(source);
+  if (named.kind === "engine") return { kind: "engine", resolved: source };
+  if (named.kind === "unchecked") return named;
+  const resolved = context.resolvedPaths.get(source);
+  if (resolved === undefined) {
+    return {
+      kind: "unchecked",
+      reason: "it leads somewhere Noli can't follow, or its drive is mapped for this user alone",
+    };
+  }
+  return {
+    kind: [...context.engineSockets].some((folder) => isWithin(folder, resolved))
+      ? "engine"
+      : "path",
+    resolved,
+  };
+}
+
 /** Checks bind sources: engine sockets never, the thread's socket always, else the roots. */
 function bindFindings(
   sources: ReadonlyArray<string>,
@@ -457,12 +548,24 @@ function bindFindings(
   const roots: Array<string> = [];
   const asked: Array<string> = [];
   for (const source of sources) {
-    const resolved = context.resolvedPaths.get(source) ?? source;
-    if (isEngineSocket(context.engineSockets, source, resolved)) {
+    const lead = bindTarget(source, context);
+    if (lead.kind === "unchecked") {
+      findings.push({
+        rule: "unchecked",
+        mode: "refuse",
+        detail: `mount ${source || "something with no source"}, which Noli can't check: ${lead.reason}`,
+      });
+      continue;
+    }
+    const { resolved } = lead;
+    if (lead.kind === "engine") {
       findings.push({
         rule: "engineSocket",
         mode: "refuse",
-        detail: `mount the Docker engine's socket ${source}`,
+        detail:
+          context.windowsHost === true && isWindowsPipe(source)
+            ? `mount the named pipe ${source}, which can hand over the Docker engine`
+            : `mount the Docker engine's socket ${source}`,
       });
       continue;
     }
@@ -488,7 +591,7 @@ export function dockerApprovalAsks(
   findings: ReadonlyArray<DockerPolicyFinding>,
 ): ReadonlyArray<DockerApprovalAsk> {
   return findings.flatMap(({ rule, value, detail, resolved }) =>
-    rule === "engineSocket" || rule === "entitlement"
+    rule === "engineSocket" || rule === "entitlement" || rule === "unchecked"
       ? []
       : [{ rule, value: value ?? detail, ...(resolved === undefined ? {} : { resolved }) }],
   );
@@ -594,7 +697,7 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
     const names = shared.map((field) => field.replace(/Mode$/, "").toLowerCase()).join(", ");
     findings.push(finding(rules, "hostNamespaces", `share the host's ${names} namespace`, names));
   }
-  const facts = dockerCreateFacts(json);
+  const facts = dockerCreateFacts(json, context.windowsHost);
   const binds = bindFindings(facts.binds, context);
   findings.push(...binds.findings);
   const volumeDriver = text(host.VolumeDriver);
@@ -619,9 +722,11 @@ function containerFindings(body: unknown, context: DockerPolicyContext) {
     if (host.PublishAllPorts === true) {
       findings.push(finding(rules, "publishedPorts", "publish every port on every address"));
     }
+    // With no address Noli binds the port to loopback, which Windows containers can't do.
+    const everywhere = context.windowsContainers === true ? "every address" : "";
     const open = Object.entries(record(host.PortBindings)).flatMap(([port, bindings]) =>
       (Array.isArray(bindings) ? bindings.map(record) : [])
-        .map((binding) => text(binding.HostIp))
+        .map((binding) => text(binding.HostIp) || everywhere)
         .filter((address) => address !== "" && !isLoopback(address))
         .map((address) => `${address} (${port})`),
     );
@@ -693,9 +798,13 @@ export function evaluateVolumeCreate(body: unknown, rules: DockerPolicyRules): D
 }
 
 /** The bind sources a created container's config names, for the recheck on every start. */
-export function dockerContainerBindSources(inspect: unknown): ReadonlyArray<string> {
+export function dockerContainerBindSources(
+  inspect: unknown,
+  windowsHost = false,
+): ReadonlyArray<string> {
   const host = record(record(inspect).HostConfig);
-  return dockerCreateFacts({ HostConfig: { Binds: host.Binds, Mounts: host.Mounts } }).binds;
+  return dockerCreateFacts({ HostConfig: { Binds: host.Binds, Mounts: host.Mounts } }, windowsHost)
+    .binds;
 }
 
 /** What a start would reach outside its allowed roots now, or an empty list. */
@@ -704,8 +813,9 @@ export function recheckBinds(
   context: Omit<DockerPolicyContext, "rules" | "reachable">,
 ): ReadonlyArray<string> {
   return sources.filter((source) => {
-    const resolved = context.resolvedPaths.get(source) ?? source;
-    if (isEngineSocket(context.engineSockets, source, resolved)) return true;
+    const target = bindTarget(source, context);
+    if (target.kind !== "path") return true;
+    const { resolved } = target;
     if (source === context.ownSocketPath || resolved === context.ownSocketPath) return false;
     return !context.allowedRoots.some((root) => isWithin(root, resolved));
   });

@@ -121,7 +121,8 @@ function EngineLine({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const serves = useServerConfigs().get(environmentId)?.environment.capabilities.docker === true;
+  const environment = useServerConfigs().get(environmentId)?.environment;
+  const serves = environment?.capabilities.docker === true;
   const visible = useDocumentVisible();
   // Dropped while the page is hidden, so it is read again when the page shows.
   const summary = useEnvironmentQuery(
@@ -168,7 +169,9 @@ function EngineLine({
           ? gt`${{ engine: `${dockerEngineName(engine) ?? ""} ${engine.engine.serverVersion}` }}, connected`
           : engine.status === "unavailable"
             ? gt`Not answering`
-            : gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the sockets Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.`;
+            : environment?.platform.os === "windows"
+              ? gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the named pipes Docker and Docker Desktop create.`
+              : gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the sockets Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.`;
   return (
     <SettingsRow
       title={
@@ -274,8 +277,7 @@ function AgentAccessTab() {
   const { scope } = useSettingsScope();
   const target = dockerTarget(scope);
   const configs = useServerConfigs();
-  const serves =
-    target !== null && configs.get(target.environmentId)?.environment.capabilities.docker === true;
+  const environment = target === null ? undefined : configs.get(target.environmentId)?.environment;
   if (target === null) {
     return (
       <p className="px-3 text-sm text-muted-foreground sm:px-4">
@@ -283,7 +285,7 @@ function AgentAccessTab() {
       </p>
     );
   }
-  if (!serves) {
+  if (environment?.capabilities.docker !== true) {
     return (
       <p className="px-3 text-sm text-muted-foreground sm:px-4">
         <T>This machine's Noli does not serve Docker. Update it to set agent access.</T>

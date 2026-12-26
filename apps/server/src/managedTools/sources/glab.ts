@@ -10,6 +10,7 @@ import { makeOffer } from "../offer.ts";
 import { newestOfferable } from "../toolCompatibility.ts";
 import {
   escapeRegExp,
+  executableName,
   fetchJson,
   type ManagedToolSource,
   ManagedToolSourceError,
@@ -25,7 +26,11 @@ const RELEASES_LIMIT = 4 * 1024 * 1024;
 
 const SUFFIXES: Record<ManagedToolTarget, string> = {
   "linux-x64": "linux_amd64",
+  "linux-arm64": "linux_arm64",
+  "darwin-x64": "darwin_amd64",
   "darwin-arm64": "darwin_arm64",
+  "win32-x64": "windows_amd64",
+  "win32-arm64": "windows_arm64",
 };
 
 const decodeReleases = Schema.decodeEffect(
@@ -60,7 +65,8 @@ export const glabSource: ManagedToolSource = {
     }
     const version = newestOfferable(context.compatibility, TOOL, versions, latest);
     if (version === null) return null;
-    const asset = `glab_${version}_${SUFFIXES[host]}.tar.gz`;
+    const format = host.startsWith("win32-") ? "zip" : "tar.gz";
+    const asset = `glab_${version}_${SUFFIXES[host]}.${format}`;
     const base = `${api}/packages/generic/glab/${version}`;
     const digest = yield* releaseChecksum(TOOL, context, `${base}/checksums.txt`, "none", asset);
     const url = `${base}/${asset}`;
@@ -77,8 +83,8 @@ export const glabSource: ManagedToolSource = {
         redirects: "none",
         digest,
         maxBytes: PAYLOAD_LIMIT,
-        payload: { _tag: "Archive", format: "tar.gz", top: null },
-        executable: "bin/glab",
+        payload: { _tag: "Archive", format, top: null },
+        executable: executableName(host, "bin/glab"),
         // glab also prints its build commit, which the package registry does not name.
         versionOutput: new RegExp(`^glab ${escapeRegExp(version)} \\([0-9a-f]{7,40}\\)$`, "u"),
       },

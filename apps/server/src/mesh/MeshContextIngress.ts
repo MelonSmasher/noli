@@ -1,6 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the context endpoint is a node:net Unix socket the helper dials.
-import * as NodeFS from "node:fs";
-import * as NodeNet from "node:net";
+import type * as NodeNet from "node:net";
 
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -11,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { MeshIngressBindError } from "./MeshIngress.ts";
+import { listenAtMeshEndpoint } from "./meshEndpoint.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 
 // Mesh Core's own bounds: its preface is far smaller, and it reads at most 128 KiB back.
@@ -129,7 +127,6 @@ const cancelled = (socket: NodeNet.Socket) =>
 const make = Effect.gen(function* () {
   const paths = yield* MeshPaths.MeshPaths;
   const handler = yield* MeshContextHandler;
-  const path = MeshPaths.contextIngressPath(paths.ingressPath);
   const connections = yield* FiberSet.make<void, never>();
   const runFork = yield* FiberSet.runtime(connections)<never>();
   let active = 0;
@@ -175,24 +172,7 @@ const make = Effect.gen(function* () {
   };
 
   // The socket directory is owner-only, so only this user's helper reaches the endpoint.
-  yield* Effect.acquireRelease(
-    Effect.callback<NodeNet.Server, MeshIngressBindError>((resume) => {
-      NodeFS.rmSync(path, { force: true });
-      const listener = NodeNet.createServer(accept);
-      listener.once("error", (cause) =>
-        resume(Effect.fail(new MeshIngressBindError({ path, cause }))),
-      );
-      listener.listen(path, () => {
-        NodeFS.chmodSync(path, 0o600);
-        resume(Effect.succeed(listener));
-      });
-    }),
-    (listener) =>
-      Effect.sync(() => {
-        listener.close();
-        NodeFS.rmSync(path, { force: true });
-      }),
-  );
+  yield* listenAtMeshEndpoint(MeshPaths.contextIngressPath(paths.ingressPath), accept);
 });
 
 /** Serves the helper's scoped context requests on the ingress's `.context` sibling socket. */

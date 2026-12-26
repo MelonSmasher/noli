@@ -20583,6 +20583,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Den här datorns server svarade inte.",
   "dc957650006e4fb5": "Den här datorn tillåter bara chatt från den här enheten.",
+  "59292c1d8f9c0167": "Noli på den datorn tillhandahåller inte SSH. Uppdatera det där och försök igen.",
   "87805b94b3ca1e07": "För att nå parkopplade datorer behöver redigerare och terminaler Nolis SSH-alias. Lägga till några rader för dem överst i ~/.ssh/config?",
   "b5bd0978ce1bd2b0": "Noli ändrade inte ~/.ssh/config och kan därför inte nå den datorn.",
   "4033f03ee632a7e4": "Det gick inte att öppna redigeraren",
@@ -21503,6 +21504,15 @@
   "2dc9127b09b91f7e": "Delade avbildslager räknas en gång, så att ta bort en ägares avbilder kan frigöra mindre.",
   "2b0e5560510f15fa": "Inga agentcontainrar körs",
   "7d41a3e7b66f50a5": "Motordetaljer",
+  "834b8a117c889858": [
+    "Noli tittar på ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", den aktuella Docker-kontexten och de namngivna pipes som Docker och Docker Desktop skapar. Starta en av dem eller välj en pipe i inställningarna."
+  ],
   "eaa661b97cb9dfc9": [
     "Noli tittar på ",
     {
@@ -21933,6 +21943,7 @@
   "085870450777c5a7": "Noli på den här datorn erbjuder inte Docker. Uppdatera det för att välja en motor.",
   "4975f2af8e266875": [["engine"], ", ansluten"],
   "515e51144f464bb3": "Svarar inte",
+  "580829b90f1eec6f": "Ingen Docker-motor hittades. Noli tittar på DOCKER_HOST, den aktuella Docker-kontexten och de namngivna pipes som Docker och Docker Desktop skapar.",
   "812542fcc7dbff3c": "Ingen Docker-motor hittades. Noli tittar på DOCKER_HOST, den aktuella Docker-kontexten och socklarna som Docker, rootless Docker, Docker Desktop, Colima och OrbStack skapar.",
   "9574bf8e7bfba116": "Motor",
   "806ad2f6014e0aac": "En per dator, för varje projekt på den. Det som körs syns på en tråds Docker-flik.",

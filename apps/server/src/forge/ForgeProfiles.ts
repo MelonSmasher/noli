@@ -7,6 +7,7 @@ import { checkoutProfile } from "@noli/source-control-core/server/SourceControlH
 import * as Option from "effect/Option";
 import { AccountStore } from "../accounts/AccountStore.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import { CLIENT_SWITCHES } from "./clientSwitches.ts";
 import { readForgeCredential } from "./ForgeCredential.ts";
 import {
   checkoutProject,
@@ -15,6 +16,8 @@ import {
   writeRevision,
   writeProvider,
 } from "../sourceControl/profileEnvironment.ts";
+import { isWindowsRenameLock } from "@noli/shared/atomicWrite";
+import * as HostProcess from "@noli/shared/HostProcess";
 import { isSameOrInsideProjectPath, normalizeProjectPathForComparison } from "@noli/shared/path";
 import {
   forgeAuthority,
@@ -36,10 +39,12 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Random from "effect/Random";
+import * as Schedule from "effect/Schedule";
 import { stringify as stringifyYaml } from "yaml";
 
 import { ServerConfig } from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { makeOwnerOnly } from "../ownerOnlyDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 
@@ -106,33 +111,6 @@ const homeDirectories = (path: Path.Path, home: string) => ({
   XDG_STATE_HOME: path.join(home, ".local", "state"),
   TMPDIR: path.join(home, "tmp"),
 });
-
-/**
- * Update checks, telemetry, prompts and helper downloads off. Each switch is documented in the
- * pinned client: gh 2.107 `gh help environment`, glab 1.138 `glab config --help`.
- */
-export const CLIENT_SWITCHES: Record<ManagedCliTool, Readonly<Record<string, string>>> = {
-  gh: {
-    GH_NO_UPDATE_NOTIFIER: "1",
-    GH_NO_EXTENSION_UPDATE_NOTIFIER: "1",
-    GH_TELEMETRY: "0",
-    GH_PROMPT_DISABLED: "1",
-  },
-  glab: {
-    GLAB_CHECK_UPDATE: "false",
-    GLAB_SEND_TELEMETRY: "false",
-    GLAB_SHOW_WHATS_NEW: "false",
-    GLAB_NOTIFY_SKILL_UPDATES: "false",
-    GLAB_NO_PROMPT: "true",
-    GLAB_NO_MINDER_PROMPT: "true",
-    GLAB_DUO_CLI_AUTO_DOWNLOAD: "false",
-    GLAB_DUO_CLI_AUTO_RUN: "false",
-    GLAB_ORBIT_CLI_AUTO_DOWNLOAD: "false",
-    GLAB_ORBIT_CLI_AUTO_RUN: "false",
-    GLAB_MINDER_CLI_AUTO_DOWNLOAD: "false",
-    GLAB_MINDER_CLI_AUTO_RUN: "false",
-  },
-};
 
 /** Credentials and host selectors a profile run never carries, from the server or its caller. */
 export const FORGE_CREDENTIAL_VARIABLES = [
@@ -286,7 +264,7 @@ export const prepareForgeProfile = Effect.fn("ForgeProfiles.prepare")(function* 
   ]) {
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
   }
-  yield* fs.chmod(profile.root, 0o700);
+  yield* makeOwnerOnly(profile.root);
 });
 
 const writePrivateFile = Effect.fn("ForgeProfiles.writePrivateFile")(function* (
@@ -294,10 +272,18 @@ const writePrivateFile = Effect.fn("ForgeProfiles.writePrivateFile")(function* (
   content: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
+  const windows = yield* HostProcess.isWindows;
   const temporary = `${file}.${(yield* Random.nextInt).toString(36)}.tmp`;
   yield* Effect.gen(function* () {
     yield* fs.writeFileString(temporary, content, { flag: "wx", mode: 0o600 });
-    yield* fs.rename(temporary, file);
+    // Windows refuses to replace a file while a client reads it.
+    yield* fs.rename(temporary, file).pipe(
+      Effect.retry({
+        schedule: Schedule.spaced("100 millis"),
+        times: 20,
+        while: (error) => windows && isWindowsRenameLock(error),
+      }),
+    );
   }).pipe(Effect.ensuring(fs.remove(temporary, { force: true }).pipe(Effect.ignore)));
 });
 

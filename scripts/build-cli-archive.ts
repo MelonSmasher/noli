@@ -766,12 +766,10 @@ const command = Command.make(
   "build-cli-archive",
   {
     platform: Flag.Literals("platform", BuildPlatform.literals).pipe(
-      Flag.withDescription("Noli ships linux (x64) and mac (arm64); win is unsupported."),
+      Flag.withDescription("The system the archive runs on."),
     ),
     arch: Flag.Literals("arch", BuildArch.literals).pipe(
-      Flag.withDescription(
-        "Noli ships x64 on linux and arm64 on mac; other arches are unsupported.",
-      ),
+      Flag.withDescription("The CPU the archive runs on."),
     ),
     version: Flag.String("version").pipe(
       Flag.withDescription("Release version for the archive name."),

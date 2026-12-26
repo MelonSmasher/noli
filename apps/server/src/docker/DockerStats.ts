@@ -71,9 +71,12 @@ const number = (value: unknown): number =>
 export function dockerStatsReading(json: unknown): DockerStatsReading | null {
   const stats = record(json);
   const cpu = record(stats.cpu_stats);
-  const systemNs = number(cpu.system_cpu_usage);
   const atMs = Date.parse(typeof stats.read === "string" ? stats.read : "");
-  if (systemNs <= 0 || Number.isNaN(atMs)) return null;
+  // Only an engine for Windows containers counts processors here, and it gives no system time:
+  // usage comes in 100 ns units and is measured against the clock.
+  const processors = number(stats.num_procs);
+  const systemNs = processors > 0 ? atMs * 1e6 * processors : number(cpu.system_cpu_usage);
+  if (Number.isNaN(atMs) || systemNs <= 0) return null;
   const usage = record(cpu.cpu_usage);
   const perCpu = Array.isArray(usage.percpu_usage) ? usage.percpu_usage.length : 0;
   const memory = record(stats.memory_stats);
@@ -89,10 +92,15 @@ export function dockerStatsReading(json: unknown): DockerStatsReading | null {
   }
   return {
     atMs,
-    cpuNs: number(usage.total_usage),
+    cpuNs: number(usage.total_usage) * (processors > 0 ? 100 : 1),
     systemNs,
-    cpus: number(cpu.online_cpus) || perCpu || 1,
-    memoryBytes: cache < usageBytes ? usageBytes - cache : usageBytes,
+    cpus: processors || number(cpu.online_cpus) || perCpu || 1,
+    memoryBytes:
+      processors > 0
+        ? number(memory.privateworkingset)
+        : cache < usageBytes
+          ? usageBytes - cache
+          : usageBytes,
     memoryLimitBytes: number(memory.limit),
     receivedBytes,
     sentBytes,
