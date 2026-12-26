@@ -96,6 +96,98 @@ describe("DockerPolicy.evaluateContainerCreate", () => {
   });
 });
 
+describe("DockerPolicy on a Windows host", () => {
+  const pipe = "\\\\.\\pipe\\docker_engine";
+  const windows = (overrides: Partial<DockerPolicy.DockerPolicyContext> = {}) =>
+    context({
+      allowedRoots: ["C:\\work\\tree"],
+      ownSocketPath: "",
+      engineSockets: new Set(["C:\\Users\\me\\.docker\\run"]),
+      resolvedPaths: new Map([
+        ["C:\\work\\tree\\src", "C:\\work\\tree\\src"],
+        ["/c/work/tree", "C:\\work\\tree"],
+        ["C:\\work\\tree\\link", "C:\\Windows"],
+        ["C:\\work\\trees", "C:\\work\\trees"],
+        ["C:\\Users\\me\\.docker\\run\\x", "C:\\Users\\me\\.docker\\run\\x"],
+      ]),
+      windowsHost: true,
+      ...overrides,
+    });
+  const bind = (Source: string, Type = "bind") => ({ Mounts: [{ Type, Source, Target: "/x" }] });
+
+  it.each([
+    ["a folder in the worktree", { Binds: ["C:\\work\\tree\\src:/src:ro"] }, "allow", null],
+    ["the worktree as Git Bash spells it", { Binds: ["/c/work/tree:/src"] }, "allow", null],
+    ["a named volume", { Binds: ["data:/data"] }, "allow", null],
+    ["a tmpfs", bind("", "tmpfs"), "allow", null],
+    ["a junction that leads outside", bind("C:\\work\\tree\\link"), "ask", "bindMounts"],
+    ["a folder whose name only starts alike", bind("C:\\work\\trees"), "ask", "bindMounts"],
+    ["one that couldn't be resolved", bind("C:\\work\\tree\\new"), "refuse", "unchecked"],
+    ["the engine's pipe", { Binds: [`${pipe}:${pipe}`] }, "refuse", "engineSocket"],
+    ["the engine's pipe as a bind", bind(pipe), "refuse", "engineSocket"],
+    ["the engine's pipe as a pipe", bind(pipe, "npipe"), "refuse", "engineSocket"],
+    ["the socket in the VM", bind("/var/run/docker.sock"), "refuse", "engineSocket"],
+    [
+      "a folder of engine sockets",
+      bind("C:\\Users\\me\\.docker\\run\\x"),
+      "refuse",
+      "engineSocket",
+    ],
+    ["a path inside the VM", { Binds: ["/etc:/x"] }, "refuse", "unchecked"],
+    ["a mount type Noli doesn't know", bind("C:\\", "cluster"), "refuse", "unchecked"],
+    ["one that reads two ways", { Binds: ["x:/data"] }, "refuse", "unchecked"],
+  ] as const)("%s: %s", (_name, host, kind, rule) => {
+    // Even where every rule allows: these refusals aren't a rule's.
+    const allowing = Object.fromEntries(Object.keys(rules).map((key) => [key, "allow"]));
+    const verdict = DockerPolicy.evaluateContainerCreate(create(host), windows());
+    expect(verdict.kind).toBe(kind);
+    if (verdict.kind !== "allow") expect(verdict.findings[0]?.rule).toBe(rule);
+    const lenient = windows({ rules: { ...rules, ...allowing } });
+    expect(DockerPolicy.evaluateContainerCreate(create(host), lenient).kind).toBe(
+      kind === "refuse" ? "refuse" : "allow",
+    );
+  });
+
+  it("checks a container's folders again on every start, however Docker spells them now", () => {
+    const sources = DockerPolicy.dockerContainerBindSources(
+      {
+        HostConfig: {
+          Binds: ["/run/desktop/mnt/host/c/work/tree:/a", "C:\\work\\tree\\link:/b", "data:/c"],
+          Mounts: [{ Type: "npipe", Source: pipe }],
+        },
+      },
+      true,
+    );
+    const resolvedPaths = new Map([
+      ["/run/desktop/mnt/host/c/work/tree", "C:\\work\\tree"],
+      ["C:\\work\\tree\\link", "C:\\Windows"],
+    ]);
+    expect(DockerPolicy.recheckBinds(sources, windows({ resolvedPaths }))).toEqual([
+      "C:\\work\\tree\\link",
+      pipe,
+    ]);
+  });
+
+  it("asks about a port Windows containers would open to every address", () => {
+    const ports = create({ PortBindings: { "80/tcp": [{ HostIp: "", HostPort: "80" }] } });
+    expect(DockerPolicy.evaluateContainerCreate(ports, windows()).kind).toBe("allow");
+    expect(
+      DockerPolicy.evaluateContainerCreate(ports, windows({ windowsContainers: true })),
+    ).toMatchObject({
+      kind: "ask",
+      findings: [{ rule: "publishedPorts", value: "every address (80/tcp)" }],
+    });
+  });
+
+  it("takes no whole drive or home for a root", () => {
+    const homes = new Set(["C:\\Users\\me"]);
+    for (const root of ["C:\\", "D:\\", "c:\\users\\ME"]) {
+      expect(DockerPolicy.isBroadRoot(root, homes)).toBe(true);
+    }
+    expect(DockerPolicy.isBroadRoot("C:\\Users\\me\\app", homes)).toBe(false);
+  });
+});
+
 describe("DockerPolicy.dockerApprovalAsks", () => {
   const asking = context({ rules: decodePolicy({}).rules });
   it.each([

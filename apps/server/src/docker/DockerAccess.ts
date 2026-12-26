@@ -1,6 +1,7 @@
 import type { ThreadId } from "@noli/contracts";
 
-import { DOCKER_BUILT_IN_NETWORKS, isWithin } from "./DockerPolicy.ts";
+import { isBuiltInNetwork, isWithin } from "./DockerPolicy.ts";
+import { windowsSource } from "./DockerWindowsPaths.ts";
 
 /**
  * Pure pieces of access to yours and inference (PLAN §1): which thread a stack started by hand
@@ -22,6 +23,18 @@ export interface DockerWorktree {
 
 const trimSlash = (path: string) => (path.length > 1 ? path.replace(/\/+$/, "") : path);
 
+/** Evidence is compared as written: on Windows by folder, whatever its spelling and case. */
+const foldWindowsPath = (path: string): string | null => {
+  const named = windowsSource(path);
+  return named.kind === "folder" ? named.path.toLowerCase() : null;
+};
+const evidenceWithin = (worktree: string, path: string) => {
+  if (!/^[A-Za-z]:/.test(worktree)) return isWithin(trimSlash(worktree), trimSlash(path));
+  const root = foldWindowsPath(worktree);
+  const target = foldWindowsPath(path);
+  return root !== null && target !== null && isWithin(root, target);
+};
+
 /**
  * The one thread whose worktree holds every piece of evidence that names a worktree at all (a
  * compose `working_dir`, bind sources); none when the evidence points at no thread or several.
@@ -32,9 +45,8 @@ export function inferDockerThread(
 ): ThreadId | undefined {
   const found = new Set<ThreadId>();
   for (const path of paths) {
-    const target = trimSlash(path);
     for (const worktree of worktrees) {
-      if (isWithin(trimSlash(worktree.path), target)) found.add(worktree.threadId);
+      if (evidenceWithin(worktree.path, path)) found.add(worktree.threadId);
     }
   }
   return found.size === 1 ? [...found][0] : undefined;
@@ -48,7 +60,7 @@ export function dockerContainerEvidence(json: unknown): ReadonlyArray<string> {
   for (const mount of Array.isArray(container.Mounts) ? container.Mounts.map(record) : []) {
     if (mount.Type === "bind") paths.push(text(mount.Source));
   }
-  return [...new Set(paths.filter((path) => path.startsWith("/")))];
+  return [...new Set(paths.filter((path) => /^(?:\/|[A-Za-z]:[\\/])/.test(path)))];
 }
 
 /**
@@ -80,7 +92,7 @@ export function dockerContainerUses(inspect: unknown): {
     .map((mount) => text(mount.Name))
     .filter((name) => name !== "");
   const networks = Object.entries(record(record(json.NetworkSettings).Networks))
-    .filter(([name]) => !DOCKER_BUILT_IN_NETWORKS.has(name))
+    .filter(([name]) => !isBuiltInNetwork(name, json.Platform === "windows" ? name : ""))
     .map(([name, network]) => ({ id: text(record(network).NetworkID), name }))
     .filter((network) => network.id !== "");
   const containers = new Set<string>();
