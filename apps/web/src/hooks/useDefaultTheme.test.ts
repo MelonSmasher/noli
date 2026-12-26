@@ -121,11 +121,11 @@ describe("adopting both defaults together", () => {
       expected: { theme: "nightfall", appearanceMode: "dark" },
     },
     {
-      name: "the stock theme keeps an adopted day and night mode",
+      name: "the default theme keeps an adopted day and night mode",
       defaultTheme: "",
       defaultAppearance: "day-night" as const,
       defaultAppearanceSetAt: "2026-11-13T09:00:00.000Z",
-      expected: { theme: "system", appearanceMode: "day-night" },
+      expected: { theme: "evergruv", appearanceMode: "day-night" },
     },
   ])("$name", ({ expected, name: _name, ...defaults }) => {
     expect(adopt({ ...defaults, defaultThemeSetAt: "2026-11-13T10:00:00.000Z" })).toEqual(expected);

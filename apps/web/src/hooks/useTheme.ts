@@ -9,7 +9,6 @@ import {
   EVERGRUV_THEME,
   CUSTOM_THEMES_STORAGE_KEY,
   invalidateCustomThemes,
-  canonicalThemePreference,
   isKnownThemePreference,
   getThemePreferenceMode,
   getThemePreviewAppearance,
@@ -235,7 +234,7 @@ export function readThemePreference(): Theme {
     });
   }
   if (raw !== null && isKnownThemePreference(raw)) {
-    return canonicalThemePreference(raw);
+    return raw;
   }
   return DEFAULT_THEME_SNAPSHOT.theme;
 }
@@ -612,7 +611,7 @@ export function setTheme(next: Theme): boolean {
     });
     return false;
   }
-  applyTheme(readSnapshot({ theme: canonicalThemePreference(next) }), {
+  applyTheme(readSnapshot({ theme: next }), {
     suppressTransitions: true,
   });
   emitChange();

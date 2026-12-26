@@ -441,7 +441,14 @@ export function parseVsCodeThemeFile(value: unknown, resolve: M = mSource): Them
   };
   overrides.accent = accentHex;
   overrides.focus = accentHex;
+  overrides.update = accentHex;
   overrides.messageAction = actionHex;
+  const actionHoverHex =
+    actionHex === buttonHex ? solidOver(canvas, "button.hoverBackground") : null;
+  overrides.messageActionHover =
+    actionHoverHex && standsApart(actionHoverHex, canvasHex)
+      ? actionHoverHex
+      : flattenOver({ ...hexToRgb(actionHex), a: 0.88 }, canvas);
   overrides.messageActionForeground = readableOn(
     actionHex,
     derived.messageActionForeground,
@@ -450,7 +457,6 @@ export function parseVsCodeThemeFile(value: unknown, resolve: M = mSource): Them
   overrides.accentForeground = readableOn(accentHex, derived.accentForeground, "button.foreground");
 
   const name = resolveName(value, resolve);
-  const generatedId = themeIdFromName(name);
   const syntax = parseTokenColors(
     value.tokenColors,
     canvas,
@@ -461,7 +467,7 @@ export function parseVsCodeThemeFile(value: unknown, resolve: M = mSource): Them
   return parseThemeFile(
     {
       version: THEME_FILE_VERSION,
-      ...(isReservedThemeId(generatedId) ? { id: `${generatedId}-vscode` } : {}),
+      ...importedThemeId(name),
       name,
       appearance,
       colors: { ...derived, ...overrides },
@@ -472,6 +478,12 @@ export function parseVsCodeThemeFile(value: unknown, resolve: M = mSource): Them
     },
     resolve,
   );
+}
+
+/** A name shared with a built-in theme still imports, under an id of its own. */
+function importedThemeId(name: string): { id?: string } {
+  const id = themeIdFromName(name);
+  return isReservedThemeId(id) ? { id: `${id}-vscode` } : {};
 }
 
 export function pairVsCodeThemes(
@@ -517,7 +529,7 @@ export function pairVsCodeThemes(
           order: group.order,
           theme: parseThemeFile({
             version: THEME_FILE_VERSION,
-            ...(options?.pairedId ? { id: options.pairedId(light, dark) } : {}),
+            ...(options?.pairedId ? { id: options.pairedId(light, dark) } : importedThemeId(key)),
             name: key,
             appearance: "light",
             colors: light.colors,

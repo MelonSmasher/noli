@@ -7,9 +7,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { environmentServerConfigsAtom, themeServerSettingsAtom } from "../state/server";
 import { getThemeDefinition, singleAppearanceOf, subscribeToCustomThemes } from "../themePalette";
-import { stockThemePreference } from "../themeDayNight";
 import { getClientSettings, persistClientSettingsUpdate } from "./useSettings";
-import { getThemeSnapshot, setAppearanceMode, setTheme } from "./useTheme";
+import { DEFAULT_THEME_ID, setAppearanceMode, setTheme } from "./useTheme";
 
 const APPLIED_DEFAULT_THEME_STORAGE_PREFIX = "noli:default-theme-applied:v2:";
 const APPLIED_DEFAULT_APPEARANCE_STORAGE_PREFIX = "noli:default-appearance-applied:v1:";
@@ -26,7 +25,7 @@ export function defaultThemeToApply(input: {
   readonly appliedGeneration: string | null;
   readonly resolves: boolean;
 }): string | null {
-  // Empty with a set time means the stock theme was set; with none, no theme was.
+  // Empty with a set time means the default theme was set; with none, no theme was.
   if (input.environmentId === null) return null;
   if (input.defaultTheme.length === 0 && input.defaultThemeSetAt.length === 0) return null;
   const generation = defaultThemeGeneration(input.defaultTheme, input.defaultThemeSetAt);
@@ -83,9 +82,8 @@ function adoptDefaultTheme(): void {
   });
   if (generation === null) return;
   if (definition === null) {
-    // The stock theme keeps the client's own light, dark, or system mode.
-    const stockTheme = stockThemePreference(getThemeSnapshot().appearanceMode);
-    if (setTheme(stockTheme)) writeAppliedGeneration(storageKey, generation);
+    // The default theme keeps the client's own light, dark, or system mode.
+    if (setTheme(DEFAULT_THEME_ID)) writeAppliedGeneration(storageKey, generation);
     return;
   }
 
@@ -150,7 +148,7 @@ export function localSidebarRowLayoutSetAt(): string {
 
 function adoptDefaults(): void {
   // Mode first, so a newer single-appearance theme can still set its own mode
-  // and the stock theme keeps the adopted mode rather than the one before it.
+  // and the default theme keeps the adopted mode rather than the one before it.
   if (!adoptDefaultAppearance()) return;
   adoptDefaultTheme();
 }

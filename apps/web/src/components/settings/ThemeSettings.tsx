@@ -12,9 +12,9 @@ import {
 import { useState, type ReactElement } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
 import { DayNightArc } from "./DayNightArc";
-import { daylightClock, stockThemePreference, useDaylightEstimate } from "../../themeDayNight";
+import { daylightClock, useDaylightEstimate } from "../../themeDayNight";
 import {
-  readAppearanceModePreference,
+  DEFAULT_THEME_ID,
   readStoredThemePreferenceRaw,
   readThemeHalvesRaw,
 } from "../../hooks/useTheme";
@@ -30,12 +30,8 @@ import {
   type ThemeDefinition,
   type ThemeHalves,
   type ThemePreferenceMode,
+  BUILT_IN_THEMES,
   EVERGRUV_THEME,
-  NOLI_CHAT_THEME,
-  EMBER_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
 } from "../../themePalette";
 import {
   AlertDialog,
@@ -53,7 +49,6 @@ import { ThemeImportDialog } from "./ThemeImportDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
-  STANDARD_THEME_CARDS,
   getThemeCardDefinition,
   previewColorsOf,
   ThemePreviewCircles,
@@ -64,15 +59,6 @@ import {
 } from "./ThemePreviewCircles";
 import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT, plural, part } from "gt-react";
-
-const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
-  EVERGRUV_THEME,
-  NOLI_CHAT_THEME,
-  GROVE_THEME,
-  OCEAN_THEME,
-  EMBER_THEME,
-  IRIS_THEME,
-];
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {
   if (themes.length === 0) return [];
@@ -653,9 +639,7 @@ export function ThemeLibrary({
     // Read raw halves before persistTheme clears them; themeHalves omits published themes not yet streamed
     // in.
     const storedHalves = readThemeHalvesRaw();
-    if (removesBase && !persistTheme(stockThemePreference(readAppearanceModePreference(current)))) {
-      return null;
-    }
+    if (removesBase && !persistTheme(DEFAULT_THEME_ID)) return null;
     let released = removesBase;
     for (const appearance of ["light", "dark"] as const) {
       const half = storedHalves[appearance];
@@ -688,36 +672,22 @@ export function ThemeLibrary({
   const lightOwner = themeHalves?.light ?? baseCardId;
   const darkOwner = themeHalves?.dark ?? baseCardId;
 
-  const assignHalf = (appearance: ThemeAppearance, cardId: string | null) => {
-    const otherAppearance = appearance === "light" ? "dark" : "light";
-    // To restore one default appearance, move the themed base to the opposite explicit half.
-    if (cardId === null && baseCardId !== null) {
-      // Read raw before persistTheme clears the mix; unstreamed published halves must not fall back to the
-      // base.
-      const otherOwner = readThemeHalvesRaw()[otherAppearance] ?? baseCardId;
-      if (!persistTheme(stockThemePreference(appearanceMode))) return;
-      if (!setThemeHalf(otherAppearance, otherOwner)) {
-        setTheme(theme);
-        notifyThemeSaveFailure();
-      }
-      return;
-    }
-    if (!setThemeHalf(appearance, cardId)) {
-      notifyThemeSaveFailure();
-    }
+  const assignHalf = (appearance: ThemeAppearance, cardId: string) => {
+    if (!setThemeHalf(appearance, cardId)) notifyThemeSaveFailure();
+  };
+
+  /** A theme with one appearance takes that half and leaves the other one alone. */
+  const applyWholeTheme = (definition: ThemeDefinition) => {
+    const half = singleAppearanceOf(definition);
+    if (half === null) persistTheme(definition.id);
+    else assignHalf(half, definition.id);
   };
 
   const activeThemeForAppearance =
     getThemeDefinition((initialAppearance === "light" ? lightOwner : darkOwner) ?? "") ?? null;
 
-  const cardDefById = (id: string | null): ThemeCardDefinition => {
-    if (id === null) return STANDARD_THEME_CARDS[0]!;
-    const definition = getThemeDefinition(id);
-    return definition ? getThemeCardDefinition(definition) : STANDARD_THEME_CARDS[0]!;
-  };
-
   const pickColors = (id: string | null, appearance: ThemeAppearance) => {
-    const card = cardDefById(id);
+    const card = getThemeCardDefinition((id && getThemeDefinition(id)) || EVERGRUV_THEME);
     return previewColorsOf(card, appearance) ?? card.previews[0]!.colors;
   };
 
@@ -725,12 +695,12 @@ export function ThemeLibrary({
     if (!setAppearanceMode(mode)) notifyThemeSaveFailure();
   };
 
-  const handlePairPick = (cardId: string | null) => (mode: ThemeMode) => {
+  const handlePairPick = (cardId: string) => (mode: ThemeMode) => {
     if (mode === "system") return;
     assignHalf(mode, cardId);
   };
 
-  const pickedModesFor = (cardId: string | null): ThemeMode[] => {
+  const pickedModesFor = (cardId: string): ThemeMode[] => {
     const rings: ThemeMode[] = [];
     if (lightOwner === cardId) rings.push("light");
     if (darkOwner === cardId) rings.push("dark");
@@ -835,45 +805,24 @@ export function ThemeLibrary({
       className="grid w-full gap-2"
       style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))" }}
     >
-      {STANDARD_THEME_CARDS.map((standardTheme) => (
+      {BUILT_IN_THEMES.map((builtInTheme) => (
         <ThemeLibraryCard
-          activeModes={pickedModesFor(null)}
+          activeModes={pickedModesFor(builtInTheme.id)}
           isActive={false}
-          key={standardTheme.id}
+          key={builtInTheme.id}
           onDuplicate={() =>
             openThemeEditor({
               editingThemeId: null,
-              seedThemeId: null,
-              seedName: gt`${{ label: standardTheme.label }} copy`,
+              seedThemeId: builtInTheme.id,
+              seedName: gt`${{ label: builtInTheme.label }} copy`,
               initialAppearance,
             })
           }
-          onUse={() => persistTheme(stockThemePreference(appearanceMode))}
-          onUseMode={handlePairPick(null)}
-          theme={standardTheme}
+          onUse={() => applyWholeTheme(builtInTheme)}
+          onUseMode={handlePairPick(builtInTheme.id)}
+          theme={getThemeCardDefinition(builtInTheme)}
         />
       ))}
-      {MAINTAINER_THEMES.map((maintainerTheme) => {
-        const card = getThemeCardDefinition(maintainerTheme);
-        return (
-          <ThemeLibraryCard
-            activeModes={pickedModesFor(maintainerTheme.id)}
-            isActive={false}
-            key={maintainerTheme.id}
-            onDuplicate={() =>
-              openThemeEditor({
-                editingThemeId: null,
-                seedThemeId: maintainerTheme.id,
-                seedName: gt`${{ label: maintainerTheme.label }} copy`,
-                initialAppearance,
-              })
-            }
-            onUse={() => persistTheme(maintainerTheme.id)}
-            onUseMode={handlePairPick(maintainerTheme.id)}
-            theme={card}
-          />
-        );
-      })}
       {environmentThemes
         .filter(
           // Saved themes win id resolution; show only their card to avoid duplicate keys.
@@ -892,11 +841,7 @@ export function ThemeLibrary({
                 initialAppearance,
               })
             }
-            onUse={() => {
-              const half = singleAppearanceOf(environmentTheme);
-              if (half === null) persistTheme(environmentTheme.id);
-              else assignHalf(half, environmentTheme.id);
-            }}
+            onUse={() => applyWholeTheme(environmentTheme)}
             onUseMode={handlePairPick(environmentTheme.id)}
             theme={getThemeCardDefinition(environmentTheme)}
           />
@@ -925,11 +870,7 @@ export function ThemeLibrary({
             })
           }
           onRemove={(customTheme) => handleRemoveTheme(customTheme, themes)}
-          onUse={(customTheme) => {
-            const modes = getThemeModes(customTheme);
-            if (modes.length === 1) assignHalf(modes[0]!, customTheme.id);
-            else persistTheme(customTheme.id);
-          }}
+          onUse={applyWholeTheme}
           onUseMode={(customTheme, mode) => handlePairPick(customTheme.id)(mode)}
           themes={themes}
         />

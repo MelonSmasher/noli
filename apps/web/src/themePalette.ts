@@ -45,11 +45,6 @@ import {
 import {
   BUILT_IN_THEMES,
   EVERGRUV_THEME,
-  EMBER_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
-  NOLI_CHAT_THEME,
   RESERVED_THEME_IDS,
   APP_THEME_VARIABLES,
   THEME_COLOR_ROLES,
@@ -75,15 +70,7 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export {
-  EMBER_THEME,
-  EVERGRUV_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
-  NOLI_CHAT_THEME,
-  THEME_COLOR_ROLES,
-};
+export { BUILT_IN_THEMES, EVERGRUV_THEME, THEME_COLOR_ROLES };
 export type {
   ThemeAppearance,
   ThemeColorRole,
@@ -114,18 +101,11 @@ export type {
   ThemeVariantOverrides,
 } from "@noli/shared/themeFile";
 
-const NOLI_CHAT_THEME_ID = "noli-chat" as const;
-const GROVE_THEME_ID = "grove" as const;
-const OCEAN_THEME_ID = "ocean" as const;
-const EMBER_THEME_ID = "ember" as const;
-const IRIS_THEME_ID = "iris" as const;
 export const CUSTOM_THEMES_STORAGE_KEY = "noli:themes:v1";
 export const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "noli:theme-follow-system";
 export const THEME_APPEARANCE_MODE_STORAGE_KEY = "noli:theme-appearance-mode";
 export const THEME_HALVES_STORAGE_KEY = "noli:theme-halves:v1";
 const ENVIRONMENT_THEMES_STORAGE_KEY = "noli:environment-themes:v1";
-
-const LEGACY_NOLI_CHAT_DARK_THEME_ID = "noli-chat-dark";
 
 export const ThemePreference = Schema.String;
 export type ThemePreference = typeof ThemePreference.Type;
@@ -171,10 +151,6 @@ function setAppliedThemeSyntax(syntax: ThemeDefinition["syntax"]): void {
 
 export function getThemePreviewAppearance(): ThemeAppearance | null {
   return themePreviewAppearance;
-}
-
-export function getThemePreviewSidebarArtwork(): boolean | null {
-  return themePreviewAppearance === null ? null : false;
 }
 
 export function subscribeToThemePreview(listener: () => void): () => void {
@@ -377,7 +353,7 @@ function environmentThemeDefinition(theme: EnvironmentTheme): ThemeDefinition {
 
 /**
  * Published palettes this client can render. Reserved ids are dropped here rather
- * than rendered: a published `noli-iris.json` would show this palette on its
+ * than rendered: a published `nord.json` would show this palette on its
  * card while "Use" resolved the built-in, and a published `dark.json` would
  * capture everyone whose stored preference is the stock `"dark"`.
  */
@@ -475,30 +451,9 @@ export function subscribeToCustomThemes(listener: () => void): () => void {
   };
 }
 
-const LEGACY_THEME_ID_ALIASES: Readonly<Record<string, string>> = {
-  [LEGACY_NOLI_CHAT_DARK_THEME_ID]: NOLI_CHAT_THEME_ID,
-  "noli-grove": GROVE_THEME_ID,
-  "noli-ocean": OCEAN_THEME_ID,
-  "noli-ember": EMBER_THEME_ID,
-  "noli-iris": IRIS_THEME_ID,
-};
-
-function normalizeThemeId(themeId: string): string {
-  return Object.hasOwn(LEGACY_THEME_ID_ALIASES, themeId)
-    ? (LEGACY_THEME_ID_ALIASES[themeId] ?? themeId)
-    : themeId;
-}
-
-export function canonicalThemePreference(theme: string): string {
-  return theme === LEGACY_NOLI_CHAT_DARK_THEME_ID ? theme : normalizeThemeId(theme);
-}
-
+/** A preference saved as a bare mode, from the old stock look, is the default theme in that mode. */
 function themeIdFromPreference(theme: ThemePreference): string {
-  return normalizeThemeId(theme);
-}
-
-function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
-  return theme === LEGACY_NOLI_CHAT_DARK_THEME_ID ? "dark" : null;
+  return theme === "light" || theme === "dark" || theme === "system" ? EVERGRUV_THEME.id : theme;
 }
 
 // index.css paints the light bubble a step darker than the shared palette mobile uses.
@@ -710,14 +665,6 @@ export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | nu
   );
 }
 
-export function themeAllowsSidebarArtwork(theme: ThemePreference): boolean {
-  const themeId = themeIdFromPreference(theme);
-  return (
-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId)?.sidebarArtwork ===
-    true
-  );
-}
-
 /** Every selection path must check single-appearance themes to keep mix and appearance tiles in sync. */
 export function singleAppearanceOf(theme: ThemeDefinition): ThemeAppearance | null {
   const modes = getThemeModes(theme);
@@ -727,8 +674,6 @@ export function singleAppearanceOf(theme: ThemeDefinition): ThemeAppearance | nu
 export function getThemePreferenceMode(theme: ThemePreference): ThemeAppearance | null {
   if (theme === "system") return null;
   if (theme === "light" || theme === "dark") return theme;
-  const legacyMode = legacyThemeMode(theme);
-  if (legacyMode) return legacyMode;
   return getThemeDefinition(theme)?.appearance ?? null;
 }
 
@@ -1018,7 +963,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
 
   if (palette) {
     root.dataset.themeId = palette.id;
-    const requestedMode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
+    const requestedMode = appearance ?? palette.appearance;
     const modeColors = getThemeColorsForMode(palette, requestedMode);
     const mode = modeColors ? requestedMode : palette.appearance;
     const colors = modeColors ?? palette.colors;
@@ -1096,7 +1041,6 @@ export function resolveDesktopTheme(
 }
 
 export function isKnownThemePreference(theme: string): boolean {
-  if (theme === "light" || theme === "dark" || theme === "system") return true;
   return getThemeDefinition(theme) !== null;
 }
 
