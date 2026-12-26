@@ -99,6 +99,7 @@ function AccountAvatar({
   if (account.redeem) {
     return (
       <ProviderInstanceIcon
+        standsFor="account"
         driverKind={account.driver}
         displayName={
           account.displayName ??
@@ -859,6 +860,7 @@ function PoolSection({
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <h2 className="flex items-center gap-2.5 text-lg font-medium text-foreground">
           <ProviderInstanceIcon
+            standsFor="account"
             driverKind={pool.driver}
             displayName={label}
             indicatorBackground="var(--background)"

@@ -13,6 +13,7 @@ import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { LimitWindows, ResetCredits } from "../usage/UsageLimits";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 function accountLabel(account: UsageLimitsReport["accounts"][number]): string {
   if (!account.instanceId) return account.label;
@@ -30,6 +31,13 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
   const label = accountLabel(account);
   return (
     <>
+      <ProviderInstanceIcon
+        standsFor="account"
+        driverKind={account.driver}
+        displayName={label}
+        className="me-1.5 align-[-0.125em]"
+        iconClassName="size-3.5"
+      />
       {label.includes("@") ? (
         <RedactedSensitiveText
           key={label}

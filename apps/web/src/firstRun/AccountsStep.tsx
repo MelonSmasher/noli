@@ -182,6 +182,7 @@ export function AccountsStep({
             key={harness.driver}
             icon={
               <ProviderInstanceIcon
+                standsFor="account"
                 driverKind={ProviderDriverKind.make(harness.driver)}
                 displayName={harness.name}
                 iconClassName="size-[18px]"
@@ -226,6 +227,7 @@ export function AccountsStep({
             icon={
               driver === undefined ? null : (
                 <ProviderInstanceIcon
+                  standsFor="account"
                   driverKind={driver}
                   displayName={account.label}
                   iconClassName="size-[18px]"

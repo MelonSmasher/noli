@@ -5,7 +5,7 @@ import { type ReactNode, useState, useEffect, useEffectEvent, useRef } from "rea
 import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
 import { Button } from "../components/ui/button";
 import { CheckboxMark } from "../components/ui/checkbox";
-import { ClaudeAI, OpenAI, AntigravityIcon } from "../components/Icons";
+import { AntigravityIcon, ClaudeCodeIcon, CodexIcon } from "../components/Icons";
 import { NoliDotMark } from "../components/brand/NoliDotMark";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { sourceControlIcon } from "../sourceControlPresentation";
@@ -420,9 +420,9 @@ export function FirstRunSteps({
           {agentRows.map((row) => {
             const Icon =
               row.tool === "claude-code"
-                ? ClaudeAI
+                ? ClaudeCodeIcon
                 : row.tool === "codex"
-                  ? OpenAI
+                  ? CodexIcon
                   : row.tool === "antigravity"
                     ? AntigravityIcon
                     : null;

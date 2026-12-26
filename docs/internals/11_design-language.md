@@ -61,6 +61,11 @@ none.
 - `--font-mono` stays the code font that the diff viewer and terminal follow. It is a separate
   token from `--font-chrome`, so a user's code font never changes the chrome.
 
+An icon says which it means. An agent, or a model it runs, shows the agent's own icon (Claude
+Code, Codex, Antigravity); an account, or the provider it is with, shows the company's logo
+(Anthropic, OpenAI, Google). `ProviderInstanceIcon` draws both: pass `standsFor="account"` where the
+row names an account.
+
 ### 3. Hard edges
 
 - **Radius:** 2px for controls, 3px for cards, 4px for floating surfaces. The `@theme` radius

@@ -58,6 +58,18 @@
       ]
     },
     {
+      "bundles": ["desktop", "web"],
+      "license": "MIT",
+      "name": "LobeHub Icons (Claude Code, Codex and Google marks)",
+      "sourceUrl": "https://github.com/lobehub/lobe-icons",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2023 LobeHub"]
+        }
+      ]
+    },
+    {
       "name": "opencode Office viewers",
       "bundles": ["web"],
       "license": "MIT",
