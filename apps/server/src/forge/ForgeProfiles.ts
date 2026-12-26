@@ -40,6 +40,7 @@ import { stringify as stringifyYaml } from "yaml";
 
 import { ServerConfig } from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { makeOwnerOnly } from "../ownerOnlyDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 
@@ -286,7 +287,7 @@ export const prepareForgeProfile = Effect.fn("ForgeProfiles.prepare")(function* 
   ]) {
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
   }
-  yield* fs.chmod(profile.root, 0o700);
+  yield* makeOwnerOnly(profile.root);
 });
 
 const writePrivateFile = Effect.fn("ForgeProfiles.writePrivateFile")(function* (
