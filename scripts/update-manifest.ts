@@ -217,12 +217,10 @@ async function build(
   }
   const urls = feedUrls(bases);
   const platforms: Record<string, UpdatePlatform> = {};
-  for (const target of UPDATE_TARGETS) {
+  // A release also holds packages that nothing updates to by itself, such as the Windows installer.
+  for (const target of UPDATE_TARGETS.filter((candidate) => enabled.includes(candidate))) {
     const name = targetAssetName(target, version);
-    if (!present.has(target)) {
-      if (enabled.includes(target)) throw new Error(`missing updater payload ${name}`);
-      continue;
-    }
+    if (!present.has(target)) throw new Error(`missing updater payload ${name}`);
     const signaturePath = NodePath.join(directory, `${name}.sig`);
     const wrapped = await readBounded(signaturePath, MAX_MANIFEST_BYTES);
     let signature: string;
@@ -234,9 +232,7 @@ async function build(
     }
     const path = NodePath.join(directory, name);
     const { size, sha256 } = await inspectPayload(path, target, key, signature, version, name);
-    if (enabled.includes(target)) {
-      platforms[target] = { url: urls.asset(tag, name), signature, name, size, sha256 };
-    }
+    platforms[target] = { url: urls.asset(tag, name), signature, name, size, sha256 };
   }
   return {
     version,

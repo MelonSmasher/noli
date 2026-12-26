@@ -127,6 +127,9 @@ describe("update-manifest CLI", () => {
     const directory = tempDirectory();
     const keys = generateKeys();
     for (const target of SHIPPED_TARGETS) fixture(directory, keys, target, "2.0.0");
+    // Released beside them with no signature, since a Windows install doesn't update itself.
+    const installer = targetAssetName("windows-x86_64-nsis", "2.0.0");
+    NodeFS.writeFileSync(NodePath.join(directory, installer), payload("windows-x86_64-nsis"));
     await build(directory, keys, "v2.0.0");
     const json = NodeFS.readFileSync(NodePath.join(directory, MANIFEST_ASSET), "utf8");
     const manifest = parseManifest(json);
