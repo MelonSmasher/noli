@@ -21321,7 +21321,6 @@
   "36e9ddb6399c1318": [["count"], " more owners than one view can hold"],
   "e44d79d9bc5bb8fa": [["count"], " more owners"],
   "8cc323e431b833c4": "Show Docker resources of",
-  "4c4cb309f9bbac31": "Noli does not support Docker on Windows yet.",
   "20e5fbbb5bfbc64b": "Chosen in Settings",
   "61c5c99ae7ef43c9": "From DOCKER_HOST",
   "06cb3c87bd7e483f": "From the current Docker context",
@@ -21369,6 +21368,15 @@
   "2dc9127b09b91f7e": "Shared image layers count once, so removing one owner's images may free less.",
   "2b0e5560510f15fa": "No agent containers running",
   "7d41a3e7b66f50a5": "Engine details",
+  "834b8a117c889858": [
+    "Noli looks at ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", the current Docker context, and the named pipes that Docker and Docker Desktop create. Start one, or choose a pipe in Settings."
+  ],
   "eaa661b97cb9dfc9": [
     "Noli looks at ",
     {
@@ -21793,6 +21801,7 @@
   "085870450777c5a7": "This machine's Noli does not serve Docker. Update it to choose an engine.",
   "4975f2af8e266875": [["engine"], ", connected"],
   "515e51144f464bb3": "Not answering",
+  "580829b90f1eec6f": "No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the named pipes Docker and Docker Desktop create.",
   "812542fcc7dbff3c": "No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the sockets Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.",
   "9574bf8e7bfba116": "Engine",
   "806ad2f6014e0aac": "One per machine, for every project on it. What runs on it shows in a thread's Docker tab.",

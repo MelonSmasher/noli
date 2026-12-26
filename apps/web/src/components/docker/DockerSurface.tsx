@@ -1069,6 +1069,7 @@ function EngineReadout({
 }) {
   const gt = useGT();
   const { environmentId } = useDockerSurface();
+  const windows = useServerConfigs().get(environmentId)?.environment.platform.os === "windows";
   const openDockerSettings = useOpenDockerSettings();
   const [open, setOpen] = useState(false);
   const healthy = engine === null || engine.status === "connected";
@@ -1124,11 +1125,19 @@ function EngineReadout({
         <div id="docker-engine-details" className="mt-2 flex flex-col gap-1.5 text-xs">
           {engine?.status === "none" ? (
             <p className="text-muted-foreground">
-              <T>
-                Noli looks at <code>DOCKER_HOST</code>, the current Docker context, and the sockets
-                that Docker, rootless Docker, Docker Desktop, Colima and OrbStack create. Start one,
-                or choose a socket in Settings.
-              </T>
+              {windows ? (
+                <T>
+                  Noli looks at <code>DOCKER_HOST</code>, the current Docker context, and the named
+                  pipes that Docker and Docker Desktop create. Start one, or choose a pipe in
+                  Settings.
+                </T>
+              ) : (
+                <T>
+                  Noli looks at <code>DOCKER_HOST</code>, the current Docker context, and the
+                  sockets that Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.
+                  Start one, or choose a socket in Settings.
+                </T>
+              )}
             </p>
           ) : engine?.status === "unavailable" ? (
             <p className="text-muted-foreground">
@@ -1460,11 +1469,7 @@ export function DockerSurface({
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
         {!serves ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">
-            {environment?.platform.os === "windows" ? (
-              gt`Noli does not support Docker on Windows yet.`
-            ) : (
-              <T>This machine's Noli does not serve Docker. Update it to see its engine here.</T>
-            )}
+            <T>This machine's Noli does not serve Docker. Update it to see its engine here.</T>
           </p>
         ) : resourceScope === null ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">

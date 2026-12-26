@@ -21590,7 +21590,6 @@
   "36e9ddb6399c1318": [["count"], " weitere Besitzer, mehr als eine Ansicht fasst"],
   "e44d79d9bc5bb8fa": [["count"], " weitere Besitzer"],
   "8cc323e431b833c4": "Docker-Ressourcen anzeigen von",
-  "4c4cb309f9bbac31": "Noli unterstützt Docker unter Windows noch nicht.",
   "20e5fbbb5bfbc64b": "In den Einstellungen gewählt",
   "61c5c99ae7ef43c9": "Aus DOCKER_HOST",
   "06cb3c87bd7e483f": "Aus dem aktuellen Docker-Kontext",
@@ -21635,6 +21634,15 @@
   "2dc9127b09b91f7e": "Geteilte Image-Layer zählen einmal, daher kann das Entfernen der Images eines Besitzers weniger freigeben.",
   "2b0e5560510f15fa": "Keine Agenten-Container laufen",
   "7d41a3e7b66f50a5": "Engine-Details",
+  "834b8a117c889858": [
+    "Noli prüft ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", den aktuellen Docker-Kontext und die Named Pipes, die Docker und Docker Desktop anlegen. Starte eines davon oder wähle in den Einstellungen eine Pipe."
+  ],
   "eaa661b97cb9dfc9": [
     "Noli prüft ",
     {
@@ -22064,6 +22072,7 @@
   "085870450777c5a7": "Noli auf diesem Rechner stellt Docker nicht bereit. Aktualisiere es, um eine Engine zu wählen.",
   "4975f2af8e266875": [["engine"], ", verbunden"],
   "515e51144f464bb3": "Antwortet nicht",
+  "580829b90f1eec6f": "Keine Docker-Engine gefunden. Noli prüft DOCKER_HOST, den aktuellen Docker-Kontext und die Named Pipes, die Docker und Docker Desktop anlegen.",
   "812542fcc7dbff3c": "Keine Docker-Engine gefunden. Noli prüft DOCKER_HOST, den aktuellen Docker-Kontext und die Sockets, die Docker, rootless Docker, Docker Desktop, Colima und OrbStack anlegen.",
   "9574bf8e7bfba116": "Engine",
   "806ad2f6014e0aac": "Eine pro Rechner, für jedes Projekt darauf. Was darauf läuft, zeigt der Docker-Tab eines Threads.",

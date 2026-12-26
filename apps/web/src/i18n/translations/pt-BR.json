@@ -21581,7 +21581,6 @@
   "36e9ddb6399c1318": [["count"], " proprietários a mais do que cabem numa visualização"],
   "e44d79d9bc5bb8fa": ["Mais ", ["count"], " proprietários"],
   "8cc323e431b833c4": "Mostrar recursos do Docker de",
-  "4c4cb309f9bbac31": "O Noli ainda não oferece suporte ao Docker no Windows.",
   "20e5fbbb5bfbc64b": "Escolhido nas configurações",
   "61c5c99ae7ef43c9": "De DOCKER_HOST",
   "06cb3c87bd7e483f": "Do contexto atual do Docker",
@@ -21626,6 +21625,15 @@
   "2dc9127b09b91f7e": "Camadas de imagem compartilhadas contam uma vez, então remover as imagens de um proprietário pode liberar menos.",
   "2b0e5560510f15fa": "Nenhum contêiner de agente em execução",
   "7d41a3e7b66f50a5": "Detalhes da engine",
+  "834b8a117c889858": [
+    "O Noli verifica ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", o contexto atual do Docker e os pipes nomeados que Docker e Docker Desktop criam. Inicie um deles ou escolha um pipe nas configurações."
+  ],
   "eaa661b97cb9dfc9": [
     "O Noli verifica ",
     {
@@ -22049,6 +22057,7 @@
   "085870450777c5a7": "O Noli desta máquina não oferece Docker. Atualize-o para escolher uma engine.",
   "4975f2af8e266875": [["engine"], ", conectado"],
   "515e51144f464bb3": "Não responde",
+  "580829b90f1eec6f": "Nenhuma engine do Docker encontrada. O Noli verifica DOCKER_HOST, o contexto atual do Docker e os pipes nomeados que Docker e Docker Desktop criam.",
   "812542fcc7dbff3c": "Nenhuma engine do Docker encontrada. O Noli verifica DOCKER_HOST, o contexto atual do Docker e os sockets que Docker, Docker rootless, Docker Desktop, Colima e OrbStack criam.",
   "9574bf8e7bfba116": "Engine",
   "806ad2f6014e0aac": "Uma por máquina, para todos os projetos nela. O que roda nela aparece na aba Docker de uma thread.",

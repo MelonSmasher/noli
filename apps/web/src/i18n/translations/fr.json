@@ -21664,7 +21664,6 @@
   "36e9ddb6399c1318": [["count"], " propriétaires de plus qu’une vue ne peut en contenir"],
   "e44d79d9bc5bb8fa": [["count"], " propriétaires de plus"],
   "8cc323e431b833c4": "Afficher les ressources Docker de",
-  "4c4cb309f9bbac31": "Noli ne prend pas encore en charge Docker sous Windows.",
   "20e5fbbb5bfbc64b": "Choisi dans les réglages",
   "61c5c99ae7ef43c9": "Depuis DOCKER_HOST",
   "06cb3c87bd7e483f": "Depuis le contexte Docker actuel",
@@ -21709,6 +21708,15 @@
   "2dc9127b09b91f7e": "Les couches d’image partagées comptent une fois : supprimer les images d’un propriétaire peut libérer moins.",
   "2b0e5560510f15fa": "Aucun conteneur d’agent en cours",
   "7d41a3e7b66f50a5": "Détails du moteur",
+  "834b8a117c889858": [
+    "Noli regarde ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    ", le contexte Docker actuel et les canaux nommés que créent Docker et Docker Desktop. Démarrez-en un ou choisissez un canal dans les réglages."
+  ],
   "eaa661b97cb9dfc9": [
     "Noli regarde ",
     {
@@ -22136,6 +22144,7 @@
   "085870450777c5a7": "Le Noli de cette machine ne fournit pas Docker. Mettez-le à jour pour choisir un moteur.",
   "4975f2af8e266875": [["engine"], ", connecté"],
   "515e51144f464bb3": "Ne répond pas",
+  "580829b90f1eec6f": "Aucun moteur Docker trouvé. Noli regarde DOCKER_HOST, le contexte Docker actuel et les canaux nommés que créent Docker et Docker Desktop.",
   "812542fcc7dbff3c": "Aucun moteur Docker trouvé. Noli regarde DOCKER_HOST, le contexte Docker actuel et les sockets que créent Docker, Docker rootless, Docker Desktop, Colima et OrbStack.",
   "9574bf8e7bfba116": "Moteur",
   "806ad2f6014e0aac": "Un par machine, pour tous ses projets. Ce qui y tourne apparaît dans l’onglet Docker d’un fil.",

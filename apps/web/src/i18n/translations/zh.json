@@ -20178,7 +20178,6 @@
   "36e9ddb6399c1318": ["还有 ", ["count"], " 个所有者，超出单个视图的容量"],
   "e44d79d9bc5bb8fa": ["还有 ", ["count"], " 个所有者"],
   "8cc323e431b833c4": "显示以下范围的 Docker 资源",
-  "4c4cb309f9bbac31": "Noli 尚不支持 Windows 上的 Docker。",
   "20e5fbbb5bfbc64b": "在设置中选择",
   "61c5c99ae7ef43c9": "来自 DOCKER_HOST",
   "06cb3c87bd7e483f": "来自当前 Docker 上下文",
@@ -20224,6 +20223,15 @@
   "2dc9127b09b91f7e": "共享的镜像层只计一次，因此删除某个所有者的镜像可能释放得更少。",
   "2b0e5560510f15fa": "没有正在运行的智能体容器",
   "7d41a3e7b66f50a5": "引擎详情",
+  "834b8a117c889858": [
+    "Noli 会检查 ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "DOCKER_HOST"
+    },
+    "、当前 Docker 上下文，以及 Docker 和 Docker Desktop 创建的命名管道。请启动其中之一，或在设置中选择管道。"
+  ],
   "eaa661b97cb9dfc9": [
     "Noli 会检查 ",
     {
@@ -20648,6 +20656,7 @@
   "085870450777c5a7": "此机器上的 Noli 未提供 Docker。请更新后再选择引擎。",
   "4975f2af8e266875": [["engine"], "，已连接"],
   "515e51144f464bb3": "无响应",
+  "580829b90f1eec6f": "未找到 Docker 引擎。Noli 会检查 DOCKER_HOST、当前 Docker 上下文，以及 Docker 和 Docker Desktop 创建的命名管道。",
   "812542fcc7dbff3c": "未找到 Docker 引擎。Noli 会检查 DOCKER_HOST、当前 Docker 上下文，以及 Docker、rootless Docker、Docker Desktop、Colima 和 OrbStack 创建的套接字。",
   "9574bf8e7bfba116": "引擎",
   "806ad2f6014e0aac": "每台机器一个，供其上的所有项目使用。运行中的内容显示在会话的 Docker 标签页中。",

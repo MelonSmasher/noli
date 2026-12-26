@@ -160,9 +160,7 @@ function EngineLine({
   }, [awaited, arrived, visible]);
   const connected = engine?.status === "connected";
   const state = !serves
-    ? environment?.platform.os === "windows"
-      ? gt`Noli does not support Docker on Windows yet.`
-      : gt`This machine's Noli does not serve Docker. Update it to choose an engine.`
+    ? gt`This machine's Noli does not serve Docker. Update it to choose an engine.`
     : summary.error !== null
       ? summary.error
       : engine === null
@@ -171,7 +169,9 @@ function EngineLine({
           ? gt`${{ engine: `${dockerEngineName(engine) ?? ""} ${engine.engine.serverVersion}` }}, connected`
           : engine.status === "unavailable"
             ? gt`Not answering`
-            : gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the sockets Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.`;
+            : environment?.platform.os === "windows"
+              ? gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the named pipes Docker and Docker Desktop create.`
+              : gt`No Docker engine found. Noli looks at DOCKER_HOST, the current Docker context, and the sockets Docker, rootless Docker, Docker Desktop, Colima and OrbStack create.`;
   return (
     <SettingsRow
       title={
@@ -274,7 +274,6 @@ function DockerSettingsTabs({ tab }: { readonly tab: DockerSettingsTab }) {
 }
 
 function AgentAccessTab() {
-  const gt = useGT();
   const { scope } = useSettingsScope();
   const target = dockerTarget(scope);
   const configs = useServerConfigs();
@@ -289,11 +288,7 @@ function AgentAccessTab() {
   if (environment?.capabilities.docker !== true) {
     return (
       <p className="px-3 text-sm text-muted-foreground sm:px-4">
-        {environment?.platform.os === "windows" ? (
-          gt`Noli does not support Docker on Windows yet.`
-        ) : (
-          <T>This machine's Noli does not serve Docker. Update it to set agent access.</T>
-        )}
+        <T>This machine's Noli does not serve Docker. Update it to set agent access.</T>
       </p>
     );
   }
