@@ -74,6 +74,13 @@ export const RevokeAuthPairingLinkInput = Schema.Struct({
 });
 export type RevokeAuthPairingLinkInput = typeof RevokeAuthPairingLinkInput.Type;
 
+export const RevokeUnspentAuthPairingLinksInput = Schema.Struct({
+  /** Only the codes that approve an agent's sign-in, which any signed-in device can make. */
+  mcpApprovalsOnly: Schema.Boolean,
+  revokedAt: Schema.DateTimeUtcFromString,
+});
+export type RevokeUnspentAuthPairingLinksInput = typeof RevokeUnspentAuthPairingLinksInput.Type;
+
 export const GetAuthPairingLinkByCredentialInput = Schema.Struct({
   credential: Schema.String,
 });
@@ -116,6 +123,10 @@ export class AuthPairingLinkRepository extends Context.Service<
     readonly revoke: (
       input: RevokeAuthPairingLinkInput,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
+    /** The ids of the links that could still have been spent. */
+    readonly revokeUnspent: (
+      input: RevokeUnspentAuthPairingLinksInput,
+    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
     readonly getByCredential: (
       input: GetAuthPairingLinkByCredentialInput,
     ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
@@ -273,6 +284,21 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  const revokeUnspentPairingLinkRows = SqlSchema.findAll({
+    Request: RevokeUnspentAuthPairingLinksInput,
+    Result: Schema.Struct({ id: Schema.String }),
+    execute: ({ mcpApprovalsOnly, revokedAt }) =>
+      sql`
+        UPDATE auth_pairing_links
+        SET revoked_at = ${revokedAt}
+        WHERE revoked_at IS NULL
+          AND consumed_at IS NULL
+          AND expires_at > ${revokedAt}
+          AND (${mcpApprovalsOnly ? 0 : 1} OR subject LIKE ${`${MCP_APPROVAL_SUBJECT_PREFIX}%`})
+        RETURNING id AS "id"
+      `,
+  });
+
   const getPairingLinkRowByCredential = SqlSchema.findOneOption({
     Request: GetAuthPairingLinkByCredentialInput,
     Result: AuthPairingLinkRawDbRow,
@@ -411,6 +437,17 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const revokeUnspent: AuthPairingLinkRepository["Service"]["revokeUnspent"] = (input) =>
+    revokeUnspentPairingLinkRows(input).pipe(
+      Effect.map((rows) => rows.map((row) => row.id)),
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthPairingLinkRepository.revokeUnspent:query",
+          "AuthPairingLinkRepository.revokeUnspent:decodeRows",
+        ),
+      ),
+    );
+
   const revoke: AuthPairingLinkRepository["Service"]["revoke"] = (input) =>
     revokePairingLinkRow(input).pipe(
       Effect.mapError(
@@ -455,6 +492,7 @@ export const make = Effect.gen(function* () {
     consumeAvailable,
     listActive,
     revoke,
+    revokeUnspent,
     getByCredential,
     getActiveById,
   } satisfies AuthPairingLinkRepository["Service"];
