@@ -10,6 +10,7 @@ import { digestFromHex } from "../managedToolFetch.ts";
 import { makeOffer } from "../offer.ts";
 import {
   escapeRegExp,
+  executableName,
   fetchJson,
   type ManagedToolSource,
   ManagedToolSourceError,
@@ -26,7 +27,15 @@ const PLATFORMS: Record<
   { readonly manifest: string; readonly folder: string; readonly file: string }
 > = {
   "linux-x64": { manifest: "linux_amd64", folder: "linux-x64", file: "cli_linux_x64.tar.gz" },
+  "linux-arm64": { manifest: "linux_arm64", folder: "linux-arm", file: "cli_linux_arm64.tar.gz" },
+  "darwin-x64": { manifest: "darwin_amd64", folder: "darwin-x64", file: "cli_mac_x64.tar.gz" },
   "darwin-arm64": { manifest: "darwin_arm64", folder: "darwin-arm", file: "cli_mac_arm64.tar.gz" },
+  "win32-x64": { manifest: "windows_amd64", folder: "windows-x64", file: "cli_windows_x64.exe" },
+  "win32-arm64": {
+    manifest: "windows_arm64",
+    folder: "windows-arm",
+    file: "cli_windows_arm64.exe",
+  },
 };
 
 const decodeManifest = Schema.decodeEffect(
@@ -93,9 +102,11 @@ export const antigravitySource: ManagedToolSource = {
         redirects: "none",
         digest,
         maxBytes: PAYLOAD_LIMIT,
-        // The archive's one entry, `antigravity`, is its own top level.
-        payload: { _tag: "Archive", format: "tar.gz", top: "antigravity" },
-        executable: "antigravity",
+        // The archive's one entry, `antigravity`, is its own top level. Windows gets the bare file.
+        payload: PLATFORMS[host].file.endsWith(".exe")
+          ? { _tag: "Executable" }
+          : { _tag: "Archive", format: "tar.gz", top: "antigravity" },
+        executable: executableName(host, "antigravity"),
         // The same forms the fork's existing `agy --version` parser accepts.
         versionOutput: new RegExp(`^(?:v|agy_acp_server_)?${escapeRegExp(version)}$`, "u"),
       },

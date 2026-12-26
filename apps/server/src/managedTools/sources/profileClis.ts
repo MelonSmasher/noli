@@ -7,11 +7,13 @@ import { makeOffer } from "../offer.ts";
 import type { ManagedToolInstallPlan } from "../ManagedToolStore.ts";
 import {
   escapeRegExp,
+  executableName,
   fetchJson,
-  managedToolTarget,
+  type ManagedToolHost,
   type ManagedToolSource,
   type ManagedToolSourceContext,
   ManagedToolSourceError,
+  managedToolTarget,
   PAYLOAD_LIMIT,
   releaseChecksum,
 } from "./common.ts";
@@ -67,13 +69,20 @@ const npmArchive = Effect.fn("ManagedToolSource.npmArchive")(function* (
   return { url, digest };
 });
 
+/** GitCafe starts through a shell script, and Cursor publishes no Origin for Windows on ARM. */
+const profileCliTarget = (tool: ProfileCliTool, host: ManagedToolHost) => {
+  const target = managedToolTarget(host);
+  if (tool === "cafe" && target?.startsWith("win32-")) return null;
+  return tool === "origin" && target === "win32-arm64" ? null : target;
+};
+
 // Read only the qualified release's metadata. No installer or package lifecycle script runs.
 const resolve = Effect.fn("ManagedToolSource.profileCli")(function* (
   tool: ProfileCliTool,
   context: ManagedToolSourceContext,
   version: string,
 ) {
-  const target = managedToolTarget(context.host);
+  const target = profileCliTarget(tool, context.host);
   if (!target) return yield* new ManagedToolSourceError({ tool, reason: "unsupported_platform" });
   const { cursor, gitea } = context.endpoints;
   if (tool === "origin") {
@@ -86,8 +95,9 @@ const resolve = Effect.fn("ManagedToolSource.profileCli")(function* (
       redirects: "none",
       decode: decodeCursor,
     });
-    const platform = manifest.platforms[target];
-    const url = base + "/" + target + "/co.tar.gz";
+    const system = target.replace("win32", "windows");
+    const platform = manifest.platforms[system];
+    const url = base + "/" + system + "/co.tar.gz";
     const digest = platform && digestFromHex("sha256", platform.sha256);
     if (manifest.version !== build || !digest || platform?.url !== url)
       return yield* identity(tool);
@@ -102,7 +112,10 @@ const resolve = Effect.fn("ManagedToolSource.profileCli")(function* (
   if (tool === "gt") {
     const base = gitea + "/" + version;
     const asset =
-      "gitea-cli-" + version + "-" + (target === "linux-x64" ? "linux-amd64" : "darwin-arm64");
+      "gitea-cli-" +
+      version +
+      "-" +
+      executableName(target, target.replace("win32", "windows").replace("x64", "amd64"));
     const digest = yield* releaseChecksum(tool, context, base + "/checksums.txt", "none", asset);
     const v = escapeRegExp(version);
     return {
@@ -122,7 +135,8 @@ const resolve = Effect.fn("ManagedToolSource.profileCli")(function* (
   }
   const name = "@gitcafe/cli";
   const runtime =
-    target === "linux-x64" ? "@oven/bun-linux-x64-baseline" : "@oven/bun-darwin-aarch64";
+    "@oven/bun-" +
+    (target === "linux-x64" ? "linux-x64-baseline" : target.replace("arm64", "aarch64"));
   const [cli, bun] = yield* Effect.all(
     [npmArchive(context, name, version), npmArchive(context, runtime, "1.4.5")],
     { concurrency: 2 },
@@ -141,7 +155,7 @@ function source(tool: ProfileCliTool, label: string): ManagedToolSource {
   return {
     tool,
     label,
-    supports: (host) => managedToolTarget(host) !== null,
+    supports: (host) => profileCliTarget(tool, host) !== null,
     check: Effect.fn("ManagedToolSource.profileCheck")(function* (
       context: ManagedToolSourceContext,
     ) {
@@ -163,7 +177,10 @@ function source(tool: ProfileCliTool, label: string): ManagedToolSource {
           feed: context.feed,
           redirects: "none" as const,
           maxBytes: PAYLOAD_LIMIT,
-          executable: tool === "cafe" ? "package/cafe" : tool,
+          executable:
+            tool === "cafe"
+              ? "package/cafe"
+              : executableName(profileCliTarget(tool, context.host) ?? "linux-x64", tool),
         },
       };
     }),
