@@ -275,6 +275,8 @@ const make = Effect.gen(function* () {
   });
 
   const discover = Effect.fn("DockerEngine.discover")(function* (setting: string) {
+    // Not served on Windows, whatever engine a shared setting names.
+    if (yield* HostProcess.isWindows) return { candidates: [], selected: null };
     const env = yield* HostProcess.Environment;
     const home = yield* HostProcess.HomeDirectory;
     const all = dockerEndpointCandidates({

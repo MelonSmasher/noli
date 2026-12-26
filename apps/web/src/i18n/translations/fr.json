@@ -21663,6 +21663,7 @@
   "36e9ddb6399c1318": [["count"], " propriétaires de plus qu’une vue ne peut en contenir"],
   "e44d79d9bc5bb8fa": [["count"], " propriétaires de plus"],
   "8cc323e431b833c4": "Afficher les ressources Docker de",
+  "4c4cb309f9bbac31": "Noli ne prend pas encore en charge Docker sous Windows.",
   "20e5fbbb5bfbc64b": "Choisi dans les réglages",
   "61c5c99ae7ef43c9": "Depuis DOCKER_HOST",
   "06cb3c87bd7e483f": "Depuis le contexte Docker actuel",

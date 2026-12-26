@@ -1425,7 +1425,8 @@ export function DockerSurface({
 }) {
   const gt = useGT();
   const { environmentId, threadId } = threadRef;
-  const serves = useServerConfigs().get(environmentId)?.environment.capabilities.docker === true;
+  const environment = useServerConfigs().get(environmentId)?.environment;
+  const serves = environment?.capabilities.docker === true;
   const projectId: ProjectId | null = useQuietThreadShell(threadRef)?.projectId ?? null;
   const resourceScope: DockerResourceScope | null =
     scope === "all"
@@ -1459,7 +1460,11 @@ export function DockerSurface({
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
         {!serves ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">
-            <T>This machine's Noli does not serve Docker. Update it to see its engine here.</T>
+            {environment?.platform.os === "windows" ? (
+              gt`Noli does not support Docker on Windows yet.`
+            ) : (
+              <T>This machine's Noli does not serve Docker. Update it to see its engine here.</T>
+            )}
           </p>
         ) : resourceScope === null ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">

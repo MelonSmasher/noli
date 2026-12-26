@@ -153,7 +153,9 @@ class UserServiceUnsupportedError extends Schema.TaggedError<UserServiceUnsuppor
   { platform: Schema.String },
 ) {
   override get message(): string {
-    return `Noli can install a user service on Linux (systemd) and macOS (launchd), not on ${this.platform}.`;
+    return this.platform === "win32"
+      ? "A background service is not supported on Windows yet. Run `noli serve` and leave its window open."
+      : `Noli can install a user service on Linux (systemd) and macOS (launchd), not on ${this.platform}.`;
   }
 }
 

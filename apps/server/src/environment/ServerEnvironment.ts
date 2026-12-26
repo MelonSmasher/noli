@@ -261,10 +261,10 @@ export const make = Effect.gen(function* () {
       threadAutoSettleOptOut: true,
       threadStats: true,
       hostMetrics: true,
-      docker: true,
-      dockerStats: true,
-      dockerAccessDigest: true,
-      dockerVolumeFiles: true,
+      // An agent's Docker goes through a Unix socket Noli guards, which Windows clients cannot use.
+      ...(hostPlatform === "win32"
+        ? {}
+        : { docker: true, dockerStats: true, dockerAccessDigest: true, dockerVolumeFiles: true }),
       threadProjectFromScratch: true,
       threadTitleRegeneration: true,
       commandOutputStreaming: true,
