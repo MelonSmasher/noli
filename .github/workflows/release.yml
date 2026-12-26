@@ -711,7 +711,7 @@ jobs:
         with:
           node-version-file: package.json
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter "@noli/scripts..."
+      - run: pnpm install --frozen-lockfile --filter "@noli/scripts..." --filter "noli..."
       - uses: actions/download-artifact@v4
         with:
           name: payloads-windows-${{ matrix.arch }}
@@ -726,6 +726,10 @@ jobs:
       - name: Install, restart and remove the background service
         shell: powershell
         run: ./scripts/smoke-windows-service.ps1 -Archive "payloads/noli-$env:VERSION-win32-$env:ARCH.zip"
+      # Only this machine has a Docker engine, for Windows containers.
+      - name: Drive Docker through Noli's guard
+        if: matrix.arch == 'x64'
+        run: node scripts/smoke-windows-docker.ts
       - name: Install the app
         run: |
           MSYS_NO_PATHCONV=1 "./payloads/Noli_${VERSION}_${ARCH}-setup.exe" /S

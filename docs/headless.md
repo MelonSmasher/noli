@@ -30,7 +30,7 @@ Put `~/.local/bin` on your `PATH` if it is not there already. Running `install.s
 
 ### On Windows
 
-Unpack the zip anywhere your user can write and run `noli.exe serve` from a normal window, not one opened with **Run as administrator**: Noli Mesh refuses to start with administrator rights. To keep it running without a window, run `noli.exe service install`, as below. There is no `noli update` on Windows yet: to update, run `noli.exe service uninstall`, unpack the newer zip and run `noli.exe service install` from it. Windows may warn that the file is from an unknown publisher, because Noli's Windows files are not code-signed. Managing Docker, and SSH to this machine over Noli Mesh, are not available on Windows either.
+Unpack the zip anywhere your user can write and run `noli.exe serve` from a normal window, not one opened with **Run as administrator**: Noli Mesh refuses to start with administrator rights. To keep it running without a window, run `noli.exe service install`, as below. There is no `noli update` on Windows yet: to update, run `noli.exe service uninstall`, unpack the newer zip and run `noli.exe service install` from it. Windows may warn that the file is from an unknown publisher, because Noli's Windows files are not code-signed. Docker works with Docker Desktop and with Docker Engine for Windows containers; attaching, `docker exec` and builds need `docker.exe` on the machine, and browsing a volume's files is not available. SSH to this machine over Noli Mesh is not available yet.
 
 ### With the `.deb` on Debian or Ubuntu
 
