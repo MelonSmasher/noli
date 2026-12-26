@@ -155,6 +155,17 @@ describe("VS Code theme import", () => {
     expect(parseThemeFile(JSON.parse(JSON.stringify(file))).syntax).toEqual(theme.syntax);
   });
 
+  it("keeps the button's own hue on hover and the accent on the update marker", () => {
+    const imported = (hover?: string) =>
+      parseVsCodeThemeFile({
+        ...VSCODE_DARK,
+        colors: { ...VSCODE_DARK.colors, ...(hover ? { "button.hoverBackground": hover } : {}) },
+      }).colors;
+    expect(asHex(imported("#8ac2ff").messageActionHover)).toBe("#8ac2ff");
+    expect(asHex(imported().messageActionHover)).toBe("#5f9fe3");
+    expect(asHex(imported().update)).toBe("#69b1ff");
+  });
+
   it("takes the signal inks from the terminal's ANSI green and cyan", () => {
     const theme = parseVsCodeThemeFile({
       ...VSCODE_DARK,
@@ -224,7 +235,7 @@ describe("VS Code theme import", () => {
       { theme: dracula("#22232e"), sourceName: "dracula-soft.json" },
     ]);
     expect(themes.map((theme) => theme.label)).toEqual(["Dracula", "Dracula Soft"]);
-    expect(themes.map((theme) => theme.id)).toEqual(["dracula", "dracula-soft"]);
+    expect(themes.map((theme) => theme.id)).toEqual(["dracula-vscode", "dracula-soft"]);
     expect(themes.map((theme) => theme.css)).toEqual([css, css]);
     const numbered = resolveThemeLabelCollisions([
       { theme: dracula("#282a36") },

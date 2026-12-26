@@ -63,10 +63,10 @@ describe("noli theme", () => {
         somethingFromANewerBuild: { nested: true },
       });
 
-      yield* runCli(["theme", "set", "ocean", "--base-dir", baseDir]);
+      yield* runCli(["theme", "set", "nord", "--base-dir", baseDir]);
 
       const settings = readSettings(baseDir);
-      assert.equal(settings.defaultTheme, "ocean");
+      assert.equal(settings.defaultTheme, "nord");
       assert.equal(settings.enableProviderUpdateChecks, false);
       assert.deepEqual(settings.somethingFromANewerBuild, { nested: true });
     }),

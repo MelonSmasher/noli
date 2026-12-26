@@ -6,7 +6,7 @@ import "culori/css";
 import { converter, parse } from "culori/fn";
 
 import {
-  NOLI_CHAT_THEME,
+  EVERGRUV_THEME,
   NOLI_CODE_DARK_THEME_COLORS,
   NOLI_CODE_LIGHT_THEME_COLORS,
   THEME_COLOR_ROLES,
@@ -43,6 +43,8 @@ type ParsedThemeColor = { color: ThemeOklch; alpha: number };
 
 let standardLightThemeColors: ThemeColors | undefined;
 let standardDarkThemeColors: ThemeColors | undefined;
+let defaultLightThemeColors: ThemeColors | undefined;
+let defaultDarkThemeColors: ThemeColors | undefined;
 
 const THEME_LIGHT_FOREGROUND: ThemeRgbColor = { r: 255, g: 250, b: 255 };
 const THEME_DARK_FOREGROUND: ThemeRgbColor = { r: 36, g: 21, b: 35 };
@@ -574,7 +576,10 @@ function standardMutedThemeText(
 }
 
 export function getDefaultThemeColors(appearance: ThemeAppearance): ThemeColors {
-  return appearance === "dark" ? NOLI_CHAT_THEME.variants!.dark! : NOLI_CHAT_THEME.colors;
+  if (appearance === "dark") {
+    return (defaultDarkThemeColors ??= decodeThemeColors(EVERGRUV_THEME.variants!.dark!));
+  }
+  return (defaultLightThemeColors ??= decodeThemeColors(EVERGRUV_THEME.colors));
 }
 
 export function updateThemeColorFamily(

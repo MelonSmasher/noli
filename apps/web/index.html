@@ -33,24 +33,6 @@
             accent: "#818cf8",
           },
         };
-        // These are the runtime defaults used to complete a custom palette
-        // when a stored theme omits a role. Keep them separate from the
-        // unselected splash so a partial custom theme does not flash generic
-        // app colors before React mounts.
-        const DEFAULT_THEME_PALETTES = {
-          light: {
-            background: "oklch(0.982446 0.010114 325.653)",
-            foreground: "oklch(0.325698 0.116116 325.037)",
-            accent: "oklch(0.591646 0.217985 0.584)",
-            chrome: "oklch(0.982446 0.010114 325.653)",
-          },
-          dark: {
-            background: "oklch(0.22813 0.020366 307.469)",
-            foreground: "oklch(0.980735 0.004092 301.426)",
-            accent: "oklch(0.460685 0.185347 4.099)",
-            chrome: "oklch(0.22813 0.020366 307.469)",
-          },
-        };
         // Keep this small boot-time copy in sync with the built-in palettes so
         // the selected theme is visible before the app has mounted.
         const BUILT_IN_THEME_PALETTES = {
@@ -68,77 +50,163 @@
               chrome: "#1d2021",
             },
           },
-          "noli-chat": {
+          ayu: {
             light: {
-              background: "oklch(0.982446 0.010114 325.653)",
-              foreground: "oklch(0.325698 0.116116 325.037)",
-              accent: "oklch(0.591646 0.217985 0.584)",
-              chrome: "oklch(0.982446 0.010114 325.653)",
+              background: "#fcfcfc",
+              foreground: "#5c6166",
+              accent: "#f29718",
+              chrome: "#fcfcfc",
             },
             dark: {
-              background: "oklch(0.22813 0.020366 307.469)",
-              foreground: "oklch(0.980735 0.004092 301.426)",
-              accent: "oklch(0.460685 0.185347 4.099)",
-              chrome: "oklch(0.22813 0.020366 307.469)",
+              background: "#10141c",
+              foreground: "#bfbdb6",
+              accent: "#e6b450",
+              chrome: "#10141c",
             },
           },
-          grove: {
+          catppuccin: {
             light: {
-              background: "oklch(0.972369 0.005497 157.15)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.523295 0.112292 158.089)",
-              chrome: "oklch(0.972369 0.005497 157.15)",
+              background: "#eff1f5",
+              foreground: "#4c4f69",
+              accent: "#8839ef",
+              chrome: "#eff1f5",
             },
             dark: {
-              background: "oklch(0.260865 0.02152 162.75)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.796228 0.133058 157.319)",
-              chrome: "oklch(0.260865 0.02152 162.75)",
+              background: "#1e1e2e",
+              foreground: "#cdd6f4",
+              accent: "#cba6f7",
+              chrome: "#1e1e2e",
             },
           },
-          ocean: {
+          dracula: {
             light: {
-              background: "oklch(0.974199 0.002856 241.597)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.536684 0.120219 247.01)",
-              chrome: "oklch(0.974199 0.002856 241.597)",
+              background: "#fffbeb",
+              foreground: "#1f1f1f",
+              accent: "#644ac9",
+              chrome: "#fffbeb",
             },
             dark: {
-              background: "oklch(0.242641 0.024125 250.573)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.758933 0.105833 241.548)",
-              chrome: "oklch(0.242641 0.024125 250.573)",
+              background: "#282a36",
+              foreground: "#f8f8f2",
+              accent: "#bd93f9",
+              chrome: "#282a36",
             },
           },
-          ember: {
+          github: {
             light: {
-              background: "oklch(0.976527 0.002685 60.725)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.552831 0.129438 44.656)",
-              chrome: "oklch(0.976527 0.002685 60.725)",
+              background: "#ffffff",
+              foreground: "#1f2328",
+              accent: "#0969da",
+              chrome: "#ffffff",
             },
             dark: {
-              background: "oklch(0.245899 0.019144 42.044)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.762174 0.124117 52.082)",
-              chrome: "oklch(0.245899 0.019144 42.044)",
+              background: "#0d1117",
+              foreground: "#f0f6fc",
+              accent: "#1f6feb",
+              chrome: "#0d1117",
             },
           },
-          iris: {
+          gruvbox: {
             light: {
-              background: "oklch(0.976531 0.003855 303.226)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.525348 0.15373 294.176)",
-              chrome: "oklch(0.976531 0.003855 303.226)",
+              background: "#fbf1c7",
+              foreground: "#3c3836",
+              accent: "#af3a03",
+              chrome: "#fbf1c7",
             },
             dark: {
-              background: "oklch(0.225975 0.031062 293.741)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.671712 0.169136 293.929)",
-              chrome: "oklch(0.225975 0.031062 293.741)",
+              background: "#282828",
+              foreground: "#ebdbb2",
+              accent: "#fe8019",
+              chrome: "#282828",
+            },
+          },
+          "night-owl": {
+            light: {
+              background: "#fbfbfb",
+              foreground: "#403f53",
+              accent: "#4876d6",
+              chrome: "#fbfbfb",
+            },
+            dark: {
+              background: "#011627",
+              foreground: "#d6deeb",
+              accent: "#82aaff",
+              chrome: "#011627",
+            },
+          },
+          nord: {
+            light: {
+              background: "#eceff4",
+              foreground: "#2e3440",
+              accent: "#5e81ac",
+              chrome: "#eceff4",
+            },
+            dark: {
+              background: "#2e3440",
+              foreground: "#d8dee9",
+              accent: "#88c0d0",
+              chrome: "#2e3440",
+            },
+          },
+          "one-dark-pro": {
+            light: {
+              background: "#fafafa",
+              foreground: "#383a42",
+              accent: "#4078f2",
+              chrome: "#fafafa",
+            },
+            dark: {
+              background: "#282c34",
+              foreground: "#abb2bf",
+              accent: "#61afef",
+              chrome: "#282c34",
+            },
+          },
+          "rose-pine": {
+            light: {
+              background: "#faf4ed",
+              foreground: "#575279",
+              accent: "#907aa9",
+              chrome: "#faf4ed",
+            },
+            dark: {
+              background: "#191724",
+              foreground: "#e0def4",
+              accent: "#c4a7e7",
+              chrome: "#191724",
+            },
+          },
+          solarized: {
+            light: {
+              background: "#fdf6e3",
+              foreground: "#586e75",
+              accent: "#268bd2",
+              chrome: "#fdf6e3",
+            },
+            dark: {
+              background: "#002b36",
+              foreground: "#839496",
+              accent: "#268bd2",
+              chrome: "#002b36",
+            },
+          },
+          "tokyo-night": {
+            light: {
+              background: "#e6e7ed",
+              foreground: "#343b59",
+              accent: "#2959aa",
+              chrome: "#e6e7ed",
+            },
+            dark: {
+              background: "#1a1b26",
+              foreground: "#a9b1d6",
+              accent: "#7aa2f7",
+              chrome: "#1a1b26",
             },
           },
         };
+        // The runtime completes a stored theme that omits a role from the default theme.
+        const DEFAULT_THEME_PALETTES = BUILT_IN_THEME_PALETTES[DEFAULT_THEME_ID];
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
             id,
@@ -149,17 +217,7 @@
           "system",
           "light",
           "dark",
-          "evergruv",
-          "noli-chat",
-          "grove",
-          "ocean",
-          "ember",
-          "iris",
-          "noli-chat-dark",
-          "noli-grove",
-          "noli-ocean",
-          "noli-ember",
-          "noli-iris",
+          ...Object.keys(BUILT_IN_THEME_PALETTES),
         ];
         const setThemeColor = (color) => {
           for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
@@ -278,25 +336,13 @@
         try {
           const storedTheme = window.localStorage.getItem("noli:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          const LEGACY_THEME_IDS = {
-            "noli-chat-dark": "noli-chat",
-            "noli-grove": "grove",
-            "noli-ocean": "ocean",
-            "noli-ember": "ember",
-            "noli-iris": "iris",
-          };
-          const isLegacyNoliChatDark = storedTheme === "noli-chat-dark";
-          const storedThemeId =
-            storedTheme === null ? "" : (LEGACY_THEME_IDS[storedTheme] ?? storedTheme);
+          // Like the runtime, a bare mode, or a missing or unknown choice, is the default theme.
+          const isStoredMode =
+            storedTheme === "light" || storedTheme === "dark" || storedTheme === "system";
           const isKnownStoredTheme =
-            storedTheme === "light" ||
-            storedTheme === "dark" ||
-            storedTheme === "system" ||
-            (storedTheme !== null && themeModesOf(storedThemeId).modes !== null);
-          // Like the runtime, a missing or unknown choice falls back to the default theme.
-          const theme = isKnownStoredTheme ? storedTheme : DEFAULT_THEME_ID;
-          const themeId = isKnownStoredTheme ? storedThemeId : DEFAULT_THEME_ID;
-          const legacyMode = isLegacyNoliChatDark ? "dark" : null;
+            storedTheme !== null && !isStoredMode && themeModesOf(storedTheme).modes !== null;
+          const themeId = isKnownStoredTheme ? storedTheme : DEFAULT_THEME_ID;
+          const theme = isStoredMode ? storedTheme : themeId;
           const { customTheme, modes: themeModes } = themeModesOf(themeId);
           const isThemed = themeModes !== null;
           const baseAppearance = customTheme ? customTheme.appearance : "light";
@@ -304,8 +350,7 @@
             THEME_APPEARANCE_MODE_STORAGE_KEY,
           );
           const storedFollowSystem = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
-          const preferenceMode =
-            theme === "light" || theme === "dark" ? theme : (legacyMode ?? baseAppearance);
+          const preferenceMode = theme === "light" || theme === "dark" ? theme : baseAppearance;
           const appearanceMode = isThemePreferenceMode(storedAppearanceMode)
             ? storedAppearanceMode
             : storedFollowSystem === "true"
@@ -331,9 +376,8 @@
             );
             const candidate = isRecord(halvesRaw) ? halvesRaw[wantedMode] : null;
             if (typeof candidate === "string") {
-              const halfId = LEGACY_THEME_IDS[candidate] ?? candidate;
-              const halfBuiltIn = BUILT_IN_THEME_MODES[halfId] ?? null;
-              const halfCustom = halfBuiltIn ? null : findCustomTheme(halfId);
+              const halfBuiltIn = BUILT_IN_THEME_MODES[candidate] ?? null;
+              const halfCustom = halfBuiltIn ? null : findCustomTheme(candidate);
               const halfModes =
                 halfBuiltIn ??
                 (halfCustom
@@ -342,7 +386,7 @@
                     )
                   : null);
               if (halfModes && halfModes.includes(wantedMode)) {
-                halfThemeId = halfId;
+                halfThemeId = candidate;
                 halfCustomTheme = halfCustom;
               }
             }

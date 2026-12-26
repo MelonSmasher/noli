@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   getThemeColorsForMode,
+  getThemeDefinition,
   getThemeModes,
   getCustomThemes,
   getStoredCustomThemeCollection,
   invalidateCustomThemes,
   installCustomTheme,
+  isKnownThemePreference,
   parseThemeFile,
   removeCustomTheme,
   replaceCustomThemeCollection,
@@ -14,7 +16,6 @@ import {
   resolveThemeAppearance,
   serializeThemeFile,
   EVERGRUV_THEME,
-  NOLI_CHAT_THEME,
   updateCustomTheme,
   CUSTOM_THEMES_STORAGE_KEY,
   createVividThemeColors,
@@ -182,11 +183,11 @@ describe("theme files", () => {
       canvas: canonical("#101827"),
       text: canonical("#eef5ff"),
     });
-    expect(getThemeModes(NOLI_CHAT_THEME)).toEqual(["light", "dark"]);
-    expect(resolveThemeAppearance(NOLI_CHAT_THEME.id, true, true)).toBe("dark");
-    expect(resolveDesktopTheme(NOLI_CHAT_THEME.id, true)).toBe("system");
-    expect(resolveThemeAppearance(NOLI_CHAT_THEME.id, false, false, "dark")).toBe("dark");
-    expect(resolveDesktopTheme(NOLI_CHAT_THEME.id, false, "dark")).toBe("dark");
+    expect(getThemeModes(EVERGRUV_THEME)).toEqual(["light", "dark"]);
+    expect(resolveThemeAppearance(EVERGRUV_THEME.id, true, true)).toBe("dark");
+    expect(resolveDesktopTheme(EVERGRUV_THEME.id, true)).toBe("system");
+    expect(resolveThemeAppearance(EVERGRUV_THEME.id, false, false, "dark")).toBe("dark");
+    expect(resolveDesktopTheme(EVERGRUV_THEME.id, false, "dark")).toBe("dark");
     expect(JSON.parse(serializeThemeFile(theme)).variants.dark).toMatchObject({
       canvas: canonical("#101827"),
       text: canonical("#eef5ff"),
@@ -349,7 +350,6 @@ describe("theme files", () => {
         name: "Rosewood",
         appearance: "light",
         colors: { canvas: "#f8fbff", accent: "#5b6cff" },
-        sidebarArtwork: true,
       }),
     );
     const updatedTheme = updateCustomTheme({
@@ -363,7 +363,6 @@ describe("theme files", () => {
       label: "Rosewood Night",
       colors: { accent: canonical("hsl(263 70% 58%)") },
     });
-    expect(updatedTheme).not.toHaveProperty("sidebarArtwork");
     const storedThemes = JSON.parse(stored.get(CUSTOM_THEMES_STORAGE_KEY) ?? "[]");
     expect(storedThemes[0]).toEqual(untouchedTheme);
     expect(storedThemes[1]).toMatchObject({
@@ -371,7 +370,6 @@ describe("theme files", () => {
       label: "Rosewood Night",
       colors: { accent: canonical("hsl(263 70% 58%)") },
     });
-    expect(storedThemes[1]).not.toHaveProperty("sidebarArtwork");
     invalidateCustomThemes();
     expect(getCustomThemes().find((theme) => theme.id === "rosewood")).toMatchObject({
       id: "rosewood",
@@ -509,10 +507,15 @@ describe("theme signal", () => {
   });
 });
 
-describe("Evergruv and day and night", () => {
-  it("keeps Evergruv's body text readable on its page, sidebar and message surfaces", () => {
-    for (const mode of ["light", "dark"] as const) {
-      const colors = getThemeColorsForMode(EVERGRUV_THEME, mode)!;
+describe("built-in themes and day and night", () => {
+  it.each(
+    BUILT_IN_THEMES.flatMap((theme) =>
+      getThemeModes(theme).map((mode) => ({ name: `${theme.label} ${mode}`, theme, mode })),
+    ),
+  )(
+    "keeps body text readable on the page, sidebar and message surfaces: $name",
+    ({ theme, mode }) => {
+      const colors = getThemeColorsForMode(theme, mode)!;
       for (const [text, surface] of [
         [colors.text, colors.canvas],
         [colors.sidebarForeground, colors.sidebar],
@@ -521,7 +524,16 @@ describe("Evergruv and day and night", () => {
       ] as const) {
         expect(contrastRatio(text, surface)).toBeGreaterThanOrEqual(4.5);
       }
+    },
+  );
+
+  it("paints a mode saved by the old stock look as Evergruv in that mode", () => {
+    for (const mode of ["light", "dark"] as const) {
+      expect(getThemeDefinition(mode)).toBe(EVERGRUV_THEME);
+      expect(resolveThemeAppearance(mode, mode === "light")).toBe(mode);
     }
+    expect(getThemeDefinition("system")).toBe(EVERGRUV_THEME);
+    expect(isKnownThemePreference("grove")).toBe(false);
   });
 
   it("follows the daylight estimate and hands the desktop a concrete appearance", () => {

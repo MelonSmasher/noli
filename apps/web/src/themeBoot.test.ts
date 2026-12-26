@@ -2,17 +2,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import indexHtml from "../index.html?raw";
 import {
+  BUILT_IN_THEMES,
   CUSTOM_THEMES_STORAGE_KEY,
   getThemeColorsForMode,
+  getThemeModes,
   invalidateCustomThemes,
   isKnownThemePreference,
   resolveThemeAppearance,
-  NOLI_CHAT_THEME,
-  EMBER_THEME,
   EVERGRUV_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
   toCanonicalThemeColor,
@@ -158,14 +155,14 @@ describe("index.html boot script", () => {
   }> = [
     { name: "no stored preference on a dark OS", storage: {}, prefersDark: true },
     {
-      name: "Noli Chat follows a dark OS",
-      storage: { [THEME_STORAGE_KEY]: "noli-chat", [THEME_FOLLOW_SYSTEM_STORAGE_KEY]: "true" },
+      name: "a built-in theme follows a dark OS",
+      storage: { [THEME_STORAGE_KEY]: "catppuccin", [THEME_FOLLOW_SYSTEM_STORAGE_KEY]: "true" },
       prefersDark: true,
     },
     {
-      name: "an explicit global dark mode applies to Noli Chat",
+      name: "an explicit global dark mode applies to a built-in theme",
       storage: {
-        [THEME_STORAGE_KEY]: "noli-chat",
+        [THEME_STORAGE_KEY]: "catppuccin",
         [THEME_APPEARANCE_MODE_STORAGE_KEY]: "dark",
         [THEME_FOLLOW_SYSTEM_STORAGE_KEY]: "false",
       },
@@ -207,16 +204,8 @@ describe("index.html boot script", () => {
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {
-    for (const theme of [
-      EVERGRUV_THEME,
-      NOLI_CHAT_THEME,
-      GROVE_THEME,
-      OCEAN_THEME,
-      EMBER_THEME,
-      IRIS_THEME,
-    ]) {
-      expect(theme.appearance).toBe("light");
-      for (const mode of ["light", "dark"] as const) {
+    for (const theme of BUILT_IN_THEMES) {
+      for (const mode of getThemeModes(theme)) {
         const colors = getThemeColorsForMode(theme, mode);
         expect(colors).not.toBeNull();
         const boot = runBootScript({
@@ -248,10 +237,11 @@ describe("index.html boot script", () => {
     }
   });
 
-  it("keeps a saved stock theme instead of the new default", () => {
-    const boot = runBootScript({ storage: { [THEME_STORAGE_KEY]: "light" }, prefersDark: true });
-    expect(boot.themeId).toBeUndefined();
-    expect(boot.isDark).toBe(false);
+  it("boots a mode saved by the old stock look, or a removed theme, into Evergruv", () => {
+    const boot = (theme: string) =>
+      runBootScript({ storage: { [THEME_STORAGE_KEY]: theme }, prefersDark: true });
+    expect(boot("light")).toMatchObject({ themeId: EVERGRUV_THEME.id, isDark: false });
+    expect(boot("grove")).toMatchObject({ themeId: EVERGRUV_THEME.id, isDark: true });
   });
 
   it("falls back to Evergruv when storage cannot be read", () => {

@@ -196,6 +196,7 @@ export const REMOVED_PATHS: ReadonlyArray<string> = [
   "apps/web/src/components/ProviderUpdatesAction.tsx",
   "apps/web/src/components/ServerUpdateAction.browser.test.tsx",
   "apps/web/src/components/ServerUpdateAction.tsx",
+  "apps/web/src/components/SidebarStageBackdrop.tsx",
   "apps/web/src/components/SourceControlAppAccessNotice.tsx",
   "apps/web/src/components/auth/ApproveAgentSurface.tsx",
   "apps/web/src/components/auth/PairingRouteSurface.browser.test.tsx",

@@ -158,5 +158,5 @@ own, and `index.css` when a look runs across many upstream components.
 - Is chrome text in `font-chrome` and prose in sans?
 - Are its edges on the radius scale, with no blur and nothing translucent over text?
 - Does every color come from a theme or `--instrument-*` token, and does it read in light and
-  dark, in every built-in theme and in standard mode?
+  dark, in every built-in theme?
 - Is motion stepped, pinned, paused offscreen and still under reduced motion?

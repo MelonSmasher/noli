@@ -1,7 +1,7 @@
 import type { ProjectIconColor } from "@noli/contracts";
 import {
   BUILT_IN_THEMES,
-  NOLI_CHAT_THEME,
+  EVERGRUV_THEME,
   NOLI_CODE_LIGHT_THEME_COLORS,
   NOLI_CODE_DARK_THEME_COLORS,
   getThemeColorsForAppearance,
@@ -486,6 +486,10 @@ export function createMobileThemeVariables(
   };
 }
 
+function getMobileTheme(themeId: SharedMobileThemeId) {
+  return BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? EVERGRUV_THEME;
+}
+
 export function getMobileThemeColors(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
@@ -493,7 +497,7 @@ export function getMobileThemeColors(
   if (themeId === DEFAULT_MOBILE_THEME_ID) {
     return appearance === "dark" ? NOLI_CODE_DARK_THEME_COLORS : NOLI_CODE_LIGHT_THEME_COLORS;
   }
-  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? NOLI_CHAT_THEME;
+  const theme = getMobileTheme(themeId);
   return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
 }
 
@@ -502,8 +506,7 @@ function getMobileThemeSignal(
   appearance: MobileThemeAppearance,
 ): ThemeSignal | undefined {
   if (themeId === DEFAULT_MOBILE_THEME_ID) return undefined;
-  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? NOLI_CHAT_THEME;
-  return getThemeColorsForAppearance(theme, appearance) ? theme.signal?.[appearance] : undefined;
+  return getMobileTheme(themeId).signal?.[appearance];
 }
 
 export function getMobileThemeVariables(
@@ -517,11 +520,7 @@ export function getMobileThemeVariables(
       ? appearance === "light"
         ? colors.toolbarControlHover
         : colors.sidebarRowActive
-      : themeId === "noli-chat"
-        ? appearance === "light"
-          ? colors.toolbarControl
-          : colors.surface
-        : colors.muted;
+      : colors.muted;
   const mobileColors =
     themeId === DEFAULT_MOBILE_THEME_ID
       ? {
@@ -539,11 +538,9 @@ export function getMobileThemeVariables(
     mobileColors,
     appearance,
     groupedCard,
-    themeId === "noli-chat" && appearance === "dark"
-      ? [colors.messageActionForeground, colors.messageAction]
-      : themeId !== DEFAULT_MOBILE_THEME_ID && themeId !== "noli-chat"
-        ? [colors.messageAction, colors.messageActionForeground]
-        : undefined,
+    themeId === DEFAULT_MOBILE_THEME_ID
+      ? undefined
+      : [colors.messageAction, colors.messageActionForeground],
     getMobileThemeSignal(themeId, appearance),
   );
 
@@ -556,7 +553,7 @@ export function getMobileThemePreviewColors(
 ): ThemePreviewColors {
   if (themeId === DEFAULT_MOBILE_THEME_ID || themeId === "material-you")
     return STANDARD_THEME_PREVIEW_COLORS[appearance];
-  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? NOLI_CHAT_THEME;
+  const theme = getMobileTheme(themeId);
   const colors = getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
   return {
     canvas: themeColorToNativeColor(colors.canvas),
