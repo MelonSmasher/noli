@@ -93,9 +93,34 @@ jobs:
           fi
           echo "object=$object" >> "$GITHUB_OUTPUT"
 
+  # Once for the whole release, so that every system ships the same data.
+  model-data:
+    name: Fetch the model data
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Port plan §6.5: the release bundles the newest publisher-signed benchmark snapshot.
+      - name: Fetch and verify the newest benchmark snapshot
+        run: node scripts/benchmarks-prepare.ts --output "$RUNNER_TEMP/benchmarks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-snapshot
+          path: ${{ runner.temp }}/benchmarks
+          if-no-files-found: error
+
   linux:
     name: Build and qualify (Linux ${{ matrix.arch }})
-    needs: version
+    needs: [version, model-data]
     strategy:
       fail-fast: false
       matrix:
@@ -142,9 +167,10 @@ jobs:
           rustup target add "$RUST_TARGET"
       - run: pnpm install --frozen-lockfile
       - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
-      # Port plan §6.5: the release bundles the newest publisher-signed benchmark snapshot.
-      - name: Bundle the newest benchmark snapshot
-        run: node scripts/benchmarks-prepare.ts
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-snapshot
+          path: apps/server/src/routing/benchmarks/bundled
       - name: Build the AppImage and the desktop .deb
         run: |
           node scripts/build-desktop-artifact.ts --platform linux --target AppImage,deb --arch "$ARCH" \
@@ -335,7 +361,7 @@ jobs:
 
   macos:
     name: Build and qualify (macOS ${{ matrix.arch }})
-    needs: version
+    needs: [version, model-data]
     strategy:
       fail-fast: false
       matrix:
@@ -373,9 +399,10 @@ jobs:
       - run: rustup target add "$RUST_TARGET"
       - run: pnpm install --frozen-lockfile
       - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
-      # Port plan §6.5: the release bundles the newest publisher-signed benchmark snapshot.
-      - name: Bundle the newest benchmark snapshot
-        run: node scripts/benchmarks-prepare.ts
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-snapshot
+          path: apps/server/src/routing/benchmarks/bundled
       - name: Configure Developer ID signing
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -605,9 +632,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config imagemagick zip
       - run: pnpm install --frozen-lockfile
       - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
-      # Port plan §6.5: the release bundles the newest publisher-signed benchmark snapshot.
-      - name: Bundle the newest benchmark snapshot
-        run: node scripts/benchmarks-prepare.ts
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark-snapshot
+          path: apps/server/src/routing/benchmarks/bundled
       - uses: actions/download-artifact@v4
         with:
           name: windows-resource-monitor
