@@ -342,6 +342,10 @@ const layerSshRoute = HttpRouter.add(
 const decodeOpenInEditor = Schema.decodeUnknownEffect(MeshOpenInEditorInput);
 const decodeOpenTerminal = Schema.decodeUnknownEffect(MeshOpenTerminalInput);
 
+// POSIX, or a Windows drive's path without the characters no Windows file name holds: a quote would
+// end the argument early in the shell there.
+const REMOTE_PATH = /^(?:\/[^\0-\x1f\x7f]*|[A-Za-z]:[\\/][^\0-\x1f\x7f"<>|?*]*)$/;
+
 /**
  * Opens a folder on a paired server in an editor or terminal on this machine. It runs here,
  * never on that server: the program reaches the folder over the server's managed OpenSSH alias.
@@ -357,11 +361,7 @@ const openOverSsh = Effect.fn("MeshHttp.openOverSsh")(function* <
   const request = yield* HttpServerRequest.HttpServerRequest;
   const input = yield* request.json.pipe(Effect.flatMap(decode), Effect.option);
   // An exact absolute path on the paired server, which reaches it as one argument.
-  if (
-    Option.isNone(input) ||
-    !input.value.path.startsWith("/") ||
-    /[\0-\x1f\x7f]/.test(input.value.path)
-  ) {
+  if (Option.isNone(input) || !REMOTE_PATH.test(input.value.path)) {
     return badRequest;
   }
   return yield* (yield* MeshSsh.MeshSsh).aliasFor(input.value.instanceId).pipe(

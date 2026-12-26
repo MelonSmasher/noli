@@ -237,8 +237,18 @@ but the file at that path holds a random key, and the pipe is named after the pa
   it to other accounts first. The same call protects secrets, since Windows ignores mode bits.
 - **The helper refuses administrator rights.** An elevated process's files and pipes belong to
   Administrators, not the user. Noli does not start it again, and Settings says why Mesh is off.
-- **There is no SSH.** A Windows machine neither serves it nor gets aliases, so editors and terminals
-  on a paired machine open only from macOS and Linux.
+- **SSH needs Mesh Core 0.2.1 on the Windows side.** Its helper serves SSH itself, so Windows'
+  OpenSSH Server is not involved. An older one answers `501`, which Noli reports as
+  `ssh_unsupported`: that machine needs an update, not a new pairing. Reaching other machines from
+  Windows works with either helper.
+- **Aliases are written for Windows' own OpenSSH.** It starts the ProxyCommand itself, with no shell,
+  so the line is double-quoted and runs the desktop's `noli.cmd` or `noli.exe` directly. Windows 10
+  and Server 2022 ship OpenSSH 8.1, where an unknown option is an error and an Include that starts
+  with a drive is a relative path: hence `IgnoreUnknown *` and paths from `~`. `~/.ssh/config` is
+  staged in Noli's owner-only folder, because a file keeps the access it was created with and
+  OpenSSH refuses one that others can write.
+- **A remote path says what the paired machine runs.** One that starts with a drive is a Windows
+  folder: editors get it as `/C:/…`, and its terminal is `cmd.exe`, not a login shell.
 
 ## Desktop previews tunnel loopback
 

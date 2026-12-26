@@ -71,6 +71,64 @@ describe("terminalCommandPlan", () => {
     expect(NodeFS.existsSync(NodePath.join(directory, "INJECTED"))).toBe(false);
   });
 
+  /** How a Windows program finds its arguments in its command line (`CommandLineToArgvW`). */
+  const windowsArgv = (line: string) => {
+    const argv: Array<string> = [];
+    let current: string | undefined;
+    let quoted = false;
+    for (const [part] of line.matchAll(/\\+"|\\+|[^]/g)) {
+      if (/\s/.test(part) && !quoted) {
+        if (current !== undefined) argv.push(current);
+        current = undefined;
+        continue;
+      }
+      current ??= "";
+      if (!part.endsWith('"')) {
+        current += part;
+        continue;
+      }
+      // Backslashes before a quote are halved; an odd one makes it a literal quote.
+      const slashes = part.length - 1;
+      current += "\\".repeat(slashes >> 1);
+      if (slashes % 2 === 1) current += '"';
+      else quoted = !quoted;
+    }
+    if (current !== undefined) argv.push(current);
+    return argv;
+  };
+  const SSH_EXE = String.raw`C:\Windows\System32\OpenSSH\ssh.exe`;
+  const NASTY = [
+    String.raw`C:\Users\me\it's  a; b & %PATH% ^ dir`,
+    "C:\\",
+    String.raw`/srv/"quoted\" ‘x’; $(calc)/雪`,
+  ].map((path) => [SSH_EXE, "-t", HOST, remoteShellCommand(path)]);
+
+  it("gives Windows Terminal words that it joins back into the same command", () => {
+    for (const argv of NASTY) {
+      const plan = terminalCommandPlan({ kind: "windows-terminal", command: "wt.exe" }, argv);
+      expect(plan.args.slice(0, 3)).toEqual(["-w", "new", "new-tab"]);
+      // It splits at `;`, reads `\;` as one, quotes only words with a space, and joins with spaces.
+      const words = plan.args.slice(3);
+      expect(words.some((word) => /(?<!\\);| /.test(word))).toBe(false);
+      expect(windowsArgv(words.join(" ").replaceAll("\\;", ";"))).toEqual(argv);
+    }
+  });
+
+  it("opens a plain Windows console through PowerShell, which reads only quoted text", () => {
+    for (const argv of NASTY) {
+      const plan = terminalCommandPlan({ kind: "windows-console", powershell: "ps.exe" }, argv);
+      expect(plan.waitForExit).toBe(true);
+      const script = Buffer.from(plan.args.at(-1)!, "base64").toString("utf16le");
+      const [, program, line, rest] =
+        /Start-Process -FilePath '((?:[^'‘-‛]|(['‘-‛])\2)*)' -ArgumentList '((?:[^'‘-‛]|(['‘-‛])\4)*)'(.*)$/s
+          .exec(script)!
+          .filter((_, index) => [0, 1, 3, 5].includes(index));
+      expect(rest).toBe("");
+      expect(program).toBe(SSH_EXE);
+      expect(windowsArgv(line!.replace(/(['‘-‛])\1/g, "$1"))).toEqual(argv.slice(1));
+    }
+  });
+
   it("types one AppleScript-quoted command line into Terminal or iTerm2", () => {
     const argv = ["/usr/bin/ssh", "-t", HOST, remoteShellCommand('/srv/"quoted" \\ dir')];
     const line =
@@ -88,6 +146,12 @@ describe("terminalCommandPlan", () => {
 });
 
 describe("remoteShellCommand", () => {
+  it("changes drive and folder on a Windows machine, and stops when it cannot", () => {
+    expect(remoteShellCommand(String.raw`D:\R&D\a b`)).toBe(
+      String.raw`pushd "D:\R&D\a b" && cmd.exe`,
+    );
+  });
+
   it("opens the login shell in the folder, which only the remote shell reads", () => {
     const home = fixture();
     const folder = NodePath.join(home, "quote' ; $(touch INJECTED)");
