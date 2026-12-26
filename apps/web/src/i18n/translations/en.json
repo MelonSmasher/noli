@@ -20449,6 +20449,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "This machine's server did not answer.",
   "dc957650006e4fb5": "This machine allows chat only from this device.",
+  "59292c1d8f9c0167": "Noli on that machine does not serve SSH. Update it there, then try again.",
   "87805b94b3ca1e07": "To reach paired machines, editors and terminals need Noli's SSH aliases. Add a few lines for them at the top of ~/.ssh/config?",
   "b5bd0978ce1bd2b0": "Noli left ~/.ssh/config unchanged, so it cannot reach that machine.",
   "4033f03ee632a7e4": "Could not open the editor",

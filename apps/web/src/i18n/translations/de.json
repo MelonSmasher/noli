@@ -20702,6 +20702,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Der Server dieses Rechners hat nicht geantwortet.",
   "dc957650006e4fb5": "Dieser Rechner erlaubt diesem Gerät nur den Chat.",
+  "59292c1d8f9c0167": "Noli auf diesem Rechner stellt kein SSH bereit. Aktualisiere es dort und versuche es dann erneut.",
   "87805b94b3ca1e07": "Um gekoppelte Rechner zu erreichen, brauchen Editoren und Terminals Nolis SSH-Aliasse. Ein paar Zeilen dafür oben in ~/.ssh/config einfügen?",
   "b5bd0978ce1bd2b0": "Noli hat ~/.ssh/config nicht geändert und kann diesen Rechner daher nicht erreichen.",
   "4033f03ee632a7e4": "Editor konnte nicht geöffnet werden",

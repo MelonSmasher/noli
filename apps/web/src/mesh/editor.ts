@@ -26,9 +26,13 @@ export class MeshEditorError extends Schema.TaggedError<MeshEditorError>()("Mesh
 
 const describeFailure = (cause: Cause.Cause<unknown>, m: MessageResolver): string => {
   const error = Cause.squash(cause);
-  return isMeshError(error) && error.reason === "chat_only"
-    ? m(msg("This machine allows chat only from this device."))
-    : (thrownErrorMessage(error, m) ?? m(msg("This machine's server did not answer.")));
+  if (isMeshError(error) && error.reason === "chat_only") {
+    return m(msg("This machine allows chat only from this device."));
+  }
+  if (isMeshError(error) && error.reason === "ssh_unsupported") {
+    return m(msg("Noli on that machine does not serve SSH. Update it there, then try again."));
+  }
+  return thrownErrorMessage(error, m) ?? m(msg("This machine's server did not answer."));
 };
 
 /** Through this machine's server, asking before Noli puts its lines at the top of `~/.ssh/config`. */

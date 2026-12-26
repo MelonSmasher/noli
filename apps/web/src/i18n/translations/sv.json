@@ -20581,6 +20581,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Den här datorns server svarade inte.",
   "dc957650006e4fb5": "Den här datorn tillåter bara chatt från den här enheten.",
+  "59292c1d8f9c0167": "Noli på den datorn tillhandahåller inte SSH. Uppdatera det där och försök igen.",
   "87805b94b3ca1e07": "För att nå parkopplade datorer behöver redigerare och terminaler Nolis SSH-alias. Lägga till några rader för dem överst i ~/.ssh/config?",
   "b5bd0978ce1bd2b0": "Noli ändrade inte ~/.ssh/config och kan därför inte nå den datorn.",
   "4033f03ee632a7e4": "Det gick inte att öppna redigeraren",

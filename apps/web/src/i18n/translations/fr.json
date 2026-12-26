@@ -20768,6 +20768,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Le serveur de cette machine n’a pas répondu.",
   "dc957650006e4fb5": "Cette machine n’autorise que le chat depuis cet appareil.",
+  "59292c1d8f9c0167": "Noli sur cette machine ne propose pas SSH. Mettez-le à jour là-bas, puis réessayez.",
   "87805b94b3ca1e07": "Pour atteindre les machines appairées, les éditeurs et terminaux ont besoin des alias SSH de Noli. Ajouter quelques lignes pour eux en haut de ~/.ssh/config ?",
   "b5bd0978ce1bd2b0": "Noli n’a pas modifié ~/.ssh/config, il ne peut donc pas atteindre cette machine.",
   "4033f03ee632a7e4": "Impossible d’ouvrir l’éditeur",

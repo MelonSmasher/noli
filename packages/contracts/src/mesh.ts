@@ -252,7 +252,7 @@ export type MeshSshConfigState = typeof MeshSshConfigState.Type;
 
 /** This machine's managed OpenSSH aliases for its paired servers. */
 export const MeshSshStatus = Schema.Struct({
-  /** False where this machine cannot use them (Windows). */
+  /** False only on Windows, from a Noli that could not write them there yet. */
   supported: Schema.Boolean,
   config: MeshSshConfigState,
   /** The block that goes first in `~/.ssh/config`. */
@@ -271,7 +271,7 @@ export const MeshOpenInEditorInput = Schema.Struct({
 });
 export type MeshOpenInEditorInput = typeof MeshOpenInEditorInput.Type;
 
-/** Opens a terminal on this machine with a login shell in a folder on a paired server, over SSH. */
+/** Opens a terminal on this machine with a shell in a folder on a paired server, over SSH. */
 export const MeshOpenTerminalInput = Schema.Struct({
   instanceId: Schema.String,
   /** Absolute and exact, on the paired server. */
@@ -443,6 +443,8 @@ export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
     "rejected",
     "denied",
     "chat_only",
+    // That server's helper has no SSH: a Windows one that needs an update.
+    "ssh_unsupported",
     "ssh_config_consent",
     "protocol",
     "not_local",

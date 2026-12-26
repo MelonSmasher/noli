@@ -22238,6 +22238,7 @@
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Serwer tego komputera nie odpowiedział.",
   "dc957650006e4fb5": "Ta maszyna pozwala temu urządzeniu tylko na czat.",
+  "59292c1d8f9c0167": "Noli na tej maszynie nie udostępnia SSH. Zaktualizuj je tam, a potem spróbuj ponownie.",
   "87805b94b3ca1e07": "Aby dotrzeć do sparowanych komputerów, edytory i terminale potrzebują aliasów SSH Noli. Dodać dla nich kilka wierszy na początku ~/.ssh/config?",
   "b5bd0978ce1bd2b0": "Noli nie zmienił ~/.ssh/config, więc nie może dotrzeć do tego komputera.",
   "4033f03ee632a7e4": "Nie udało się otworzyć edytora",
