@@ -105,10 +105,11 @@ export const makeClaudeRefreshWith = Effect.fn("makeClaudeRefreshWith")(function
       });
     }
     const root = claudeRefreshProfile(path, stateDir, accountId);
-    // Nothing but the locale is inherited, and no provider variable.
+    // Nothing but the locale is inherited, and no provider variable. On Windows also `PATH`:
+    // Claude Code looks for Git's shell there when it starts.
     const base: NodeJS.ProcessEnv = {
       HOME: homeDirectory,
-      PATH: "/usr/bin:/bin",
+      PATH: platform === "win32" ? hostEnvironment.PATH : "/usr/bin:/bin",
       LANG: hostEnvironment.LANG || "C.UTF-8",
       TERM: "dumb",
       NO_COLOR: "1",
@@ -141,7 +142,7 @@ export const makeClaudeRefreshWith = Effect.fn("makeClaudeRefreshWith")(function
         settings: {
           ...decodeDefaultSettings({}),
           enabled: true,
-          binaryPath: currentExecutablePath(store, "claude-code"),
+          binaryPath: currentExecutablePath(store, "claude-code", platform),
           homePath: scratch.configDir,
         },
         environment,

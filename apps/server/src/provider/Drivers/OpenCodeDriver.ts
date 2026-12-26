@@ -175,7 +175,7 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.mapError((cause) => driverError("Could not write OpenCode's skills.", cause)),
     );
 
-    const binaryPath = currentExecutablePath(store, "opencode");
+    const binaryPath = currentExecutablePath(store, "opencode", yield* HostProcess.Platform);
     // Upstream's status helpers read its settings shape; Noli always runs its own server.
     const effectiveConfig: OpenCodeSettings = {
       enabled,

@@ -232,7 +232,7 @@ export const CodexDriver: ProviderDriver<
     const effectiveConfig: CodexRuntimeSettings = {
       ...config,
       enabled,
-      binaryPath: currentExecutablePath(store, "codex"),
+      binaryPath: currentExecutablePath(store, "codex", yield* HostProcess.Platform),
       homePath: homeLayout.effectiveHomePath,
       launchArgs: `${CODEX_MANAGED_ARGS} ${codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs)}`,
     };

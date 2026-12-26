@@ -9,6 +9,7 @@ import type {
   ManagedToolKey,
   ManagedToolsState,
 } from "@noli/contracts";
+import * as HostProcess from "@noli/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -42,7 +43,7 @@ export const notInstalledMessage = Effect.fn("ManagedExecutable.notInstalledMess
   return version === null ? error.message : `${error.message} Version ${version} is available.`;
 });
 
-/** Each provider tool's executable inside its release's `files/`, as its source installs it. */
+/** Each provider tool's executable inside its release's `files/`; `.exe` is added on Windows. */
 export const MANAGED_PROVIDER_EXECUTABLES = {
   codex: "bin/codex",
   "claude-code": "package/claude",
@@ -154,7 +155,9 @@ export interface ManagedExecutable {
 export const currentExecutablePath = (
   store: ManagedToolStore.ManagedToolStore["Service"],
   tool: ManagedProviderTool,
-) => `${store.currentDirectory(tool)}/${MANAGED_PROVIDER_EXECUTABLES[tool]}`;
+  platform: NodeJS.Platform,
+) =>
+  `${store.currentDirectory(tool)}/${MANAGED_PROVIDER_EXECUTABLES[tool]}${platform === "win32" ? ".exe" : ""}`;
 
 const notInstalled =
   (tool: ManagedProviderTool) => (cause: ManagedToolStore.ManagedToolStoreError) =>
@@ -173,7 +176,7 @@ export const resolveManagedExecutable = Effect.fn("ManagedExecutable.resolve")(f
     });
   }
   return {
-    executablePath: currentExecutablePath(store, tool),
+    executablePath: currentExecutablePath(store, tool, yield* HostProcess.Platform),
     version: state.active.version,
   } satisfies ManagedExecutable;
 });

@@ -95,7 +95,7 @@ interface Fixture {
   readonly restart: Effect.Effect<Store>;
 }
 
-async function makeFixture(): Promise<Fixture> {
+async function makeFixture(platform: NodeJS.Platform): Promise<Fixture> {
   const baseDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-store-"));
   cleanups.push(() => NodeFSP.rm(baseDir, { recursive: true, force: true }));
   const bodies = new Map<string, Buffer>();
@@ -151,6 +151,7 @@ async function makeFixture(): Promise<Fixture> {
     Layer.provide(ProcessRunner.layer),
     Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
     Layer.provide(NodeServices.layer),
+    Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
   );
   return {
     root: NodePath.join(baseDir, "managed", TOOL),
@@ -162,9 +163,12 @@ async function makeFixture(): Promise<Fixture> {
   };
 }
 
-const withStore = <A, E>(use: (f: Fixture, tools: Store) => Effect.Effect<A, E>) =>
+const withStore = <A, E>(
+  use: (f: Fixture, tools: Store) => Effect.Effect<A, E>,
+  platform = HostProcess.Platform.defaultValue(),
+) =>
   Effect.gen(function* () {
-    const f = yield* Effect.promise(makeFixture);
+    const f = yield* Effect.promise(() => makeFixture(platform));
     return yield* use(f, yield* f.restart);
   });
 
@@ -216,6 +220,35 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("ManagedToolSto
         expect(lease.executablePath).toBe(executableOf(f.root, second));
         expect(yield* tools.rollback(TOOL)).toStrictEqual(third);
       }),
+    ),
+  );
+
+  it.live("on Windows links by absolute path, and an old release still running waits", () =>
+    withStore(
+      (f, tools) =>
+        Effect.gen(function* () {
+          const linked = () => NodeFS.readlinkSync(NodePath.join(f.root, "current"));
+          const filesOf = (release: ManagedToolStore.ManagedToolProvenance) =>
+            NodePath.join(f.root, "releases", release.release, "files");
+          const first = yield* tools.install(f.publish("1.2.3"));
+          expect(linked()).toBe(filesOf(first));
+          const second = yield* tools.install(f.publish("1.2.4"));
+          expect(linked()).toBe(filesOf(second));
+          yield* tools.rollback(TOOL);
+          expect(linked()).toBe(filesOf(first));
+
+          // Its files cannot be removed, as when a terminal still runs them.
+          const running = NodePath.dirname(executableOf(f.root, second));
+          NodeFS.chmodSync(running, 0o500);
+          yield* tools.install(f.publish("1.2.5"));
+          yield* tools.install(f.publish("1.2.6"));
+          expect(releasesOf(f.root)).toContain(second.release);
+          NodeFS.chmodSync(running, 0o700);
+          yield* tools.install(f.publish("1.2.7"));
+          expect(releasesOf(f.root)).toHaveLength(2);
+          expect(leftovers(f.root)).toStrictEqual([]);
+        }),
+      "win32",
     ),
   );
 
