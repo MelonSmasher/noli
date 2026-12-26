@@ -24,6 +24,7 @@ function JudgeSourceName({ row, showId }: { readonly row: JudgeRow; readonly sho
       icon={
         row.driver === null ? null : (
           <ProviderInstanceIcon
+            standsFor="account"
             driverKind={row.driver}
             displayName={row.account ?? row.driver}
             iconClassName="size-3.5"

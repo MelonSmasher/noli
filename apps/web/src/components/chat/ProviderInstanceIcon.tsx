@@ -12,7 +12,9 @@ import { ProviderDriverKind } from "@noli/contracts";
 import {
   AnthropicIcon,
   AntigravityIcon,
-  ClaudeAI,
+  ClaudeCodeIcon,
+  CodexIcon,
+  GoogleIcon,
   Icon,
   OllamaIcon,
   OpenAI,
@@ -30,14 +32,21 @@ import {
 } from "../settings/AcpRegistryIcon";
 
 const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>> = {
-  [ProviderDriverKind.make("codex")]: OpenAI,
-  [ProviderDriverKind.make("claudeAgent")]: ClaudeAI,
+  [ProviderDriverKind.make("codex")]: CodexIcon,
+  [ProviderDriverKind.make("claudeAgent")]: ClaudeCodeIcon,
   [ProviderDriverKind.make("antigravity")]: AntigravityIcon,
   // Text generators, by the service they reach (see textGeneratorBrand).
   [ProviderDriverKind.make("openai")]: OpenAI,
   [ProviderDriverKind.make("anthropic")]: AnthropicIcon,
   [ProviderDriverKind.make("openrouter")]: OpenRouterIcon,
   [ProviderDriverKind.make("ollama")]: OllamaIcon,
+};
+
+/** The company whose account, plan or key an agent runs on. */
+const COMPANY_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>> = {
+  [ProviderDriverKind.make("codex")]: OpenAI,
+  [ProviderDriverKind.make("claudeAgent")]: AnthropicIcon,
+  [ProviderDriverKind.make("antigravity")]: GoogleIcon,
 };
 
 const PROVIDER_TEXT_COLOR_BY_PROVIDER: Partial<Record<ProviderDriverKind, string>> = {
@@ -98,6 +107,12 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   driverKind: ProviderDriverKind;
   displayName: string;
   /**
+   * What the icon stands for. An "agent", or a model it runs, shows the agent's own icon: Claude
+   * Code, Codex, Antigravity. An "account", or the provider it is with, shows the company's logo:
+   * Anthropic, OpenAI, Google.
+   */
+  standsFor?: "agent" | "account";
+  /**
    * The id of the model this icon stands for. Its maker's logo replaces the provider's, where the
    * maker has one here. Leave it out where the icon stands for the provider itself.
    */
@@ -120,7 +135,10 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   badgeClassName?: string;
   indicatorBackground?: string;
 }) {
-  const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
+  const Icon =
+    (props.standsFor === "account" ? COMPANY_ICON_BY_PROVIDER[props.driverKind] : undefined) ??
+    PROVIDER_ICON_BY_PROVIDER[props.driverKind] ??
+    null;
   const makerIcon = modelMakerIcon(props.model);
   const packageIcon = makerIcon ?? providerClients.get(props.driverKind)?.icon;
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";

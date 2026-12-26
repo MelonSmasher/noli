@@ -194,6 +194,7 @@ function AccountName({ label, driver, accentColor }: AccountPresentation) {
             className="inline-flex shrink-0"
           >
             <ProviderInstanceIcon
+              standsFor="account"
               driverKind={driver}
               displayName={providerLabel ?? label}
               accentColor={accentColor}

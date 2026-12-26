@@ -101,6 +101,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
       aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
     >
       <ProviderInstanceIcon
+        standsFor="account"
         driverKind={props.entry.driverKind}
         displayName={props.entry.displayName}
         accentColor={props.entry.accentColor}

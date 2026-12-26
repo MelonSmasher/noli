@@ -476,6 +476,7 @@ export function ProviderInstanceCard({
 
   const titleIconNode = (
     <ProviderInstanceIcon
+      standsFor="account"
       driverKind={driverKind ?? instance.driver}
       displayName={displayName}
       accentColor={accentColor}

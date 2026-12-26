@@ -136,7 +136,19 @@ function ModelSegment({ model }: { readonly model: NonNullable<StatusBarModel["m
         ) : (
           <span className="flex flex-col">
             <span>{tooltip}</span>
-            <span className="text-muted-foreground">{account}</span>
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              {model.entry ? (
+                <ProviderInstanceIcon
+                  standsFor="account"
+                  driverKind={model.entry.driverKind}
+                  displayName={account}
+                  acpRegistryAgentId={model.entry.acpRegistryAgentId}
+                  acpRegistryIconUrl={model.entry.acpRegistryIconUrl}
+                  iconClassName="size-3"
+                />
+              ) : null}
+              {account}
+            </span>
           </span>
         )
       }

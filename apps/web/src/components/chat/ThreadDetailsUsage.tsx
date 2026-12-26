@@ -210,6 +210,7 @@ export function ThreadDetailsUsage({
               <CollapsibleTrigger render={<ThreadDetailsControl />} className="group/limits">
                 {driver ? (
                   <ProviderInstanceIcon
+                    standsFor="account"
                     driverKind={driver}
                     displayName={label}
                     iconClassName="size-4"

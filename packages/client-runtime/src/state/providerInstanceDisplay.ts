@@ -154,8 +154,8 @@ export function providerInstanceTabMetrics(iconSize: number) {
     /** Fixed width in a "corner" slot, so the space kept beside the slot fits any initials. */
     cornerWidth: 22,
     borderRadius: 4,
-    /** How far the tab sits over the logo's right edge. */
-    overlap: 4,
+    /** How far the tab sits over the logo's right edge. A small logo has no edge to spare. */
+    overlap: large ? 4 : 1,
     /** How far the tab hangs below the logo. */
     drop: 3,
     /** Width of the surface-colored ring that separates the tab from the logo. */

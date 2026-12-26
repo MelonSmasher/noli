@@ -51,6 +51,7 @@ import {
   ComboboxListVirtualized,
 } from "../ui/combobox";
 import { ModelEsque } from "./providerIconUtils";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
@@ -366,8 +367,20 @@ function ModelPickerAccountSelect(props: {
     context: "account choice where the schedule picks an account for each turn",
   })`Automatic`;
   const accountLabel = gt({ context: "which account of a provider runs the thread" })`Account`;
-  const selectedLabel =
-    props.accounts.find((entry) => entry.instanceId === props.value)?.displayName ?? automaticLabel;
+  const selected = props.accounts.find((entry) => entry.instanceId === props.value);
+  const accountName = (entry: ProviderInstanceEntry) => (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <ProviderInstanceIcon
+        standsFor="account"
+        driverKind={entry.driverKind}
+        displayName={entry.displayName}
+        acpRegistryAgentId={entry.acpRegistryAgentId}
+        acpRegistryIconUrl={entry.acpRegistryIconUrl}
+        iconClassName="size-3.5"
+      />
+      <span className="truncate">{entry.displayName}</span>
+    </span>
+  );
   return (
     <div className="flex items-center gap-2 border-t border-border/70 px-3 py-1.5 text-muted-foreground text-xs">
       <span aria-hidden="true">{accountLabel}</span>
@@ -378,7 +391,7 @@ function ModelPickerAccountSelect(props: {
         }}
       >
         <SelectTrigger size="compact" variant="ghost" aria-label={accountLabel}>
-          <SelectValue>{selectedLabel}</SelectValue>
+          <SelectValue>{selected ? accountName(selected) : automaticLabel}</SelectValue>
         </SelectTrigger>
         <SelectPopup {...composerFloatingLayerProps}>
           <SelectItem
@@ -393,7 +406,7 @@ function ModelPickerAccountSelect(props: {
               value={entry.instanceId}
               disabled={props.isDisabled(entry)}
             >
-              {entry.displayName}
+              {accountName(entry)}
             </SelectItem>
           ))}
         </SelectPopup>
