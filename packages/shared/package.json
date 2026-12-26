@@ -538,6 +538,10 @@
       "types": "./src/devProxy.ts",
       "import": "./src/devProxy.ts"
     },
+    "./planValue": {
+      "types": "./src/planValue.ts",
+      "import": "./src/planValue.ts"
+    },
     "./usageMerge": {
       "types": "./src/usageMerge.ts",
       "import": "./src/usageMerge.ts"

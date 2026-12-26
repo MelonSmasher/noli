@@ -21035,13 +21035,27 @@
   "0f375045e2ae8db7": "Plano / mês",
   "cbe588a87da9d97f": "Valor do plano",
   "b1d68b370c5682b7": "Todos os planos",
+  "d53db4197c39fd49": [
+    [
+      "n",
+      "plural",
+      {
+        "one": [["count"], " máquina"],
+        "many": [["count"], " de máquinas"],
+        "other": [["count"], " máquinas"]
+      }
+    ]
+  ],
   "69befce834f4aff2": "Nenhum turno registrado neste período.",
+  "e52a431527801341": "Registro",
   "0b3516e8f604281c": ["Mais ", ["count"], " grupos"],
+  "0da386f6147eb5fd": ["Os totais não incluem ", ["machines"], ": sem resposta."],
   "e2eef8cfc2b6a0e8": [["count"], " turnos têm contagens de tokens incompletas."],
   "b2da1ff711c7b8dd": "≥ significa pelo menos.",
   "5e4ba6ce03a0548c": "Grupo",
   "e2bb90c34f508f26": ["1× é o preço do plano para ", ["days"], " d. Os medidores vão até 2×."],
   "c6b6288938b5eabf": "Valor do plano por conta",
+  "2201790694d70f1d": "Conta removida",
   "50b2c3120185b284": "Não registrado",
   "4eaff731bf0464a3": "Período do registro",
   "7bc860e0e3025f5d": "Agrupar por",
@@ -21517,6 +21531,9 @@
     ]
   ],
   "5dd0ec63bc5ec858": "Thread excluído",
+  "fa0786a9170b1cd7": "Thread oculta",
+  "66ff03e7b582f562": "Projetos removidos",
+  "4f1ed25533879642": "Nenhuma máquina conseguiu informar seu registro.",
   "aa62fd15a33011d9": ["excluído, ", ["counts"], " aguardando"],
   "97ad24b09e9ca952": "mantido no projeto",
   "2a7dee8e5c0b7d03": "arquivado",

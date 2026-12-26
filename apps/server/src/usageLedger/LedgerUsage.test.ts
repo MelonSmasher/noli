@@ -16,6 +16,7 @@ import {
   ThreadId,
   type TurnTokenUsage,
 } from "@noli/contracts";
+import { planValueRatio } from "@noli/shared/planValue";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -34,7 +35,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadStats from "../threadStats/ThreadStats.ts";
 import * as LedgerUsage from "./LedgerUsage.ts";
 import * as UsageLedger from "./UsageLedger.ts";
-import { planValueRatio } from "./planValue.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW_MS = 400 * DAY_MS;

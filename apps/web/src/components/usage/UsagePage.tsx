@@ -89,6 +89,7 @@ import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageJudge } from "./UsageJudge";
 import { LedgerUsage } from "../../usageLedger/LedgerUsage";
+import { UsageModelName } from "./UsageRowName";
 import { UsageShareBar } from "./UsageShareBar";
 import {
   breakdownHourLabel,
@@ -97,6 +98,7 @@ import {
   sortModelsByTokens,
   speedCostSegments,
   tokenTypeSegments,
+  usageModelNames,
 } from "./usageBreakdown";
 import {
   METRIC_OPTIONS,
@@ -672,6 +674,7 @@ function UsageOverview({
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(merged.models)
       : merged.models;
+  const breakdownModelNames = usageModelNames(breakdownModels);
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
   const sessionsLabel = gt`${plural(
     { count: merged.sessions },
@@ -734,7 +737,7 @@ function UsageOverview({
               </td>
             </tr>
           ) : (
-            breakdownModels.map((model) => {
+            breakdownModels.map((model, index) => {
               const key = `${model.provider}:${model.model}`;
               const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
               const rowFigures = figureClass(loadingProviders.has(model.provider));
@@ -747,14 +750,13 @@ function UsageOverview({
                     <button
                       type="button"
                       onClick={() => onSelectModel(key)}
-                      className="flex items-center gap-2.5 text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
+                      className="flex text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
                     >
-                      <ProviderMark
-                        provider={model.provider}
+                      <UsageModelName
                         model={model.model}
-                        className="size-3.5"
+                        driver={PROVIDER_PRESENTATION[model.provider].driverKind}
+                        label={breakdownModelNames[index]}
                       />
-                      {model.model}
                     </button>
                   </td>
                   <td className={cn("px-2.5 py-2", rowFigures)}>
@@ -1073,11 +1075,9 @@ function UsageOverview({
 
 function ProviderMark({
   provider,
-  model,
   className,
 }: {
   readonly provider: UsageProviderKind;
-  readonly model?: string;
   readonly className: string;
 }) {
   const presentation = PROVIDER_PRESENTATION[provider];
@@ -1085,7 +1085,6 @@ function ProviderMark({
     <ProviderInstanceIcon
       driverKind={presentation.driverKind}
       displayName={presentation.label}
-      model={model}
       iconClassName={className}
     />
   );

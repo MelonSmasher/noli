@@ -1,8 +1,19 @@
-import { useAtom } from "@effect/atom-react";
-import { type ReactNode, useId, useState } from "react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { threadKey } from "@noli/client-runtime/state/entities";
+import {
+  type FleetLedger,
+  type FleetLedgerGroup,
+  mergeLedgers,
+} from "@noli/client-runtime/state/fleet-ledger";
+import {
+  buildProjectGroups,
+  groupIconFallbacks,
+  type ProjectGroup,
+  selectProjectGroupingSettings,
+} from "@noli/client-runtime/state/project-grouping";
+import { formatConjunctionList } from "@noli/client-runtime/list-format";
 import {
   AccountId,
-  AuthOrchestrationReadScope,
   accountInstanceId,
   type EnvironmentId,
   type EnvironmentMachineKind,
@@ -10,21 +21,25 @@ import {
   type FleetUsageCost,
   type FleetUsageCostKind,
   type FleetUsageGroupBy,
-  type FleetUsageOverview,
   type FleetUsagePeriod,
   type FleetUsagePlanValue,
   type FleetUsageSummary,
   ProviderDriverKind,
+  type ScopedThreadRef,
+  ThreadId,
 } from "@noli/contracts";
+import { formatModelSlugName } from "@noli/shared/model";
 import { formatCount, formatTokens, formatUsd } from "@noli/shared/usageFormat";
 import * as Schema from "effect/Schema";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react";
+import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react";
 import { ArrowDownIcon, ChevronRightIcon, InfoIcon } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 
 import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
 import { EnvironmentMachineIcon } from "../components/EnvironmentMachineIcon";
 import { BrailleMeter } from "../components/motion/BrailleMeter";
 import { BrailleSparkline } from "../components/motion/BrailleSparkline";
+import { ProjectFavicon } from "../components/ProjectFavicon";
 import { providerClients } from "../components/settings/providerDriverMeta";
 import {
   Select,
@@ -33,8 +48,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { Skeleton } from "../components/ui/skeleton";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
+import { UsageModelName, UsageRowName } from "../components/usage/UsageRowName";
+import { useClientSettings } from "../hooks/useSettings";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
@@ -42,13 +60,13 @@ import {
   useEnvironmentProviders,
   usePrimaryEnvironmentId,
 } from "../state/environments";
-import { useProjects, useQuietThreadShells } from "../state/entities";
-import { useEnvironmentQuery } from "../state/query";
-import { useEnvironmentScope } from "../state/session";
+import { useProjects } from "../state/entities";
 import {
+  fleetLedgerAnswersAtom,
   LEDGER_USAGE_BUCKET,
+  type LedgerThread,
+  ledgerThreadsAtom,
   ledgerUsageGroupByAtom,
-  ledgerUsageOverview,
   ledgerUsagePeriodAtom,
 } from "./atoms";
 
@@ -61,18 +79,20 @@ const PERIOD_OPTIONS = [
 ] as const satisfies ReadonlyArray<{ value: FleetUsagePeriod; label: string }>;
 
 const GROUP_OPTIONS = [
-  { value: "account", label: msg("Account") },
-  { value: "model", label: msg("Model") },
-  { value: "provider", label: msg("Provider") },
   { value: "project", label: msg("Project") },
+  { value: "model", label: msg("Model") },
+  { value: "account", label: msg("Account") },
+  { value: "provider", label: msg("Provider") },
   { value: "thread", label: msg("Thread") },
   { value: "machine", label: msg("Machine") },
 ] as const satisfies ReadonlyArray<{ value: FleetUsageGroupBy; label: string }>;
 
 const REST_LINE = "rest";
+/** The one group of every project no longer in Noli; the NUL keeps it apart from real keys. */
+const REMOVED_PROJECTS = "\0removed";
 
 /** Rows shown before the rest fold away; a fold always hides at least two. */
-const LEDGER_VISIBLE_ROWS = 4;
+const LEDGER_VISIBLE_ROWS = 8;
 /** Plan value meters stop here, so one busy account cannot flatten the others. */
 const PLAN_METER_CAP = 2;
 const PLAN_METER_CELLS = 12;
@@ -160,30 +180,24 @@ type AccountPresentation = {
   readonly accentColor?: string | undefined;
 };
 
-function GroupName({
-  label,
-  driver,
-  accentColor,
-}: {
-  readonly label: string;
-  readonly driver: ProviderDriverKind | null;
-  readonly accentColor?: string | undefined;
-}) {
+function AccountName({ label, driver, accentColor }: AccountPresentation) {
   const providerLabel = driver === null ? null : (providerClients.get(driver)?.label ?? driver);
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      {driver === null ? null : (
-        <span role="img" aria-label={providerLabel ?? undefined} className="inline-flex shrink-0">
-          <ProviderInstanceIcon
-            driverKind={driver}
-            displayName={providerLabel ?? label}
-            accentColor={accentColor}
-            iconClassName="size-3.5"
-          />
-        </span>
-      )}
-      <span className="truncate">{label}</span>
-    </span>
+    <UsageRowName
+      icon={
+        driver === null ? null : (
+          <span role="img" aria-label={providerLabel ?? undefined} className="inline-flex shrink-0">
+            <ProviderInstanceIcon
+              driverKind={driver}
+              displayName={providerLabel ?? label}
+              accentColor={accentColor}
+              iconClassName="size-3.5"
+            />
+          </span>
+        )
+      }
+      label={label}
+    />
   );
 }
 
@@ -196,6 +210,8 @@ type LedgerLine = {
   readonly subscription: Amount | undefined;
   readonly plan: PlanFields | null;
 };
+
+const ledgerFolds = (rows: number) => rows > LEDGER_VISIBLE_ROWS + 1;
 
 function foldLabel(
   gt: ReturnType<typeof useGT>,
@@ -232,6 +248,8 @@ function LedgerTable({
   plan,
   total,
   label,
+  unfolded,
+  onUnfoldedChange,
 }: {
   readonly label: string;
   readonly lines: readonly LedgerLine[];
@@ -241,16 +259,17 @@ function LedgerTable({
   readonly unattributed: boolean;
   readonly plan: boolean;
   readonly total: (PlanFields & { readonly valueMicros: number | null }) | null;
+  readonly unfolded: boolean;
+  readonly onUnfoldedChange: (unfolded: boolean) => void;
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const [unfolded, setUnfolded] = useState(false);
   // The server's "N more groups" total can outweigh any one group, so it sits last, after the fold.
   const sorted = lines
     .filter((line) => line.id !== REST_LINE)
     .toSorted((a, b) => b.turns - a.turns);
   const rest = lines.filter((line) => line.id === REST_LINE);
-  const folds = sorted.length > LEDGER_VISIBLE_ROWS + 1;
+  const folds = ledgerFolds(sorted.length);
   const shown = folds && !unfolded ? sorted.slice(0, LEDGER_VISIBLE_ROWS) : sorted;
   const columns = 3 + (usage ? 2 : 0) + (unattributed ? 1 : 0) + (plan ? 2 : 0);
   const head = "py-2 ps-3 text-right font-normal first:ps-0 first:pe-3 first:text-left";
@@ -341,7 +360,7 @@ function LedgerTable({
                 <button
                   type="button"
                   aria-expanded={unfolded}
-                  onClick={() => setUnfolded((open) => !open)}
+                  onClick={() => onUnfoldedChange(!unfolded)}
                   className="inline-flex items-center gap-1.5 rounded-sm py-1 pe-1.5 text-xs text-muted-foreground hover:text-foreground"
                 >
                   <ChevronRightIcon
@@ -400,7 +419,7 @@ function bucketStart(ms: number, bucket: FleetUsageBucket) {
 /** Turns for every bucket in the period: the server sends only buckets with turns, so a quiet
  * stretch would otherwise close up and two bursts days apart would look continuous. */
 function traceTurns(
-  overview: Pick<FleetUsageOverview, "sinceMs" | "untilMs" | "points">,
+  overview: Pick<FleetLedger, "sinceMs" | "untilMs" | "points">,
   bucket: FleetUsageBucket,
 ): number[] {
   const byStart = new Map(overview.points.map((point) => [point.startMs, point.turns]));
@@ -440,13 +459,15 @@ function LedgerTurnsTrace({ turns }: { readonly turns: readonly number[] }) {
 
 function SummaryStat({
   label,
+  className,
   children,
 }: {
   readonly label: string;
+  readonly className?: string;
   readonly children: ReactNode;
 }) {
   return (
-    <div data-ledger-stat="" className="flex min-w-0 flex-col gap-1">
+    <div data-ledger-stat="" className={cn("flex min-w-0 flex-col gap-1", className)}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="text-sm font-semibold">{children}</dd>
     </div>
@@ -464,68 +485,119 @@ function traceLabel(gt: ReturnType<typeof useGT>, bucket: FleetUsageBucket): str
   }
 }
 
+interface LedgerMachine {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+  readonly kind: EnvironmentMachineKind;
+}
+
+/** The machines the totals count: one by its name, several by their icons. */
+function CountedMachines({ machines }: { readonly machines: ReadonlyArray<LedgerMachine> }) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const [only] = machines;
+  if (only !== undefined && machines.length === 1) {
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <EnvironmentMachineIcon kind={only.kind} className="size-4 shrink-0" aria-hidden />
+        <span className="truncate">{only.name}</span>
+      </span>
+    );
+  }
+  const count = formatCount(machines.length, locale);
+  return (
+    <>
+      <span className="truncate">
+        {gt`${plural(
+          { n: machines.length },
+          { one: part`${{ count }} machine`, other: part`${{ count }} machines` },
+        )}`}
+      </span>
+      <span
+        role="img"
+        aria-label={formatConjunctionList(
+          machines.map((machine) => machine.name),
+          locale,
+          m,
+        )}
+        className="flex h-4 flex-wrap items-center gap-2 overflow-hidden text-muted-foreground"
+      >
+        {machines.map((machine) => (
+          <SharedTooltipTrigger
+            key={machine.environmentId}
+            render={<span className="inline-flex" />}
+            label={machine.name}
+          >
+            <EnvironmentMachineIcon kind={machine.kind} className="size-4 shrink-0" aria-hidden />
+          </SharedTooltipTrigger>
+        ))}
+      </span>
+    </>
+  );
+}
+
 /**
- * One machine's ledger as a disclosure. Its summary row keeps the totals in view when folded;
- * the body lists each group with plan value joined by account. Unknown costs read "Unknown" and
- * lower bounds "≥", never $0.
+ * The ledger of every counted machine as one: the totals, then one table of what they went to,
+ * with plan value joined by account. Unknown costs read "Unknown" and lower bounds "≥", never $0,
+ * and a machine that did not answer is named rather than silently left out.
  */
 export function LedgerUsageView({
-  overview,
-  error = null,
+  ledger,
+  machines,
+  missing = [],
+  busy = false,
   groupBy,
   bucket = "day",
-  name,
-  machine = "server",
-  defaultOpen = true,
-  labelOf,
+  nameOf,
   accountOf,
+  unfolded = false,
+  onUnfoldedChange = () => {},
 }: {
-  readonly overview: FleetUsageOverview | null;
-  readonly error?: string | null;
+  /** Null until a machine answers. */
+  readonly ledger: FleetLedger | null;
+  readonly machines: ReadonlyArray<LedgerMachine>;
+  /** Names of the machines the totals leave out. */
+  readonly missing?: ReadonlyArray<string>;
+  /** More machines are still answering, so the figures will grow. */
+  readonly busy?: boolean;
   readonly groupBy: FleetUsageGroupBy;
   readonly bucket?: FleetUsageBucket;
-  readonly name: string;
-  readonly machine?: EnvironmentMachineKind;
-  readonly defaultOpen?: boolean;
-  readonly labelOf: (key: string | null) => string;
+  readonly nameOf: (group: FleetLedgerGroup) => ReactNode;
   readonly accountOf: (accountId: string) => AccountPresentation;
+  readonly unfolded?: boolean;
+  readonly onUnfoldedChange?: (unfolded: boolean) => void;
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const [open, setOpen] = useState(defaultOpen);
-  const detailId = useId();
-  const totals = overview?.totals ?? null;
+  const totals = ledger?.totals ?? null;
+  const settling = cn("transition-opacity", busy && ledger !== null && "opacity-40 delay-150");
   return (
     <div
-      data-ledger-machine=""
-      data-open={open || undefined}
+      data-ledger-fleet=""
+      aria-busy={busy}
       className="overflow-hidden rounded-xl border border-border"
     >
-      <div data-ledger-summary="" className="relative bg-card px-4 py-3 font-chrome tabular-nums">
-        <div data-ledger-name="" className="flex min-w-0 items-center">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={detailId}
-            onClick={() => setOpen((value) => !value)}
-            className="flex min-w-0 items-center gap-2 font-sans text-sm font-medium text-foreground after:absolute after:inset-0"
-          >
-            <ChevronRightIcon
-              className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-90")}
-              aria-hidden
-            />
-            <EnvironmentMachineIcon kind={machine} className="size-4 shrink-0" aria-hidden />
-            <span className="truncate">{name}</span>
-          </button>
-        </div>
-        <div data-ledger-trace="" className="flex min-w-0 flex-col items-center gap-1">
-          <span className="text-xs text-muted-foreground">{traceLabel(gt, bucket)}</span>
-          {overview !== null ? (
-            <LedgerTurnsTrace turns={traceTurns(overview, bucket)} />
-          ) : error === null ? (
-            <Skeleton className="h-7 w-full" />
+      <div data-ledger-summary="" className="bg-card px-4 py-3 font-chrome tabular-nums">
+        <div
+          data-ledger-name=""
+          className="flex min-w-0 flex-col gap-1 font-sans text-sm font-medium text-foreground"
+        >
+          {machines.length > 0 ? (
+            <CountedMachines machines={machines} />
           ) : (
-            <Absent />
+            <Skeleton className="h-4 w-24" />
+          )}
+        </div>
+        <div
+          data-ledger-trace=""
+          className={cn("flex min-w-0 flex-col items-center gap-1", settling)}
+        >
+          <span className="text-xs text-muted-foreground">{traceLabel(gt, bucket)}</span>
+          {ledger !== null ? (
+            <LedgerTurnsTrace turns={traceTurns(ledger, bucket)} />
+          ) : (
+            <Skeleton className="h-7 w-full" />
           )}
         </div>
         <dl className="contents">
@@ -542,120 +614,128 @@ export function LedgerUsageView({
             ],
             [gt`Unattributed`, totals === null ? null : <CostValue cost={costOf(totals, null)} />],
           ].map(([label, value]) => (
-            <SummaryStat key={String(label)} label={String(label)}>
-              {value ?? (error === null ? <Skeleton className="ms-auto h-4 w-14" /> : <Absent />)}
+            <SummaryStat key={String(label)} label={String(label)} className={settling}>
+              {value ?? <Skeleton className="ms-auto h-4 w-14" />}
             </SummaryStat>
           ))}
         </dl>
       </div>
-      {open ? (
-        <div id={detailId} data-ledger-detail="" className="flex flex-col gap-3 px-4 pt-3 pb-3">
-          {overview === null ? (
-            error === null ? (
-              <Skeleton className="h-24 w-full" />
-            ) : (
-              <p className="text-sm text-muted-foreground">{error}</p>
-            )
-          ) : (
-            <LedgerDetail
-              overview={overview}
-              groupBy={groupBy}
-              labelOf={labelOf}
-              accountOf={accountOf}
-              name={name}
-            />
-          )}
-        </div>
-      ) : null}
+      <div className={cn("flex flex-col gap-3 px-4 pt-3 pb-3", settling)}>
+        {ledger === null ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <LedgerDetail
+            ledger={ledger}
+            missing={missing}
+            groupBy={groupBy}
+            nameOf={nameOf}
+            accountOf={accountOf}
+            unfolded={unfolded}
+            onUnfoldedChange={onUnfoldedChange}
+          />
+        )}
+      </div>
     </div>
   );
 }
 
 function LedgerDetail({
-  overview,
+  ledger,
+  missing,
   groupBy,
-  labelOf,
+  nameOf,
   accountOf,
-  name,
+  unfolded,
+  onUnfoldedChange,
 }: {
-  readonly overview: FleetUsageOverview;
+  readonly ledger: FleetLedger;
+  readonly missing: ReadonlyArray<string>;
   readonly groupBy: FleetUsageGroupBy;
-  readonly labelOf: (key: string | null) => string;
+  readonly nameOf: (group: FleetLedgerGroup) => ReactNode;
   readonly accountOf: (accountId: string) => AccountPresentation;
-  readonly name: string;
+  readonly unfolded: boolean;
+  readonly onUnfoldedChange: (unfolded: boolean) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const { totals, planValues } = overview;
-  if (totals.turns === 0) {
-    return <p className="text-sm text-muted-foreground">{gt`No turns recorded in this period.`}</p>;
-  }
+  const { totals, planValues } = ledger;
   const unattributed = costOf(totals, null) !== undefined;
   const plans = planValues !== undefined && planValues.accounts.length > 0 ? planValues : null;
   const byAccount = groupBy === "account";
   const planOf = new Map(plans?.accounts.map((plan) => [plan.accountId, plan]));
-  const nameOf = (key: string | null): ReactNode => {
-    if (key !== null && byAccount) return <GroupName {...accountOf(key)} />;
-    if (key !== null && groupBy === "provider" && isProviderDriverKind(key)) {
-      return <GroupName label={labelOf(key)} driver={key} />;
-    }
-    return <span className="block truncate">{labelOf(key)}</span>;
-  };
   const lines: LedgerLine[] = [
-    ...overview.rows.map((row) => ({
-      id: JSON.stringify(row.key),
-      name: nameOf(row.key),
-      turns: row.turns,
-      summary: row,
-      subscription: costOf(row, "subscription_equiv"),
-      plan: (byAccount && row.key !== null ? planOf.get(row.key) : undefined) ?? null,
+    ...ledger.groups.map((group) => ({
+      id: JSON.stringify(group.key),
+      name:
+        group.key === null ? <UsageRowName icon={null} label={gt`Not recorded`} /> : nameOf(group),
+      turns: group.turns,
+      summary: group,
+      subscription: costOf(group, "subscription_equiv"),
+      plan: (byAccount && group.key !== null ? planOf.get(group.key) : undefined) ?? null,
     })),
-    ...(overview.rest === null
+    ...(ledger.rest === null
       ? []
       : [
           {
             id: REST_LINE,
             name: (
-              <Dim>{gt`${{ count: formatCount(overview.rest.groups, locale) }} more groups`}</Dim>
+              <UsageRowName
+                icon={null}
+                label={
+                  <Dim>{gt`${{ count: formatCount(ledger.rest.groups, locale) }} more groups`}</Dim>
+                }
+              />
             ),
-            turns: overview.rest.turns,
-            summary: overview.rest,
-            subscription: costOf(overview.rest, "subscription_equiv"),
+            turns: ledger.rest.turns,
+            summary: ledger.rest,
+            subscription: costOf(ledger.rest, "subscription_equiv"),
             plan: null,
           },
         ]),
   ];
   const groupHeading = GROUP_OPTIONS.find((option) => option.value === groupBy)?.label;
-  const days = Math.max(1, Math.round((overview.untilMs - overview.sinceMs) / DAY_MS));
+  const days = Math.max(1, Math.round((ledger.untilMs - ledger.sinceMs) / DAY_MS));
   const floors =
     totals.costs.some((cost) => cost.partial) ||
     (plans?.accounts.some((plan) => plan.partial) ?? false);
+  const notes = [
+    missing.length > 0
+      ? gt`Totals leave out ${{ machines: formatConjunctionList(missing, locale, m) }}, which did not answer.`
+      : null,
+    totals.incompleteUsageTurns > 0
+      ? gt`${{ count: formatCount(totals.incompleteUsageTurns, locale) }} turns have incomplete token counts.`
+      : null,
+    floors ? gt`≥ means at least.` : null,
+  ].filter((note) => note !== null);
   return (
     <>
-      {totals.incompleteUsageTurns > 0 || floors ? (
+      {notes.length > 0 ? (
         <p className="flex items-start gap-2 text-sm text-muted-foreground">
           <InfoIcon className="mt-1 size-3.5 shrink-0" aria-hidden />
           <span className="flex flex-wrap gap-x-2">
-            {totals.incompleteUsageTurns > 0 ? (
-              <span>
-                {gt`${{ count: formatCount(totals.incompleteUsageTurns, locale) }} turns have incomplete token counts.`}
-              </span>
-            ) : null}
-            {floors ? <span>{gt`≥ means at least.`}</span> : null}
+            {notes.map((note) => (
+              <span key={note}>{note}</span>
+            ))}
           </span>
         </p>
       ) : null}
-      <LedgerTable
-        label={name}
-        lines={lines}
-        heading={groupHeading ? m(groupHeading) : gt`Group`}
-        groupBy={groupBy}
-        usage
-        unattributed={unattributed}
-        plan={byAccount && plans !== null}
-        total={byAccount ? (plans?.total ?? null) : null}
-      />
+      {totals.turns === 0 ? (
+        <p className="text-sm text-muted-foreground">{gt`No turns recorded in this period.`}</p>
+      ) : (
+        <LedgerTable
+          label={gt`Ledger`}
+          lines={lines}
+          heading={groupHeading ? m(groupHeading) : gt`Group`}
+          groupBy={groupBy}
+          usage
+          unattributed={unattributed}
+          plan={byAccount && plans !== null}
+          total={byAccount ? (plans?.total ?? null) : null}
+          unfolded={unfolded}
+          onUnfoldedChange={onUnfoldedChange}
+        />
+      )}
       {plans !== null && !byAccount ? (
         <PlanValueDisclosure plans={plans} accountOf={accountOf} />
       ) : null}
@@ -677,11 +757,12 @@ function PlanValueDisclosure({
   plans,
   accountOf,
 }: {
-  readonly plans: NonNullable<FleetUsageOverview["planValues"]>;
+  readonly plans: NonNullable<FleetLedger["planValues"]>;
   readonly accountOf: (accountId: string) => AccountPresentation;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
   const detailId = useId();
   return (
     <section aria-label={gt`Plan value`} className="flex flex-col gap-1">
@@ -713,7 +794,7 @@ function PlanValueDisclosure({
             label={gt`Plan value by account`}
             lines={plans.accounts.map((plan) => ({
               id: plan.accountId,
-              name: <GroupName {...accountOf(plan.accountId)} />,
+              name: <AccountName {...accountOf(plan.accountId)} />,
               turns: plan.turns,
               summary: null,
               subscription: { costMicros: plan.valueMicros, partial: plan.partial },
@@ -725,6 +806,8 @@ function PlanValueDisclosure({
             unattributed={false}
             plan
             total={plans.total}
+            unfolded={unfolded}
+            onUnfoldedChange={setUnfolded}
           />
         </div>
       ) : null}
@@ -732,82 +815,256 @@ function PlanValueDisclosure({
   );
 }
 
-function LedgerUsageEnvironment({
-  environmentId,
-  name,
-  defaultOpen,
-  period,
-  groupBy,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly name: string;
-  readonly defaultOpen: boolean;
-  readonly period: FleetUsagePeriod;
-  readonly groupBy: FleetUsageGroupBy;
-}) {
+/** Names what the ledger groups by, as the rest of the app shows it. */
+function useLedgerNames(groupBy: FleetUsageGroupBy, machines: ReadonlyArray<LedgerMachine>) {
   const gt = useGT();
   const m = useMessages();
-  const bucket = LEDGER_USAGE_BUCKET[period];
-  const query = useEnvironmentQuery(
-    ledgerUsageOverview({ environmentId, input: { period, groupBy, bucket } }),
-    m,
-  );
+  const locale = useLocale();
   const projects = useProjects();
-  const threads = useQuietThreadShells();
-  const providers = useEnvironmentProviders().get(environmentId) ?? [];
-  const machine = useEnvironmentMachines().get(environmentId) ?? "server";
-  const overview = query.data;
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const providersByEnvironment = useEnvironmentProviders();
+  const machineOf = new Map(machines.map((machine) => [machine.environmentId, machine]));
+  // The sidebar's own grouping, so a project here is the project there.
+  const projectGroups = new Map<string, ProjectGroup>(
+    buildProjectGroups(
+      {
+        projects,
+        settings: groupingSettings,
+        preferredEnvironmentId: primaryEnvironmentId,
+        groupScratchProjects: true,
+      },
+      m,
+    ).flatMap((group) =>
+      group.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}\0${ref.projectId}`, group] as const,
+      ),
+    ),
+  );
+  const projectGroupOf = (environmentId: EnvironmentId, projectId: string) =>
+    projectGroups.get(`${environmentId}\0${projectId}`);
 
   const accountOf = (key: string): AccountPresentation => {
     const instanceId = isAccountId(key) ? accountInstanceId(key) : null;
-    const provider = providers.find((entry) => entry.instanceId === instanceId);
-    return {
-      label: provider?.displayName ?? key,
-      driver: provider?.driver ?? null,
-      accentColor: provider?.accentColor,
-    };
+    for (const { environmentId } of machines) {
+      const provider = providersByEnvironment
+        .get(environmentId)
+        ?.find((entry) => entry.instanceId === instanceId);
+      if (provider !== undefined) {
+        return {
+          label:
+            provider.displayName ?? providerClients.get(provider.driver)?.label ?? provider.driver,
+          driver: provider.driver,
+          accentColor: provider.accentColor,
+        };
+      }
+    }
+    return { label: gt`Removed account`, driver: null };
   };
-  const labelOf = (key: string | null): string => {
-    if (key === null) return gt`Not recorded`;
+
+  /** Which machines a row is from, once there is more than one it could be. */
+  const whereabouts = ({ environmentIds }: FleetLedgerGroup): string | null => {
+    const [only] = environmentIds;
+    if (machines.length < 2 || only === undefined) return null;
+    if (environmentIds.length === 1) return machineOf.get(only)?.name ?? null;
+    const count = formatCount(environmentIds.length, locale);
+    return gt`${plural(
+      { n: environmentIds.length },
+      { one: part`${{ count }} machine`, other: part`${{ count }} machines` },
+    )}`;
+  };
+
+  const groupKeyOf = (environmentId: EnvironmentId, key: string | null): string | null => {
+    if (groupBy === "machine") return environmentId;
+    if (key === null) return null;
     switch (groupBy) {
-      case "machine":
-        return key === overview?.localMachine ? name : key;
       case "project":
-        return (
-          projects.find((project) => project.environmentId === environmentId && project.id === key)
-            ?.title ?? key
-        );
+        return projectGroupOf(environmentId, key)?.key ?? REMOVED_PROJECTS;
       case "thread":
-        return (
-          threads.find((thread) => thread.environmentId === environmentId && thread.id === key)
-            ?.title ?? key
-        );
-      case "account":
-        return accountOf(key).label;
-      case "provider":
-        return (isProviderDriverKind(key) ? providerClients.get(key)?.label : undefined) ?? key;
+        return threadKey({ environmentId, threadId: ThreadId.make(key) });
       case "model":
+        return formatModelSlugName(key);
+      case "account":
+      case "provider":
         return key;
     }
   };
+
+  const projectIcon = (group: ProjectGroup | undefined) =>
+    group === undefined ? null : (
+      <ProjectFavicon
+        project={group.representative}
+        fallbackProjects={groupIconFallbacks(
+          group.members.map((member) => member.project),
+          group.representative,
+        )}
+        monogramTitle={group.label}
+      />
+    );
+
+  return { accountOf, groupKeyOf, machineOf, projectGroupOf, projectIcon, whereabouts };
+}
+
+type LedgerNames = ReturnType<typeof useLedgerNames>;
+
+function LedgerThreadName({
+  thread,
+  names,
+  environmentId,
+  detail,
+}: {
+  readonly thread: LedgerThread | undefined;
+  readonly names: LedgerNames;
+  readonly environmentId: EnvironmentId;
+  readonly detail: string | null;
+}) {
+  const gt = useGT();
+  if (thread === undefined || thread.state === "loading") {
+    return <UsageRowName icon={null} label={<Skeleton className="h-4 w-40" />} />;
+  }
+  if (thread.state === "known") {
+    return (
+      <UsageRowName
+        icon={
+          thread.projectId === null
+            ? null
+            : names.projectIcon(names.projectGroupOf(environmentId, thread.projectId))
+        }
+        label={thread.title}
+        detail={detail}
+      />
+    );
+  }
   return (
-    <LedgerUsageView
-      overview={overview}
-      error={overview === null ? query.error : null}
-      groupBy={groupBy}
-      bucket={bucket}
-      name={name}
-      machine={machine}
-      defaultOpen={defaultOpen}
-      labelOf={labelOf}
-      accountOf={accountOf}
+    <UsageRowName
+      icon={null}
+      label={
+        <Dim>
+          {thread.state === "deleted"
+            ? gt`Deleted thread`
+            : thread.state === "private"
+              ? gt`Hidden thread`
+              : gt`Thread`}
+        </Dim>
+      }
+      detail={detail}
     />
   );
 }
 
+/** The merged ledger and its row names, once the machines and their grouping are known. */
+function FleetLedgerPanel({
+  machines,
+  period,
+  groupBy,
+}: {
+  /** Every machine asked, the primary first so its plan prices win. */
+  readonly machines: ReadonlyArray<LedgerMachine>;
+  readonly period: FleetUsagePeriod;
+  readonly groupBy: FleetUsageGroupBy;
+}) {
+  const gt = useGT();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const [unfolded, setUnfolded] = useState(false);
+  const { answers, waiting, missing } = useAtomValue(
+    fleetLedgerAnswersAtom({
+      environmentIds: machines.map((machine) => machine.environmentId),
+      period,
+      groupBy,
+    }),
+  );
+  const names = useLedgerNames(groupBy, machines);
+  const ledger = mergeLedgers(answers, names.groupKeyOf);
+  const groups = ledger?.groups ?? [];
+  const threads = useAtomValue(
+    ledgerThreadsAtom(
+      groupBy === "thread"
+        ? groups
+            .slice(0, unfolded || !ledgerFolds(groups.length) ? undefined : LEDGER_VISIBLE_ROWS)
+            .flatMap(threadRefOf)
+        : [],
+    ),
+  );
+  const nameOf = (group: FleetLedgerGroup): ReactNode => {
+    const { sourceKey, environmentIds } = group;
+    const [environmentId] = environmentIds;
+    if (sourceKey === null || environmentId === undefined) return null;
+    switch (groupBy) {
+      case "project": {
+        const project = names.projectGroupOf(environmentId, sourceKey);
+        return (
+          <UsageRowName
+            icon={names.projectIcon(project)}
+            label={project?.label ?? <Dim>{gt`Removed projects`}</Dim>}
+            detail={names.whereabouts(group)}
+          />
+        );
+      }
+      case "thread":
+        return (
+          <LedgerThreadName
+            thread={threads.get(threadKey({ environmentId, threadId: ThreadId.make(sourceKey) }))}
+            names={names}
+            environmentId={environmentId}
+            detail={names.whereabouts(group)}
+          />
+        );
+      case "model":
+        return <UsageModelName model={sourceKey} />;
+      case "account":
+        return <AccountName {...names.accountOf(sourceKey)} />;
+      case "provider": {
+        const label =
+          (isProviderDriverKind(sourceKey) ? providerClients.get(sourceKey)?.label : undefined) ??
+          sourceKey;
+        return (
+          <AccountName label={label} driver={isProviderDriverKind(sourceKey) ? sourceKey : null} />
+        );
+      }
+      case "machine": {
+        const machine = names.machineOf.get(environmentId);
+        return machine === undefined ? null : (
+          <UsageRowName
+            icon={<EnvironmentMachineIcon kind={machine.kind} className="size-3.5" aria-hidden />}
+            label={machine.name}
+            detail={environmentId === primaryEnvironmentId ? gt`This machine` : null}
+          />
+        );
+      }
+    }
+  };
+  if (ledger === null && waiting.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">{gt`No machine could report its ledger.`}</p>
+    );
+  }
+  const counted = new Set(answers.map((answer) => answer.environmentId));
+  return (
+    <LedgerUsageView
+      ledger={ledger}
+      machines={machines.filter((machine) => counted.has(machine.environmentId))}
+      missing={missing.flatMap((id) => names.machineOf.get(id)?.name ?? [])}
+      busy={waiting.length > 0}
+      groupBy={groupBy}
+      bucket={LEDGER_USAGE_BUCKET[period]}
+      nameOf={nameOf}
+      accountOf={names.accountOf}
+      unfolded={unfolded}
+      onUnfoldedChange={setUnfolded}
+    />
+  );
+}
+
+const threadRefOf = ({ environmentIds, sourceKey }: FleetLedgerGroup): ScopedThreadRef[] => {
+  const [environmentId] = environmentIds;
+  return environmentId === undefined || sourceKey === null
+    ? []
+    : [{ environmentId, threadId: ThreadId.make(sourceKey) }];
+};
+
 /**
- * The per-turn ledger (who ran each turn, on which account, at what pinned cost) for each shown
- * environment. A supplement to the transcript usage above it.
+ * The per-turn ledger (who ran each turn, on which account, at what pinned cost) over every shown
+ * environment at once. A supplement to the transcript usage above it.
  */
 export function LedgerUsage({
   environments,
@@ -822,6 +1079,18 @@ export function LedgerUsage({
   const [period, setPeriod] = useAtom(ledgerUsagePeriodAtom);
   const [groupBy, setGroupBy] = useAtom(ledgerUsageGroupByAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const machineKinds = useEnvironmentMachines();
+  const machines = environments
+    .toSorted(
+      (left, right) =>
+        Number(right.environmentId === primaryEnvironmentId) -
+        Number(left.environmentId === primaryEnvironmentId),
+    )
+    .map(({ environmentId, label }) => ({
+      environmentId,
+      name: label,
+      kind: machineKinds.get(environmentId) ?? "server",
+    }));
   const groupLabel = GROUP_OPTIONS.find((option) => option.value === groupBy)?.label;
   const periodLabel = PERIOD_OPTIONS.find((option) => option.value === period)?.label;
   return (
@@ -887,31 +1156,7 @@ export function LedgerUsage({
           </SelectPopup>
         </Select>
       </div>
-      {environments.map((environment) => {
-        const local = environment.environmentId === primaryEnvironmentId;
-        return (
-          <LedgerUsageEnvironmentGate
-            key={environment.environmentId}
-            environmentId={environment.environmentId}
-            name={local ? gt`This machine` : environment.label}
-            defaultOpen={local || environments.length === 1}
-            period={period}
-            groupBy={groupBy}
-          />
-        );
-      })}
+      <FleetLedgerPanel key={groupBy} machines={machines} period={period} groupBy={groupBy} />
     </section>
   );
-}
-
-function LedgerUsageEnvironmentGate(props: {
-  readonly environmentId: EnvironmentId;
-  readonly name: string;
-  readonly defaultOpen: boolean;
-  readonly period: FleetUsagePeriod;
-  readonly groupBy: FleetUsageGroupBy;
-}) {
-  const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
-  if (!canRead) return null;
-  return <LedgerUsageEnvironment {...props} />;
 }

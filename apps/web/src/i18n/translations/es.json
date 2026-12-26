@@ -21008,8 +21008,21 @@
   "0f375045e2ae8db7": "Plan / mes",
   "cbe588a87da9d97f": "Valor del plan",
   "b1d68b370c5682b7": "Todos los planes",
+  "d53db4197c39fd49": [
+    [
+      "n",
+      "plural",
+      {
+        "one": [["count"], " máquina"],
+        "many": [["count"], " de máquinas"],
+        "other": [["count"], " máquinas"]
+      }
+    ]
+  ],
   "69befce834f4aff2": "No se registraron turnos en este periodo.",
+  "e52a431527801341": "Registro",
   "0b3516e8f604281c": [["count"], " grupos más"],
+  "0da386f6147eb5fd": ["Los totales no incluyen ", ["machines"], ": sin respuesta."],
   "e2eef8cfc2b6a0e8": [["count"], " turnos tienen recuentos de tokens incompletos."],
   "b2da1ff711c7b8dd": "≥ significa al menos.",
   "5e4ba6ce03a0548c": "Grupo",
@@ -21019,6 +21032,7 @@
     " d. Los medidores llegan hasta 2×."
   ],
   "c6b6288938b5eabf": "Valor del plan por cuenta",
+  "2201790694d70f1d": "Cuenta eliminada",
   "50b2c3120185b284": "No registrado",
   "4eaff731bf0464a3": "Periodo del registro",
   "7bc860e0e3025f5d": "Agrupar por",
@@ -21497,6 +21511,9 @@
     ]
   ],
   "5dd0ec63bc5ec858": "Hilo eliminado",
+  "fa0786a9170b1cd7": "Hilo oculto",
+  "66ff03e7b582f562": "Proyectos eliminados",
+  "4f1ed25533879642": "Ninguna máquina pudo informar de su registro.",
   "aa62fd15a33011d9": ["eliminado, ", ["counts"], " en espera"],
   "97ad24b09e9ca952": "conservado en el proyecto",
   "2a7dee8e5c0b7d03": "archivado",

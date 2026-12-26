@@ -55,6 +55,28 @@ export const PROVIDER_PRESENTATION = {
 
 export const PROVIDER_ORDER = Object.keys(PROVIDER_PRESENTATION) as UsageProviderKind[];
 
+const MODEL_FAMILY_PROVIDER: Readonly<Record<string, UsageProviderKind>> = {
+  claude: "claude",
+  gpt: "codex",
+  codex: "codex",
+  gemini: "antigravity",
+  grok: "grok",
+  composer: "cursor",
+  muse: "muse",
+};
+
+/**
+ * The harness whose logo stands for a model when a row does not say which harness ran it: its
+ * maker's own. Null for a family no harness here is made for.
+ */
+export function modelLogoDriver(model: string): ProviderDriverKind | null {
+  const family = /^[a-z]+/i.exec(model.slice(model.lastIndexOf("/") + 1))?.[0].toLowerCase() ?? "";
+  const provider = Object.hasOwn(MODEL_FAMILY_PROVIDER, family)
+    ? MODEL_FAMILY_PROVIDER[family]
+    : undefined;
+  return provider === undefined ? null : PROVIDER_PRESENTATION[provider].driverKind;
+}
+
 export function providersWithUsage(
   totals: readonly {
     readonly provider: UsageProviderKind;

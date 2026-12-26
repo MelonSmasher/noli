@@ -44,7 +44,7 @@ export const planValues = (
         ratio: planValueRatio(account.valueMicros, monthlyPriceUsd, periodMs),
       };
     })
-    .toSorted(
+    .sort(
       (left, right) =>
         (right.valueMicros ?? -1) - (left.valueMicros ?? -1) ||
         left.accountId.localeCompare(right.accountId),

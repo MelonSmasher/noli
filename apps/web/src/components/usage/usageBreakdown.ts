@@ -1,4 +1,5 @@
 import type { UsageTokenTotals } from "@noli/contracts";
+import { withModelLabels } from "@noli/shared/model";
 import {
   isModelCostUnknown,
   splitOutputTokens,
@@ -34,6 +35,16 @@ export function sortModelsByTokens(models: readonly ModelTotals[]) {
   return models.toSorted(
     (left, right) => right.totalTokens - left.totalTokens || right.costUsd - left.costUsd,
   );
+}
+
+/**
+ * Each model's name, in order. Two ids one harness reports that would read alike keep their ids, so
+ * no two rows of it look the same.
+ */
+export function usageModelNames(models: readonly ModelTotals[]): readonly string[] {
+  return withModelLabels(
+    models.map(({ model, provider }) => ({ name: model, subProvider: provider, isCustom: false })),
+  ).map(({ name }) => name);
 }
 
 /** Unknown cost yields null cost share; unpriced models still have token shares. */

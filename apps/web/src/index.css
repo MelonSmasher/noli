@@ -3443,8 +3443,7 @@ code {
   outline: none;
 }
 
-/* Usage ledger: one disclosure per machine. The summary row is a fixed grid so the totals line up
-   from one machine to the next, folded or not, and the open one carries the lit leading rule. */
+/* Usage ledger: every counted machine as one panel, its totals in a grid over the table. */
 [data-ledger] {
   container-type: inline-size;
 }
@@ -3457,15 +3456,7 @@ code {
   align-items: center;
   gap: 0.75rem 1.125rem;
   min-height: 4.25rem;
-  box-shadow: inset 0 -2px 0 var(--border);
-}
-[data-ledger-summary]:hover {
-  background-color: var(--accent);
-}
-[data-ledger-machine][data-open] > [data-ledger-summary] {
-  box-shadow:
-    inset 2px 0 0 var(--instrument-lit),
-    inset 0 -1px 0 var(--border);
+  box-shadow: inset 0 -1px 0 var(--border);
 }
 [data-ledger-summary] [data-ledger-stat] {
   align-self: end;
@@ -3539,7 +3530,7 @@ code {
 }
 /* The pinned name column never takes more than a share of the ledger, so figures keep room. */
 [data-ledger-label] {
-  max-width: min(16rem, 40cqi);
+  max-width: min(24rem, 40cqi);
 }
 [data-ledger-multiple] {
   min-width: 6ch;

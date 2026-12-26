@@ -22574,13 +22574,28 @@
   "0f375045e2ae8db7": "Plan / mies.",
   "cbe588a87da9d97f": "Wartość planu",
   "b1d68b370c5682b7": "Wszystkie plany",
+  "d53db4197c39fd49": [
+    [
+      "n",
+      "plural",
+      {
+        "one": [["count"], " komputer"],
+        "few": [["count"], " komputery"],
+        "many": [["count"], " komputerów"],
+        "other": [["count"], " komputera"]
+      }
+    ]
+  ],
   "69befce834f4aff2": "W tym okresie nie zarejestrowano tur.",
+  "e52a431527801341": "Rejestr",
   "0b3516e8f604281c": ["Pozostałe grupy: ", ["count"]],
+  "0da386f6147eb5fd": ["Sumy nie obejmują: ", ["machines"], " (brak odpowiedzi)."],
   "e2eef8cfc2b6a0e8": [["count"], " tur ma niepełne liczby tokenów."],
   "b2da1ff711c7b8dd": "≥ oznacza co najmniej.",
   "5e4ba6ce03a0548c": "Grupa",
   "e2bb90c34f508f26": ["1× to cena planu za ", ["days"], " d. Wskaźniki kończą się na 2×."],
   "c6b6288938b5eabf": "Wartość planu według konta",
+  "2201790694d70f1d": "Usunięte konto",
   "50b2c3120185b284": "Nie zarejestrowano",
   "4eaff731bf0464a3": "Okres rejestru",
   "7bc860e0e3025f5d": "Grupuj według",
@@ -23089,6 +23104,9 @@
     ]
   ],
   "5dd0ec63bc5ec858": "Usunięty wątek",
+  "fa0786a9170b1cd7": "Ukryty wątek",
+  "66ff03e7b582f562": "Usunięte projekty",
+  "4f1ed25533879642": "Żaden komputer nie mógł przesłać swojego rejestru.",
   "aa62fd15a33011d9": ["usunięty, ", ["counts"], " czeka"],
   "97ad24b09e9ca952": "zachowane w projekcie",
   "2a7dee8e5c0b7d03": "zarchiwizowany",

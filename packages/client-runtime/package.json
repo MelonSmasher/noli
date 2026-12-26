@@ -456,6 +456,10 @@
       "types": "./src/state/usage.ts",
       "default": "./src/state/usage.ts"
     },
+    "./state/fleet-ledger": {
+      "types": "./src/state/fleetLedger.ts",
+      "default": "./src/state/fleetLedger.ts"
+    },
     "./state/usage-selection": {
       "types": "./src/state/usageSelection.ts",
       "default": "./src/state/usageSelection.ts"

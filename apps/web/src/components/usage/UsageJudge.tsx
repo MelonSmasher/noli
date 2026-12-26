@@ -1,41 +1,39 @@
-import type {
-  EnvironmentId,
-  ServerProvider,
-  UsageJudgeSource,
-  UsageSummary,
-} from "@noli/contracts";
-import { formatTokens } from "@noli/shared/usageFormat";
+import type { EnvironmentId, UsageSummary } from "@noli/contracts";
+import { formatCount, formatTokens } from "@noli/shared/usageFormat";
 import { T, useGT, useLocale } from "gt-react";
 
 import { useEnvironmentProviders } from "../../state/environments";
-import { providerClients } from "../settings/providerDriverMeta";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { type JudgeRow, judgeRows } from "./judgeSources";
+import { UsageModelName, UsageRowName } from "./UsageRowName";
 
-const tokenTotal = (source: UsageJudgeSource) =>
-  source.tokens.uncachedInputTokens +
-  source.tokens.cachedInputTokens +
-  source.tokens.cacheCreationTokens +
-  source.tokens.outputTokens;
-
-/**
- * The source as the rest of the app names it: the instance's display name (an account's label),
- * else its harness's name, with the model after it; the model alone when the instance is gone.
- */
-export function judgeSourceName(
-  source: Pick<UsageJudgeSource, "instanceId" | "model">,
-  providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver" | "displayName">>,
-): string | undefined {
-  const provider = providers.find((candidate) => candidate.instanceId === source.instanceId);
-  const name =
-    provider === undefined
-      ? undefined
-      : (provider.displayName ?? providerClients.get(provider.driver)?.label ?? provider.driver);
-  if (name === undefined) return source.model;
-  return source.model === undefined ? name : `${name} · ${source.model}`;
+function JudgeSourceName({ row }: { readonly row: JudgeRow }) {
+  const gt = useGT();
+  if (row.model !== null) {
+    return (
+      <UsageModelName model={row.model} driver={row.driver ?? undefined} detail={row.account} />
+    );
+  }
+  return (
+    <UsageRowName
+      icon={
+        row.driver === null ? null : (
+          <ProviderInstanceIcon
+            driverKind={row.driver}
+            displayName={row.account ?? row.driver}
+            iconClassName="size-3.5"
+          />
+        )
+      }
+      label={row.account ?? gt`No source`}
+    />
+  );
 }
 
 /**
  * Judge calls (plan §6.7 item 6): the quick questions asked before a turn, which spend the
- * source's allowance but leave no transcript. One row per source, from every shown environment.
+ * source's allowance but leave no transcript. One row per source, added up over every shown
+ * environment.
  */
 export function UsageJudge({
   environments,
@@ -47,15 +45,7 @@ export function UsageJudge({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const providersByEnvironment = useEnvironmentProviders();
-  // A source can answer in several environments, so its key names the environment.
-  const rows = environments.flatMap(({ environmentId, summary }) =>
-    (summary?.judge ?? []).map((source) => ({
-      key: [environmentId, source.instanceId, source.accountId, source.model].join(":"),
-      name: judgeSourceName(source, providersByEnvironment.get(environmentId) ?? []),
-      source,
-    })),
-  );
+  const rows = judgeRows(environments, useEnvironmentProviders());
   if (rows.length === 0) return null;
   // Under 10 s with one decimal ("2.1 s"), whole seconds above.
   const tenths = new Intl.NumberFormat(locale, {
@@ -63,48 +53,56 @@ export function UsageJudge({
     maximumFractionDigits: 1,
   });
   const whole = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  const head = "py-2 ps-4 text-right font-normal";
+  const cell = "py-2 ps-4 text-right";
   return (
-    <section className="flex flex-col gap-2" aria-labelledby="usage-judge-heading">
-      <h2 id="usage-judge-heading" className="text-sm font-medium text-foreground">
+    <section className="@container flex flex-col gap-2" aria-labelledby="usage-judge-heading">
+      <h2 id="usage-judge-heading" className="text-base font-semibold text-foreground">
         <T context="usage section for judge calls">Judge</T>
       </h2>
-      <table className="w-full text-sm tabular-nums">
-        <thead className="text-left text-xs text-muted-foreground">
-          <tr>
-            <th className="py-1 font-normal">{gt`Source`}</th>
-            <th className="py-1 text-right font-normal">{gt`Calls`}</th>
-            <th className="py-1 text-right font-normal">{gt`Answered`}</th>
-            <th className="py-1 text-right font-normal">{gt`Late`}</th>
-            <th className="py-1 text-right font-normal">{gt`Failed`}</th>
-            <th className="py-1 text-right font-normal">{gt`Average wait`}</th>
-            <th className="py-1 text-right font-normal">{gt`Tokens`}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(({ key, name, source }) => (
-            <tr key={key} className="border-t border-border">
-              <td className="py-1">{name ?? gt`No source`}</td>
-              <td className="py-1 text-right">{source.calls}</td>
-              <td className="py-1 text-right">{source.outcomes.opinion}</td>
-              <td className="py-1 text-right">{source.outcomes.late}</td>
-              <td className="py-1 text-right">
-                {source.outcomes.failed + source.outcomes.unreadable}
-              </td>
-              <td className="py-1 text-right">
-                {gt`${{
-                  seconds: (source.averageLatencyMs < 10_000 ? tenths : whole).format(
-                    source.averageLatencyMs / 1000,
-                  ),
-                }} s`}
-              </td>
-              {/* Blank when no call's session reported tokens, as Antigravity's never do. */}
-              <td className="py-1 text-right">
-                {source.callsWithTokens === 0 ? null : formatTokens(tokenTotal(source), locale)}
-              </td>
+      <div
+        className="overflow-x-auto rounded-xs"
+        role="region"
+        tabIndex={0}
+        aria-labelledby="usage-judge-heading"
+      >
+        <table className="w-full font-chrome text-chrome whitespace-nowrap tabular-nums">
+          <thead className="text-xs text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="w-full py-2 text-left font-normal">{gt`Source`}</th>
+              <th className={head}>{gt`Calls`}</th>
+              <th className={head}>{gt`Answered`}</th>
+              <th className={head}>{gt`Late`}</th>
+              <th className={head}>{gt`Failed`}</th>
+              <th className={head}>{gt`Average wait`}</th>
+              <th className={head}>{gt`Tokens`}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} className="border-b border-border">
+                <td className="py-2 font-sans text-sm">
+                  <JudgeSourceName row={row} />
+                </td>
+                <td className={cell}>{formatCount(row.calls, locale)}</td>
+                <td className={cell}>{formatCount(row.answered, locale)}</td>
+                <td className={cell}>{formatCount(row.late, locale)}</td>
+                <td className={cell}>{formatCount(row.failed, locale)}</td>
+                <td className={cell}>
+                  {gt`${{
+                    seconds: (row.averageLatencyMs < 10_000 ? tenths : whole).format(
+                      row.averageLatencyMs / 1000,
+                    ),
+                  }} s`}
+                </td>
+                <td className={cell}>
+                  {row.tokens === null ? null : formatTokens(row.tokens, locale)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
