@@ -223,6 +223,23 @@ those scopes ([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.t
   (`NOLI_CLI_PATH`) when there is one, and the server rewrites the aliases from the stored pins at
   start. SSH works only while this server runs anyway: the helper is its child.
 
+## The Mesh helper on Windows
+
+Mesh Core serves its local endpoints on named pipes there, and Noli follows its contract
+([`meshEndpoint`](../../apps/server/src/mesh/meshEndpoint.ts)). An endpoint keeps its socket path,
+but the file at that path holds a random key, and the pipe is named after the path and the key.
+
+- **Whoever listens writes the key.** The helper does for `mesh.sock`; Noli does for the ingress and
+  its `.context` sibling. A restart changes the key, so the file is read again for every connection.
+- **The path is hashed as it is spelled.** Two spellings of one folder name two different pipes.
+- **The helper checks the folders it is given.** A folder Node creates inherits its parent's access,
+  which the helper refuses, so [`makeOwnerOnly`](../../apps/server/src/ownerOnlyDirectory.ts) closes
+  it to other accounts first. The same call protects secrets, since Windows ignores mode bits.
+- **The helper refuses administrator rights.** An elevated process's files and pipes belong to
+  Administrators, not the user. Noli does not start it again, and Settings says why Mesh is off.
+- **There is no SSH.** A Windows machine neither serves it nor gets aliases, so editors and terminals
+  on a paired machine open only from macOS and Linux.
+
 ## Desktop previews tunnel loopback
 
 A desktop webview for a remote environment keeps `localhost` URLs and tunnels loopback connections
