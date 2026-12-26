@@ -157,7 +157,8 @@ const subcommandEntries: ReadonlyArray<CliSubcommand | LazySubcommandDescriptor>
   },
   {
     name: "service",
-    description: "Run Noli as a per-user background service (systemd on Linux, launchd on macOS).",
+    description:
+      "Run Noli as a per-user background service (systemd on Linux, launchd on macOS, Task Scheduler on Windows).",
     load: () => import("./cli/service.ts").then((m) => m.serviceCommand),
   },
   {
