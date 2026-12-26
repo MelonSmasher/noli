@@ -340,7 +340,7 @@ export function MeshSettings() {
           description={
             status === null
               ? gt`Checking Noli Mesh…`
-              : gt`The Noli Mesh helper is not running on this machine.`
+              : (status.error ?? gt`The Noli Mesh helper is not running on this machine.`)
           }
         />
       </SettingsSection>

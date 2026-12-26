@@ -14,6 +14,7 @@ import {
 } from "@noli/contracts";
 
 import type { MeshContextRequest } from "./MeshContextIngress.ts";
+import { meshEndpointAddress } from "./meshEndpoint.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 
 const MAX_MESSAGE_BYTES = 1 << 20;
@@ -246,10 +247,10 @@ export class MeshControl extends Context.Service<
  * Sends one request line and reads the response line. Bytes after that line belong to the
  * tunnel a dial opened, so they are pushed back for whoever takes the socket.
  */
-const exchange = (controlPath: string, request: object, keepOpen: boolean) =>
+const exchange = (address: string, request: object, keepOpen: boolean) =>
   Effect.callback<{ readonly line: string; readonly socket: NodeNet.Socket }, MeshControlError>(
     (resume) => {
-      const socket = NodeNet.createConnection(controlPath);
+      const socket = NodeNet.createConnection(address);
       let received = Buffer.alloc(0);
       const fail = (cause: unknown) => {
         socket.destroy();
@@ -286,7 +287,9 @@ const make = Effect.gen(function* () {
   const paths = yield* MeshPaths.MeshPaths;
 
   const call = Effect.fn("MeshControl.call")(function* (request: object, keepOpen: boolean) {
-    const { line, socket } = yield* exchange(paths.controlPath, request, keepOpen).pipe(
+    const { line, socket } = yield* meshEndpointAddress(paths.controlPath).pipe(
+      Effect.mapError((cause) => new MeshHelperUnavailableError({ cause })),
+      Effect.flatMap((address) => exchange(address, request, keepOpen)),
       Effect.timeoutOrElse({
         duration: CONTROL_TIMEOUT,
         orElse: () => Effect.fail(new MeshHelperUnavailableError({})),

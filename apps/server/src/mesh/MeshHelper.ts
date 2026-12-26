@@ -46,6 +46,34 @@ export const reportsForwardedMark = (versionOutput: string): boolean => {
   return version !== undefined && compareSemverVersions(version, FORWARDED_MARK_SINCE) >= 0;
 };
 
+// Mesh Core's `errElevated`, told apart by its opening words.
+const ELEVATED = "refusing to run elevated";
+
+/**
+ * Why a helper stopped, from what it wrote to stderr (`noli-mesh: <reason>`), and whether starting
+ * it again could help. Null when it gave no reason, as when it was killed or crashed.
+ */
+const helperStopReason = (stderr: string) => {
+  const reason = /^noli-mesh: (.+)$/m.exec(stderr.trim())?.[1];
+  if (reason === undefined) return null;
+  return reason.startsWith(ELEVATED)
+    ? {
+        text: "Noli Mesh does not run with administrator rights. Close Noli and start it without them.",
+        permanent: true,
+      }
+    : { text: `The Noli Mesh helper stopped: ${reason}`, permanent: false };
+};
+
+/**
+ * Why the helper last stopped, for the Mesh status to show while no helper answers. Kept apart
+ * from `MeshHelper`, which starts after the services that read it.
+ */
+export class MeshHelperStopped extends Context.Service<MeshHelperStopped, Ref.Ref<string | null>>()(
+  "noli/mesh/MeshHelper/MeshHelperStopped",
+) {}
+
+export const layerStopped = Layer.effect(MeshHelperStopped, Ref.make<string | null>(null));
+
 export class MeshHelper extends Context.Service<
   MeshHelper,
   {
@@ -106,6 +134,7 @@ const resolveHelperBinary = Effect.fn("MeshHelper.resolveHelperBinary")(function
  */
 const supervise = Effect.fnUntraced(function* (forwardedMark: Ref.Ref<boolean>) {
   const paths = yield* MeshPaths.MeshPaths;
+  const stopped = yield* MeshHelperStopped;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const binary = yield* resolveHelperBinary();
   if (binary === undefined) {
@@ -187,17 +216,23 @@ const supervise = Effect.fnUntraced(function* (forwardedMark: Ref.Ref<boolean>) 
     });
     const stderr = yield* child.stderr.pipe(Stream.decodeText(), Stream.mkString);
     const exitCode = yield* child.exitCode;
-    yield* Effect.logWarning("Noli Mesh helper exited; restarting", {
-      exitCode: Number(exitCode),
-      stderr: stderr.slice(-STDERR_TAIL_BYTES).trim(),
-    });
+    const reason = helperStopReason(stderr);
+    yield* Ref.set(stopped, reason?.text ?? null);
+    const permanent = reason?.permanent === true;
+    yield* Effect.logWarning(
+      permanent ? "Noli Mesh stays off" : "Noli Mesh helper exited; restarting",
+      { exitCode: Number(exitCode), stderr: stderr.slice(-STDERR_TAIL_BYTES).trim() },
+    );
+    return permanent;
   }).pipe(
     Effect.ensuring(Ref.set(forwardedMark, false)),
     Effect.scoped,
-    Effect.catch((cause) => Effect.logWarning("Could not start the Noli Mesh helper", { cause })),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not start the Noli Mesh helper", { cause }).pipe(Effect.as(false)),
+    ),
   );
 
-  return yield* runOnce.pipe(Effect.andThen(Effect.sleep(RESTART_DELAY)), Effect.forever);
+  while (!(yield* runOnce)) yield* Effect.sleep(RESTART_DELAY);
 });
 
 export const layer = Layer.effect(
