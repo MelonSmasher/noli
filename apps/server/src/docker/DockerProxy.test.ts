@@ -42,6 +42,7 @@ import {
   layer as layerDockerProxy,
   layerAgentThreadEnvironment,
   normalizeImageReference,
+  resolveNearest,
   trustedWindowsWorktreeRoot,
   trustedWorktreeRoot,
 } from "./DockerProxy.ts";
@@ -1058,6 +1059,31 @@ it.layer(NodeServices.layer)("DockerProxy sockets", (it) => {
         expect([...owned.keys()].filter((key) => key.startsWith("container:"))).toEqual([]);
         expect(yield* accessTo(resources, yoursId)).toEqual([]);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("a link the user can't follow counts as where it points, not where it sits", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const base = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "noli-docker-links-" }),
+      );
+      const [project, closed] = [`${base}/project`, `${base}/closed`];
+      yield* fs.makeDirectory(project);
+      yield* fs.makeDirectory(`${closed}/secret`, { recursive: true });
+      yield* fs.symlink("../closed/secret", `${project}/link`);
+      yield* fs.symlink("link", `${project}/hop`);
+      yield* fs.symlink("loop", `${project}/loop`);
+      yield* Effect.acquireRelease(fs.chmod(closed, 0o000), () =>
+        fs.chmod(closed, 0o700).pipe(Effect.orDie),
+      );
+      const leads = (path: string) => Effect.promise(() => resolveNearest(path));
+
+      expect(yield* leads(`${project}/link`)).toBe(`${closed}/secret`);
+      expect(yield* leads(`${project}/hop/new`)).toBe(`${closed}/secret/new`);
+      // A folder that doesn't exist yet is still inside the project.
+      expect(yield* leads(`${project}/new/data`)).toBe(`${project}/new/data`);
+      expect(yield* leads(`${project}/loop`)).toBe(`${project}/loop`);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("a thread worktree replaced by a symlink is no bind root", () =>

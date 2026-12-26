@@ -525,20 +525,41 @@ const timeMs = (value: unknown): number => {
 };
 
 /** A bind source as Docker will resolve it: through symlinks, from the nearest existing parent. */
-async function resolveNearest(path: string): Promise<string> {
+export async function resolveNearest(path: string): Promise<string> {
   let current = NodePath.resolve(path);
   const tail: Array<string> = [];
-  for (;;) {
+  for (let links = 0; ;) {
     try {
       return NodePath.join(await NodeFSP.realpath(current), ...tail.toReversed());
     } catch {
       const parent = NodePath.dirname(current);
       if (parent === current) return NodePath.resolve(path);
+      // A link this user can't follow is there all the same, and Docker runs with more rights: it
+      // counts as where it points, never as the folder it sits in.
+      const link = links < LINKS_MAX ? await readLink(current) : null;
+      if (link !== null) {
+        links++;
+        current = link;
+        continue;
+      }
       tail.push(NodePath.basename(current));
       current = parent;
     }
   }
 }
+
+/** As many as Linux itself follows. */
+const LINKS_MAX = 40;
+
+/** Where a link points, from the real folder it is in, or null for anything else. */
+const readLink = async (path: string): Promise<string | null> => {
+  try {
+    const target = await NodeFSP.readlink(path);
+    return NodePath.resolve(await NodeFSP.realpath(NodePath.dirname(path)), target);
+  } catch {
+    return null;
+  }
+};
 
 /** At most this many of a project's thread worktrees count as inside it for bind mounts. */
 const PROJECT_WORKTREES_MAX = 256;
