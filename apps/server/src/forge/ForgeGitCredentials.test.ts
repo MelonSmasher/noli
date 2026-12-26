@@ -48,6 +48,13 @@ describe("forgeGitCredentialConfig", () => {
         assert.deepStrictEqual(config[0], entries(null)[0]);
         assert.include(config[1]?.[1] ?? "", "HOME='/profiles/work'");
         assert.include(config[1]?.[1] ?? "", "GIT_CONFIG_COUNT");
+        // Git for Windows' `sh` splits PATH at colons, so a drive becomes a folder.
+        const [, windows] = ForgeGitCredentials.originGitCredentials(
+          path,
+          "/profiles/work",
+          "C:\\Users\\me\\managed\\origin\\current",
+        )[0]!.helper.split(" PATH=");
+        assert.isTrue(windows?.startsWith(`'/c/Users/me/managed/origin/current':"$PATH"`));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
   it("resets and then sets each bound host's helper, and touches no other key", () => {

@@ -108,6 +108,62 @@ describe("forgeAgentEnvironment", () => {
   });
 });
 
+describe("forgeAgentEnvironment on Windows", () => {
+  const STATE = "C:\\Users\\me\\.noli\\userdata";
+  const bin = `${STATE}\\forge-bin`;
+  const client = (tool: ManagedCliTool) => `C:\\Users\\me\\.noli\\managed\\${tool}\\current\\bin`;
+  const machinePath = "C:\\Windows\\System32;C:\\Program Files\\GitHub CLI";
+  const environment = (input: {
+    readonly account?: ManagedCliTool;
+    readonly blocked?: ManagedCliTool;
+    readonly guarded?: ManagedCliTool;
+  }) => {
+    const bound = input.account ?? input.blocked;
+    return forgeAgentEnvironment(
+      {
+        // Windows names it `Path`; an outer session's own entries are not listed twice.
+        Path: `${client("gh").toLowerCase()};${bin}\\gh;${machinePath}`,
+        ...(input.guarded
+          ? { [`NOLI_${input.guarded.toUpperCase()}_DENIED_HOSTS`]: "x.test" }
+          : {}),
+      },
+      {
+        binDirectory: bin,
+        configDirectories: bound === undefined ? {} : { [bound]: "C:\\profile" },
+        guardMachineClients: input.guarded !== undefined,
+        gitConfig: [["credential.https://x.test.helper", ""]],
+        windows: {
+          accountTools: input.account === undefined ? [] : [input.account],
+          clientDirectories: { gh: client("gh"), glab: client("glab") },
+          shimDirectories: { gh: `${bin}\\gh`, glab: `${bin}\\glab` },
+        },
+      },
+    );
+  };
+
+  it("runs an account's client itself, so no `.cmd` cuts its arguments", () => {
+    const env = environment({ account: "gh" });
+    assert.strictEqual(
+      env.Path,
+      [client("gh"), `${bin}\\gh`, machinePath, client("glab")].join(";"),
+    );
+    assert.isUndefined(env.PATH);
+    assert.strictEqual(env.GH_PROMPT_DISABLED, "1");
+    assert.strictEqual(env.NOLI_GLAB_MACHINE_PATH, machinePath);
+  });
+
+  it("puts only a blocked or guarded client's shim ahead of the machine's clients", () => {
+    assert.strictEqual(
+      environment({ blocked: "glab" }).Path,
+      [`${bin}\\glab`, machinePath, client("gh")].join(";"),
+    );
+    const guarded = environment({ guarded: "gh" });
+    assert.strictEqual(guarded.Path, [`${bin}\\gh`, machinePath, client("glab")].join(";"));
+    assert.strictEqual(guarded.NOLI_GH_MACHINE_PATH, machinePath);
+    assert.isUndefined(guarded.GH_PROMPT_DISABLED);
+  });
+});
+
 const ACCOUNT = AccountId.make("2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d");
 const UNSTORED_ACCOUNT = AccountId.make("7a1e2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b");
 
