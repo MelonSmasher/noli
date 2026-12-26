@@ -15,7 +15,7 @@ function JudgeSourceName({ row, showId }: { readonly row: JudgeRow; readonly sho
       <UsageModelName
         model={row.model}
         driver={row.driver ?? undefined}
-        detail={[row.account, showId ? row.model : null].filter(Boolean).join(" ")}
+        detail={[row.account, showId ? row.model : null].filter(Boolean).join(" · ")}
       />
     );
   }

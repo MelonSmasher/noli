@@ -14,7 +14,6 @@ import {
   WS_METHODS,
 } from "@noli/contracts";
 import * as Equal from "effect/Equal";
-import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -93,12 +92,10 @@ const fleetLedgerAnswersFamily = Atom.family((key: string) => {
         : null;
       const overview = result === null ? null : AsyncResult.getOrElse(result, () => null);
       const connected = connection.connectionState === "connected";
-      const failed = result?._tag === "Failure" && !result.waiting;
+      const failed = session._tag === "Failure" || (result?._tag === "Failure" && !result.waiting);
       // Until its projects arrive, a machine's project ids would read as removed ones.
       const unnamed =
-        connected &&
-        groupBy === "project" &&
-        Option.isNone(get(environmentShell.stateValueAtom(environmentId)).snapshot);
+        connected && groupBy === "project" && !get(environmentShell.hasSnapshotAtom(environmentId));
       if (overview !== null && !unnamed) {
         answers.push({ environmentId, overview });
         if (!connected || failed) stale.push(environmentId);
@@ -136,6 +133,13 @@ const ledgerThreadsFamily = Atom.family((key: string) => {
     if (refs.length === 0) return threads;
     const hidden = get(environmentThreadShells.hiddenThreadKeysAtom);
     const hidingAnywhere = get(environmentThreadShells.anyEnvironmentHidingAtom);
+    // A thread can be hidden by its parent on another machine, whose settings may still be coming.
+    const settingsPending = get(environmentSummaries.environmentsAtom).some(
+      ({ environmentId, isEnabled, connectionState }) =>
+        isEnabled &&
+        (connectionState === "connected" || connectionState === "connecting") &&
+        get(serverEnvironment.settingsValueAtom(environmentId)) === null,
+    );
     const unlisted = new Map<EnvironmentId, ThreadId[]>();
     for (const ref of refs) {
       const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
@@ -154,6 +158,8 @@ const ledgerThreadsFamily = Atom.family((key: string) => {
         // Shells leave older threads out, and with them the tags and the parent, on any machine,
         // that would say to hide one. `visibleLinkedThreads` keeps the same rule.
         threads.set(threadKey(ref), { state: "unchecked" });
+      } else if (settingsPending) {
+        threads.set(threadKey(ref), { state: "loading" });
       } else {
         unlisted.set(ref.environmentId, [...(unlisted.get(ref.environmentId) ?? []), ref.threadId]);
       }
