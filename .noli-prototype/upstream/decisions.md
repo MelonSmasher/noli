@@ -97,7 +97,7 @@ Format: `- <tag> \`<commit>\` <upstream title>: **keep** | **drop** | **adapt**.
 - v0.1.17 `0b4ff48f2` server: agent-made PR stacks merge in one call on GitHub and Source: **keep**.
 - v0.1.17 `56c4cb940` server: pages a terminal command opens show up in the thread's browser: **keep**.
 - v0.1.17 `ef4275c25` server: SvelteKit projects show their favicon: **keep**.
-- v0.1.17 `b9368d147` cli: print the running server's MCP URL: **keep**.
+- v0.1.17 `b9368d147` cli: print the running server's MCP URL: **keep**, as Noli's own `cli/mcp.ts`. It was marked kept but lost: upstream has it in the T3 Connect file every sync deletes.
 - v0.1.17 `2343accf5` web: sort the linked pull requests in a thread: **keep**.
 - v0.1.17 `c03c95b24` Add to Home Screen card for agent-made widgets: **drop**. Phone widgets serve the mobile apps only; migrations 148 and 149 stay so the numbering matches.
 - v0.1.17 `f74c48158` interactive Home Screen widgets (buttons, checklists, counters): **drop**. Phone widgets, as above.
