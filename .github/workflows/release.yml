@@ -665,6 +665,10 @@ jobs:
       - name: Smoke the headless archive
         run: |
           node scripts/smoke-cli-archive.ts --archive "payloads/noli-$VERSION-win32-$ARCH.zip" --expect-version "$VERSION"
+      # Windows PowerShell: PowerShell 7 crashes now and then on Windows ARM (dotnet/runtime#131636).
+      - name: Ask Noli Mesh for its status as a standard user
+        shell: powershell
+        run: ./scripts/smoke-windows-mesh.ps1 -Archive "payloads/noli-$env:VERSION-win32-$env:ARCH.zip"
       - name: Install the app
         run: |
           MSYS_NO_PATHCONV=1 "./payloads/Noli_${VERSION}_${ARCH}-setup.exe" /S
