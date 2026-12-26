@@ -15,6 +15,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -327,19 +328,27 @@ const smoke = Effect.fn("smokeWindowsDocker")(function* () {
     ),
   );
   yield* check("docker ps", Effect.map(asA(["ps", "--all"]), passes("CONTAINER ID")));
-  yield* check("docker run", Effect.map(runs([], shell("echo noli-ran")), passes("noli-ran")));
-  yield* check(
-    "docker run gives the command's exit code",
-    Effect.map(runs([], shell("exit 7")), ({ code, out }) =>
-      code === 7 ? null : `exit ${code}: ${out}`,
-    ),
-  );
   // This shell stops only once its input ends, so an end that is lost leaves it running.
   const typing = windowsContainers ? ["cmd", "/q"] : ["sh"];
   const input = `echo noli-heard-this${windowsContainers ? "\r\n" : "\n"}`;
-  yield* check(
-    "docker run -i, whose input ends",
-    Effect.map(asA(["run", "--rm", "-i", image, ...typing], { input }), passes("noli-heard-this")),
+  yield* Effect.all(
+    [
+      check("docker run", Effect.map(runs([], shell("echo noli-ran")), passes("noli-ran"))),
+      check(
+        "docker run gives the command's exit code",
+        Effect.map(runs([], shell("exit 7")), ({ code, out }) =>
+          code === 7 ? null : `exit ${code}: ${out}`,
+        ),
+      ),
+      check(
+        "docker run -i, whose input ends",
+        Effect.map(
+          asA(["run", "--rm", "-i", image, ...typing], { input }),
+          passes("noli-heard-this"),
+        ),
+      ),
+    ],
+    { concurrency: "unbounded", discard: true },
   );
 
   yield* check(
@@ -350,12 +359,10 @@ const smoke = Effect.fn("smokeWindowsDocker")(function* () {
         "--detach",
         "--name",
         container,
-        image,
-        ...shell(
-          windowsContainers
-            ? "echo noli-started & ping -t localhost > nul"
-            : "echo noli-started; sleep 600",
-        ),
+        // A console with nobody at it keeps the smallest Windows image up; it has no `sleep`.
+        ...(windowsContainers
+          ? ["--tty", image, "cmd", "/k", "echo noli-started"]
+          : [image, ...shell("echo noli-started; sleep 600")]),
       ]),
       passes(),
     ),
@@ -588,5 +595,9 @@ const main = Effect.gen(function* () {
 });
 
 if (import.meta.main) {
-  main.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+  main.pipe(
+    Effect.provideService(References.MinimumLogLevel, "Warn"),
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );
 }
