@@ -294,13 +294,11 @@ interface Step {
   readonly timeout?: Duration.Input;
 }
 
-/** Longer than systemd's TimeoutStopSec and launchd's ExitTimeOut (both 90s). */
+/** Longer than systemd's TimeoutStopSec and launchd's ExitTimeOut (both 90s); Windows sets none. */
 const STOP_TIMEOUT = Duration.seconds(120);
 
 /** `schtasks /Query /HRESULT` exits with this when the task is not registered. */
 const WINDOWS_TASK_NOT_FOUND = 0x80070002;
-/** Windows ends a process a few seconds after its console closes. */
-const WINDOWS_STOP_TIMEOUT = Duration.seconds(15);
 
 interface Commands {
   readonly run: (
@@ -377,7 +375,7 @@ const makeWindowsService = Effect.fnUntraced(function* ({ run, probe }: Commands
       Effect.andThen(
         Effect.sync(() => isServerOwnershipHeld(serverRuntimeStatePath)).pipe(
           Effect.repeat({ while: (held) => held, schedule: Schedule.spaced("250 millis") }),
-          Effect.timeoutOption(WINDOWS_STOP_TIMEOUT),
+          Effect.timeoutOption(STOP_TIMEOUT),
         ),
       ),
     );

@@ -3,6 +3,7 @@ import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgr
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./assets/WorkspacePreviewRevisions.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
+import { stopWithWindowsConsole } from "./service/windowsConsole.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
@@ -17,7 +18,6 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentHttpApi, type RepositoryIdentity } from "@noli/contracts";
-import * as HostProcess from "@noli/shared/HostProcess";
 import { isAgentMcpServerOff } from "@noli/shared/agentTools";
 import * as FeatureFlags from "@noli/shared/FeatureFlags";
 import * as NetService from "@noli/shared/Net";
@@ -952,15 +952,7 @@ const layerMakeServer = Layer.unwrap(
     const config = yield* ServerConfig.ServerConfig;
     // Before anything opens the database: one server per Noli home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
-    if (yield* HostProcess.isWindows) {
-      // Ending the service's task or closing the window arrives as SIGHUP there, and the process
-      // has a few seconds left: stop as a SIGTERM would.
-      const stop = () => void process.emit("SIGTERM");
-      yield* Effect.acquireRelease(
-        Effect.sync(() => process.on("SIGHUP", stop)),
-        () => Effect.sync(() => process.off("SIGHUP", stop)),
-      );
-    }
+    yield* stopWithWindowsConsole(() => void process.emit("SIGTERM"));
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
