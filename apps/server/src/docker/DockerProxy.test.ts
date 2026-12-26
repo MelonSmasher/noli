@@ -29,7 +29,7 @@ import { WindowsTool } from "../ownerOnlyDirectory.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DockerApprovals from "./DockerApprovals.ts";
-import { DockerCli } from "./DockerDialStdio.ts";
+import { DockerCli, dockerCliPaths } from "./DockerDialStdio.ts";
 import * as DockerEngine from "./DockerEngine.ts";
 import * as DockerInventory from "./DockerInventory.ts";
 import {
@@ -42,6 +42,7 @@ import {
   layer as layerDockerProxy,
   layerAgentThreadEnvironment,
   normalizeImageReference,
+  trustedWindowsWorktreeRoot,
   trustedWorktreeRoot,
 } from "./DockerProxy.ts";
 import * as DockerResources from "./DockerResources.ts";
@@ -1092,6 +1093,16 @@ const windowsDisk: Readonly<Record<string, string>> = {
   "c:\\work\\tree\\out": "C:\\Windows",
   "c:\\windows": "C:\\Windows",
 };
+const windowsFiles: WindowsFiles = {
+  realpath: (path) => {
+    const real = windowsDisk[path.toLowerCase()];
+    return real === undefined ? Promise.reject(failure("ENOENT")) : Promise.resolve(real);
+  },
+  lstat: (path) =>
+    windowsDisk[path.toLowerCase()] === undefined
+      ? Promise.reject(failure("ENOENT"))
+      : Promise.resolve({ isDirectory: () => !path.toLowerCase().endsWith("\\out") }),
+};
 const onWindows = <A, E, R>(effect: Effect.Effect<A, E, R>, cli: string | null) =>
   effect.pipe(
     Effect.provideService(HostProcess.Platform, "win32"),
@@ -1100,16 +1111,7 @@ const onWindows = <A, E, R>(effect: Effect.Effect<A, E, R>, cli: string | null) 
       Effect.succeed(tool === "whoami.exe" ? '"box\\me","S-1-5-21-1"' : ""),
     ),
     Effect.provideService(DockerCli, () => Promise.resolve(cli)),
-    Effect.provideService(WindowsFiles, {
-      realpath: (path) => {
-        const real = windowsDisk[path.toLowerCase()];
-        return real === undefined ? Promise.reject(failure("ENOENT")) : Promise.resolve(real);
-      },
-      lstat: (path) =>
-        windowsDisk[path.toLowerCase()] === undefined
-          ? Promise.reject(failure("ENOENT"))
-          : Promise.resolve({ isDirectory: () => !path.toLowerCase().endsWith("\\out") }),
-    }),
+    Effect.provideService(WindowsFiles, windowsFiles),
     Effect.scoped,
     Effect.provide(NodeServices.layer),
   );
@@ -1230,6 +1232,53 @@ describe("DockerProxy on a Windows host", () => {
       null,
     ),
   );
+
+  it.live("leaves Docker out of reach when the thread's key can't be kept private", () =>
+    onWindows(
+      Effect.gen(function* () {
+        const runtimeDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "noli-docker-proxy-",
+        });
+        const told: Array<string> = [];
+        const context = yield* buildProxy(runtimeDir, {
+          notice: (_threadId, message) => Effect.sync(() => void told.push(message)),
+        });
+        const proxy = Context.get(context, DockerProxy);
+        const binding = yield* proxy
+          .hold(knownThread, "session:a")
+          .pipe(Effect.provideService(WindowsTool, () => Effect.succeed("no user here")));
+        // Without a `DOCKER_HOST` the session's Docker would go straight to the engine's pipe.
+        expect(binding?.environment.DOCKER_HOST).toBe("tcp://127.0.0.1:0");
+        expect(told).toHaveLength(1);
+        expect(proxy.boundSocket(knownThread)).toBeNull();
+      }),
+      null,
+    ),
+  );
+
+  it("takes no junction put in a worktree's place for a bind root", async () => {
+    const trusted = (path: string) =>
+      trustedWindowsWorktreeRoot(path, new Set(["C:\\Windows"]), windowsFiles);
+    expect(await trusted("c:/WORK/tree")).toBe("C:\\work\\tree");
+    expect(await trusted("C:\\work\\tree\\out")).toBeNull();
+    expect(await trusted("C:\\work\\gone")).toBeNull();
+    expect(await trusted("C:\\Windows")).toBeNull();
+    expect(await trusted("C:\\")).toBeNull();
+  });
+
+  it("runs only a Docker CLI named by a full path, Docker's own folders first", () => {
+    expect(
+      dockerCliPaths({
+        ProgramFiles: "C:\\Program Files",
+        PATH: '.;bin;;"D:\\tools";\\\\server\\share;C:\\bin',
+      }),
+    ).toEqual([
+      "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe",
+      "C:\\Program Files\\Docker\\docker.exe",
+      "D:\\tools\\docker.exe",
+      "C:\\bin\\docker.exe",
+    ]);
+  });
 
   /** A session's `attach`-like call: BuildKit's, which names no container to look up. */
   const session =

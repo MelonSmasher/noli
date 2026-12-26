@@ -170,8 +170,8 @@ export class DockerProxy extends Context.Service<
     /**
      * Opens the thread's socket for `holder` (a provider session or a terminal), or returns the one
      * already open; idempotent per holder. Null when "Give agents a Docker socket" is off, no
-     * engine is found, the thread is unknown or the socket can't be opened. While any socket is
-     * bound the engine is watched.
+     * engine is found, the thread is unknown or the socket can't be opened (on Windows that gives
+     * an address nothing answers at). While any socket is bound the engine is watched.
      */
     readonly hold: (threadId: ThreadId, holder: string) => Effect.Effect<DockerProxyBinding | null>;
     /** Drops `holder`; the socket is unbound once the thread has no holder left. */
@@ -385,6 +385,15 @@ export const dockerAgentWindowsEnvironment = (
   ...endpoint.credentials,
   TESTCONTAINERS_RYUK_DISABLED: "true",
 });
+
+/**
+ * What a Windows thread gets when its endpoint can't be opened or its key kept private: a port
+ * nothing can listen on. With no `DOCKER_HOST` its clients would find the engine's own pipe.
+ */
+const DOCKER_OUT_OF_REACH: DockerProxyBinding = {
+  socketPath: "tcp://127.0.0.1:0",
+  environment: { DOCKER_HOST: "tcp://127.0.0.1:0", TESTCONTAINERS_RYUK_DISABLED: "true" },
+};
 
 /**
  * Docker's reference grammar, in the familiar form `RepoTags` uses: `docker.io/` and `library/`
@@ -4050,12 +4059,20 @@ const make = Effect.gen(function* () {
           Effect.map(() => (keysClaimed = true)),
           Effect.catch((cause) =>
             Effect.logWarning(
-              "Could not make the folder for Docker keys private, so no thread gets Docker.",
+              "Could not make the folder for Docker keys private, so threads get no Docker.",
               cause,
             ).pipe(Effect.as(false)),
           ),
         ),
   );
+
+  const outOfReach = (threadId: ThreadId) =>
+    approvals
+      .notice(
+        threadId,
+        "Noli: Docker is off for this session, because Noli couldn't open the thread's own guarded way to it. The server's log says why.",
+      )
+      .pipe(Effect.as(DOCKER_OUT_OF_REACH));
 
   const hold = Effect.fn("DockerProxy.hold")(function* (threadId: ThreadId, holder: string) {
     if (!(yield* socketsOn)) return null;
@@ -4068,7 +4085,7 @@ const make = Effect.gen(function* () {
     // Terminals that belong to no thread (sign-in terminals) get no socket.
     if (thread === null) return null;
     // Outside the lock too: it runs Windows' own tools.
-    if (windowsHost && !(yield* claimKeys)) return null;
+    if (windowsHost && !(yield* claimKeys)) return yield* outOfReach(threadId);
     const endpoint = yield* binding
       .withPermit(
         Effect.gen(function* () {
@@ -4086,10 +4103,11 @@ const make = Effect.gen(function* () {
             Effect.logWarning("Could not open a thread's Docker socket.", error).pipe(
               // The next hold makes the folder again, in case it was removed.
               Effect.tap(() => Effect.sync(() => (keysClaimed = false))),
-              Effect.as(null),
+              Effect.as("failed" as const),
             ),
         }),
       );
+    if (endpoint === "failed") return windowsHost ? yield* outOfReach(threadId) : null;
     if (endpoint === null) return null;
     return {
       socketPath: endpoint.address,

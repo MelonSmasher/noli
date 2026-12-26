@@ -107,7 +107,7 @@ export function windowsBind(spec: string): WindowsBind | null {
  * Lower case as the Windows daemon writes a bind before it opens it: one character for one, or
  * null for the character that has no such lower case.
  */
-export function windowsLowerCase(path: string): string | null {
+function windowsLowerCase(path: string): string | null {
   let lowered = "";
   for (const character of path) {
     const lower = character.toLowerCase();

@@ -159,7 +159,7 @@ export function dockerEndpointCandidates(input: {
 const WINDOWS_PIPES = ["docker_engine", "dockerDesktopLinuxEngine", "dockerDesktopWindowsEngine"];
 
 /** This machine's pipe a `npipe:` host names; one on another machine is no local engine. */
-export function windowsPipePath(host: string | undefined): string | null {
+function windowsPipePath(host: string | undefined): string | null {
   const match = /^npipe:(?:\/\/)?[\\/]{2}\.[\\/]pipe[\\/]([^\\/:*?"<>|]+)$/i.exec(
     host?.trim() ?? "",
   );

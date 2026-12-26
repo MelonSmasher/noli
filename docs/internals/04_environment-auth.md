@@ -200,7 +200,8 @@ whatever the rules allow; `scripts/smoke-windows-docker.ts` checks all of it wit
   byte-mode pipes, on which Docker's clients can't end their input and go on reading, so
   `docker run -i` would hang; and it can't set a pipe's access list. The port speaks TLS and lets in
   only the client certificate made for that thread and bind. Its key is in a folder only the user
-  can open, and a folder that can't be made so means no endpoint. The certificates are signed by a
+  can open; where that fails the thread gets an address nothing answers at, since with no
+  `DOCKER_HOST` its clients would find the engine's pipe. The certificates are signed by a
   key that is thrown away, so no other certificate ever fits.
 - **Calls that take the connection over go through `docker system dial-stdio`**
   ([`DockerDialStdio`](../../apps/server/src/docker/DockerDialStdio.ts)). An engine's pipe marks the
