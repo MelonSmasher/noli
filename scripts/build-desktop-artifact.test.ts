@@ -285,6 +285,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepInclude(linux.linux, { target: ["AppImage"] });
       assert.notProperty(linux, "deb");
 
+      const deb = (arch: "x64" | "arm64") =>
+        createBuildConfig("linux", "AppImage,deb", "0.2.0", false, undefined, false, arch);
+      const both = yield* deb("x64");
+      assert.deepInclude(both.linux, { target: ["AppImage", "deb"] });
+      assert.deepInclude(both.deb, {
+        packageName: "noli",
+        artifactName: "Noli_${version}_amd64.${ext}",
+      });
+      assert.deepInclude((yield* deb("arm64")).deb, {
+        artifactName: "Noli_${version}_arm64.${ext}",
+      });
+
       const mac = yield* createBuildConfig("mac", "dmg", "0.2.0", false, undefined, false, "arm64");
       assert.equal(mac.artifactName, "Noli_${version}_aarch64.${ext}");
       assert.equal(mac.productName, "Noli");

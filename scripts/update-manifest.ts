@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Streams release payloads through node:fs file handles.
 /**
  * Builds and verifies `noli-updater.json` for a release: a port of Noli's `noli-update-manifest`
- * CLI. `--targets` defaults to the targets the fork ships instead of all of them.
+ * CLI. `--targets` defaults to every install that updates itself; a QA build names its own.
  */
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -38,11 +38,16 @@ import {
   targetAssetVersion,
 } from "@noli/shared/updateManifest";
 
+/** Windows, the Flatpak and the .debs are missing on purpose: they update outside the app. */
 export const SHIPPED_TARGETS: ReadonlyArray<UpdateTarget> = [
   "linux-x86_64-appimage",
+  "linux-aarch64-appimage",
   "darwin-aarch64-app",
+  "darwin-x86_64-app",
   "linux-x86_64-server",
+  "linux-aarch64-server",
   "darwin-aarch64-server",
+  "darwin-x86_64-server",
 ];
 
 const BUILD =

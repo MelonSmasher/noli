@@ -131,12 +131,7 @@ describe("update-manifest CLI", () => {
     const json = NodeFS.readFileSync(NodePath.join(directory, MANIFEST_ASSET), "utf8");
     const manifest = parseManifest(json);
     expect(manifest.notes).toBe(feedUrls(DEFAULT_FEED_BASES).releasePage("v2.0.0"));
-    expect(Object.keys(manifest.platforms)).toEqual([
-      MAC,
-      "darwin-aarch64-server",
-      LINUX,
-      "linux-x86_64-server",
-    ]);
+    expect(Object.keys(manifest.platforms)).toEqual(SHIPPED_TARGETS.toSorted());
     expect(json).toBe(serializeManifest(manifest));
     expect(json.startsWith('{\n  "version": "2.0.0",\n  "notes": ')).toBe(true);
 
@@ -154,15 +149,7 @@ describe("update-manifest CLI", () => {
   it("builds every target when asked", async () => {
     const directory = tempDirectory();
     const keys = generateKeys();
-    const all: UpdateTarget[] = [
-      "linux-x86_64-appimage",
-      "linux-aarch64-appimage",
-      "darwin-aarch64-app",
-      "darwin-x86_64-app",
-      "windows-x86_64-nsis",
-      "linux-x86_64-server",
-      "darwin-aarch64-server",
-    ];
+    const all: UpdateTarget[] = [...SHIPPED_TARGETS, "windows-x86_64-nsis"];
     for (const target of all) fixture(directory, keys, target, "2.0.0");
     await build(directory, keys, "v2.0.0", ["--targets", all.join(",")]);
     const json = NodeFS.readFileSync(NodePath.join(directory, MANIFEST_ASSET), "utf8");

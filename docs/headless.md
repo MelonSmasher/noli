@@ -4,11 +4,20 @@ A headless server is Noli without the desktop app: the `noli` command, running a
 
 ## Which systems?
 
-The same two systems as the desktop app: Linux on x86-64 and macOS on Apple silicon. Download `noli-<version>-linux-x64.tar.gz` or `noli-<version>-darwin-arm64.tar.gz` from [Noli Releases](https://github.com/MelonSmasher/noli/releases).
+Every system the desktop app runs on. Download the file for the machine from [Noli Releases](https://github.com/MelonSmasher/noli/releases):
+
+| System               | File                                 |
+| -------------------- | ------------------------------------ |
+| Linux, x86-64        | `noli-<version>-linux-x64.tar.gz`    |
+| Linux, ARM           | `noli-<version>-linux-arm64.tar.gz`  |
+| macOS, Apple silicon | `noli-<version>-darwin-arm64.tar.gz` |
+| macOS, Intel         | `noli-<version>-darwin-x64.tar.gz`   |
+| Windows, x86-64      | `noli-<version>-win32-x64.zip`       |
+| Windows, ARM         | `noli-<version>-win32-arm64.zip`     |
 
 ## How do I install it?
 
-Unpack the archive and run its installer as your normal user, without `sudo`:
+On Linux and macOS, unpack the archive and run its installer as your normal user, without `sudo`:
 
 ```sh
 tar -xzf noli-<version>-linux-x64.tar.gz
@@ -19,9 +28,13 @@ tar -xzf noli-<version>-linux-x64.tar.gz
 
 Put `~/.local/bin` on your `PATH` if it is not there already. Running `install.sh` from a newer archive installs that version the same way.
 
+### On Windows
+
+Unpack the zip anywhere your user can write and run `noli.exe serve` from a normal window, not one opened with **Run as administrator**: Noli Mesh refuses to start with administrator rights. There is no installer, background service or `noli update` on Windows yet: to update, stop Noli and unpack the newer zip. Windows may warn that the file is from an unknown publisher, because Noli's Windows files are not code-signed.
+
 ### With the `.deb` on Debian or Ubuntu
 
-Linux releases also include `noli-server_<version>_amd64.deb`, the same server packaged for apt. `SHA256SUMS` in the release lists its checksum.
+Linux releases also include `noli-server_<version>_amd64.deb` (`_arm64.deb` for ARM), the same server packaged for apt. `SHA256SUMS` in the release lists its checksum.
 
 ```sh
 sudo apt install ./noli-server_<version>_amd64.deb

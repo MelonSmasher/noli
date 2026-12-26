@@ -34,7 +34,9 @@ export const UPDATE_TARGETS = [
   "windows-x86_64-nsis",
   // Headless installs: the server archives `scripts/build-cli-archive.ts` writes.
   "linux-x86_64-server",
+  "linux-aarch64-server",
   "darwin-aarch64-server",
+  "darwin-x86_64-server",
 ] as const;
 export type UpdateTarget = (typeof UPDATE_TARGETS)[number];
 
@@ -46,7 +48,9 @@ const ASSET_NAME: Record<UpdateTarget, readonly [prefix: string, suffix: string]
   "darwin-x86_64-app": ["Noli_", "_x86_64.app.tar.gz"],
   "windows-x86_64-nsis": ["Noli_", "_x64-setup.exe"],
   "linux-x86_64-server": ["noli-", "-linux-x64.tar.gz"],
+  "linux-aarch64-server": ["noli-", "-linux-arm64.tar.gz"],
   "darwin-aarch64-server": ["noli-", "-darwin-arm64.tar.gz"],
+  "darwin-x86_64-server": ["noli-", "-darwin-x64.tar.gz"],
 };
 
 export function isUpdateTarget(key: string): key is UpdateTarget {
@@ -87,8 +91,12 @@ export function currentUpdateTarget(
       return "windows-x86_64-nsis";
     case "linux/x64/server":
       return "linux-x86_64-server";
+    case "linux/arm64/server":
+      return "linux-aarch64-server";
     case "darwin/arm64/server":
       return "darwin-aarch64-server";
+    case "darwin/x64/server":
+      return "darwin-x86_64-server";
     default:
       return null;
   }
@@ -1161,7 +1169,9 @@ export function checkPackage(target: UpdateTarget, prefix: Uint8Array): void {
     case "darwin-aarch64-app":
     case "darwin-x86_64-app":
     case "linux-x86_64-server":
+    case "linux-aarch64-server":
     case "darwin-aarch64-server":
+    case "darwin-x86_64-server":
       if (!startsWith(prefix, [0x1f, 0x8b])) fail("gzip");
       return;
     case "windows-x86_64-nsis":
