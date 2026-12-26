@@ -541,12 +541,38 @@ jobs:
           if [[ -f "$RUNNER_TEMP/noli-signing.keychain-db" ]]; then security delete-keychain "$RUNNER_TEMP/noli-signing.keychain-db"; fi
           rm -f "$RUNNER_TEMP/noli.provisionprofile"
 
+  # Its own job: Linux would first download Microsoft's libraries, which took 12 minutes.
+  windows-monitor:
+    name: Build the resource monitor (Windows)
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          for target in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            rustup target add "$target"
+            cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "$target"
+            mkdir -p "monitor/$target"
+            cp "native/resource-monitor/target/$target/release/noli-resource-monitor.exe" "monitor/$target/"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-resource-monitor
+          path: monitor
+          if-no-files-found: error
+
   # As upstream does: Linux packages Windows apps faster than Windows does, and a Windows machine of
   # the same CPU then installs and opens the result. The app carries the Linux server for WSL, so
   # this waits for it. Nothing is code-signed: Noli has no Windows certificate.
   windows:
     name: Build (Windows ${{ matrix.arch }})
-    needs: [version, linux]
+    needs: [version, linux, windows-monitor]
     strategy:
       fail-fast: false
       matrix:
@@ -562,7 +588,7 @@ jobs:
       APP_VERSION: ${{ needs.version.outputs.version }}
       ARCH: ${{ matrix.arch }}
       RUST_TARGET: ${{ matrix.rust }}
-      # The step below cross-builds it; the packager would call plain cargo, which cannot.
+      # The windows-monitor job built it.
       NOLI_DESKTOP_REUSE_RESOURCE_MONITOR: true
     steps:
       - uses: actions/checkout@v5
@@ -577,21 +603,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config imagemagick zip
-          rustup target add "$RUST_TARGET"
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: cargo-xwin@0.23.1
       - run: pnpm install --frozen-lockfile
       - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
       # Port plan §6.5: the release bundles the newest publisher-signed benchmark snapshot.
       - name: Bundle the newest benchmark snapshot
         run: node scripts/benchmarks-prepare.ts
-      - name: Build the resource monitor
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-resource-monitor
+          path: ${{ runner.temp }}/monitor
+      - name: Put the resource monitor where the packagers look
         run: |
-          cargo xwin build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "$RUST_TARGET"
-          monitor="$RUNNER_TEMP/resource-monitor/win32-$ARCH"
-          mkdir -p "$monitor"
-          cp "native/resource-monitor/target/$RUST_TARGET/release/noli-resource-monitor.exe" "$monitor/"
+          for directory in "native/resource-monitor/target/$RUST_TARGET/release" "$RUNNER_TEMP/resource-monitor/win32-$ARCH"; do
+            mkdir -p "$directory"
+            cp "$RUNNER_TEMP/monitor/$RUST_TARGET/noli-resource-monitor.exe" "$directory/"
+          done
       # tsdown fetches the target's Node once, without a retry or a checksum; seed its cache instead.
       - name: Download the target's Node.js
         run: |

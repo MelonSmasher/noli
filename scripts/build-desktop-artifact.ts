@@ -2263,9 +2263,22 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   }
 });
 
+/** Every file under `root` as one text, each below its path. Loose files slow the NSIS installer. */
+export const joinTextFiles = Effect.fn("joinTextFiles")(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const sections: string[] = [];
+  for (const name of (yield* fs.readDirectory(root, { recursive: true })).toSorted()) {
+    const file = path.join(root, name);
+    if ((yield* fs.stat(file)).type !== "File") continue;
+    sections.push(`===== ${name.replaceAll("\\", "/")} =====\n\n${yield* fs.readFileString(file)}`);
+  }
+  return sections.join("\n\n");
+});
+
 /**
  * Copies the lock-verified Mesh helper, its licence and its notices into `mesh/`. The notices
- * keep one folder per lock target because a universal build joins two helpers.
+ * keep one folder per lock target, on Windows one file, because a universal build joins two helpers.
  */
 export const stageMeshHelperResource = Effect.fn("stageMeshHelperResource")(function* (input: {
   readonly stageResourcesDir: string;
@@ -2306,10 +2319,13 @@ export const stageMeshHelperResource = Effect.fn("stageMeshHelperResource")(func
       path.join(verifiedDirectory, "LICENSE"),
       path.join(destinationDirectory, "LICENSE"),
     );
-    yield* fs.copy(
-      path.join(verifiedDirectory, "notices"),
-      path.join(destinationDirectory, "notices", target),
-    );
+    const notices = path.join(verifiedDirectory, "notices");
+    const stagedNotices = path.join(destinationDirectory, "notices", target);
+    if (input.platform === "win") {
+      yield* fs.writeFileString(`${stagedNotices}.txt`, yield* joinTextFiles(notices));
+    } else {
+      yield* fs.copy(notices, stagedNotices);
+    }
     executables.push(executable);
   }
 

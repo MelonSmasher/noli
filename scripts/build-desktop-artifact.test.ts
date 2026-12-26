@@ -20,6 +20,7 @@ import {
   DESKTOP_EXTRA_RESOURCES,
   LINUX_REQUIRED_RESOURCE_EXECUTABLES,
   MacPackagedPayloadValidationError,
+  joinTextFiles,
   macUpdaterArchiveName,
   resolveMeshHelperTargets,
   DESKTOP_FILE_EXCLUSIONS,
@@ -305,6 +306,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       const win = yield* createBuildConfig("win", "nsis", "0.2.0", false, undefined, false, "x64");
       assert.equal(win.artifactName, "Noli_${version}_x64-setup.${ext}");
     }),
+  );
+
+  it.effect("joins the Mesh helper's notices into one text that names each file", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "noli-notices-" });
+      yield* fs.makeDirectory(path.join(root, "b.org__lib@v1"));
+      yield* fs.writeFileString(path.join(root, "b.org__lib@v1", "LICENSE"), "MIT");
+      yield* fs.writeFileString(path.join(root, "GO-LICENSE"), "BSD");
+      assert.equal(
+        yield* joinTextFiles(root),
+        "===== GO-LICENSE =====\n\nBSD\n\n===== b.org__lib@v1/LICENSE =====\n\nMIT",
+      );
+    }).pipe(Effect.scoped),
   );
 
   it("ships the lock's Mesh helper for each shipped target as a required resource", () => {
