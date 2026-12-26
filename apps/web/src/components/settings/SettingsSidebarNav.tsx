@@ -49,6 +49,7 @@ import {
   SidebarMenuItem,
   SidebarInput,
 } from "../ui/sidebar";
+import { ProjectLinks } from "./ProjectLinks";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
@@ -539,6 +540,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                               </SidebarMenuItem>
                             );
                           })}
+                          {group.paths.includes("/settings/about") ? (
+                            <ProjectLinks iconsOnly={!compactSearchOpen} />
+                          ) : null}
                         </SidebarMenu>
                       </div>
                     </div>
