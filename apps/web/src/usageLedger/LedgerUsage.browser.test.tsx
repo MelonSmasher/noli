@@ -88,6 +88,7 @@ it("shows an unknown cost as unknown, a partial one as a floor, an absent one as
   const ledger: FleetLedger = {
     sinceMs: 0,
     untilMs: 7 * 24 * 60 * 60 * 1000,
+    periodMs: 7 * 24 * 60 * 60 * 1000,
     totals: summary({
       turns: 3,
       incompleteUsageTurns: 2,
@@ -136,6 +137,7 @@ it("joins each account's plan value to its row, a floor when partly priced, with
   const ledger: FleetLedger = {
     sinceMs: 0,
     untilMs: 30 * 24 * 60 * 60 * 1000,
+    periodMs: 30 * 24 * 60 * 60 * 1000,
     totals: subscription,
     groups: [
       group("max", { ...subscription, turns: 4 }),
@@ -174,6 +176,7 @@ it("keeps plan value by account under another grouping, and names a machine left
   const ledger: FleetLedger = {
     sinceMs: 0,
     untilMs: 30 * 24 * 60 * 60 * 1000,
+    periodMs: 30 * 24 * 60 * 60 * 1000,
     totals: subscription,
     groups: [group("claude-opus", subscription)],
     rest: null,
@@ -192,9 +195,7 @@ it("keeps plan value by account under another grouping, and names a machine left
     { router: false },
   );
 
-  await expect
-    .element(screen.getByText("Totals leave out server, which did not answer."))
-    .toBeVisible();
+  await expect.element(screen.getByText("Totals leave out server.")).toBeVisible();
   expect(screen.container.textContent).not.toContain("Plan / mo");
   const plans = screen.getByRole("region", { name: "Plan value" });
   await userEvent.click(plans.getByRole("button", { name: "Plan value by account" }));

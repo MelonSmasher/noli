@@ -5,7 +5,6 @@ import type {
   UsageJudgeSource,
   UsageSummary,
 } from "@noli/contracts";
-import { formatModelSlugName } from "@noli/shared/model";
 
 import { providerClients } from "../settings/providerDriverMeta";
 
@@ -51,10 +50,7 @@ export function judgeRows(
       const provider = providersByEnvironment
         .get(environmentId)
         ?.find((candidate) => candidate.instanceId === source.instanceId);
-      const key = JSON.stringify([
-        source.instanceId ?? null,
-        source.model === undefined ? null : formatModelSlugName(source.model),
-      ]);
+      const key = JSON.stringify([source.instanceId ?? null, source.model ?? null]);
       const held = rows.get(key);
       const calls = (held?.calls ?? 0) + source.calls;
       rows.set(key, {

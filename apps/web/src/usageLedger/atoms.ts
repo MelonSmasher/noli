@@ -13,6 +13,8 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@noli/contracts";
+import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -20,6 +22,7 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { environmentSummaries } from "../state/presentation";
 import { serverEnvironment } from "../state/server";
 import { environmentSession, sessionHasScope } from "../state/session";
+import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 
 /** One machine's ledger read; asked again only when the period or grouping changes or goes stale. */
@@ -61,36 +64,60 @@ interface FleetLedgerAnswers {
   readonly waiting: ReadonlyArray<EnvironmentId>;
   /** Machines the totals leave out: unreachable, unreadable by this session, or failed. */
   readonly missing: ReadonlyArray<EnvironmentId>;
+  /** Machines counted from an earlier answer, because they cannot give a new one now. */
+  readonly stale: ReadonlyArray<EnvironmentId>;
 }
 
 const fleetLedgerAnswersFamily = Atom.family((key: string) => {
   const { environmentIds, period, groupBy } = JSON.parse(key) as FleetLedgerQuery;
   const input = { period, groupBy, bucket: LEDGER_USAGE_BUCKET[period] };
   return Atom.make((get): FleetLedgerAnswers => {
-    const connected = new Set(get(environmentSummaries.connectedEnvironmentIdsAtom));
+    const connections = new Map(
+      get(environmentSummaries.environmentsAtom).map((entry) => [entry.environmentId, entry]),
+    );
     const answers: LedgerAnswer[] = [];
     const waiting: EnvironmentId[] = [];
     const missing: EnvironmentId[] = [];
+    const stale: EnvironmentId[] = [];
     for (const environmentId of environmentIds) {
+      const connection = connections.get(environmentId);
+      // Switched off here, so it is not part of what "all" means.
+      if (connection === undefined || !connection.isEnabled) continue;
       const session = get(environmentSession.sessionStateAtom(environmentId));
+      if (sessionDeniesScope(session, AuthOrchestrationReadScope)) {
+        missing.push(environmentId);
+        continue;
+      }
       const result = sessionHasScope(session, AuthOrchestrationReadScope)
         ? get(ledgerUsageOverview({ environmentId, input }))
         : null;
       const overview = result === null ? null : AsyncResult.getOrElse(result, () => null);
-      if (overview !== null) {
+      const connected = connection.connectionState === "connected";
+      const failed = result?._tag === "Failure" && !result.waiting;
+      // Until its projects arrive, a machine's project ids would read as removed ones.
+      const unnamed =
+        connected &&
+        groupBy === "project" &&
+        Option.isNone(get(environmentShell.stateValueAtom(environmentId)).snapshot);
+      if (overview !== null && !unnamed) {
         answers.push({ environmentId, overview });
+        if (!connected || failed) stale.push(environmentId);
       } else if (
-        !connected.has(environmentId) ||
-        sessionDeniesScope(session, AuthOrchestrationReadScope) ||
-        (result?._tag === "Failure" && !result.waiting)
+        !failed &&
+        (connected ||
+          (connection.connectionState === "connecting" && !connection.isExpectedOffline))
       ) {
-        missing.push(environmentId);
-      } else {
         waiting.push(environmentId);
+      } else {
+        missing.push(environmentId);
       }
     }
-    return { answers, waiting, missing };
-  }).pipe(Atom.withLabel(`usage-ledger:fleet:${key}`));
+    return { answers, waiting, missing, stale };
+  }).pipe(
+    // Sessions and connections republish on their own clocks; the ledger redraws for new answers.
+    Atom.withEquality<FleetLedgerAnswers>(Equal.equals),
+    Atom.withLabel(`usage-ledger:fleet:${key}`),
+  );
 });
 
 /** Every machine's own ledger for one question, and which of them have not answered it. */
@@ -99,8 +126,8 @@ export const fleetLedgerAnswersAtom = (query: FleetLedgerQuery) =>
 
 export type LedgerThread =
   | { readonly state: "known"; readonly title: string; readonly projectId: ProjectId | null }
-  /** `private`: the machine hides tagged threads, and this may be one. */
-  | { readonly state: "loading" | "deleted" | "private" | "unknown" };
+  /** `unchecked`: some machine hides tagged threads, and nothing here says whether this is one. */
+  | { readonly state: "loading" | "deleted" | "hidden" | "unchecked" | "unknown" };
 
 const ledgerThreadsFamily = Atom.family((key: string) => {
   const refs = JSON.parse(key) as ReadonlyArray<ScopedThreadRef>;
@@ -108,20 +135,25 @@ const ledgerThreadsFamily = Atom.family((key: string) => {
     const threads = new Map<string, LedgerThread>();
     if (refs.length === 0) return threads;
     const hidden = get(environmentThreadShells.hiddenThreadKeysAtom);
+    const hidingAnywhere = get(environmentThreadShells.anyEnvironmentHidingAtom);
     const unlisted = new Map<EnvironmentId, ThreadId[]>();
     for (const ref of refs) {
       const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
       if (hidden.has(threadKey(ref))) {
-        threads.set(threadKey(ref), { state: "private" });
+        threads.set(threadKey(ref), { state: "hidden" });
+      } else if (get(serverEnvironment.settingsValueAtom(ref.environmentId)) === null) {
+        // The settings say whether this machine hides anything, so no title shows before them.
+        threads.set(threadKey(ref), { state: "loading" });
       } else if (shell !== null) {
         threads.set(threadKey(ref), {
           state: "known",
           title: shell.title,
           projectId: shell.projectId,
         });
-      } else if (get(serverEnvironment.hiddenThreadTagsAtom(ref.environmentId)) !== null) {
-        // Shells leave older threads out, and with them the tags that would say to hide one.
-        threads.set(threadKey(ref), { state: "private" });
+      } else if (hidingAnywhere) {
+        // Shells leave older threads out, and with them the tags and the parent, on any machine,
+        // that would say to hide one. `visibleLinkedThreads` keeps the same rule.
+        threads.set(threadKey(ref), { state: "unchecked" });
       } else {
         unlisted.set(ref.environmentId, [...(unlisted.get(ref.environmentId) ?? []), ref.threadId]);
       }
@@ -145,7 +177,10 @@ const ledgerThreadsFamily = Atom.family((key: string) => {
       }
     }
     return threads;
-  }).pipe(Atom.withLabel("usage-ledger:threads"));
+  }).pipe(
+    Atom.withEquality<ReadonlyMap<string, LedgerThread>>(Equal.equals),
+    Atom.withLabel("usage-ledger:threads"),
+  );
 });
 
 /** Titles and projects of the threads on screen, asked for in one read per machine. */

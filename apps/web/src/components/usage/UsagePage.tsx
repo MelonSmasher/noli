@@ -95,10 +95,10 @@ import {
   breakdownHourLabel,
   costTypeSegments,
   modelShare,
+  modelsNamedAlike,
   sortModelsByTokens,
   speedCostSegments,
   tokenTypeSegments,
-  usageModelNames,
 } from "./usageBreakdown";
 import {
   METRIC_OPTIONS,
@@ -674,7 +674,7 @@ function UsageOverview({
     breakdown === "model" && metric === "tokens"
       ? sortModelsByTokens(merged.models)
       : merged.models;
-  const breakdownModelNames = usageModelNames(breakdownModels);
+  const clashingModels = modelsNamedAlike(breakdownModels.map((model) => model.model));
   const rankedProviders = rankProvidersByMetric(activeProviders, merged.providers, metric);
   const sessionsLabel = gt`${plural(
     { count: merged.sessions },
@@ -737,7 +737,7 @@ function UsageOverview({
               </td>
             </tr>
           ) : (
-            breakdownModels.map((model, index) => {
+            breakdownModels.map((model) => {
               const key = `${model.provider}:${model.model}`;
               const share = modelShare(model, metric === "tokens" ? "tokens" : "cost");
               const rowFigures = figureClass(loadingProviders.has(model.provider));
@@ -746,16 +746,16 @@ function UsageOverview({
                   key={key}
                   className="relative border-b border-border text-right text-foreground transition-colors hover:bg-muted/50 has-focus-visible:bg-muted/50"
                 >
-                  <td className="py-2 pe-2.5 text-left whitespace-normal">
+                  <td className="max-w-0 py-2 pe-2.5 text-left">
                     <button
                       type="button"
                       onClick={() => onSelectModel(key)}
-                      className="flex text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
+                      className="flex max-w-full text-left font-sans text-sm text-foreground outline-none after:absolute after:inset-0"
                     >
                       <UsageModelName
                         model={model.model}
                         driver={PROVIDER_PRESENTATION[model.provider].driverKind}
-                        label={breakdownModelNames[index]}
+                        detail={clashingModels.has(model.model) ? model.model : null}
                       />
                     </button>
                   </td>
@@ -1064,7 +1064,9 @@ function UsageOverview({
             )}
           </section>
         ) : null}
-        <section className={cn("flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}>
+        <section
+          className={cn("@container flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}
+        >
           {breakdownHeading}
           {breakdownTable}
         </section>

@@ -1,5 +1,5 @@
 import type { UsageTokenTotals } from "@noli/contracts";
-import { withModelLabels } from "@noli/shared/model";
+import { formatModelSlugName } from "@noli/shared/model";
 import {
   isModelCostUnknown,
   splitOutputTokens,
@@ -37,14 +37,14 @@ export function sortModelsByTokens(models: readonly ModelTotals[]) {
   );
 }
 
-/**
- * Each model's name, in order. Two ids one harness reports that would read alike keep their ids, so
- * no two rows of it look the same.
- */
-export function usageModelNames(models: readonly ModelTotals[]): readonly string[] {
-  return withModelLabels(
-    models.map(({ model, provider }) => ({ name: model, subProvider: provider, isCustom: false })),
-  ).map(({ name }) => name);
+/** The ids whose name another id shares, such as two dated releases; their rows show the id too. */
+export function modelsNamedAlike(models: Iterable<string>): ReadonlySet<string> {
+  const byName = new Map<string, string[]>();
+  for (const model of new Set(models)) {
+    const name = formatModelSlugName(model);
+    byName.set(name, [...(byName.get(name) ?? []), model]);
+  }
+  return new Set([...byName.values()].filter((ids) => ids.length > 1).flat());
 }
 
 /** Unknown cost yields null cost share; unpriced models still have token shares. */

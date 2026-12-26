@@ -70,7 +70,9 @@ const MODEL_FAMILY_PROVIDER: Readonly<Record<string, UsageProviderKind>> = {
  * maker's own. Null for a family no harness here is made for.
  */
 export function modelLogoDriver(model: string): ProviderDriverKind | null {
-  const family = /^[a-z]+/i.exec(model.slice(model.lastIndexOf("/") + 1))?.[0].toLowerCase() ?? "";
+  // Bedrock and some proxies put regions and makers in front: `us.anthropic.claude-...`.
+  const id = model.slice(model.lastIndexOf("/") + 1).replace(/^(?:[a-z-]+\.)+/i, "");
+  const family = /^o\d/i.test(id) ? "gpt" : (/^[a-z]+/i.exec(id)?.[0].toLowerCase() ?? "");
   const provider = Object.hasOwn(MODEL_FAMILY_PROVIDER, family)
     ? MODEL_FAMILY_PROVIDER[family]
     : undefined;

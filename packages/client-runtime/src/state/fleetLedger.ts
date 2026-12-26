@@ -31,6 +31,8 @@ export interface FleetLedgerGroup extends FleetUsageSummary {
 export interface FleetLedger {
   readonly sinceMs: number;
   readonly untilMs: number;
+  /** How long each machine's answer covers. Clocks differ, so it can be under `untilMs - sinceMs`. */
+  readonly periodMs: number;
   readonly totals: FleetUsageSummary;
   /** Busiest first, at most `FLEET_USAGE_MAX_ROWS`. */
   readonly groups: ReadonlyArray<FleetLedgerGroup>;
@@ -90,36 +92,49 @@ function sumSummaries(summaries: ReadonlyArray<FleetUsageSummary>): FleetUsageSu
 
 /**
  * An account is one sign-in on every machine that holds it, so its value adds up while its price
- * counts once: the first machine that has one set names it.
+ * counts once: `ownPrices` first, else the first machine that has one set. A machine older than
+ * plan values has turns this cannot place on an account, so every value is then a floor and there
+ * is no total.
  */
-function mergePlanValues(answers: ReadonlyArray<LedgerAnswer>, periodMs: number) {
+function mergePlanValues(
+  answers: ReadonlyArray<LedgerAnswer>,
+  periodMs: number,
+  ownPrices: Readonly<Record<string, number>>,
+): FleetUsagePlanValues | undefined {
   const reported = answers.flatMap(({ overview }) => overview.planValues ?? []);
   if (reported.length === 0) return undefined;
+  const unplaced = answers.some(
+    ({ overview }) =>
+      overview.planValues === undefined &&
+      overview.totals.costs.some((cost) => cost.kind === "subscription_equiv"),
+  );
   const accounts = new Map<string, AccountSubscriptionValue>();
-  const prices = new Map<string, number>();
+  const prices = new Map(Object.entries(ownPrices));
   for (const plan of reported.flatMap((values) => values.accounts)) {
     const held = accounts.get(plan.accountId);
     accounts.set(plan.accountId, {
       accountId: plan.accountId,
       turns: (held?.turns ?? 0) + plan.turns,
       valueMicros: addKnown(held?.valueMicros ?? null, plan.valueMicros),
-      partial: (held?.partial ?? false) || plan.partial,
+      partial: unplaced || (held?.partial ?? false) || plan.partial,
     });
     if (plan.monthlyPriceUsd !== null && !prices.has(plan.accountId)) {
       prices.set(plan.accountId, plan.monthlyPriceUsd);
     }
   }
-  return planValues([...accounts.values()], Object.fromEntries(prices), periodMs);
+  const merged = planValues([...accounts.values()], Object.fromEntries(prices), periodMs);
+  return unplaced ? { ...merged, total: null } : merged;
 }
 
 /**
  * Adds up the machines that answered. `groupKeyOf` names the group a machine's row belongs to, so
- * one project, model or account on several machines is one group. Give the machine whose plan
- * prices should win first.
+ * one project, model or account on several machines is one group. `ownPrices` are the plan prices
+ * set on the machine this client belongs to, which win over the others'.
  */
 export function mergeLedgers(
   answers: ReadonlyArray<LedgerAnswer>,
   groupKeyOf: (environmentId: EnvironmentId, key: string | null) => string | null,
+  ownPrices: Readonly<Record<string, number>> = {},
 ): FleetLedger | null {
   if (answers.length === 0) return null;
   const members = new Map<
@@ -157,13 +172,12 @@ export function mergeLedgers(
   );
   const past = ranked.slice(FLEET_USAGE_MAX_ROWS);
   const rests = answers.flatMap(({ overview }) => overview.rest ?? []);
-  const plans = mergePlanValues(
-    answers,
-    Math.max(...answers.map(({ overview }) => overview.untilMs - overview.sinceMs)),
-  );
+  const periodMs = Math.max(...answers.map(({ overview }) => overview.untilMs - overview.sinceMs));
+  const plans = mergePlanValues(answers, periodMs, ownPrices);
   return {
     sinceMs: Math.min(...answers.map(({ overview }) => overview.sinceMs)),
     untilMs: Math.max(...answers.map(({ overview }) => overview.untilMs)),
+    periodMs,
     totals: sumSummaries(answers.map(({ overview }) => overview.totals)),
     groups: ranked.slice(0, FLEET_USAGE_MAX_ROWS),
     rest:

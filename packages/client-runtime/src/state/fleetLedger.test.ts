@@ -112,3 +112,21 @@ it("adds a project's turns up over machines, a floor where one could not price t
     total: { monthlyPriceUsd: 100, valueMicros: 100_000_000, ratio: 1, partial: false },
   });
 });
+
+it("calls plan value a floor, with no total, beside a machine too old to report it", () => {
+  const ledger = mergeLedgers(
+    [
+      {
+        environmentId: laptop,
+        overview: overview({ totals: summary(1, 50_000_000), planValues: plan(100, 50_000_000) }),
+      },
+      { environmentId: server, overview: overview({ totals: summary(1, 50_000_000) }) },
+    ],
+    (_environmentId, key) => key,
+    { plan: 200 },
+  );
+  expect(ledger?.planValues).toMatchObject({
+    accounts: [{ monthlyPriceUsd: 200, ratio: 0.25, partial: true }],
+    total: null,
+  });
+});

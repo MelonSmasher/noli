@@ -2,16 +2,21 @@ import type { EnvironmentId, UsageSummary } from "@noli/contracts";
 import { formatCount, formatTokens } from "@noli/shared/usageFormat";
 import { T, useGT, useLocale } from "gt-react";
 
-import { useEnvironmentProviders } from "../../state/environments";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { type JudgeRow, judgeRows } from "./judgeSources";
 import { UsageModelName, UsageRowName } from "./UsageRowName";
+import { modelsNamedAlike } from "./usageBreakdown";
 
-function JudgeSourceName({ row }: { readonly row: JudgeRow }) {
+function JudgeSourceName({ row, showId }: { readonly row: JudgeRow; readonly showId: boolean }) {
   const gt = useGT();
   if (row.model !== null) {
     return (
-      <UsageModelName model={row.model} driver={row.driver ?? undefined} detail={row.account} />
+      <UsageModelName
+        model={row.model}
+        driver={row.driver ?? undefined}
+        detail={[row.account, showId ? row.model : null].filter(Boolean).join(" ")}
+      />
     );
   }
   return (
@@ -45,7 +50,8 @@ export function UsageJudge({
 }) {
   const gt = useGT();
   const locale = useLocale();
-  const rows = judgeRows(environments, useEnvironmentProviders());
+  const rows = judgeRows(environments, useEnvironmentProvidersIgnoringCheckedAt());
+  const clashingModels = modelsNamedAlike(rows.flatMap((row) => row.model ?? []));
   if (rows.length === 0) return null;
   // Under 10 s with one decimal ("2.1 s"), whole seconds above.
   const tenths = new Intl.NumberFormat(locale, {
@@ -56,7 +62,7 @@ export function UsageJudge({
   const head = "py-2 ps-4 text-right font-normal";
   const cell = "py-2 ps-4 text-right";
   return (
-    <section className="@container flex flex-col gap-2" aria-labelledby="usage-judge-heading">
+    <section className="@container flex flex-col gap-2">
       <h2 id="usage-judge-heading" className="text-base font-semibold text-foreground">
         <T context="usage section for judge calls">Judge</T>
       </h2>
@@ -82,7 +88,10 @@ export function UsageJudge({
             {rows.map((row) => (
               <tr key={row.key} className="border-b border-border">
                 <td className="py-2 font-sans text-sm">
-                  <JudgeSourceName row={row} />
+                  <JudgeSourceName
+                    row={row}
+                    showId={row.model !== null && clashingModels.has(row.model)}
+                  />
                 </td>
                 <td className={cell}>{formatCount(row.calls, locale)}</td>
                 <td className={cell}>{formatCount(row.answered, locale)}</td>

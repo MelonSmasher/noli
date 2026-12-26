@@ -28,7 +28,6 @@ import {
   type ScopedThreadRef,
   ThreadId,
 } from "@noli/contracts";
-import { formatModelSlugName } from "@noli/shared/model";
 import { formatCount, formatTokens, formatUsd } from "@noli/shared/usageFormat";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react";
@@ -52,12 +51,13 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { Skeleton } from "../components/ui/skeleton";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { UsageModelName, UsageRowName } from "../components/usage/UsageRowName";
-import { useClientSettings } from "../hooks/useSettings";
+import { modelsNamedAlike } from "../components/usage/usageBreakdown";
+import { useClientSettings, usePrimarySettings } from "../hooks/useSettings";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
   useEnvironmentMachines,
-  useEnvironmentProviders,
+  useEnvironmentProvidersIgnoringCheckedAt,
   usePrimaryEnvironmentId,
 } from "../state/environments";
 import { useProjects } from "../state/entities";
@@ -186,7 +186,13 @@ function AccountName({ label, driver, accentColor }: AccountPresentation) {
     <UsageRowName
       icon={
         driver === null ? null : (
-          <span role="img" aria-label={providerLabel ?? undefined} className="inline-flex shrink-0">
+          <span
+            // The harness is news only where the label is not its own name.
+            {...(providerLabel === label
+              ? { "aria-hidden": true }
+              : { role: "img", "aria-label": providerLabel ?? undefined })}
+            className="inline-flex shrink-0"
+          >
             <ProviderInstanceIcon
               driverKind={driver}
               displayName={providerLabel ?? label}
@@ -540,12 +546,13 @@ function CountedMachines({ machines }: { readonly machines: ReadonlyArray<Ledger
 /**
  * The ledger of every counted machine as one: the totals, then one table of what they went to,
  * with plan value joined by account. Unknown costs read "Unknown" and lower bounds "≥", never $0,
- * and a machine that did not answer is named rather than silently left out.
+ * and a machine left out, or counted from an earlier answer, is named.
  */
 export function LedgerUsageView({
   ledger,
   machines,
   missing = [],
+  stale = [],
   busy = false,
   groupBy,
   bucket = "day",
@@ -559,6 +566,8 @@ export function LedgerUsageView({
   readonly machines: ReadonlyArray<LedgerMachine>;
   /** Names of the machines the totals leave out. */
   readonly missing?: ReadonlyArray<string>;
+  /** Names of the machines counted from an earlier answer. */
+  readonly stale?: ReadonlyArray<string>;
   /** More machines are still answering, so the figures will grow. */
   readonly busy?: boolean;
   readonly groupBy: FleetUsageGroupBy;
@@ -627,6 +636,7 @@ export function LedgerUsageView({
           <LedgerDetail
             ledger={ledger}
             missing={missing}
+            stale={stale}
             groupBy={groupBy}
             nameOf={nameOf}
             accountOf={accountOf}
@@ -642,6 +652,7 @@ export function LedgerUsageView({
 function LedgerDetail({
   ledger,
   missing,
+  stale,
   groupBy,
   nameOf,
   accountOf,
@@ -650,6 +661,7 @@ function LedgerDetail({
 }: {
   readonly ledger: FleetLedger;
   readonly missing: ReadonlyArray<string>;
+  readonly stale: ReadonlyArray<string>;
   readonly groupBy: FleetUsageGroupBy;
   readonly nameOf: (group: FleetLedgerGroup) => ReactNode;
   readonly accountOf: (accountId: string) => AccountPresentation;
@@ -695,13 +707,16 @@ function LedgerDetail({
         ]),
   ];
   const groupHeading = GROUP_OPTIONS.find((option) => option.value === groupBy)?.label;
-  const days = Math.max(1, Math.round((ledger.untilMs - ledger.sinceMs) / DAY_MS));
+  const days = Math.max(1, Math.round(ledger.periodMs / DAY_MS));
   const floors =
     totals.costs.some((cost) => cost.partial) ||
     (plans?.accounts.some((plan) => plan.partial) ?? false);
   const notes = [
     missing.length > 0
-      ? gt`Totals leave out ${{ machines: formatConjunctionList(missing, locale, m) }}, which did not answer.`
+      ? gt`Totals leave out ${{ machines: formatConjunctionList(missing, locale, m) }}.`
+      : null,
+    stale.length > 0
+      ? gt`Showing the last known figures for ${{ machines: formatConjunctionList(stale, locale, m) }}.`
       : null,
     totals.incompleteUsageTurns > 0
       ? gt`${{ count: formatCount(totals.incompleteUsageTurns, locale) }} turns have incomplete token counts.`
@@ -823,7 +838,7 @@ function useLedgerNames(groupBy: FleetUsageGroupBy, machines: ReadonlyArray<Ledg
   const projects = useProjects();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const providersByEnvironment = useEnvironmentProviders();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const machineOf = new Map(machines.map((machine) => [machine.environmentId, machine]));
   // The sidebar's own grouping, so a project here is the project there.
   const projectGroups = new Map<string, ProjectGroup>(
@@ -883,7 +898,6 @@ function useLedgerNames(groupBy: FleetUsageGroupBy, machines: ReadonlyArray<Ledg
       case "thread":
         return threadKey({ environmentId, threadId: ThreadId.make(key) });
       case "model":
-        return formatModelSlugName(key);
       case "account":
       case "provider":
         return key;
@@ -923,12 +937,16 @@ function LedgerThreadName({
     return <UsageRowName icon={null} label={<Skeleton className="h-4 w-40" />} />;
   }
   if (thread.state === "known") {
+    const project =
+      thread.projectId === null ? undefined : names.projectGroupOf(environmentId, thread.projectId);
     return (
       <UsageRowName
         icon={
-          thread.projectId === null
-            ? null
-            : names.projectIcon(names.projectGroupOf(environmentId, thread.projectId))
+          project === undefined ? null : (
+            <span role="img" aria-label={project.label} className="inline-flex">
+              {names.projectIcon(project)}
+            </span>
+          )
         }
         label={thread.title}
         detail={detail}
@@ -942,9 +960,9 @@ function LedgerThreadName({
         <Dim>
           {thread.state === "deleted"
             ? gt`Deleted thread`
-            : thread.state === "private"
+            : thread.state === "hidden"
               ? gt`Hidden thread`
-              : gt`Thread`}
+              : gt`Older thread`}
         </Dim>
       }
       detail={detail}
@@ -958,7 +976,7 @@ function FleetLedgerPanel({
   period,
   groupBy,
 }: {
-  /** Every machine asked, the primary first so its plan prices win. */
+  /** Every machine asked, the primary first. */
   readonly machines: ReadonlyArray<LedgerMachine>;
   readonly period: FleetUsagePeriod;
   readonly groupBy: FleetUsageGroupBy;
@@ -966,7 +984,8 @@ function FleetLedgerPanel({
   const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [unfolded, setUnfolded] = useState(false);
-  const { answers, waiting, missing } = useAtomValue(
+  const planPrices = usePrimarySettings((settings) => settings.accountPlanPrices);
+  const { answers, waiting, missing, stale } = useAtomValue(
     fleetLedgerAnswersAtom({
       environmentIds: machines.map((machine) => machine.environmentId),
       period,
@@ -974,16 +993,18 @@ function FleetLedgerPanel({
     }),
   );
   const names = useLedgerNames(groupBy, machines);
-  const ledger = mergeLedgers(answers, names.groupKeyOf);
+  const ledger = mergeLedgers(answers, names.groupKeyOf, planPrices);
   const groups = ledger?.groups ?? [];
-  const threads = useAtomValue(
+  const refs = groupBy === "thread" ? groups.flatMap(threadRefOf) : [];
+  // Read apart, so unfolding keeps the titles already on screen while it asks for the rest.
+  const firstThreads = useAtomValue(ledgerThreadsAtom(refs.slice(0, LEDGER_VISIBLE_ROWS)));
+  const moreThreads = useAtomValue(
     ledgerThreadsAtom(
-      groupBy === "thread"
-        ? groups
-            .slice(0, unfolded || !ledgerFolds(groups.length) ? undefined : LEDGER_VISIBLE_ROWS)
-            .flatMap(threadRefOf)
-        : [],
+      unfolded || !ledgerFolds(groups.length) ? refs.slice(LEDGER_VISIBLE_ROWS) : [],
     ),
+  );
+  const clashingModels = modelsNamedAlike(
+    groupBy === "model" ? groups.flatMap((group) => group.sourceKey ?? []) : [],
   );
   const nameOf = (group: FleetLedgerGroup): ReactNode => {
     const { sourceKey, environmentIds } = group;
@@ -1003,14 +1024,22 @@ function FleetLedgerPanel({
       case "thread":
         return (
           <LedgerThreadName
-            thread={threads.get(threadKey({ environmentId, threadId: ThreadId.make(sourceKey) }))}
+            thread={
+              firstThreads.get(threadKey({ environmentId, threadId: ThreadId.make(sourceKey) })) ??
+              moreThreads.get(threadKey({ environmentId, threadId: ThreadId.make(sourceKey) }))
+            }
             names={names}
             environmentId={environmentId}
             detail={names.whereabouts(group)}
           />
         );
       case "model":
-        return <UsageModelName model={sourceKey} />;
+        return (
+          <UsageModelName
+            model={sourceKey}
+            detail={clashingModels.has(sourceKey) ? sourceKey : null}
+          />
+        );
       case "account":
         return <AccountName {...names.accountOf(sourceKey)} />;
       case "provider": {
@@ -1044,6 +1073,7 @@ function FleetLedgerPanel({
       ledger={ledger}
       machines={machines.filter((machine) => counted.has(machine.environmentId))}
       missing={missing.flatMap((id) => names.machineOf.get(id)?.name ?? [])}
+      stale={stale.flatMap((id) => names.machineOf.get(id)?.name ?? [])}
       busy={waiting.length > 0}
       groupBy={groupBy}
       bucket={LEDGER_USAGE_BUCKET[period]}
