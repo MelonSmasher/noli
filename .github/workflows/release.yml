@@ -669,6 +669,9 @@ jobs:
       - name: Ask Noli Mesh for its status as a standard user
         shell: powershell
         run: ./scripts/smoke-windows-mesh.ps1 -Archive "payloads/noli-$env:VERSION-win32-$env:ARCH.zip"
+      - name: Install, restart and remove the background service
+        shell: powershell
+        run: ./scripts/smoke-windows-service.ps1 -Archive "payloads/noli-$env:VERSION-win32-$env:ARCH.zip"
       - name: Install the app
         run: |
           MSYS_NO_PATHCONV=1 "./payloads/Noli_${VERSION}_${ARCH}-setup.exe" /S

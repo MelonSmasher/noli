@@ -1,5 +1,6 @@
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import * as HostProcess from "@noli/shared/HostProcess";
+import { windowsPowerShellPath, windowsSystem32Path } from "@noli/shared/windowsSystem";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -7,9 +8,22 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
+import { deriveServerPaths } from "../config.ts";
+import { resolveBaseDir } from "../os-jank.ts";
+import { windowsUserSid } from "../ownerOnlyDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { isServerOwnershipHeld } from "../serverOwnership.ts";
+import {
+  encodeWindowsTask,
+  renderWindowsTask,
+  WINDOWS_TASK_DISABLED,
+  WINDOWS_TASK_RUNNING,
+  windowsTaskName,
+  windowsTaskStateScript,
+} from "./windowsTask.ts";
 
 const SYSTEMD_UNIT_FILE = "noli.service";
 const LAUNCHD_LABEL = "codes.noli.server";
@@ -153,9 +167,7 @@ class UserServiceUnsupportedError extends Schema.TaggedError<UserServiceUnsuppor
   { platform: Schema.String },
 ) {
   override get message(): string {
-    return this.platform === "win32"
-      ? "A background service is not supported on Windows yet. Run `noli serve` and leave its window open."
-      : `Noli can install a user service on Linux (systemd) and macOS (launchd), not on ${this.platform}.`;
+    return `Noli can install a user service on Linux (systemd), macOS (launchd) and Windows (Task Scheduler), not on ${this.platform}.`;
   }
 }
 
@@ -174,6 +186,15 @@ class UserServiceExecutableMissingError extends Schema.TaggedError<UserServiceEx
 ) {
   override get message(): string {
     return `Noli is not installed at ${this.executablePath}. Run install.sh from the Noli archive.`;
+  }
+}
+
+class UserServiceNotPackagedError extends Schema.TaggedError<UserServiceNotPackagedError>()(
+  "UserServiceNotPackagedError",
+  {},
+) {
+  override get message(): string {
+    return "Run this with noli.exe from the unpacked Noli zip. The desktop app needs no service: it starts its own server.";
   }
 }
 
@@ -224,18 +245,21 @@ export type UserServiceError =
   | UserServiceUnsupportedError
   | UserServiceRootError
   | UserServiceExecutableMissingError
+  | UserServiceNotPackagedError
   | UserServiceUnmanagedError
   | UserServiceNotInstalledError
   | UserServiceFileError
   | UserServiceCommandError;
 
 type UnitState = "absent" | "managed" | "unmanaged";
+export type UserServiceManager = "systemd" | "launchd" | "schtasks";
 
 export interface UserServiceStatus {
-  readonly manager: "systemd" | "launchd";
+  readonly manager: UserServiceManager;
+  /** The unit file, or on Windows the scheduled task's name. */
   readonly unitPath: string;
   readonly unit: UnitState;
-  /** systemd only; launchd has no separate enabled state for a loaded agent. */
+  /** Absent on launchd, which has no separate enabled state for a loaded agent. */
   readonly enabled?: boolean;
   readonly running: boolean;
   /** systemd only: without linger the user manager, and the service, stop at logout. */
@@ -247,7 +271,7 @@ export class UserService extends Context.Service<
   {
     readonly install: Effect.Effect<
       {
-        readonly manager: "systemd" | "launchd";
+        readonly manager: UserServiceManager;
         readonly unitPath: string;
         readonly replaced: boolean;
         readonly lingerOff: boolean;
@@ -272,6 +296,171 @@ interface Step {
 
 /** Longer than systemd's TimeoutStopSec and launchd's ExitTimeOut (both 90s). */
 const STOP_TIMEOUT = Duration.seconds(120);
+
+/** `schtasks /Query /HRESULT` exits with this when the task is not registered. */
+const WINDOWS_TASK_NOT_FOUND = 0x80070002;
+/** Windows ends a process a few seconds after its console closes. */
+const WINDOWS_STOP_TIMEOUT = Duration.seconds(15);
+
+interface Commands {
+  readonly run: (
+    step: Step,
+  ) => Effect.Effect<ProcessRunner.ProcessRunOutput, UserServiceCommandError>;
+  readonly probe: (
+    command: string,
+    args: ReadonlyArray<string>,
+  ) => Effect.Effect<{ readonly ok: boolean; readonly stdout: string }>;
+}
+
+/** The same service as a scheduled task that starts when this user signs in. */
+const makeWindowsService = Effect.fnUntraced(function* ({ run, probe }: Commands) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const environment = yield* HostProcess.Environment;
+  const homeDir = yield* HostProcess.HomeDirectory;
+  const executablePath = yield* HostProcess.ExecutablePath;
+  const isPackaged = yield* HostProcess.IsExecutable;
+  const { serverRuntimeStatePath } = yield* deriveServerPaths(
+    yield* resolveBaseDir(environment.NOLI_HOME),
+    undefined,
+  );
+
+  const schtasks = (
+    step: string,
+    verb: string,
+    taskName: string,
+    args: ReadonlyArray<string> = [],
+    optional = false,
+  ): Step => ({
+    step,
+    command: windowsSystem32Path(environment, "schtasks.exe"),
+    args: [verb, "/TN", taskName, ...args],
+    optional,
+  });
+
+  const inspectTask = Effect.gen(function* () {
+    const userSid = yield* windowsUserSid.pipe(
+      Effect.mapError(
+        (cause) =>
+          new UserServiceCommandError({
+            step: "reading this user's Windows account",
+            command: "whoami.exe",
+            cause,
+          }),
+      ),
+    );
+    const taskName = windowsTaskName(userSid);
+    const query = schtasks(
+      "reading the scheduled task",
+      "/Query",
+      taskName,
+      ["/XML", "/HRESULT"],
+      true,
+    );
+    const { code, stdout } = yield* run(query);
+    if (code !== 0 && Number(code) >>> 0 !== WINDOWS_TASK_NOT_FOUND) {
+      return yield* new UserServiceCommandError({
+        step: query.step,
+        command: query.command,
+        exitCode: Number(code ?? -1),
+      });
+    }
+    const unit: UnitState =
+      code !== 0 ? "absent" : stdout.includes(MANAGED_MARKER) ? "managed" : "unmanaged";
+    return { userSid, taskName, unit };
+  });
+
+  // Ending the task closes the server's console and returns at once. A server started before the
+  // old one lets go of the Noli home would exit again.
+  const end = (taskName: string) =>
+    run(schtasks("stopping the service", "/End", taskName, [], true)).pipe(
+      Effect.andThen(
+        Effect.sync(() => isServerOwnershipHeld(serverRuntimeStatePath)).pipe(
+          Effect.repeat({ while: (held) => held, schedule: Schedule.spaced("250 millis") }),
+          Effect.timeoutOption(WINDOWS_STOP_TIMEOUT),
+        ),
+      ),
+    );
+  const start = (taskName: string) => run(schtasks("starting the service", "/Run", taskName));
+
+  const requireManaged = Effect.gen(function* () {
+    const { taskName, unit } = yield* inspectTask;
+    if (unit === "absent") return yield* new UserServiceNotInstalledError({ unitPath: taskName });
+    if (unit === "unmanaged") return yield* new UserServiceUnmanagedError({ unitPath: taskName });
+    return taskName;
+  });
+
+  return UserService.of({
+    install: Effect.gen(function* () {
+      if (!isPackaged) return yield* new UserServiceNotPackagedError();
+      const { userSid, taskName, unit } = yield* inspectTask;
+      if (unit === "unmanaged") return yield* new UserServiceUnmanagedError({ unitPath: taskName });
+      const definition = renderWindowsTask({
+        description: `Noli server. ${MANAGED_MARKER}`,
+        userSid,
+        conhostPath: windowsSystem32Path(environment, "conhost.exe"),
+        executablePath,
+        homeDir,
+      });
+      const replaced = unit === "managed";
+      if (replaced) yield* end(taskName);
+      yield* Effect.gen(function* () {
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "noli-service-" });
+        const file = path.join(directory, "task.xml");
+        yield* fs.writeFile(file, encodeWindowsTask(definition));
+        yield* run(
+          schtasks("registering the scheduled task", "/Create", taskName, ["/XML", file, "/F"]),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            Effect.fail(new UserServiceFileError({ unitPath: taskName, cause })),
+        }),
+      );
+      yield* start(taskName);
+      return { manager: "schtasks" as const, unitPath: taskName, replaced, lingerOff: false };
+    }).pipe(Effect.withSpan("UserService.install")),
+    uninstall: Effect.gen(function* () {
+      const { taskName, unit } = yield* inspectTask;
+      if (unit === "absent") return false;
+      if (unit === "unmanaged") return yield* new UserServiceUnmanagedError({ unitPath: taskName });
+      // Its repeating trigger would start an enabled task again.
+      yield* run(schtasks("disabling the scheduled task", "/Change", taskName, ["/DISABLE"]));
+      yield* end(taskName);
+      yield* run(schtasks("removing the scheduled task", "/Delete", taskName, ["/F"]));
+      return true;
+    }).pipe(Effect.withSpan("UserService.uninstall")),
+    status: Effect.gen(function* () {
+      const { taskName, unit } = yield* inspectTask;
+      const state =
+        unit === "absent"
+          ? ""
+          : (yield* probe(windowsPowerShellPath(environment), [
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              windowsTaskStateScript(taskName),
+            ])).stdout;
+      return {
+        manager: "schtasks" as const,
+        unitPath: taskName,
+        unit,
+        enabled: unit === "managed" && state !== WINDOWS_TASK_DISABLED,
+        running: state === WINDOWS_TASK_RUNNING,
+      };
+    }).pipe(Effect.withSpan("UserService.status")),
+    restart: requireManaged.pipe(
+      Effect.tap(end),
+      Effect.tap((taskName) =>
+        run(schtasks("enabling the scheduled task", "/Change", taskName, ["/ENABLE"])),
+      ),
+      Effect.flatMap(start),
+      Effect.asVoid,
+      Effect.withSpan("UserService.restart"),
+    ),
+  });
+});
 
 const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -365,10 +554,12 @@ const make = Effect.gen(function* () {
 
   /** Probes never fail: a missing tool or a non-zero exit reads as "no". */
   const probe = (command: string, args: ReadonlyArray<string>) =>
-    runner.run({ command, args, timeout: Duration.seconds(5) }).pipe(
+    runner.run({ command, args, timeout: Duration.seconds(platform === "win32" ? 30 : 5) }).pipe(
       Effect.map((result) => ({ ok: result.code === 0, stdout: result.stdout.trim() })),
       Effect.orElseSucceed(() => ({ ok: false, stdout: "" })),
     );
+
+  if (platform === "win32") return yield* makeWindowsService({ run, probe });
 
   const lingerEnabled = probe("loginctl", [
     "show-user",

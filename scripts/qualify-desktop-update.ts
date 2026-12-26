@@ -582,7 +582,9 @@ function macHost({ root, home, noliHome, old, candidate }: Scratch): Host {
       await NodeFSP.access(helper, NodeFS.constants.X_OK);
       const kind = await run("/usr/bin/file", ["-b", helper]);
       NodeAssert.ok(
-        kind.includes("Mach-O 64-bit executable arm64"),
+        kind.includes(
+          `Mach-O 64-bit executable ${values.target === "darwin-x86_64-app" ? "x86_64" : "arm64"}`,
+        ),
         `The installed Mesh helper is ${kind}`,
       );
       return { meshHelper: kind };

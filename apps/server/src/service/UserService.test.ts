@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { WindowsTool } from "../ownerOnlyDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as UserService from "./UserService.ts";
 
@@ -274,6 +275,115 @@ describe("UserService on macOS", () => {
       );
       expect(value._tag).toBe("UserServiceUnmanagedError");
       expect(calls).toEqual([]);
+    }),
+  );
+});
+
+describe("UserService on Windows", () => {
+  const SID = "S-1-5-21-1-2-3-1001";
+  const TASK = `Noli server ${SID}`;
+  const NOLI = String.raw`C:\Users\R&D\noli-1.2.3-win32-x64\noli.exe`;
+  const MARKER = "Managed by Noli (noli service install). Do not edit.";
+  const SCHTASKS = String.raw`C:\Windows\System32\schtasks.exe`;
+
+  /** `registered` is the description of the task Task Scheduler holds, or null for none. */
+  const withTask = <A, E>(
+    input: { registered: string | null; state?: string; packaged?: boolean },
+    use: (service: UserService.UserService["Service"]) => Effect.Effect<A, E>,
+  ) => {
+    const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noli-windows-service-"));
+    const calls: Array<string> = [];
+    let definition = "";
+    const run: ProcessRunner.ProcessRunner["Service"]["run"] = (request) =>
+      Effect.sync(() => {
+        const [verb, ...rest] = request.args;
+        if (request.command !== SCHTASKS) return output(`${input.state ?? "3"}\r\n`);
+        if (verb === "/Query") {
+          return input.registered === null
+            ? { ...output(), code: ChildProcessSpawner.ExitCode(0x80070002) }
+            : output(`<Task><Description>${input.registered}</Description></Task>`);
+        }
+        const file = rest[rest.indexOf("/XML") + 1];
+        if (verb === "/Create") definition = NodeFS.readFileSync(file!, "utf16le");
+        calls.push(request.args.filter((arg) => arg !== file || verb !== "/Create").join(" "));
+        return output();
+      });
+    return UserService.UserService.pipe(
+      Effect.flatMap(use),
+      Effect.provide(
+        UserService.layer.pipe(
+          Layer.provide(Layer.succeed(ProcessRunner.ProcessRunner, { run })),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+      Effect.provideService(WindowsTool, () => Effect.succeed(`"machine\\someone","${SID}"\r\n`)),
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.HomeDirectory, home),
+      Effect.provideService(HostProcess.ExecutablePath, NOLI),
+      Effect.provideService(HostProcess.IsExecutable, input.packaged ?? true),
+      Effect.provideService(HostProcess.Environment, { SystemRoot: String.raw`C:\Windows` }),
+      Effect.map((value) => ({ value, calls, definition })),
+    );
+  };
+
+  it.effect("registers a hidden, unelevated task for this user and starts it", () =>
+    Effect.gen(function* () {
+      const { value, calls, definition } = yield* withTask({ registered: null }, (s) => s.install);
+      expect(value).toEqual({
+        manager: "schtasks",
+        unitPath: TASK,
+        replaced: false,
+        lingerOff: false,
+      });
+      expect(calls).toEqual([`/Create /TN ${TASK} /XML /F`, `/Run /TN ${TASK}`]);
+      // schtasks reads UTF-16 only with its byte order mark.
+      expect(definition.startsWith("\uFEFF<Task ")).toBe(true);
+      expect(definition).toContain(MARKER);
+      expect(definition.split(`<UserId>${SID}</UserId>`)).toHaveLength(3);
+      expect(definition).toContain("<RunLevel>LeastPrivilege</RunLevel>");
+      expect(definition).toContain(String.raw`<Command>C:\Windows\System32\conhost.exe</Command>`);
+      expect(definition).toContain(
+        `<Arguments>--headless "${NOLI.replace("&", "&amp;")}" serve</Arguments>`,
+      );
+    }),
+  );
+
+  it.effect("stops the running server before it replaces or removes the task", () =>
+    Effect.gen(function* () {
+      const replaced = yield* withTask({ registered: MARKER }, (s) => s.install);
+      expect(replaced.value.replaced).toBe(true);
+      expect(replaced.calls[0]).toBe(`/End /TN ${TASK}`);
+
+      const removed = yield* withTask({ registered: MARKER }, (s) => s.uninstall);
+      // Disabled first, or the repeating trigger starts it again.
+      expect(removed.calls).toEqual([
+        `/Change /TN ${TASK} /DISABLE`,
+        `/End /TN ${TASK}`,
+        `/Delete /TN ${TASK} /F`,
+      ]);
+    }),
+  );
+
+  it.effect("leaves someone else's task alone, and refuses the desktop app's own server", () =>
+    Effect.gen(function* () {
+      const other = yield* withTask({ registered: "A backup" }, (s) => Effect.flip(s.uninstall));
+      expect(other.value._tag).toBe("UserServiceUnmanagedError");
+      expect(other.calls).toEqual([]);
+      const app = yield* withTask({ registered: null, packaged: false }, (s) =>
+        Effect.flip(s.install),
+      );
+      expect(app.value._tag).toBe("UserServiceNotPackagedError");
+    }),
+  );
+
+  it.effect("reads the task's state without its translated text", () =>
+    Effect.gen(function* () {
+      const status = (state: string) =>
+        withTask({ registered: MARKER, state }, (s) => s.status).pipe(Effect.map((r) => r.value));
+      expect(yield* status("4")).toMatchObject({ unit: "managed", enabled: true, running: true });
+      expect(yield* status("1")).toMatchObject({ enabled: false, running: false });
+      const absent = yield* withTask({ registered: null }, (s) => s.status);
+      expect(absent.value).toMatchObject({ unit: "absent", enabled: false, running: false });
     }),
   );
 });

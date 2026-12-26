@@ -61,6 +61,9 @@ const currentUserSid = Effect.fnUntraced(function* (run: RunWindowsTool) {
   return sid[1]!;
 });
 
+/** The SID of the user this process runs as, on Windows. */
+export const windowsUserSid = Effect.flatMap(WindowsTool, currentUserSid);
+
 /**
  * Closes an existing directory to every other account. Windows ignores mode bits, so there it
  * becomes this user's own, with a protected ACL that lets only them in and that everything inside

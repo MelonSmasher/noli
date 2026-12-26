@@ -811,7 +811,7 @@ A system no one here owns is built, started and updated on a hosted runner befor
 
 **CI.** Everyday checks and promotions run on two systems, macOS arm64 and Linux amd64; the release workflow builds and checks the rest. On each, run the prototype's checks against the packaged app: `.noli-prototype/checks/mesh-api.mjs` pair, route, revoke and helper-stop.
 
-**What Windows needed**, now that releases include it: named pipes in `MeshPaths.ts`, `MeshControl.ts` and `MeshIngress.ts` under Mesh Core's Windows contract; folders only the user can open, for the secret store of section 5.3 and the helper's state; tool links that need no symlink rights; and a plain message when Noli runs elevated, which the helper refuses. Still open: updates install from the release page, not in the app, and the headless server has no background service or `noli update`.
+**What Windows needed**, now that releases include it: named pipes in `MeshPaths.ts`, `MeshControl.ts` and `MeshIngress.ts` under Mesh Core's Windows contract; folders only the user can open, for the secret store of section 5.3 and the helper's state; tool links that need no symlink rights; and a plain message when Noli runs elevated, which the helper refuses. The background service is upstream's scheduled task. Still open: updates install from the release page, not in the app, and the headless server has no `noli update`.
 
 ## 10. Mobile (outside this repository)
 
